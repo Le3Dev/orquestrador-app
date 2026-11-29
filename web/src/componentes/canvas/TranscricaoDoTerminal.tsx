@@ -1,4 +1,7 @@
-import { type CSSProperties, memo, type ReactNode, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, useEffect, useState } from "react";
+
+/** Pedidos cuja síntese já se montou animada nesta sessão: remontar o componente não repete a entrada. */
+const sintesesJaAnimadas = new Set<string>();
 
 import { ehAnexoDeImagem } from "../../shared/anexos";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
@@ -327,6 +330,13 @@ const Turno = memo(function Turno({
   if (emAndamento && !viuEmAndamento) {
     setViuEmAndamento(true);
   }
+  // Cada síntese anima uma vez só: remontar o turno (outro nível de detalhe, rolagem) não repete a entrada.
+  const [animaSintese] = useState(() => !sintesesJaAnimadas.has(turno.id));
+  const montaSintese = viuEmAndamento && animaSintese && turno.subagentes.length > 0;
+  const sinteseVisivel = turno.resposta !== null && turno.resposta !== "";
+  useEffect(() => {
+    if (montaSintese && sinteseVisivel) sintesesJaAnimadas.add(turno.id);
+  }, [montaSintese, sinteseVisivel, turno.id]);
   // Pedidos já encerrados mostram só os marcos: as centenas de ações dos
   // agentes interessam enquanto acontecem, não no histórico.
   const linhas = emAndamento ? turno.log : turno.log.filter((linha) => linha.tipo !== "ferramenta");
@@ -455,7 +465,7 @@ const Turno = memo(function Turno({
           />
         ) : (
           <div
-            className={`flex flex-col${viuEmAndamento && turno.subagentes.length > 0 ? " sintese-monta" : ""}`}
+            className={`flex flex-col${montaSintese ? " sintese-monta" : ""}`}
             style={{ "--fichas": turno.subagentes.length } as CSSProperties}
           >
             <FichasDaSintese subagentes={turno.subagentes} />

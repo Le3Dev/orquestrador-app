@@ -64,10 +64,11 @@
 .cartao-de-subagente-chega + .cartao-de-subagente-chega { animation-delay: 90ms; }
 .cartao-de-subagente-chega + .cartao-de-subagente-chega + .cartao-de-subagente-chega { animation-delay: 180ms; }
 
+/* Só pausa: `animation: none` e voltar reiniciaria a entrada (com o atraso, o conteúdo some e reaparece). */
 .canvas-movendo .sintese-monta .ficha-da-sintese,
 .canvas-movendo .sintese-monta .resposta-no-terminal,
 .canvas-movendo .cartao-de-subagente-chega {
-  animation: none;
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

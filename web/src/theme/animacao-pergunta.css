@@ -92,8 +92,9 @@
 .canvas-movendo .janela-terminal-pergunta::after,
 .canvas-movendo .cartao-de-pergunta-pendente::after,
 .canvas-movendo .ponto-da-pergunta::after,
-.canvas-movendo .janela-terminal.janela-terminal-balanca {
-  animation: none;
+.canvas-movendo .janela-terminal.janela-terminal-balanca,
+.canvas-movendo .cartao-de-pergunta-pendente {
+  animation-play-state: paused;
 }
 
 .canvas-desconectado .janela-terminal-pergunta::after,

@@ -339,6 +339,26 @@ describe("TranscricaoDoTerminal", () => {
       aoVivo.rerender(<Transcricao conversa={comSubagentes(concluido)} />);
       expect(aoVivo.container.querySelector(".sintese-monta .ficha-da-sintese")).not.toBeNull();
     });
+
+    it("remontar a transcrição não reaplica a animação de entrada da síntese", () => {
+      const aoVivo = (...eventos: EventoDeOrquestracao[]) =>
+        aplicar(
+          ESTADO_INICIAL,
+          { tipo: "turno_iniciado", turnoId: "t-remonta", texto: "faça", configuracao },
+          { tipo: "subagente_iniciado", turnoId: "t-remonta", subagenteId: "sub-cccc", descricao: "c", tarefa: "c" },
+          ...eventos,
+        );
+      const fim: EventoDeOrquestracao = { tipo: "turno_concluido", turnoId: "t-remonta", resposta: "Pronto.", uso: USO };
+
+      const primeira = render(<Transcricao conversa={aoVivo()} />);
+      primeira.rerender(<Transcricao conversa={aoVivo(fim)} />);
+      expect(primeira.container.querySelector(".sintese-monta")).not.toBeNull();
+      primeira.unmount();
+
+      const remontada = render(<Transcricao conversa={aoVivo(fim)} />);
+      expect(remontada.container.querySelector(".sintese-monta")).toBeNull();
+      expect(remontada.container.querySelector(".ficha-da-sintese")).not.toBeNull();
+    });
   });
 
   it("no log, o subagente pronto aparece pelo nome dele; executor, workflow e evento antigo, pelo nome do bicho", () => {
