@@ -359,6 +359,28 @@ describe("TranscricaoDoTerminal", () => {
       expect(remontada.container.querySelector(".sintese-monta")).toBeNull();
       expect(remontada.container.querySelector(".ficha-da-sintese")).not.toBeNull();
     });
+
+    it("a marca \"Síntese entregue\" do fio anima só na 1ª aparição; remontar não reaplica a entrada", () => {
+      localStorage.setItem(CHAVE_DO_LOG_TECNICO, "0"); // o fio, não o log técnico
+      const aoVivo = (...eventos: EventoDeOrquestracao[]) =>
+        aplicar(
+          ESTADO_INICIAL,
+          { tipo: "turno_iniciado", turnoId: "t-fio-remonta", texto: "faça", configuracao },
+          { tipo: "subagente_iniciado", turnoId: "t-fio-remonta", subagenteId: "sub-dddd", descricao: "d", tarefa: "d" },
+          ...eventos,
+        );
+      const fim: EventoDeOrquestracao = { tipo: "turno_concluido", turnoId: "t-fio-remonta", resposta: "Pronto.", uso: USO };
+
+      const primeira = render(<Transcricao conversa={aoVivo()} />);
+      primeira.rerender(<Transcricao conversa={aoVivo(fim)} />);
+      expect(primeira.container.querySelector(".fio-sintese.fio-sintese-monta")).not.toBeNull();
+      primeira.unmount();
+
+      const remontada = render(<Transcricao conversa={aoVivo(fim)} />);
+      expect(remontada.container.querySelector(".fio-sintese")).not.toBeNull();
+      expect(remontada.container.querySelector(".fio-sintese-monta")).toBeNull();
+      expect(remontada.container.querySelector(".cartao-de-sintese")).not.toBeNull();
+    });
   });
 
   it("no log, o subagente pronto aparece pelo nome dele; executor, workflow e evento antigo, pelo nome do bicho", () => {

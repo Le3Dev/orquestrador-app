@@ -137,9 +137,12 @@ function totaisDaSintese(turno: TurnoNaTela): TotaisDaSintese {
 export const FioDeRaciocinio = memo(function FioDeRaciocinio({
   turno,
   sinteseEntregue,
+  animaSintese = false,
 }: {
   turno: TurnoNaTela;
   sinteseEntregue: boolean;
+  /** Só na primeira aparição da síntese deste pedido (decidido por quem usa); remontar não reanima. */
+  animaSintese?: boolean;
 }) {
   const { passos, comandosDeShell } = modeloDoFio(turno);
   const emAndamento = turno.situacao === "em_andamento";
@@ -174,7 +177,7 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
         </li>
       )}
       {sinteseEntregue && (
-        <li className="fio-passo fio-sintese" style={{ "--i": passos.length + 1 } as CSSProperties}>
+        <li className={`fio-passo fio-sintese${animaSintese ? " fio-sintese-monta" : ""}`} style={{ "--i": passos.length + 1 } as CSSProperties}>
           <span className="fio-marca" aria-hidden="true" />
           <div className="fio-conteudo">
             <p className="fio-sintese-titulo">

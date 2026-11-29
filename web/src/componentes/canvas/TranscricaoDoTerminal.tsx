@@ -422,7 +422,7 @@ const Turno = memo(function Turno({
         </div>
       ) : (
         <>
-          <FioDeRaciocinio turno={turno} sinteseEntregue={sinteseComoCartao} />
+          <FioDeRaciocinio turno={turno} sinteseEntregue={sinteseComoCartao} animaSintese={montaSintese} />
           {/* Os erros não têm passo no fio, mas não podem sumir: ficam como no log técnico. */}
           {linhas.some((linha) => linha.tipo === "erro") && (
             <div className="flex flex-col">

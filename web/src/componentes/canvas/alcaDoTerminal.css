@@ -135,7 +135,7 @@
 .canvas-movendo .alca-do-terminal-dica,
 .canvas-movendo .alca-do-terminal-escolha {
   transition: none;
-  animation: none;
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

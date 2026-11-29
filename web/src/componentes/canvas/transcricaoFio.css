@@ -211,6 +211,11 @@
   padding-bottom: 6px;
 }
 
+/* A marca da síntese só entra animada na 1ª aparição (`.fio-sintese-monta`); remontar não repete. */
+.fio-sintese:not(.fio-sintese-monta) {
+  animation: none;
+}
+
 .fio-sintese .fio-marca {
   background: var(--success, var(--info, #58a6ff));
 }
@@ -232,7 +237,7 @@
   border-left: 3px solid var(--active);
   border-radius: 12px;
   background: color-mix(in srgb, var(--active) 6%, var(--surface));
-  animation: fio-passo-entra 300ms ease-out both;
+  /* A entrada (300 ms) vem do `.sintese-monta` que a envolve, só na 1ª aparição do pedido. */
 }
 
 .cartao-de-sintese .markdown-terminal {
@@ -345,16 +350,15 @@
 }
 
 .canvas-movendo .fio-passo,
-.canvas-movendo .cartao-de-sintese,
 .canvas-movendo .fio-grupo-lista,
 .canvas-movendo .fio-passo-vivo::before,
 .canvas-movendo .fio-passo-vivo .fio-marca {
-  animation: none;
+  /* Só pausa: `animation: none` e voltar reiniciaria a entrada. */
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fio-passo,
-  .cartao-de-sintese,
   .fio-grupo-lista,
   .fio-passo-vivo::before,
   .fio-passo-vivo .fio-marca {

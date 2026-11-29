@@ -986,7 +986,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .estado-pilula[data-e="concluido"] { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
 .estado-pilula[data-e="erro"] { color: var(--error); border-color: color-mix(in srgb, var(--error) 45%, transparent); }
 @keyframes pilula-pulsa { 50% { opacity: .25; } }
-.canvas-movendo .estado-pilula::before { animation: none; }
+.canvas-movendo .estado-pilula::before { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .estado-pilula::before { animation: none !important; } }
 .controles-da-barra { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .separador-da-barra { width: 1px; height: 18px; margin: 0 2px; flex-shrink: 0; background: var(--border-forte); }
