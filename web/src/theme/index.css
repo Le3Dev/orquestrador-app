@@ -963,6 +963,31 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
  * encolhem. O ✕ fica depois de um separador, sem o círculo vermelho: não se
  * confunde com o fechar da janela do sistema. */
 .barra-do-terminal .chip { flex-shrink: 1; }
+/* Pílula de estado: o ponto e a palavra levam a cor; só "trabalhando" pulsa (opacity). */
+.estado-pilula {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-forte);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+.estado-pilula::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.estado-pilula[data-e="trabalhando"] { color: var(--active); border-color: color-mix(in srgb, var(--active) 45%, transparent); }
+.estado-pilula[data-e="trabalhando"]::before { animation: pilula-pulsa 1200ms ease-in-out infinite; }
+.estado-pilula[data-e="aguardando"] { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+.estado-pilula[data-e="pausado"] { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
+.estado-pilula[data-e="concluido"] { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
+.estado-pilula[data-e="erro"] { color: var(--error); border-color: color-mix(in srgb, var(--error) 45%, transparent); }
+@keyframes pilula-pulsa { 50% { opacity: .25; } }
+.canvas-movendo .estado-pilula::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { .estado-pilula::before { animation: none !important; } }
 .controles-da-barra { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .separador-da-barra { width: 1px; height: 18px; margin: 0 2px; flex-shrink: 0; background: var(--border-forte); }
 .botao-fechar-do-terminal { color: var(--muted); }
@@ -1112,20 +1137,31 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .prompt-do-terminal {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  gap: 6px;
+  margin: 8px 12px 6px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--border-forte);
+  border-radius: 14px;
+  background: var(--surface-2);
   font-family: var(--fonte-mono);
   font-size: 13px;
 }
-.prompt-do-terminal > span { line-height: 28px; }
+/* Foco: anel laranja (a cor de ação do app) no lugar do contorno do campo. */
+.prompt-do-terminal:focus-within {
+  border-color: var(--active);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--active) 24%, transparent);
+}
+.prompt-do-terminal > span { line-height: 34px; }
+/* Botões do prompt: alvo de 34px. */
+.prompt-do-terminal .botao-icone { width: 34px; height: 34px; border-radius: 10px; }
+.prompt-do-terminal .btn { min-height: 34px; border-radius: 10px; }
+.prompt-do-terminal .btn-sm.botao-de-pausa { width: 34px; }
 .prompt-do-terminal textarea {
   flex: 1;
-  min-height: 28px;
+  min-height: 34px;
   max-height: 140px;
   resize: none;
-  padding: 4px 0;
+  padding: 5px 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -1157,7 +1193,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 
 /* Prompt com imagens: a borda e o fundo passam para a área inteira. */
 .area-do-prompt { border-top: 1px solid var(--border); background: var(--surface); }
-.area-do-prompt .prompt-do-terminal { border-top: 0; background: transparent; }
 
 .miniaturas-do-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 0; }
 .miniatura {

@@ -33,22 +33,23 @@ import {
 } from "../../shared/formatacao";
 import { useRelogio } from "../../shared/hooks/useRelogio";
 import { ChipDeAnexo } from "../ChipDeAnexo";
-import { IconeAlerta, IconeCoracao, IconeOrquestrador, IconeRaio } from "../Icones";
+import { IconeAlerta, IconeCoracao, IconeOrquestrador } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
 import { CustoDoTurno } from "./CustoDoTurno";
 import { FichasDaSintese } from "./FichasDaSintese";
-import { FioDeRaciocinio } from "./FioDeRaciocinio";
+import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
+import { IconeConcluido, IconeErro, IconeFala, IconeNascimento, IconeSistema } from "./iconesDoTerminal";
 import { ProgressoDasTarefas } from "./ProgressoDasTarefas";
 
 const SIMBOLOS: Readonly<Record<TipoDeLinhaDoLog, ReactNode>> = {
-  sistema: "○",
-  spawn: <IconeRaio className="inline-block align-[-1px]" />,
+  sistema: <IconeSistema />,
+  spawn: <IconeNascimento />,
   ferramenta: "·",
-  texto: "◆",
-  fim: "✓",
-  erro: "✗",
+  texto: <IconeFala />,
+  fim: <IconeConcluido />,
+  erro: <IconeErro />,
 };
 
 const QUADROS_DO_GIRADOR = "⠋\n⠙\n⠹\n⠸\n⠼\n⠴\n⠦\n⠧\n⠇\n⠏";
@@ -458,9 +459,15 @@ const Turno = memo(function Turno({
             style={{ "--fichas": turno.subagentes.length } as CSSProperties}
           >
             <FichasDaSintese subagentes={turno.subagentes} />
-            <div className={sinteseComoCartao ? "resposta-no-terminal cartao-de-sintese" : "resposta-no-terminal"}>
-              <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
-            </div>
+            {sinteseComoCartao ? (
+              <CartaoDeSintese turno={turno}>
+                <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
+              </CartaoDeSintese>
+            ) : (
+              <div className="resposta-no-terminal">
+                <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
+              </div>
+            )}
           </div>
         ))}
       {/* Respondida quando já há um pedido depois deste: a escolha (ou outra mensagem) já foi enviada. */}

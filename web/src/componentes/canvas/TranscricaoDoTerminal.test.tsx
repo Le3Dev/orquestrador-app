@@ -1083,9 +1083,22 @@ describe("TranscricaoDoTerminal: fio de raciocínio", () => {
     const pronto = aplicar(andamento, concluiu("sub-0001", 700), fala("RESPOSTA FINAL"), concluido("RESPOSTA FINAL"));
     rerender(<Transcricao conversa={pronto} />);
     expect(container.querySelector(".fio-passo-vivo")).toBeNull();
-    expect(container.querySelector(".fio-sintese")).toHaveTextContent("Síntese entregue · 1 subagente · 1min 05s · 1,5 mil tokens");
+    expect(container.querySelector(".fio-sintese")).toHaveTextContent("Síntese entregue");
+    expect(container.querySelector(".sintese-totais")).toHaveTextContent("1 subagente1min 05s1,5 mil tokens");
     expect(screen.getAllByText("RESPOSTA FINAL")).toHaveLength(1);
     expect(container.querySelector(".cartao-de-sintese")).toHaveTextContent("RESPOSTA FINAL");
+  });
+
+  it("o botão do cartão copia a síntese e avisa 'Copiado'", async () => {
+    const escrever = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    const pronto = aplicar(ESTADO_INICIAL, inicio, fala("RESPOSTA FINAL"), concluido("RESPOSTA FINAL"));
+    render(<Transcricao conversa={pronto} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copiar" }));
+    });
+    expect(screen.getByRole("button", { name: "Copiado" })).toBeInTheDocument();
+    expect(escrever).toHaveBeenCalledWith("RESPOSTA FINAL");
   });
 
   it("o interruptor volta ao log técnico e a preferência fica no localStorage", () => {

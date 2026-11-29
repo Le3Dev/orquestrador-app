@@ -56,8 +56,14 @@
   min-width: 0;
 }
 
-.fio-fala {
+/* A fala do orquestrador é para ler: fonte de texto do app, 13,5px e entrelinha folgada. O mono fica para ids, tempos e tokens. */
+.fio-fala.markdown-terminal {
   margin: 0;
+  font-family: var(--fonte-texto);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--primary);
+  text-wrap: pretty;
 }
 
 .fio-hora {
@@ -98,6 +104,7 @@
 }
 
 .fio-grupo-seta {
+  flex-shrink: 0;
   display: inline-block;
   transition: transform 150ms ease-out;
 }
@@ -202,18 +209,97 @@
 }
 
 .fio-sintese-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font-weight: 600;
+  color: var(--success, inherit);
 }
 
-.fio-sintese-totais {
-  font-weight: 400;
-  color: var(--muted, inherit);
-}
-
+/* O cartão de síntese: a resposta final em destaque, a fala em Lora, os totais em chips. */
 .cartao-de-sintese {
-  border-left: 2px solid var(--success, var(--info, #58a6ff));
-  padding-left: 12px;
+  margin-top: 8px;
+  padding: 12px 16px 12px;
+  border: 1px solid color-mix(in srgb, var(--active) 28%, var(--border));
+  border-left: 3px solid var(--active);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--active) 6%, var(--surface));
+  animation: fio-passo-entra 300ms ease-out both;
+}
+
+.cartao-de-sintese .markdown-terminal {
+  font-family: var(--fonte-resposta);
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--primary);
+  text-wrap: pretty;
+}
+
+.sintese-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.sintese-rotulo {
+  font-family: var(--fonte-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--active);
+}
+
+.sintese-copiar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sintese-copiar:hover {
+  background: var(--surface-3);
+  color: var(--primary);
+}
+
+.sintese-copiar:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 1px;
+}
+
+.sintese-copiar[data-estado="copiado"] {
+  color: var(--success);
+}
+
+.sintese-copiar[data-estado="falhou"] {
+  color: var(--error);
+}
+
+.sintese-totais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sintese-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--fonte-mono);
+  font-size: 11px;
+  color: var(--secondary);
 }
 
 /* O interruptor do log técnico. */
@@ -252,6 +338,7 @@
 }
 
 .canvas-movendo .fio-passo,
+.canvas-movendo .cartao-de-sintese,
 .canvas-movendo .fio-grupo-lista,
 .canvas-movendo .fio-passo-vivo::before,
 .canvas-movendo .fio-passo-vivo .fio-marca {
@@ -260,6 +347,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fio-passo,
+  .cartao-de-sintese,
   .fio-grupo-lista,
   .fio-passo-vivo::before,
   .fio-passo-vivo .fio-marca {

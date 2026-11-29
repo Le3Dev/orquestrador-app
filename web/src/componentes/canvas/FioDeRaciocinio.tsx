@@ -1,10 +1,11 @@
-import { type CSSProperties, memo, type ReactNode, useId, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { nomeDoBixinho } from "../../shared/canvas/bixinhos";
 import type { SubagenteNaTela, TurnoNaTela } from "../../shared/estado/aplicarEvento";
 import { devolucaoDoSubagente, modeloDoFio, type PassoDoFio } from "../../shared/estado/fioDeRaciocinio";
 import { formatarDuracao, formatarHora, formatarTokens, idCurto } from "../../shared/formatacao";
 import { TextoFormatado } from "../TextoFormatado";
+import { IconeConcluido, IconeCopiar } from "./iconesDoTerminal";
 import "./transcricaoFio.css";
 
 function plural(quantidade: number, singular: string, pluralDaPalavra: string): string {
@@ -55,9 +56,9 @@ function GrupoRecolhivel({
         aria-controls={idDaLista}
         onClick={() => setAberto((atual) => !atual)}
       >
-        <span className="fio-grupo-seta" aria-hidden="true">
-          ▸
-        </span>
+        <svg className="fio-grupo-seta" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9 5 7 7-7 7" />
+        </svg>
         {rotulo}
       </button>
       {aberto && (
@@ -145,7 +146,6 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
   if (passos.length === 0 && comandosDeShell.length === 0 && !emAndamento && !sinteseEntregue) {
     return null;
   }
-  const totais = totaisDaSintese(turno);
   return (
     <ol className="fio-de-raciocinio" aria-label="Fio de raciocínio do orquestrador">
       {passos.map((passo, indice) => (
@@ -178,10 +178,8 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
           <span className="fio-marca" aria-hidden="true" />
           <div className="fio-conteudo">
             <p className="fio-sintese-titulo">
+              <IconeConcluido tamanho={13} />
               Síntese entregue
-              <span className="fio-sintese-totais">
-                {` · ${plural(totais.subagentes, "subagente", "subagentes")} · ${formatarDuracao(totais.duracaoMs)} · ${formatarTokens(totais.tokens)} tokens`}
-              </span>
             </p>
           </div>
         </li>
@@ -189,3 +187,55 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
     </ol>
   );
 });
+
+const DURACAO_DO_AVISO_DE_COPIA_MS = 1800;
+
+/** Botão que copia a síntese; por 1,8 s o rótulo vira "Copiado" (ou "Não copiou", se o sistema recusar). */
+function BotaoDeCopiarSintese({ texto }: { texto: string }) {
+  const [estado, setEstado] = useState<"pronto" | "copiado" | "falhou">("pronto");
+  const temporizador = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(temporizador.current), []);
+  const copiar = async () => {
+    let novo: "copiado" | "falhou" = "copiado";
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      novo = "falhou";
+    }
+    setEstado(novo);
+    clearTimeout(temporizador.current);
+    temporizador.current = setTimeout(() => setEstado("pronto"), DURACAO_DO_AVISO_DE_COPIA_MS);
+  };
+  return (
+    <button
+      type="button"
+      className="sintese-copiar"
+      data-estado={estado}
+      title="Copiar a síntese"
+      aria-live="polite"
+      onClick={() => void copiar()}
+    >
+      {estado === "copiado" ? <IconeConcluido tamanho={13} /> : <IconeCopiar tamanho={13} />}
+      {estado === "copiado" ? "Copiado" : estado === "falhou" ? "Não copiou" : "Copiar"}
+    </button>
+  );
+}
+
+/** O cartão da resposta final do pedido: rótulo e botão de copiar no alto, a fala em Lora e os totais em chips. */
+export function CartaoDeSintese({ turno, children }: { turno: TurnoNaTela; children: ReactNode }) {
+  const totais = totaisDaSintese(turno);
+  return (
+    <div className="resposta-no-terminal cartao-de-sintese">
+      <div className="sintese-cabecalho">
+        <span className="sintese-rotulo">Síntese</span>
+        <BotaoDeCopiarSintese texto={turno.resposta ?? ""} />
+      </div>
+      {children}
+      <div className="sintese-totais" aria-label="Totais do pedido">
+        <span className="sintese-chip">{plural(totais.subagentes, "subagente", "subagentes")}</span>
+        <span className="sintese-chip">{formatarDuracao(totais.duracaoMs)}</span>
+        <span className="sintese-chip">{formatarTokens(totais.tokens)} tokens</span>
+      </div>
+    </div>
+  );
+}
