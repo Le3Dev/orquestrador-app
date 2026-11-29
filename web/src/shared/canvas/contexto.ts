@@ -56,6 +56,10 @@ export interface AcoesDoCanvas {
   fecharPrevia: (previaId: string) => void;
   /** Desliga do terminal uma nota, prévia ou artefato (pelo id do nó): o × do chip. Fica no layout do canvas. */
   desligarItem?: (orquestradorId: string, itemId: string) => void;
+  /** Liga ao terminal uma nota ou artefato (pelo id do nó), como se a linha fosse puxada da alça dele. */
+  ligarItem?: (orquestradorId: string, itemId: string) => void;
+  /** Notas e artefatos do canvas que ainda podem ser ligados a este terminal (a escolha pelo teclado). */
+  listarItensLigaveis?: (orquestradorId: string) => { id: string; tipo: "nota" | "artefato"; titulo: string }[];
   /** Os itens ligados ao terminal agora, como vão no próximo pedido (enviar ou pôr na fila). */
   lerItensLigados?: (orquestradorId: string) => ItemLigadoParaEnvio[];
   /**

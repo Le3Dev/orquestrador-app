@@ -1,7 +1,7 @@
 import type { NodeChange } from "@xyflow/react";
 
 import type { ResumoDoArtefato } from "../api/artefatos";
-import type { DadosDaNota } from "../api/tipos";
+import type { DadosDaNota, VinculoDto } from "../api/tipos";
 import {
   ALCA_DE_LIGACAO,
   arestasDasLigacoes,
@@ -24,6 +24,8 @@ import {
   novoShell,
   novoTerminal,
   reaproveitarArestas,
+  resolverLigacao,
+  SAIDA_DA_LIGACAO_DO_TERMINAL,
   semLigacoesOrfas,
   semTerminal,
   TAMANHO_MAXIMO_DA_NOTA_LIGADA,
@@ -75,6 +77,62 @@ describe("ehLigacaoValida", () => {
     ["outra alça de chegada", conexao("nota:n1", "o1", ALCA_DE_LIGACAO, "cima")],
   ])("recusa %s", (_caso, proposta) => {
     expect(ehLigacaoValida(proposta, canvas())).toBe(false);
+  });
+});
+
+describe("ligações iniciadas na bolinha do terminal", () => {
+  const daBolinha = (destino: string, origem = "o1") =>
+    conexao(origem, destino, SAIDA_DA_LIGACAO_DO_TERMINAL, CHEGADA_DA_LIGACAO);
+  const vinculo = (a: string, b: string): VinculoDto => ({
+    id: "v1",
+    orquestradorAId: a,
+    orquestradorBId: b,
+    criadoEm: "2026-10-28T12:00:00Z",
+    notas: "",
+    atualizadoEm: "2026-10-28T12:00:00Z",
+  });
+
+  it("até outro terminal vira vínculo entre os dois orquestradores", () => {
+    expect(resolverLigacao(daBolinha("o2"), canvas())).toEqual({
+      tipo: "vinculo",
+      orquestradorAId: "o1",
+      orquestradorBId: "o2",
+    });
+    expect(ehLigacaoValida(daBolinha("o2"), canvas())).toBe(true);
+  });
+
+  it.each([
+    ["o próprio terminal", daBolinha("o1"), []],
+    ["vínculo que já existe", daBolinha("o2"), [vinculo("o2", "o1")]],
+    ["vínculo que já existe, na outra ordem", daBolinha("o2"), [vinculo("o1", "o2")]],
+    ["shell", daBolinha("shell:s1"), []],
+    ["bixinho", daBolinha(bixinho.id), []],
+    ["nó que não existe", daBolinha("o9"), []],
+    ["chegada que não é a do terminal", conexao("o1", "o2", SAIDA_DA_LIGACAO_DO_TERMINAL, "cima"), []],
+    ["bolinha de um item saindo de um terminal", conexao("nota:n1", "o2", SAIDA_DA_LIGACAO_DO_TERMINAL), []],
+  ])("recusa %s", (_caso, proposta, vinculos) => {
+    expect(ehLigacaoValida(proposta, canvas(), vinculos)).toBe(false);
+  });
+
+  it.each(["nota:n1", "previa:p1", "artefato:a1"])("até %s liga o item, igual a ligar a partir dele", (item) => {
+    const deTerminal = ligarItem(canvas(), daBolinha(item));
+    const doItem = ligarItem(canvas(), conexao(item, "o1"));
+
+    expect(ligadosDe(deTerminal, "o1")).toEqual([item]);
+    expect(ligadosDe(deTerminal, "o1")).toEqual(ligadosDe(doItem, "o1"));
+  });
+
+  it("não liga duas vezes o mesmo item nem aceita o item já ligado", () => {
+    const ligado = ligarItem(canvas(), daBolinha("nota:n1"));
+
+    expect(ehLigacaoValida(daBolinha("nota:n1"), ligado)).toBe(false);
+    expect(ligarItem(ligado, daBolinha("nota:n1"))).toBe(ligado);
+  });
+
+  it("não vira item quando o destino é outro terminal", () => {
+    const nos = canvas();
+
+    expect(ligarItem(nos, daBolinha("o2"))).toBe(nos);
   });
 });
 

@@ -92,6 +92,7 @@ import {
   IconePasta,
   IconeShell,
 } from "../Icones";
+import { AlcaDoTerminal } from "./AlcaDoTerminal";
 import { BotaoDeAlteracoes } from "./BotaoDeAlteracoes";
 import { BotaoDeArquivos } from "./BotaoDeArquivos";
 import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
@@ -99,6 +100,8 @@ import type { AcoesDoPlano } from "./CartaoDoPlano";
 import { BotaoDeVincular } from "./BotaoDeVincular";
 import { ChipDaFila } from "./ChipDaFila";
 import { ChipDaPergunta } from "./ChipDaPergunta";
+import { estadoDaPilula } from "./estadoDaPilula";
+import { PilulaDeEstado } from "./PilulaDeEstado";
 import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
@@ -1103,6 +1106,7 @@ function TerminalEmTelaCheia({
  * em `JanelaDoTerminal`, memorizada, que não recebe nada disso.
  */
 export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
+  const { orquestradorId } = data;
   // Só o resumo deste Orquestrador: a lista nova traz o mesmo objeto quando ele não mudou.
   const orquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(data.orquestradorId));
 
@@ -1121,6 +1125,7 @@ export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
     <>
       <Redimensionador visivel={selected && !minimizada} />
       <AncorasDoTerminal />
+      <AlcaDoTerminal orquestradorId={orquestradorId} />
       <JanelaDoTerminal
         orquestrador={orquestrador}
         escalaDaLetra={data.escalaDaLetra ?? ESCALA_DA_LETRA_PADRAO}
@@ -1698,6 +1703,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             {nome}
           </strong>
         )}
+        <PilulaDeEstado estado={estadoDaPilula(ultimoTurno, pausado, perguntaPendente !== null)} />
         {chipsDaEsquerda.filter(naBarra).map((chip) => (
           <Fragment key={chip.id}>{chip.elemento}</Fragment>
         ))}

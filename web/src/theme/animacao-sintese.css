@@ -64,11 +64,8 @@
 .cartao-de-subagente-chega + .cartao-de-subagente-chega { animation-delay: 90ms; }
 .cartao-de-subagente-chega + .cartao-de-subagente-chega + .cartao-de-subagente-chega { animation-delay: 180ms; }
 
-.canvas-movendo .sintese-monta .ficha-da-sintese,
-.canvas-movendo .sintese-monta .resposta-no-terminal,
-.canvas-movendo .cartao-de-subagente-chega {
-  animation: none;
-}
+/* Entradas de conteúdo NÃO pausam no movimento do canvas: pausadas no 1º quadro (fill both) deixariam a escrita
+   invisível até soltar. São curtas (transform/opacity); `animation: none` também é proibido (reiniciaria). */
 
 @media (prefers-reduced-motion: reduce) {
   .sintese-monta .ficha-da-sintese,
