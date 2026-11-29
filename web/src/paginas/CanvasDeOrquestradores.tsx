@@ -116,6 +116,9 @@ import {
   ALCA_DE_LIGACAO,
   ALCA_DO_TERMINAL,
   type Ancora,
+  CHEGADA_DA_LIGACAO,
+  resolverLigacao,
+  SAIDA_DA_LIGACAO_DO_TERMINAL,
   type ArestaDoCanvas,
   arestasDasLigacoes,
   arestasDasPrevias,
@@ -242,6 +245,14 @@ const AlcaDeLigacao = memo(function AlcaDeLigacao({ comAncoras }: { comAncoras: 
         ANCORAS_DO_ITEM_LIGADO.map(({ id, posicao }) => (
           <Handle key={id} id={id} type="target" position={posicao} className="ancora" isConnectable={false} />
         ))}
+      {/* Onde chega a linha puxada da bolinha de um terminal: cobre o item e só recebe o mouse durante a ligação. */}
+      <Handle
+        id={CHEGADA_DA_LIGACAO}
+        type="target"
+        position={Position.Left}
+        className="chegada-da-ligacao"
+        isConnectableStart={false}
+      />
       <Handle
         id={ALCA_DE_LIGACAO}
         type="source"
@@ -732,10 +743,21 @@ function Canvas() {
   }, [vinculos, vinculoAberto, orquestradores, fecharVinculo, vinculosDoCanvas, desfazerVinculo]);
 
   // Puxar a linha de uma nota, prévia ou artefato até um terminal os liga; repetida, nada muda.
-  const aoLigar = useCallback((conexao: Connection) => setNos((atuais) => ligarItem(atuais, conexao)), [setNos]);
+  // Da bolinha do terminal: até outro terminal (vínculo, como o "Vincular a…") ou até uma nota ou artefato (o item se liga).
+  const aoLigar = useCallback(
+    (conexao: Connection) => {
+      const resolvida = resolverLigacao(conexao, fluxo.getNodes(), vinculos);
+      if (resolvida?.tipo === "vinculo") {
+        criarVinculo(resolvida.orquestradorAId, resolvida.orquestradorBId).catch(() => undefined);
+      } else if (resolvida !== null) {
+        setNos((atuais) => ligarItem(atuais, conexao));
+      }
+    },
+    [fluxo, vinculos, criarVinculo, setNos],
+  );
   const ligacaoValida = useCallback<IsValidConnection<ArestaDoCanvas>>(
-    (conexao) => ehLigacaoValida(conexao, fluxo.getNodes()),
-    [fluxo],
+    (conexao) => ehLigacaoValida(conexao, fluxo.getNodes(), vinculos),
+    [fluxo, vinculos],
   );
   // Só as linhas dos itens ligados se selecionam; a seleção fica aqui, porque as linhas são calculadas.
   const aoMudarArestas = useCallback((mudancas: EdgeChange<ArestaDoCanvas>[]) => {
@@ -1621,6 +1643,38 @@ function Canvas() {
     (orquestradorId: string, itemId: string) => setNos((atuais) => desligarItem(atuais, orquestradorId, itemId)),
     [setNos],
   );
+  const ligarItemAoTerminal = useCallback(
+    (orquestradorId: string, itemId: string) =>
+      setNos((atuais) =>
+        ligarItem(atuais, {
+          source: orquestradorId,
+          target: itemId,
+          sourceHandle: SAIDA_DA_LIGACAO_DO_TERMINAL,
+          targetHandle: CHEGADA_DA_LIGACAO,
+        }),
+      ),
+    [setNos],
+  );
+  const listarItensLigaveis = useCallback(
+    (orquestradorId: string) => {
+      const nosAgora = fluxo.getNodes();
+      const terminal = nosAgora.find((no) => no.id === orquestradorId);
+      const jaLigados = terminal !== undefined && ehTerminal(terminal) ? (terminal.data.ligados ?? []) : [];
+      const itens: { id: string; tipo: "nota" | "artefato"; titulo: string }[] = [];
+      for (const no of nosAgora) {
+        if (jaLigados.includes(no.id)) {
+          continue;
+        }
+        if (ehNota(no)) {
+          itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? "nota" });
+        } else if (ehArtefato(no)) {
+          itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? "artefato" });
+        }
+      }
+      return itens;
+    },
+    [fluxo, lojaDasNotas, lojaDosArtefatos],
+  );
   const lerItensLigados = useCallback(
     (orquestradorId: string) =>
       itensLigadosParaEnvio(fluxo.getNodes(), orquestradorId, {
@@ -1654,6 +1708,8 @@ function Canvas() {
       fecharPreviasDoAgente,
       lerPreviasAbertas,
       desligarItem: desligarItemDoTerminal,
+      ligarItem: ligarItemAoTerminal,
+      listarItensLigaveis,
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
@@ -1676,6 +1732,8 @@ function Canvas() {
       fecharPreviasDoAgente,
       lerPreviasAbertas,
       desligarItemDoTerminal,
+      ligarItemAoTerminal,
+      listarItensLigaveis,
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,

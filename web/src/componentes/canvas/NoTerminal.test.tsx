@@ -16,6 +16,7 @@ import { DURACAO_DA_ENTREGA_MS, DURACAO_DO_PISCAR_MS } from "../../shared/canvas
 import { novaPrevia, type NoTerminal as TipoDoNo } from "../../shared/canvas/nos";
 import { type AcoesDasNotas, criarLojaDasNotas, ProvedorDasNotas } from "../../shared/canvas/notas";
 import { TIPO_DO_PEDIDO_ARRASTADO } from "../../shared/canvas/pedidoArrastado";
+import { ProvedorDosVinculos } from "../../shared/canvas/vinculos";
 import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa } from "../../shared/estado/aplicarEvento";
 import { NoTerminal, PainelDeConfiguracao } from "./NoTerminal";
 
@@ -920,7 +921,8 @@ describe("NoTerminal", () => {
 
     expect(screen.getByText("lendo o código")).toBeInTheDocument();
     expect(contagem.transcricoes).toBe(2);
-    expect(contagem.analises).toBe(1);
+    // Uma análise é da resposta antiga (no mount); a outra, da fala nova, que o fio mostra em Markdown.
+    expect(contagem.analises).toBe(2);
   });
 
   it("conversa_limpa do próprio orquestrador esvazia a transcrição e mostra o separador", () => {
@@ -975,7 +977,8 @@ describe("NoTerminal", () => {
     ];
 
     const { container, unmount } = render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal())} no={propsDoNo()} />);
-    expect(ancoras(container)).toEqual(esperadas);
+    // Com o terminal pronto, a bolinha única de onde o usuário puxa uma ligação.
+    expect(ancoras(container)).toEqual([...esperadas, ["ligacao-do-terminal", "right", true]]);
     unmount();
 
     const carregando = render(
@@ -2110,6 +2113,98 @@ describe("NoTerminal · borda piscando na entrega do relatório", () => {
     unmount();
 
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("NoTerminal · bolinha de ligação", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const NOME = "Ligar a outro orquestrador, nota ou artefato";
+  const OUTRO = { ...orquestrador(), id: "o2", nome: "Segundo", nomeDaPasta: "segundo" };
+  const ITENS = [
+    { id: "nota:n1", tipo: "nota" as const, titulo: "Ideias" },
+    { id: "artefato:a1", tipo: "artefato" as const, titulo: "Relatório" },
+  ];
+
+  function montar({ comOutro = true, itens = ITENS } = {}) {
+    const canvas = canvasDoTerminal(conversaOciosa());
+    if (comOutro) {
+      canvas.orquestradores = new Map([...canvas.orquestradores, ["o2", OUTRO]]);
+    }
+    const ligarItem = vi.fn();
+    canvas.acoes = { ...canvas.acoes, ligarItem, listarItensLigaveis: vi.fn(() => itens) };
+    const criar = vi.fn(async () => undefined);
+    render(
+      <ReactFlowProvider>
+        <ProvedorDoCanvas valor={canvas}>
+          <ProvedorDosVinculos valor={{ vinculos: [], criar }}>
+            <NoTerminal {...propsDoNo()} />
+          </ProvedorDosVinculos>
+        </ProvedorDoCanvas>
+      </ReactFlowProvider>,
+    );
+    return { bolinha: screen.getByRole("button", { name: NOME }), ligarItem, criar };
+  }
+
+  it("é uma só, um botão com nome em português, que não arrasta o nó nem o move", () => {
+    const { bolinha } = montar();
+
+    expect(screen.getAllByRole("button", { name: NOME })).toHaveLength(1);
+    expect(bolinha).toHaveAttribute("tabindex", "0");
+    expect(bolinha).toHaveClass("nodrag", "nopan", "alca-de-ligacao", "alca-do-terminal-ligacao");
+  });
+
+  it("Enter abre a escolha, as setas percorrem com destaque e anunciam, Enter no orquestrador vincula", () => {
+    const { bolinha, criar, ligarItem } = montar();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    const opcoes = screen.getAllByRole("option");
+    expect(opcoes.map((opcao) => opcao.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(screen.getByRole("status")).toHaveTextContent("orquestrador Segundo");
+
+    fireEvent.keyDown(bolinha, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("nota Ideias");
+    fireEvent.keyDown(bolinha, { key: "ArrowUp" });
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(criar).toHaveBeenCalledWith("o1", "o2");
+    expect(ligarItem).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("Enter numa nota ou artefato liga o item; a seta para cima volta ao fim da lista", () => {
+    const { bolinha, criar, ligarItem } = montar();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    fireEvent.keyDown(bolinha, { key: "ArrowUp" });
+    expect(screen.getAllByRole("option")[2]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(ligarItem).toHaveBeenCalledWith("o1", "artefato:a1");
+    expect(criar).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Ligado a artefato Relatório");
+  });
+
+  it("Esc cancela sem ligar nada", () => {
+    const { bolinha, criar, ligarItem } = montar();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    fireEvent.keyDown(bolinha, { key: "Escape" });
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Ligação cancelada");
+    expect(criar).not.toHaveBeenCalled();
+    expect(ligarItem).not.toHaveBeenCalled();
+  });
+
+  it("sem destinos possíveis, anuncia e não abre a lista", () => {
+    const { bolinha } = montar({ comOutro: false, itens: [] });
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Nenhum destino disponível");
   });
 });
 
