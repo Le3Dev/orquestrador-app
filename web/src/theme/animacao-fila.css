@@ -46,8 +46,9 @@
 
 .canvas-movendo .fila-item,
 .canvas-movendo .fila-selo-proximo,
-.canvas-movendo .chip-da-fila {
-  animation: none;
+.canvas-movendo .chip-da-fila,
+.canvas-movendo .chip-da-fila-pulo {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
