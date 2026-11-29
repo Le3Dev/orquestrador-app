@@ -1,4 +1,4 @@
-import { Handle, Position } from "@xyflow/react";
+import { Handle, Position, useNodeId, useUpdateNodeInternals } from "@xyflow/react";
 import { type KeyboardEvent as EventoDeTeclado, memo, useEffect, useId, useRef, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
@@ -45,6 +45,16 @@ export const AlcaDoTerminal = memo(function AlcaDoTerminal({ orquestradorId }: {
   const [anuncio, setAnuncio] = useState("");
   const aberto = destinos !== null;
   const atual = destinos?.[indice];
+
+  // A bolinha nasce depois da primeira medida do nó (que ainda mostra "carregando"):
+  // sem pedir a medida de novo, o React Flow não a conhece e o arraste não começa.
+  const idDoNo = useNodeId();
+  const atualizarMedidas = useUpdateNodeInternals();
+  useEffect(() => {
+    if (idDoNo !== null) {
+      atualizarMedidas(idDoNo);
+    }
+  }, [idDoNo, atualizarMedidas]);
 
   // O destino em destaque sempre à vista na lista.
   useEffect(() => {
