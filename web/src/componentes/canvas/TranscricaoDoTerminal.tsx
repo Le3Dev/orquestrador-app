@@ -16,6 +16,7 @@ import {
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
 import { faseDoTurno } from "../../shared/estado/faseDoTurno";
+import { definirLogTecnico, useLogTecnico } from "../../shared/estado/logTecnico";
 import { type EstadoDeVida, estadoDeVida } from "../../shared/estado/sinalDeVida";
 import { useAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import "../../theme/recuperacao-do-turno.css";
@@ -38,6 +39,7 @@ import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
 import { CustoDoTurno } from "./CustoDoTurno";
 import { FichasDaSintese } from "./FichasDaSintese";
+import { FioDeRaciocinio } from "./FioDeRaciocinio";
 import { ProgressoDasTarefas } from "./ProgressoDasTarefas";
 
 const SIMBOLOS: Readonly<Record<TipoDeLinhaDoLog, ReactNode>> = {
@@ -296,6 +298,8 @@ interface PropsDoTurno {
   pausado: boolean;
   acoesDoPlano: AcoesDoPlano;
   aoResponderPergunta: (texto: string) => Promise<void>;
+  /** Mostra o log linha a linha (formato antigo) no lugar do fio de raciocínio. */
+  logTecnico: boolean;
 }
 
 /**
@@ -314,6 +318,7 @@ const Turno = memo(function Turno({
   pausado,
   acoesDoPlano,
   aoResponderPergunta,
+  logTecnico,
 }: PropsDoTurno) {
   const emAndamento = turno.situacao === "em_andamento";
   // A síntese só se monta animada se o pedido terminou com este terminal aberto: o histórico carregado não anima.
@@ -331,6 +336,14 @@ const Turno = memo(function Turno({
   const tarefas = emAndamento ? (turno.tarefas ?? []) : [];
   // O papel de cada Subagente do pedido, para o nome na origem das linhas.
   const papeis = new Map(turno.subagentes.map((subagente) => [subagente.id, subagente.papel]));
+  // No fio, a resposta final (que não é plano) é o cartão de síntese e o fio termina em "Síntese entregue".
+  const sinteseComoCartao =
+    !logTecnico &&
+    turno.situacao === "concluido" &&
+    turno.resposta !== null &&
+    turno.resposta !== "" &&
+    turno.modo !== "planejamento" &&
+    turno.decisaoDoPlano === null;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -390,11 +403,27 @@ const Turno = memo(function Turno({
         </div>
       )}
       {turno.trocaDeMotor != null && <AvisoDeTrocaDeMotor troca={turno.trocaDeMotor} />}
-      <div className="flex flex-col">
-        {linhas.map((linha) => (
-          <LinhaDoTerminal key={linha.sequencia} linha={linha} papel={papeis.get(linha.origem) ?? null} />
-        ))}
-      </div>
+      {logTecnico ? (
+        <div className="flex flex-col">
+          {linhas.map((linha) => (
+            <LinhaDoTerminal key={linha.sequencia} linha={linha} papel={papeis.get(linha.origem) ?? null} />
+          ))}
+        </div>
+      ) : (
+        <>
+          <FioDeRaciocinio turno={turno} sinteseEntregue={sinteseComoCartao} />
+          {/* Os erros não têm passo no fio, mas não podem sumir: ficam como no log técnico. */}
+          {linhas.some((linha) => linha.tipo === "erro") && (
+            <div className="flex flex-col">
+              {linhas
+                .filter((linha) => linha.tipo === "erro")
+                .map((linha) => (
+                  <LinhaDoTerminal key={linha.sequencia} linha={linha} papel={papeis.get(linha.origem) ?? null} />
+                ))}
+            </div>
+          )}
+        </>
+      )}
       {tarefas.length > 0 && <ProgressoDasTarefas tarefas={tarefas} />}
       {emAndamento &&
         (desconectado ? (
@@ -429,7 +458,7 @@ const Turno = memo(function Turno({
             style={{ "--fichas": turno.subagentes.length } as CSSProperties}
           >
             <FichasDaSintese subagentes={turno.subagentes} />
-            <div className="resposta-no-terminal">
+            <div className={sinteseComoCartao ? "resposta-no-terminal cartao-de-sintese" : "resposta-no-terminal"}>
               <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
             </div>
           </div>
@@ -507,6 +536,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
   pausado = false,
 }: Props) {
   const [quantosTurnos, setQuantosTurnos] = useState(TURNOS_POR_PAGINA);
+  const logTecnico = useLogTecnico();
   // Só os últimos turnos são desenhados (poupa memória); os demais continuam no estado.
   const primeiroVisivel = Math.max(0, turnos.length - quantosTurnos);
   const trabalhando = turnos.some((turno) => turno.situacao === "em_andamento");
@@ -551,6 +581,12 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           )}
         </div>
       )}
+      {turnos.length > 0 && (
+        <label className="interruptor-do-log-tecnico">
+          <input type="checkbox" checked={logTecnico} onChange={(e) => definirLogTecnico(e.target.checked)} />
+          Mostrar log técnico
+        </label>
+      )}
       {primeiroVisivel > 0 && (
         <button
           type="button"
@@ -577,6 +613,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           pausado={pausado && turno.situacao === "em_andamento"}
           acoesDoPlano={acoesDoPlano}
           aoResponderPergunta={aoResponderPergunta}
+          logTecnico={logTecnico}
         />
         );
       })}
