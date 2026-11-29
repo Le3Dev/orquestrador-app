@@ -17,6 +17,11 @@
   grid-template-columns: 1fr auto;
   column-gap: 8px;
   padding: 0 0 12px 22px;
+}
+
+/* A entrada só vale para passo que chega ao vivo (`.fio-anima`, 1 vez); histórico e remontagem aparecem direto. */
+.fio-passo.fio-anima,
+.fio-passo.fio-sintese-monta {
   animation: fio-passo-entra 240ms ease-out both;
   animation-delay: calc(min(var(--i, 0), 6) * 40ms);
 }
@@ -211,11 +216,6 @@
   padding-bottom: 6px;
 }
 
-/* A marca da síntese só entra animada na 1ª aparição (`.fio-sintese-monta`); remontar não repete. */
-.fio-sintese:not(.fio-sintese-monta) {
-  animation: none;
-}
-
 .fio-sintese .fio-marca {
   background: var(--success, var(--info, #58a6ff));
 }
@@ -349,16 +349,15 @@
   }
 }
 
-.canvas-movendo .fio-passo,
-.canvas-movendo .fio-grupo-lista,
+/* Só os loops decorativos pausam no movimento; as entradas (curtas) seguem rodando, para a escrita nunca ficar invisível. */
 .canvas-movendo .fio-passo-vivo::before,
 .canvas-movendo .fio-passo-vivo .fio-marca {
-  /* Só pausa: `animation: none` e voltar reiniciaria a entrada. */
   animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fio-passo,
+  .fio-passo.fio-anima,
+  .fio-passo.fio-sintese-monta,
   .fio-grupo-lista,
   .fio-passo-vivo::before,
   .fio-passo-vivo .fio-marca {

@@ -1067,6 +1067,29 @@ describe("TranscricaoDoTerminal: fio de raciocínio", () => {
     expect(container.querySelector(".linha-do-terminal.linha-texto")).toBeNull();
   });
 
+  it("histórico presente na montagem não leva classe de entrada; passo ao vivo anima uma vez e remontar não reanima", () => {
+    const antigo = aplicar(ESTADO_INICIAL, inicio, fala("Fala antiga"), concluido("fim"));
+    const historico = render(<Transcricao conversa={antigo} />);
+    expect(historico.container.querySelectorAll(".fio-passo").length).toBeGreaterThan(0);
+    expect(historico.container.querySelector(".fio-anima")).toBeNull();
+    historico.unmount();
+
+    const aoVivo = (...eventos: EventoDeOrquestracao[]) => aplicar(ESTADO_INICIAL, inicio, fala("Já estava"), ...eventos);
+    const vivo = render(<Transcricao conversa={aoVivo()} />);
+    expect(vivo.container.querySelector(".fio-anima")).toBeNull();
+    vivo.rerender(<Transcricao conversa={aoVivo(fala("Chegou agora"))} />);
+    const animados = vivo.container.querySelectorAll(".fio-anima");
+    expect(animados).toHaveLength(1);
+    expect(animados[0]).toHaveTextContent("Chegou agora");
+    // Novo render com o mesmo conteúdo mantém a classe (a animação não reinicia).
+    vivo.rerender(<Transcricao conversa={aoVivo(fala("Chegou agora"))} />);
+    expect(vivo.container.querySelectorAll(".fio-anima")).toHaveLength(1);
+    vivo.unmount();
+
+    const remontado = render(<Transcricao conversa={aoVivo(fala("Chegou agora"))} />);
+    expect(remontado.container.querySelector(".fio-anima")).toBeNull();
+  });
+
   it("agrupa os subagentes no passo em que nasceram, recolhidos, e expande com aria-expanded", () => {
     const conversa = aplicar(
       ESTADO_INICIAL,

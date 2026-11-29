@@ -77,10 +77,10 @@ function resumoDosSubagentes(subagentes: readonly SubagenteNaTela[]): string {
   return `${plural(subagentes.length, "subagente", "subagentes")} · ${detalhe}`;
 }
 
-function PassoDoFioNaTela({ passo, indice }: { passo: PassoDoFio; indice: number }) {
+function PassoDoFioNaTela({ passo, indice, anima }: { passo: PassoDoFio; indice: number; anima: boolean }) {
   return (
     <li
-      className={`fio-passo ${passo.texto === null ? "fio-passo-inicial" : "fio-passo-fala"}`}
+      className={`fio-passo ${passo.texto === null ? "fio-passo-inicial" : "fio-passo-fala"}${anima ? " fio-anima" : ""}`}
       style={{ "--i": indice } as CSSProperties}
       title={passo.em === null ? undefined : formatarHora(passo.em)}
     >
@@ -145,6 +145,10 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
   animaSintese?: boolean;
 }) {
   const { passos, comandosDeShell } = modeloDoFio(turno);
+  // O que já estava no fio ao montar (histórico, recarga, remontagem por LOD/rolagem) aparece sem animação;
+  // só o que chega depois, ao vivo, anima (a classe fica, então a entrada roda uma vez só).
+  const [chavesNaMontagem] = useState(() => new Set(passos.map((passo) => passo.chave)));
+  const [comandosNaMontagem] = useState(() => comandosDeShell.length > 0);
   const emAndamento = turno.situacao === "em_andamento";
   if (passos.length === 0 && comandosDeShell.length === 0 && !emAndamento && !sinteseEntregue) {
     return null;
@@ -152,10 +156,10 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
   return (
     <ol className="fio-de-raciocinio" aria-label="Fio de raciocínio do orquestrador">
       {passos.map((passo, indice) => (
-        <PassoDoFioNaTela key={passo.chave} passo={passo} indice={indice} />
+        <PassoDoFioNaTela key={passo.chave} passo={passo} indice={indice} anima={!chavesNaMontagem.has(passo.chave)} />
       ))}
       {comandosDeShell.length > 0 && (
-        <li className="fio-passo fio-passo-verificacoes" style={{ "--i": passos.length } as CSSProperties}>
+        <li className={`fio-passo fio-passo-verificacoes${comandosNaMontagem ? "" : " fio-anima"}`} style={{ "--i": passos.length } as CSSProperties}>
           <span className="fio-marca" aria-hidden="true" />
           <div className="fio-conteudo">
             <GrupoRecolhivel

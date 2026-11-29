@@ -31,8 +31,27 @@ describe("animações durante o movimento do canvas", () => {
     expect(infratoras).toEqual([]);
   });
 
-  it("a síntese e as fichas pausam no movimento", () => {
-    const css = readFileSync(join(pasta, "animacao-sintese.css"), "utf8");
-    expect(css).toMatch(/\.canvas-movendo \.sintese-monta \.resposta-no-terminal[^{]*\{\s*animation-play-state:\s*paused/);
+  it("entradas de conteúdo (fio, síntese, fichas, cartões) não ficam pausadas sob .canvas-movendo", () => {
+    const pausadas: string[] = [];
+    const css = [
+      readFileSync(join(pasta, "animacao-sintese.css"), "utf8"),
+      readFileSync(join(pasta, "animacao-pergunta.css"), "utf8"),
+      readFileSync(join(pasta, "..", "componentes", "canvas", "transcricaoFio.css"), "utf8"),
+    ];
+    const entradas = /\.(fio-passo(?![-\w])|fio-anima|fio-sintese|fio-grupo-lista|sintese-monta|ficha-da-sintese|resposta-no-terminal|cartao-de-subagente-chega|cartao-de-pergunta-pendente(?!::))/;
+    for (const arquivo of css) {
+      for (const { seletor, corpo } of regras(arquivo)) {
+        if (!/animation-play-state\s*:\s*paused/.test(corpo)) continue;
+        for (const s of seletor.split(",").map((x) => x.trim())) {
+          if (s.startsWith(".canvas-movendo") && entradas.test(s)) pausadas.push(s);
+        }
+      }
+    }
+    expect(pausadas).toEqual([]);
+  });
+
+  it("os loops decorativos do fio continuam só pausando", () => {
+    const css = readFileSync(join(pasta, "..", "componentes", "canvas", "transcricaoFio.css"), "utf8");
+    expect(css).toMatch(/\.canvas-movendo \.fio-passo-vivo::before[^{]*\{\s*animation-play-state:\s*paused/);
   });
 });
