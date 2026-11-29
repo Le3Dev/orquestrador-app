@@ -1089,6 +1089,15 @@ describe("TranscricaoDoTerminal: fio de raciocínio", () => {
     expect(container.querySelector(".cartao-de-sintese")).toHaveTextContent("RESPOSTA FINAL");
   });
 
+  it("o cartão de síntese esconde o chip de subagentes quando nenhum foi usado", () => {
+    const pronto = aplicar(ESTADO_INICIAL, inicio, fala("RESPOSTA SIMPLES"), concluido("RESPOSTA SIMPLES"));
+    const { container } = render(<Transcricao conversa={pronto} />);
+    const totais = container.querySelector(".sintese-totais");
+    expect(totais).not.toBeNull();
+    expect(totais).not.toHaveTextContent(/subagente/);
+    expect(totais).not.toHaveTextContent(/\b0 tokens/);
+  });
+
   it("o botão do cartão copia a síntese e avisa 'Copiado'", async () => {
     const escrever = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });

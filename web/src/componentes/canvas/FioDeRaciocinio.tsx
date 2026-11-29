@@ -232,9 +232,9 @@ export function CartaoDeSintese({ turno, children }: { turno: TurnoNaTela; child
       </div>
       {children}
       <div className="sintese-totais" aria-label="Totais do pedido">
-        <span className="sintese-chip">{plural(totais.subagentes, "subagente", "subagentes")}</span>
+        {totais.subagentes > 0 && <span className="sintese-chip">{plural(totais.subagentes, "subagente", "subagentes")}</span>}
         <span className="sintese-chip">{formatarDuracao(totais.duracaoMs)}</span>
-        <span className="sintese-chip">{formatarTokens(totais.tokens)} tokens</span>
+        {totais.tokens > 0 && <span className="sintese-chip">{formatarTokens(totais.tokens)} tokens</span>}
       </div>
     </div>
   );
