@@ -13,6 +13,7 @@ interface ArestaFalsa {
   source: string;
   target: string;
   type?: string;
+  data?: Record<string, unknown>;
 }
 
 /** Um store do React Flow de mentira: só o zoom e as linhas, que a bolinha lê com `useStore`. */
@@ -139,6 +140,63 @@ describe("BolinhaDeLigacao · selo", () => {
 
     act(() => mudarFlow({ edges: [] }));
     expect(screen.queryByTestId("selo-da-bolinha")).not.toBeInTheDocument();
+  });
+
+  it("no terminal, passar de 30 itens ligados deixa o selo em aviso: só os 30 primeiros vão no pedido", () => {
+    const itens = (quantos: number) =>
+      Array.from({ length: quantos }, (_, i) => ({ id: `l${i}`, source: "o1", target: `nota:n${i}`, type: "ligacao" }));
+    montar("terminal", "o1");
+
+    act(() => mudarFlow({ edges: itens(30) }));
+    expect(screen.getByTestId("selo-da-bolinha")).not.toHaveClass("excedido");
+
+    act(() => mudarFlow({ edges: itens(31) }));
+    expect(screen.getByTestId("selo-da-bolinha")).toHaveClass("excedido");
+    const bolinha = screen.getByRole("button");
+    expect(bolinha).toHaveAttribute("title", "Só os 30 primeiros vão no pedido");
+    expect(bolinha.getAttribute("aria-label")).toContain("Só os 30 primeiros vão no pedido");
+  });
+
+  it("a linha que está saindo (desligada, recolhendo) já não conta", () => {
+    montar("nota", "nota:n1");
+    act(() =>
+      mudarFlow({
+        edges: [
+          { id: "e1", source: "o1", target: "nota:n1" },
+          { id: "e2", source: "o2", target: "nota:n1", data: { traco: "saindo" } } as ArestaFalsa,
+        ],
+      }),
+    );
+
+    expect(screen.getByTestId("selo-da-bolinha")).toHaveTextContent("1");
+  });
+});
+
+describe("BolinhaDeLigacao · chegada de uma comunicação", () => {
+  it("a bolinha do destino pisca um anel a cada chegada (chave nova, anel novo)", () => {
+    const valor = (chave?: string) =>
+      ({ orquestradores: new Map(), acoes: {}, chegadas: chave === undefined ? undefined : new Map([["o2", chave]]) }) as never;
+    const { rerender } = render(
+      <ProvedorDoCanvas valor={valor()}>
+        <BolinhaDeLigacao noId="o2" tipoDoNo="terminal" />
+      </ProvedorDoCanvas>,
+    );
+    expect(document.querySelector(".bolinha-de-ligacao-anel")).toBeNull();
+
+    rerender(
+      <ProvedorDoCanvas valor={valor("v1|1")}>
+        <BolinhaDeLigacao noId="o2" tipoDoNo="terminal" />
+      </ProvedorDoCanvas>,
+    );
+    const primeiro = document.querySelector(".bolinha-de-ligacao-anel");
+    expect(primeiro).not.toBeNull();
+
+    rerender(
+      <ProvedorDoCanvas valor={valor("v1|2")}>
+        <BolinhaDeLigacao noId="o2" tipoDoNo="terminal" />
+      </ProvedorDoCanvas>,
+    );
+    expect(document.querySelector(".bolinha-de-ligacao-anel")).not.toBe(primeiro);
   });
 });
 

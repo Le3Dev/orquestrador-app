@@ -2218,13 +2218,23 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: 10px;
   background: transparent;
   z-index: 5;
+  /* Durante o arraste, a `LinhaDeConexao` acende por id as janelas que aceitam a linha (de leve) e a de
+   * destino (forte), com estas sombras; as que não aceitam ficam apagadas. */
+  --sombra-da-candidata: 0 0 0 1px color-mix(in srgb, var(--info) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--info) 55%, transparent);
+  --sombra-do-alvo: 0 0 0 3px color-mix(in srgb, var(--info) 50%, transparent), inset 0 0 0 1.5px var(--info);
+  transition: box-shadow .25s ease;
 }
-.react-flow__handle.chegada-da-ligacao.connectionindicator { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 35%, transparent); }
-.react-flow__handle.chegada-da-ligacao.connectingto.valid {
-  box-shadow: inset 0 0 0 2px var(--info);
-  background: color-mix(in srgb, var(--info) 8%, transparent);
+/* A linha que segue o mouse ao arrastar da bolinha: tracejada, correndo no sentido da ligação. */
+.linha-de-conexao-traco {
+  fill: none;
+  stroke: var(--info);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 7 6;
+  animation: linha-de-conexao-correndo .6s linear infinite;
 }
-.react-flow__connection-path { stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 4 4; }
+@keyframes linha-de-conexao-correndo { to { stroke-dashoffset: -13; } }
+.canvas-movendo .linha-de-conexao-traco { animation-play-state: paused; }
 .react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 55%, transparent); stroke-width: 1.5; }
 .react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 80%, transparent); }
 .react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--info); stroke-width: 2.5; }
@@ -2236,6 +2246,101 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .react-flow__edge.aresta-vinculo.selected .react-flow__edge-path { opacity: 1; stroke-width: 3.5; }
 .react-flow__edge.aresta-vinculo { cursor: pointer; }
 .elo-do-vinculo { fill: var(--surface-2); stroke: var(--active); stroke-width: 2; pointer-events: none; }
+
+/* Ligou agora: a linha (pathLength 1) se desenha da origem do arraste ao destino; desligou: se recolhe até a
+ * origem antes de sumir (`useAnimacaoDasLinhas`, nos tempos de lá). Uma vez só, então não pausam ao mover. */
+.react-flow__edge.aresta-nascendo .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: desenhar-linha .42s cubic-bezier(.4, 0, .2, 1) both;
+}
+.react-flow__edge.aresta-nascendo-ao-contrario .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: desenhar-linha-ao-contrario .42s cubic-bezier(.4, 0, .2, 1) both;
+}
+.react-flow__edge.aresta-saindo { pointer-events: none; }
+.react-flow__edge.aresta-saindo .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: recolher-linha .35s ease-in both;
+}
+@keyframes desenhar-linha { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes desenhar-linha-ao-contrario { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+
+/* A comunicação entre os dois orquestradores (`ArestaDoVinculo`): acesa enquanto o destino trabalha, a linha
+ * esquenta, ganha um brilho laranja por baixo (um traço largo e translúcido, sem `filter`) e um fluxo leve de
+ * traços no sentido da conversa. Ao apagar, tudo esfria aos poucos em 1,4 s (`DURACAO_DO_APAGAR_MS`). */
+.react-flow__edge.aresta-vinculo .react-flow__edge-path {
+  transition: stroke 1.4s cubic-bezier(.4, 0, .2, 1), opacity 1.4s cubic-bezier(.4, 0, .2, 1), stroke-width .2s ease;
+}
+.react-flow__edge.aresta-vinculo.vinculo-aceso .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--brand) 55%, var(--claude-claro));
+  opacity: 1;
+  transition-duration: .35s, .35s, .2s;
+}
+.brilho-do-vinculo {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 10;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
+}
+.brilho-do-vinculo.acesa {
+  opacity: .45;
+  transition-duration: .35s;
+  animation: acender-o-vinculo .35s ease-out;
+}
+.fluxo-do-vinculo {
+  fill: none;
+  stroke: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 4 12;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
+}
+/* O fluxo anda em passos (cerca de 11 por segundo), não a cada quadro: repintar a linha a 60 fps custava
+ * mais que o resto do canvas parado. Só corre com a linha acesa ou apagando. */
+.fluxo-do-vinculo.apagando { animation: fluxo-do-vinculo .72s steps(8) infinite; }
+.fluxo-do-vinculo.acesa {
+  opacity: .9;
+  transition-duration: .35s;
+  animation: fluxo-do-vinculo .72s steps(8) infinite, acender-o-vinculo .35s ease-out;
+}
+.fluxo-do-vinculo.volta { animation-direction: reverse, normal; }
+@keyframes fluxo-do-vinculo { to { stroke-dashoffset: -16; } }
+@keyframes acender-o-vinculo { from { opacity: 0; } }
+.canvas-movendo .fluxo-do-vinculo,
+.canvas-desconectado .fluxo-do-vinculo { animation-play-state: paused; }
+
+/* O pulso: um ponto de luz que corre uma vez de quem mandou para quem recebeu. É SMIL: some, em vez de pausar,
+ * com o canvas em movimento e sem servidor. */
+.pulso-do-vinculo { pointer-events: none; }
+.pulso-do-vinculo-cabeca {
+  fill: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  stroke: color-mix(in srgb, var(--brand) 55%, transparent);
+  stroke-width: 6;
+  paint-order: stroke;
+}
+.pulso-do-vinculo-rastro { fill: var(--brand); }
+.canvas-movendo .pulso-do-vinculo,
+.canvas-desconectado .pulso-do-vinculo { display: none; }
+
+/* Reduzir movimento: sem pulso, sem fluxo e sem desenhar a linha; a luz só troca de cor, com transição curta. */
+@media (prefers-reduced-motion: reduce) {
+  .pulso-do-vinculo,
+  .fluxo-do-vinculo { display: none; }
+  .brilho-do-vinculo,
+  .brilho-do-vinculo.acesa,
+  .react-flow__edge.aresta-vinculo .react-flow__edge-path,
+  .react-flow__edge.aresta-vinculo.vinculo-aceso .react-flow__edge-path { transition-duration: .2s; animation: none; }
+  .linha-de-conexao-traco,
+  .react-flow__edge.aresta-nascendo .react-flow__edge-path,
+  .react-flow__edge.aresta-nascendo-ao-contrario .react-flow__edge-path,
+  .react-flow__edge.aresta-saindo .react-flow__edge-path { animation: none; }
+  .react-flow__handle.chegada-da-ligacao { transition: none; }
+}
 /* O painel do vínculo: no canto de cima à direita da área do canvas, por cima das janelas. */
 .painel-do-vinculo {
   position: absolute;

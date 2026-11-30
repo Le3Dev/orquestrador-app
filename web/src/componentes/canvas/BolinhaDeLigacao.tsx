@@ -3,7 +3,7 @@ import { type CSSProperties, type KeyboardEvent as EventoDeTeclado, memo, useEff
 
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { type TipoDoItemLigavel, useAcoesDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
-import { ALCA_DE_LIGACAO, SAIDA_DA_LIGACAO_DO_TERMINAL } from "../../shared/canvas/nos";
+import { ALCA_DE_LIGACAO, MAXIMO_DE_ITENS_LIGADOS, SAIDA_DA_LIGACAO_DO_TERMINAL } from "../../shared/canvas/nos";
 import { candidatosAoVinculo, useVinculosSeHouver } from "../../shared/canvas/vinculos";
 
 import "./bolinhaDeLigacao.css";
@@ -53,12 +53,33 @@ function escalaMinima(estado: ReactFlowState): number {
   return escala <= 1 ? 1 : Math.round(Math.ceil(escala / PASSO_DA_ESCALA) * PASSO_DA_ESCALA * 100) / 100;
 }
 
-/** O selo: quantas linhas tocam o nó, sem as dos bixinhos. Lido do store do React Flow, só o número. */
+/** A linha está se recolhendo depois de desligada: já não conta. */
+function saindo(aresta: { data?: Record<string, unknown> }): boolean {
+  return aresta.data?.traco === "saindo";
+}
+
+/** O selo: quantas linhas tocam o nó, sem as dos bixinhos e sem as que se recolhem. Lido do store, só o número. */
 function useLigacoesDoNo(noId: string): number {
   return useStore((estado) => {
     let total = 0;
     for (const aresta of estado.edges) {
-      if (aresta.type !== "bixinho" && (aresta.source === noId || aresta.target === noId)) {
+      if (aresta.type !== "bixinho" && (aresta.source === noId || aresta.target === noId) && !saindo(aresta)) {
+        total++;
+      }
+    }
+    return total;
+  });
+}
+
+/** Quantas janelas estão ligadas ao terminal `noId` (as linhas de ligação que saem dele): o teto do pedido. */
+function useItensLigadosAoTerminal(noId: string, ehTerminal: boolean): number {
+  return useStore((estado) => {
+    if (!ehTerminal) {
+      return 0;
+    }
+    let total = 0;
+    for (const aresta of estado.edges) {
+      if (aresta.type === "ligacao" && aresta.source === noId && !saindo(aresta)) {
         total++;
       }
     }
@@ -107,6 +128,10 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
   const escala = useStore(escalaMinima);
   const ligacoes = useLigacoesDoNo(noId);
   const mudancaDoSelo = useMudancaDoSelo(ligacoes);
+  // Mais itens ligados do que vão no pedido: o selo avisa.
+  const passouDoTeto = useItensLigadosAoTerminal(noId, ehTerminal) > MAXIMO_DE_ITENS_LIGADOS;
+  // Uma comunicação de vínculo chegou a este orquestrador: a bolinha pisca (uma chave nova a cada chegada).
+  const chegada = useSeletorDoCanvas((canvas) => canvas.chegadas?.get(noId));
   const idDaLista = useId();
   const lista = useRef<HTMLUListElement>(null);
   const [destinos, setDestinos] = useState<readonly Destino[] | null>(null);
@@ -237,6 +262,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
 
   const rotulo = ehTerminal ? "Ligar a outro orquestrador, nota ou artefato" : "Ligar a um orquestrador";
   const contagem = ligacoes === 0 ? "" : ` (${ligacoes} ${ligacoes === 1 ? "ligação" : "ligações"})`;
+  const avisoDoTeto = passouDoTeto ? `. Só os ${MAXIMO_DE_ITENS_LIGADOS} primeiros vão no pedido` : "";
   const estilo = { "--escala-da-bolinha": escala } as CSSProperties;
 
   return (
@@ -250,7 +276,8 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
         isConnectableEnd={false}
         role="button"
         tabIndex={0}
-        aria-label={`${rotulo}${contagem}`}
+        aria-label={`${rotulo}${contagem}${avisoDoTeto}`}
+        title={passouDoTeto ? `Só os ${MAXIMO_DE_ITENS_LIGADOS} primeiros vão no pedido` : undefined}
         aria-haspopup="listbox"
         aria-expanded={aberto}
         aria-controls={aberto ? idDaLista : undefined}
@@ -262,9 +289,10 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
           }
         }}
       >
+        {chegada !== undefined && <span key={chegada} className="bolinha-de-ligacao-anel" aria-hidden="true" />}
         {ligacoes > 0 && (
           <span
-            className={`bolinha-de-ligacao-selo${mudancaDoSelo === null ? "" : ` ${mudancaDoSelo}`}`}
+            className={`bolinha-de-ligacao-selo${mudancaDoSelo === null ? "" : ` ${mudancaDoSelo}`}${passouDoTeto ? " excedido" : ""}`}
             aria-hidden="true"
             data-testid="selo-da-bolinha"
           >

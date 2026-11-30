@@ -696,7 +696,22 @@ export type EventoDeOrquestracao =
   | { tipo: "orquestrador_pausado"; orquestradorId: string; turnoId?: string; pausa: DadosDaPausa }
   // Saiu da pausa (Continuar, ou uma mensagem enviada durante ela); no modo "retomada" vem um `turno_iniciado`
   // em seguida. `cancelado`: saiu porque o usuário cancelou.
-  | { tipo: "orquestrador_continuado"; orquestradorId: string; modo: ModoDaPausa; cancelado?: true };
+  | { tipo: "orquestrador_continuado"; orquestradorId: string; modo: ModoDaPausa; cancelado?: true }
+  // Dois Orquestradores vinculados se comunicaram (vem no histórico dos dois lados, sem `turnoId`): a tela só
+  // acende a linha do vínculo; a conversa não muda.
+  | ({ tipo: "comunicacao_do_vinculo" } & ComunicacaoDoVinculo);
+
+/**
+ * Uma entrega entre dois Orquestradores vinculados: `deId` mandou uma mensagem a `paraId` ou regravou as notas
+ * do vínculo. `quando` em ISO 8601.
+ */
+export interface ComunicacaoDoVinculo {
+  vinculoId: string;
+  deId: string;
+  paraId: string;
+  natureza: "mensagem" | "notas";
+  quando: string;
+}
 
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };
 

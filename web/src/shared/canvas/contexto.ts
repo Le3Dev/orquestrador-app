@@ -107,6 +107,11 @@ export interface ValorDoCanvas {
    */
   bixinhosSaindo?: ReadonlySet<string>;
   /**
+   * As bolinhas que piscam agora porque uma comunicação de vínculo chegou ao orquestrador (pelo id dele, com uma
+   * chave nova a cada chegada). Ausente, nenhuma.
+   */
+  chegadas?: ReadonlyMap<string, string>;
+  /**
    * Situação da conexão e a memória por Orquestrador. Só é trocado quando
    * uma delas muda: os totais de memória do computador (`livreBytes`,
    * `agentesBytes`...) podem estar defasados aqui — o painel de status os lê

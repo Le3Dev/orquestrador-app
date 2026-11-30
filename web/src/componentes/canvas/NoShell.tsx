@@ -14,6 +14,7 @@ import {
   lerMensagemDoShell,
   LINHAS_PARA_O_ORQUESTRADOR,
   nomeCurtoDaPasta,
+  registrarSaidaDoShell,
   textoParaOOrquestrador,
   useAcoesDosShells,
 } from "../../shared/canvas/shells";
@@ -299,6 +300,8 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       novo.open(quadroDoShell);
       xterm = novo;
       terminal.current = novo;
+      // Um Orquestrador ligado a este bloco lê as últimas linhas daqui, na hora do pedido.
+      assinaturas.push({ dispose: registrarSaidaDoShell(shellId, () => linhasDoBuffer(novo)) });
 
       // Uma tecla, um colar: vai para o shell. O tamanho novo (o bloco mudou) também.
       assinaturas.push(
@@ -373,7 +376,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       xterm?.dispose();
       terminal.current = null;
     };
-  }, [terminalId]);
+  }, [terminalId, shellId]);
 
   /**
    * Leva ao prompt do Orquestrador ligado a seleção do terminal (ou, sem ela,

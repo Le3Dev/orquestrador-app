@@ -808,7 +808,7 @@ describe("prévias no canvas", () => {
     expect(arestasDasPrevias([terminal, doTerminal, solta])).toEqual([
       expect.objectContaining({
         id: "aresta:previa:p1",
-        type: "default",
+        type: "flutuante",
         source: "o1",
         sourceHandle: "direita",
         target: "previa:p1",
@@ -866,7 +866,7 @@ describe("navegador do agente no canvas", () => {
     expect(arestasDosNavegadores([terminal, navegador])).toEqual([
       expect.objectContaining({
         id: "aresta:navegador:o1",
-        type: "default",
+        type: "flutuante",
         source: "o1",
         sourceHandle: "direita",
         target: "navegador:o1",

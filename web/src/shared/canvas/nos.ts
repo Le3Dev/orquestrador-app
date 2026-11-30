@@ -156,12 +156,29 @@ export type DadosDaArestaDoBixinho = {
 };
 /** A linha do terminal a um bixinho; `animated` já diz se o Subagente trabalha. */
 export type ArestaDoBixinho = Edge<DadosDaArestaDoBixinho, "bixinho">;
-/** A linha discreta (tracejada) do terminal à prévia (ou ao shell) que saiu dele: a curva padrão do React Flow. */
-export type ArestaDaPrevia = Edge<Record<string, never>, "default">;
-/** A linha que o usuário puxou de uma nota, prévia ou artefato até o terminal: selecionável, para desligar. */
-export type ArestaDaLigacao = Edge<Record<string, never>, "ligacao">;
+/**
+ * A animação de uma vez de uma linha ligada pelo usuário: ela se desenha da origem (`nascendo`, a origem é a
+ * ponta `source`) ou do destino (`nascendo-ao-contrario`), ou se recolhe até a origem antes de sumir (`saindo`).
+ */
+export type TracoDaLinha = "nascendo" | "nascendo-ao-contrario" | "saindo";
+export type DadosDaLinha = { traco?: TracoDaLinha };
+/**
+ * A linha de um vínculo leva também a comunicação entre os dois (`comunicacao_do_vinculo`): o pulso que corre
+ * dela (`pulso`, uma chave nova a cada um) e a luz enquanto o destino trabalha (`luz`). `...AoContrario`: o
+ * sentido é do `target` para o `source`.
+ */
+export type DadosDaLinhaDoVinculo = DadosDaLinha & {
+  pulso?: string;
+  pulsoAoContrario?: boolean;
+  luz?: "acesa" | "apagando";
+  luzAoContrario?: boolean;
+};
+/** A linha discreta (tracejada) do terminal à prévia, ao shell ou ao navegador que saiu dele: flutuante. */
+export type ArestaDaPrevia = Edge<DadosDaLinha, "flutuante">;
+/** A linha que o usuário puxou entre uma janela e o terminal: flutuante e selecionável, para desligar. */
+export type ArestaDaLigacao = Edge<DadosDaLinha, "ligacao">;
 /** A linha de um vínculo entre dois terminais (`shared/canvas/vinculos.ts`): o clique abre o painel do vínculo. */
-export type ArestaDoVinculo = Edge<Record<string, never>, "vinculo">;
+export type ArestaDoVinculo = Edge<DadosDaLinhaDoVinculo, "vinculo">;
 export type ArestaDoCanvas = ArestaDoBixinho | ArestaDaPrevia | ArestaDaLigacao | ArestaDoVinculo;
 
 /** O `id` de cada âncora das linhas: o lado do nó, no terminal e no bixinho. */
@@ -195,8 +212,14 @@ export const ALCA_DE_LIGACAO = "ligacao";
 export const SAIDA_DA_LIGACAO_DO_TERMINAL = "ligacao-do-terminal";
 /** Onde essa linha chega: uma alça que cobre o terminal inteiro, para soltar em qualquer ponto dele. */
 export const CHEGADA_DA_LIGACAO = "chegada";
-/** Quantos itens um terminal leva ligados (o servidor recusa mais de 10 por pedido). */
-export const MAXIMO_DE_ITENS_LIGADOS = 10;
+/**
+ * Quantos itens ligados vão num pedido (o servidor recusa mais de 30). Ligar não tem limite: passando disso, só
+ * os 30 primeiros vão, e a bolinha do terminal avisa.
+ */
+export const MAXIMO_DE_ITENS_LIGADOS = 30;
+/** Quantas linhas da saída de um shell ligado vão no pedido, e quanto de cada uma. */
+const LINHAS_DO_SHELL_LIGADO = 40;
+const TAMANHO_MAXIMO_DA_LINHA_DO_SHELL = 300;
 /** Quanto do texto de uma nota ligada vai no pedido (o servidor aceita até 4.000 caracteres). */
 export const TAMANHO_MAXIMO_DA_NOTA_LIGADA = 4_000;
 /** Os limites do servidor para o título e o endereço de cada item ligado. */
@@ -1253,7 +1276,7 @@ function arestasAoTerminal(
     return [
       {
         id: `aresta:${ligado.id}`,
-        type: "default",
+        type: "flutuante",
         source: terminal.id,
         sourceHandle: ancoras.terminal,
         target: ligado.id,
@@ -1308,9 +1331,17 @@ export function mesmasLigacoes<T extends NoDoCanvas>(anteriores: T[], novos: T[]
   return iguais ? anteriores : novos;
 }
 
+/** O que as linhas ligadas levam além da situação do bixinho: o traço, o pulso e a luz. */
+const DADOS_DA_LINHA = ["traco", "pulso", "pulsoAoContrario", "luz", "luzAoContrario"] as const;
+
+function dadoDaAresta(aresta: ArestaDoCanvas, chave: string): unknown {
+  return (aresta.data as Readonly<Record<string, unknown>> | undefined)?.[chave];
+}
+
 /** Duas linhas que o React Flow desenharia do mesmo jeito. */
 function mesmaAresta(anterior: ArestaDoCanvas, nova: ArestaDoCanvas): boolean {
   return (
+    DADOS_DA_LINHA.every((chave) => dadoDaAresta(anterior, chave) === dadoDaAresta(nova, chave)) &&
     anterior.id === nova.id &&
     anterior.source === nova.source &&
     anterior.sourceHandle === nova.sourceHandle &&
@@ -1320,9 +1351,9 @@ function mesmaAresta(anterior: ArestaDoCanvas, nova: ArestaDoCanvas): boolean {
     anterior.animated === nova.animated &&
     anterior.selected === nova.selected &&
     anterior.className === nova.className &&
-    anterior.data?.situacao === nova.data?.situacao &&
-    anterior.data?.encerradoEm === nova.data?.encerradoEm &&
-    anterior.data?.saindo === nova.data?.saindo
+    dadoDaAresta(anterior, "situacao") === dadoDaAresta(nova, "situacao") &&
+    dadoDaAresta(anterior, "encerradoEm") === dadoDaAresta(nova, "encerradoEm") &&
+    dadoDaAresta(anterior, "saindo") === dadoDaAresta(nova, "saindo")
   );
 }
 
@@ -1343,15 +1374,17 @@ export function reaproveitarArestas(anteriores: ArestaDoCanvas[], novas: ArestaD
 }
 
 /* ---------------- Itens ligados ao terminal ----------------
- * O usuário puxa uma linha de uma nota, prévia ou artefato até o terminal de
- * um Orquestrador: o item vai como contexto no próximo pedido dele e, ao
- * arrastar o terminal, vem junto. A ligação fica no terminal (`ligados`). */
+ * O usuário puxa uma linha entre uma janela (nota, prévia, artefato, shell ou
+ * navegador do agente) e o terminal de um Orquestrador, de qualquer um dos
+ * lados: a janela vai como contexto no próximo pedido dele e, ao arrastar o
+ * terminal, vem junto. A ligação fica no terminal (`ligados`). Tudo se liga a
+ * um orquestrador: duas janelas que não são orquestrador não se ligam. */
 
-/** As janelas que se ligam a um terminal: notas, prévias e artefatos. */
-export type NoLigavel = NoNota | NoPrevia | NoArtefato;
+/** As janelas que se ligam a um terminal: notas, prévias, artefatos, shells e navegadores do agente. */
+export type NoLigavel = NoNota | NoPrevia | NoArtefato | NoShell | NoNavegadorDoAgente;
 
 export function ehItemLigavel(no: NoDoCanvas): no is NoLigavel {
-  return ehNota(no) || ehPrevia(no) || ehArtefato(no);
+  return ehNota(no) || ehPrevia(no) || ehArtefato(no) || ehShell(no) || ehNavegador(no);
 }
 
 /** O mínimo de uma conexão do React Flow que a validação lê. */
@@ -1368,12 +1401,11 @@ export type LigacaoResolvida =
   | { tipo: "vinculo"; orquestradorAId: string; orquestradorBId: string };
 
 /**
- * Entende a conexão: puxada da alça de uma nota, prévia ou artefato até a
- * chegada de um terminal, ou da bolinha do terminal (`SAIDA_DA_LIGACAO_DO_TERMINAL`)
- * até a chegada de outro terminal (vínculo) ou de uma nota, prévia ou artefato
- * (o item é ligado, com origem e destino invertidos: igual a ligar a partir
- * dele). Nada de shell, bixinho ou rascunho; sem o próprio terminal, sem
- * vínculo repetido, sem item já ligado. Inválida: `null`.
+ * Entende a conexão: puxada da bolinha de uma janela ligável (`ALCA_DE_LIGACAO`) até a chegada de um terminal,
+ * ou da bolinha do terminal (`SAIDA_DA_LIGACAO_DO_TERMINAL`) até a chegada de outro terminal (vínculo) ou de uma
+ * janela ligável (o item é ligado, com origem e destino invertidos: igual a ligar a partir dele). Nada de bixinho
+ * nem rascunho, nada entre duas janelas que não são orquestrador; sem o próprio terminal, sem vínculo repetido,
+ * sem item já ligado. Inválida: `null`.
  */
 export function resolverLigacao(
   conexao: ConexaoProposta,
@@ -1389,7 +1421,9 @@ export function resolverLigacao(
     return null;
   }
   if (conexao.sourceHandle === ALCA_DE_LIGACAO) {
-    return ehItemLigavel(origem) && ehTerminal(destino) ? { tipo: "item", conexao } : null;
+    return ehItemLigavel(origem) && ehTerminal(destino) && !(destino.data.ligados ?? []).includes(origem.id)
+      ? { tipo: "item", conexao }
+      : null;
   }
   if (conexao.sourceHandle !== SAIDA_DA_LIGACAO_DO_TERMINAL || !ehTerminal(origem) || origem.id === destino.id) {
     return null;
@@ -1426,6 +1460,68 @@ export function ehLigacaoValida(
   return resolverLigacao(conexao, nos, vinculos) !== null;
 }
 
+/**
+ * As janelas que aceitam a linha puxada da bolinha `sourceHandle` do nó `origemId`: as que acendem de leve
+ * durante o arraste. Sem a própria origem, sem ligação repetida e nada entre janelas que não são orquestrador.
+ */
+export function destinosDaLigacao(
+  origemId: string,
+  sourceHandle: string | null | undefined,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): string[] {
+  return nos
+    .filter(
+      (no) =>
+        no.id !== origemId &&
+        resolverLigacao({ source: origemId, sourceHandle, target: no.id, targetHandle: CHEGADA_DA_LIGACAO }, nos, vinculos) !==
+          null,
+    )
+    .map((no) => no.id);
+}
+
+/** Por que uma linha solta sobre uma janela não ligou: entre duas janelas que não são orquestrador, ou repetida. */
+export type RecusaDaLigacao = "entre-janelas" | "repetida";
+
+/** O aviso de cada recusa, no topo do canvas. */
+export const AVISO_DA_RECUSA: Readonly<Record<RecusaDaLigacao, string>> = {
+  "entre-janelas": "Janelas se ligam a um orquestrador, não entre si.",
+  repetida: "Essas duas janelas já estão ligadas.",
+};
+
+/**
+ * O motivo de a linha de `origemId` solta em `destinoId` não ligar, para o aviso; nulo quando não há o que avisar
+ * (ligação válida, a própria janela, um bixinho ou um rascunho).
+ */
+export function recusaDaLigacao(
+  origemId: string,
+  destinoId: string,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): RecusaDaLigacao | null {
+  const origem = nos.find((no) => no.id === origemId);
+  const destino = nos.find((no) => no.id === destinoId);
+  if (origem === undefined || destino === undefined || origem.id === destino.id) {
+    return null;
+  }
+  if (ehItemLigavel(origem) && ehItemLigavel(destino)) {
+    return "entre-janelas";
+  }
+  if (ehTerminal(origem) && ehTerminal(destino)) {
+    const a = origem.data.orquestradorId;
+    const b = destino.data.orquestradorId;
+    const repetido = vinculos.some(
+      (vinculo) =>
+        (vinculo.orquestradorAId === a && vinculo.orquestradorBId === b) ||
+        (vinculo.orquestradorAId === b && vinculo.orquestradorBId === a),
+    );
+    return repetido ? "repetida" : null;
+  }
+  const terminal = ehTerminal(origem) ? origem : ehTerminal(destino) ? destino : null;
+  const item = terminal === origem ? destino : origem;
+  return terminal !== null && ehItemLigavel(item) && (terminal.data.ligados ?? []).includes(item.id) ? "repetida" : null;
+}
+
 /** O terminal com a lista nova; vazia, sem o campo (como nos layouts antigos). */
 function comLigados(terminal: NoTerminal, ligados: readonly string[]): NoTerminal {
   const dados: DadosDoTerminal = { ...terminal.data };
@@ -1434,8 +1530,8 @@ function comLigados(terminal: NoTerminal, ligados: readonly string[]): NoTermina
 }
 
 /**
- * Liga o item ao terminal (no fim da lista). Ligação repetida, conexão
- * inválida ou terminal já com `MAXIMO_DE_ITENS_LIGADOS` itens: o mesmo array.
+ * Liga o item ao terminal (no fim da lista), sem limite: só os `MAXIMO_DE_ITENS_LIGADOS` primeiros vão no
+ * pedido. Ligação repetida ou conexão inválida: o mesmo array.
  */
 export function ligarItem(nos: NoDoCanvas[], proposta: ConexaoProposta): NoDoCanvas[] {
   const resolvida = resolverLigacao(proposta, nos);
@@ -1448,7 +1544,7 @@ export function ligarItem(nos: NoDoCanvas[], proposta: ConexaoProposta): NoDoCan
     return nos;
   }
   const ligados = terminal.data.ligados ?? [];
-  if (ligados.includes(conexao.source) || ligados.length >= MAXIMO_DE_ITENS_LIGADOS) {
+  if (ligados.includes(conexao.source)) {
     return nos;
   }
   const ligado = comLigados(terminal, [...ligados, conexao.source]);
@@ -1505,9 +1601,14 @@ export function lerIdDaLigacao(
 /**
  * Uma linha de cada terminal a cada item ligado a ele, do lado voltado para o
  * item (a regra dos bixinhos e das prévias). A selecionada (`selecionada`, o
- * id da linha) vem com `selected`: Delete ou Backspace a desligam.
+ * id da linha) vem com `selected`: Delete ou Backspace a desligam. As recém
+ * ligadas pelo usuário (`tracos`, pelo id da linha) se desenham uma vez.
  */
-export function arestasDasLigacoes(nos: readonly NoDoCanvas[], selecionada: string | null = null): ArestaDaLigacao[] {
+export function arestasDasLigacoes(
+  nos: readonly NoDoCanvas[],
+  selecionada: string | null = null,
+  tracos: ReadonlyMap<string, TracoDaLinha> = new Map(),
+): ArestaDaLigacao[] {
   const itens = new Map(nos.filter(ehItemLigavel).map((no) => [no.id, no]));
   return nos.filter(ehTerminal).flatMap((terminal) =>
     (terminal.data.ligados ?? []).flatMap((itemId): ArestaDaLigacao[] => {
@@ -1518,6 +1619,7 @@ export function arestasDasLigacoes(nos: readonly NoDoCanvas[], selecionada: stri
       const relativa = { x: item.position.x - terminal.position.x, y: item.position.y - terminal.position.y };
       const ancoras = ANCORAS_DO_LADO[ladoEmRelacaoAoTerminal(relativa, tamanhoDoNo(item), tamanhoDoNo(terminal))];
       const id = idDaLigacao(terminal.id, item.id);
+      const traco = tracos.get(id);
       return [
         {
           id,
@@ -1526,7 +1628,8 @@ export function arestasDasLigacoes(nos: readonly NoDoCanvas[], selecionada: stri
           sourceHandle: ancoras.terminal,
           target: item.id,
           targetHandle: ancoras.bixinho,
-          className: "aresta-ligacao",
+          className: traco === undefined ? "aresta-ligacao" : `aresta-ligacao aresta-${traco}`,
+          ...(traco === undefined ? {} : { data: { traco } }),
           selected: id === selecionada,
           selectable: true,
           focusable: false,
@@ -1583,10 +1686,44 @@ export function comItensLigadosJunto(
   return extras.length === 0 ? mudancas : [...mudancas, ...extras];
 }
 
-/** O que o pedido lê das lojas: a nota e o artefato como o servidor os confirmou. */
+/**
+ * O que o pedido lê das lojas: a nota e o artefato como o servidor os confirmou, as linhas do buffer de um shell
+ * (pelo id do shell; nulo com o xterm ainda fechado) e o endereço atual do navegador do agente (pelo id do
+ * Orquestrador; nulo fora do app desktop ou antes da primeira página).
+ */
 export interface LeitoresDosItensLigados {
   lerNota: (notaId: string) => DadosDaNota | undefined;
   lerArtefato: (artefatoId: string) => ResumoDoArtefato | undefined;
+  lerSaidaDoShell?: (shellId: string) => readonly string[] | null;
+  lerEnderecoDoNavegador?: (orquestradorId: string) => string | null;
+}
+
+/**
+ * A saída de um shell ligado como vai no pedido: as últimas `LINHAS_DO_SHELL_LIGADO` linhas (sem as em branco do
+ * fim), cada uma com até `TAMANHO_MAXIMO_DA_LINHA_DO_SHELL` caracteres, e no máximo
+ * `TAMANHO_MAXIMO_DA_NOTA_LIGADA` no total (cortando do começo: o fim é o que acabou de acontecer).
+ */
+export function saidaDoShellLigado(linhas: readonly string[]): string {
+  let fim = linhas.length;
+  while (fim > 0 && (linhas[fim - 1] ?? "").trim() === "") {
+    fim--;
+  }
+  const texto = linhas
+    .slice(Math.max(0, fim - LINHAS_DO_SHELL_LIGADO), fim)
+    .map((linha) => (linha.length > TAMANHO_MAXIMO_DA_LINHA_DO_SHELL ? `${linha.slice(0, TAMANHO_MAXIMO_DA_LINHA_DO_SHELL - 1)}…` : linha))
+    .join("\n");
+  return texto.length <= TAMANHO_MAXIMO_DA_NOTA_LIGADA ? texto : texto.slice(texto.length - TAMANHO_MAXIMO_DA_NOTA_LIGADA);
+}
+
+/** A última parte do caminho da pasta (o título do shell no pedido). */
+function nomeDaPasta(caminho: string): string {
+  const partes = caminho.split(/[\\/]/).filter((parte) => parte !== "");
+  return partes[partes.length - 1] ?? caminho;
+}
+
+/** Endereço http ou https dentro do limite do servidor. */
+function enderecoQueVai(url: string | null | undefined): url is string {
+  return typeof url === "string" && /^https?:\/\//i.test(url) && url.length <= TAMANHO_MAXIMO_DO_ENDERECO_LIGADO;
 }
 
 /** O texto da nota no pedido: até `TAMANHO_MAXIMO_DA_NOTA_LIGADA` caracteres, com o aviso do corte. */
@@ -1610,14 +1747,17 @@ function hostDoEndereco(url: string): string {
 /**
  * Os itens ligados ao terminal como vão no próximo pedido, na ordem em que
  * foram ligados: a nota com o texto (cortado), a prévia com o endereço (sem
- * endereço, fica de fora) e o artefato com o arquivo na pasta de entrada (o
- * servidor troca pelo caminho no disco; o conteúdo não vai). Itens que não
- * estão no canvas, ou ainda não chegaram do servidor, ficam de fora.
+ * endereço, fica de fora), o artefato com o arquivo na pasta de entrada (o
+ * servidor troca pelo caminho no disco; o conteúdo não vai), o shell com a
+ * pasta e as últimas linhas da saída e o navegador do agente com o endereço
+ * atual (sem endereço http ou https, fica de fora). Itens que não estão no
+ * canvas, ou ainda não chegaram do servidor, ficam de fora. Só os
+ * `MAXIMO_DE_ITENS_LIGADOS` primeiros vão.
  */
 export function itensLigadosParaEnvio(
   nos: readonly NoDoCanvas[],
   terminalId: string,
-  { lerNota, lerArtefato }: LeitoresDosItensLigados,
+  { lerNota, lerArtefato, lerSaidaDoShell, lerEnderecoDoNavegador }: LeitoresDosItensLigados,
 ): ItemLigadoParaEnvio[] {
   const terminal = nos.find((no) => no.id === terminalId);
   if (terminal === undefined || !ehTerminal(terminal)) {
@@ -1653,6 +1793,19 @@ export function itensLigadosParaEnvio(
           titulo: artefato.titulo.slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO),
           caminho: `${pasta}/${artefato.arquivo}`,
         });
+      }
+    } else if (ehShell(item)) {
+      const { pasta, shellId } = item.data;
+      itens.push({
+        tipo: "shell",
+        titulo: `Terminal em ${nomeDaPasta(pasta)}`.slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO),
+        caminho: pasta,
+        conteudo: saidaDoShellLigado(lerSaidaDoShell?.(shellId) ?? []),
+      });
+    } else if (ehNavegador(item)) {
+      const url = lerEnderecoDoNavegador?.(item.data.orquestradorId);
+      if (enderecoQueVai(url)) {
+        itens.push({ tipo: "navegador", titulo: hostDoEndereco(url).slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO), url });
       }
     }
   }

@@ -94,10 +94,12 @@ export interface AnexoParaEnvio {
  * Uma nota, prévia ou artefato que o usuário ligou ao terminal no canvas: vai
  * no próximo pedido como contexto. Nota leva o texto (cortado); prévia, o
  * endereço; artefato, o arquivo na pasta de entrada (`chat/<arquivo>` ou
- * `orquestradores/<id>/<arquivo>`), que o servidor troca pelo caminho no disco.
+ * `orquestradores/<id>/<arquivo>`), que o servidor troca pelo caminho no disco;
+ * shell, a pasta (`caminho`) e as últimas linhas da saída (`conteudo`);
+ * navegador do agente, o endereço atual.
  */
 export interface ItemLigadoParaEnvio {
-  tipo: "nota" | "previa" | "artefato";
+  tipo: "nota" | "previa" | "artefato" | "shell" | "navegador";
   titulo: string;
   conteudo?: string;
   url?: string;

@@ -100,6 +100,33 @@
   }
 }
 
+/* Mais itens ligados do que vão no pedido (`MAXIMO_DE_ITENS_LIGADOS`): o selo fica em aviso. */
+.bolinha-de-ligacao-selo.excedido {
+  background: var(--warning);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+/* Chegou uma comunicação do vínculo: um anel laranja se abre da bolinha, uma vez. */
+.bolinha-de-ligacao-anel {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 3px solid var(--brand);
+  opacity: 0;
+  pointer-events: none;
+  animation: bolinha-de-ligacao-anel .9s ease-out;
+}
+@keyframes bolinha-de-ligacao-anel {
+  0% {
+    transform: scale(0.8);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
 .bolinha-de-ligacao-dica {
   position: absolute;
   top: 32px;
@@ -194,6 +221,9 @@
   .react-flow__handle.alca-de-ligacao,
   .bolinha-de-ligacao-dica {
     transition: none;
+  }
+  .bolinha-de-ligacao-anel {
+    display: none;
   }
   .bolinha-de-ligacao-escolha,
   .bolinha-de-ligacao-numero,

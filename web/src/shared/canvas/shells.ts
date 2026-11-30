@@ -51,6 +51,26 @@ export const TAMANHO_INICIAL_DO_SHELL = { colunas: 80, linhas: 24 } as const;
 /** Quantas linhas do fim vão ao Orquestrador quando nada está selecionado. */
 export const LINHAS_PARA_O_ORQUESTRADOR = 40;
 
+/**
+ * A saída de cada shell aberto no canvas (pelo id do shell), para o pedido de um Orquestrador ligado a ele ler
+ * na hora: o bloco registra ao montar o xterm e tira ao desmontar. Fica fora do estado: ler não re-renderiza.
+ */
+const leitoresDaSaida = new Map<string, () => readonly string[]>();
+
+export function registrarSaidaDoShell(shellId: string, ler: () => readonly string[]): () => void {
+  leitoresDaSaida.set(shellId, ler);
+  return () => {
+    if (leitoresDaSaida.get(shellId) === ler) {
+      leitoresDaSaida.delete(shellId);
+    }
+  };
+}
+
+/** As linhas do buffer do shell agora; nulo com o bloco fechado ou o xterm ainda carregando. */
+export function lerSaidaDoShell(shellId: string): readonly string[] | null {
+  return leitoresDaSaida.get(shellId)?.() ?? null;
+}
+
 /** O endereço `ws://` (ou `wss://`, numa página https) de um caminho da mesma origem. */
 export function enderecoDoWebSocket(caminho: string, local: Pick<Location, "protocol" | "host">): string {
   return `${local.protocol === "https:" ? "wss:" : "ws:"}//${local.host}${caminho}`;
