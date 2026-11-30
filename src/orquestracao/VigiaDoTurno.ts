@@ -1,4 +1,5 @@
 import { AlvoDoDiagnostico, DiagnosticadorDoClaude, DiagnosticoDoClaude } from "./DiagnosticoDoClaude";
+import { MOTOR_PADRAO, nomeCurtoDoMotor } from "./Motor";
 import { ESPERA_MAXIMA_MS, formatarDuracao } from "./RecuperacaoDoTurno";
 
 /** Quem marca as esperas da vigia e da retomada. Injetável para os testes não dependerem do relógio. */
@@ -53,14 +54,16 @@ export interface OpcoesDaVigia {
 }
 
 /**
- * Vigia um turno em andamento (ver ADR-36): conta o tempo desde a última
- * linha do processo do Claude e, quando ele fica em silêncio, examina o que
- * está acontecendo para separar "trabalhando calado" (um `npm test` longo,
- * subagentes escrevendo nas transcrições) de "travado".
+ * Vigia um turno em andamento (ver ADR-36), em qualquer motor: conta o tempo
+ * desde a última linha do processo do motor (ou evento dele, inclusive o
+ * progresso das subtarefas delegadas) e, quando ele fica em silêncio, examina
+ * o que está acontecendo para separar "trabalhando calado" (um `npm test`
+ * longo, subagentes escrevendo nas transcrições do Claude Code) de "travado".
+ * As mensagens levam o nome curto do motor do alvo ("Codex processando").
  *
- * O Claude esperando a resposta da API tem CPU perto de zero, por isso o
- * critério principal é a falta de linhas e de transcrição crescendo, por
- * vários diagnósticos seguidos, e não a CPU sozinha.
+ * O motor esperando a resposta da API tem CPU perto de zero, por isso o
+ * critério principal é a falta de linhas (e, no Claude Code, de transcrição
+ * crescendo), por vários diagnósticos seguidos, e não a CPU sozinha.
  *
  * Onde o sistema não deixa ver os processos (Windows), a vigia não dá o turno
  * como travado por silêncio: só avisa, e o usuário decide se interrompe.
@@ -154,14 +157,16 @@ export class VigiaDoTurno {
   /** O que mostrar agora e, se o turno travou, o resumo do travamento (senão `null`). */
   private avaliar(diagnostico: DiagnosticoDoClaude, silencioMs: number): { leitura: LeituraDaVigia; travado: string | null } {
     const semSaida = `sem saída há ${formatarDuracao(silencioMs)}`;
+    const motor = this.opcoes.alvo.motor ?? MOTOR_PADRAO;
+    const nome = nomeCurtoDoMotor(motor);
 
     if (!diagnostico.processoVivo) {
       this.semProcesso += 1;
       return {
-        leitura: { situacao: "suspeito", resumo: `${semSaida}, processo do Claude não encontrado` },
+        leitura: { situacao: "suspeito", resumo: `${semSaida}, processo do ${nome} não encontrado` },
         travado:
           this.semProcesso >= DIAGNOSTICOS_SEM_PROCESSO_PARA_TRAVADO
-            ? `${semSaida}; o processo do Claude terminou sem fechar o turno`
+            ? `${semSaida}; o processo do ${nome} terminou sem fechar o turno`
             : null,
       };
     }
@@ -184,7 +189,7 @@ export class VigiaDoTurno {
     }
     if (diagnostico.cpuDoClaude >= CPU_DE_TRABALHO) {
       this.parados = 0;
-      return { leitura: { situacao: "trabalhando", resumo: "Claude processando" }, travado: null };
+      return { leitura: { situacao: "trabalhando", resumo: `${nome} processando` }, travado: null };
     }
     if (!diagnostico.processosConhecidos) {
       // Sem CPU nem filhos à vista, um `npm test` longo parece travado: a
@@ -213,7 +218,8 @@ export class VigiaDoTurno {
       travado: !travou
         ? null
         : comandoAberto === undefined
-          ? `${semSaida}, sem CPU e sem transcrição crescendo`
+          ? // Só o Claude Code tem transcrições lidas pelo app.
+            `${semSaida}, sem CPU${motor === MOTOR_PADRAO ? " e sem transcrição crescendo" : ""}`
           : `${semSaida}; \`${comandoAberto.comando}\` aberto há ${formatarDuracao(comandoAberto.haMs)}, sem CPU`,
     };
   }

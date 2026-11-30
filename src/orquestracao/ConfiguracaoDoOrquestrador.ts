@@ -3,6 +3,7 @@ import {
   ehEsforcoDeRaciocinio,
   ESFORCO_PADRAO,
   EsforcoDeRaciocinio,
+  motorAplicaEsforco,
   serveParaSubagentes,
   ULTRACODE_NOS_SUBAGENTES,
 } from "./EsforcoDeRaciocinio";
@@ -59,8 +60,9 @@ export interface DadosDaConfiguracao {
   /**
    * Esforço de raciocínio de cada papel. Ausentes nas configurações gravadas
    * antes de a opção existir: vale `padrao`. `paraDados` sempre os preenche.
-   * Só o Claude Code o aplica: o valor fica guardado, mas os outros motores
-   * seguem o esforço do próprio CLI (`esforcoDoOrquestradorNo`).
+   * O Claude Code, o Codex, o Copilot e o Gemini o aplicam (cada um nos níveis
+   * dele); nos agentes ACP cadastrados o valor fica guardado, mas vale o
+   * esforço do próprio agente (`esforcoDoOrquestradorNo`).
    */
   esforcoDoOrquestrador?: EsforcoDeRaciocinio | undefined;
   esforcoDosSubagentes?: EsforcoDeRaciocinio | undefined;
@@ -260,14 +262,17 @@ export class ConfiguracaoDoOrquestrador {
     );
   }
 
-  /** O esforço do Orquestrador que vale neste motor: só o Claude Code o aplica; os outros seguem o do próprio CLI. */
+  /**
+   * O esforço do Orquestrador que vale neste motor: o escolhido nos motores
+   * que o aplicam (`motorAplicaEsforco`); nos outros, `padrao` (o do próprio agente).
+   */
   esforcoDoOrquestradorNo(motor: Motor): EsforcoDeRaciocinio {
-    return motor === "claude-code" ? this.esforcoDoOrquestrador : ESFORCO_PADRAO;
+    return motorAplicaEsforco(motor) ? this.esforcoDoOrquestrador : ESFORCO_PADRAO;
   }
 
   /** O esforço dos Subagentes que vale neste motor (ver `esforcoDoOrquestradorNo`). */
   esforcoDosSubagentesNo(motor: Motor): EsforcoDeRaciocinio {
-    return motor === "claude-code" ? this.esforcoDosSubagentes : ESFORCO_PADRAO;
+    return motorAplicaEsforco(motor) ? this.esforcoDosSubagentes : ESFORCO_PADRAO;
   }
 
   /**

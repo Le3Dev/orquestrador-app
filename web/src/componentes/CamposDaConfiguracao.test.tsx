@@ -553,11 +553,12 @@ describe("CamposDaConfiguracao", () => {
         ]);
         expect(menuDoModelo(dono)).toBeInTheDocument();
       }
-      // O esforço do Claude Code não precisa de dica: ela só aparece nos outros motores.
-      expect(screen.queryByText(/O esforço só vale para o Claude Code/)).not.toBeInTheDocument();
+      // O esforço do Claude Code vem no menu dele: nem o seletor dos CLIs nem a dica do agente cadastrado.
+      expect(screen.queryByRole("combobox", { name: "Esforço do orquestrador" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/não recebe o esforço do app/)).not.toBeInTheDocument();
     });
 
-    it("trocar o motor do orquestrador leva o modelo ao padrão do CLI, esconde o esforço e explica por quê", () => {
+    it("trocar o motor do orquestrador para o Codex leva o modelo ao padrão do CLI e mostra o esforço nos níveis dele", () => {
       const { aoMudar } = renderizar({ esforcoDoOrquestrador: "alto" });
 
       fireEvent.change(motorDe("do orquestrador"), { target: { value: "codex" } });
@@ -570,12 +571,36 @@ describe("CamposDaConfiguracao", () => {
         ordemDeReserva: [],
       });
       expect(motorDe("do orquestrador")).toHaveValue("codex");
-      // Sem o menu do Claude (e, com ele, o esforço): no lugar, o modelo do CLI e a dica.
+      // Sem o menu do Claude: no lugar, o modelo do CLI e o esforço do Codex (sem máximo nem ultracode).
       expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
-      expect(screen.getByText(/O esforço só vale para o Claude Code/)).toBeInTheDocument();
+      const esforco = screen.getByRole("combobox", { name: "Esforço do orquestrador" });
+      expect(esforco).toHaveValue("alto");
+      expect(within(esforco).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
+        "Esforço padrão do CLI",
+        "Esforço baixo",
+        "Esforço médio",
+        "Esforço alto",
+        "Esforço extra alto",
+      ]);
+      fireEvent.change(esforco, { target: { value: "baixo" } });
+      expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ motorDoOrquestrador: "codex", esforcoDoOrquestrador: "baixo" }));
       // O outro papel segue no Claude Code, com o menu dele.
       expect(menuDoModelo("dos subagentes")).toBeInTheDocument();
+    });
+
+    it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
+      renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+
+      expect(screen.getByRole("combobox", { name: "Esforço do orquestrador" })).toHaveValue("alto");
+      expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
+    });
+
+    it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
+      renderizar({ motorDoOrquestrador: "agente-antigo", modeloDoOrquestrador: "padrao" });
+
+      expect(screen.queryByRole("combobox", { name: "Esforço do orquestrador" })).not.toBeInTheDocument();
+      expect(screen.getByText(/Este agente não recebe o esforço do app/)).toBeInTheDocument();
     });
 
     it("os subagentes têm o motor deles, sem mexer no do orquestrador; voltar ao Claude Code põe o modelo de sempre", () => {

@@ -41,7 +41,7 @@ import { IconeAlerta, IconeCoracao, IconeOrquestrador } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
-import { CustoDoTurno } from "./CustoDoTurno";
+import { CustoDoTurno, UsoForaDoClaude } from "./CustoDoTurno";
 import { FichasDaSintese } from "./FichasDaSintese";
 import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
 import { IconeConcluido, IconeErro, IconeFala, IconeNascimento, IconeSistema } from "./iconesDoTerminal";
@@ -503,6 +503,8 @@ const Turno = memo(function Turno({
       {recuperacao?.etapa === "desistiu" && <CartaoDeDesistencia recuperacao={recuperacao} />}
       {/* O consumo é medido depois do fim do pedido; até lá, nada aparece. */}
       {turno.consumo !== undefined && turno.consumo !== null && <CustoDoTurno consumo={turno.consumo} />}
+      {/* Fora do Claude Code não há índice de custo: os tokens que o CLI informou, ou que ele não informou. */}
+      {motor !== MOTOR_PADRAO && turno.uso !== null && <UsoForaDoClaude uso={turno.uso} motor={motor} />}
     </div>
   );
 });

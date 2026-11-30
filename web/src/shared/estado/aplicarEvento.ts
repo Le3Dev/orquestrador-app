@@ -154,9 +154,9 @@ export interface TrocaDeMotorNaTela {
 /** O evento `recuperacao_do_turno` mais recente do turno, como a tela o mostra. */
 export type RecuperacaoNaTela = Omit<Extract<EventoRegistrado, { tipo: "recuperacao_do_turno" }>, "tipo" | "turnoId" | "sequencia">;
 
-/** A causa da recuperação, para as linhas do log e os cartões. */
+/** A causa da recuperação, para as linhas do log e os cartões. A vigia vale em qualquer motor: o silêncio é do agente. */
 export const CAUSAS_LEGIVEIS: Readonly<Record<CausaDaRecuperacao, string>> = {
-  silencio: "Claude em silêncio",
+  silencio: "agente em silêncio",
   limite_de_uso: "limite de uso",
   sobrecarga: "API sobrecarregada",
   rede: "falha de rede",
@@ -677,7 +677,9 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
     case "endereco_local_detectado":
       return { origem: "orquestrador", tipo: "sistema", texto: `servidor no ar em ${evento.url}` };
     case "turno_concluido": {
-      const uso = `${formatarDuracao(evento.uso.duracaoMs)} · ${formatarTokens(evento.uso.tokensDeEntrada + evento.uso.tokensDeSaida)} tokens`;
+      // Sem tokens, o motor não informou o uso (alguns agentes ACP): "0 tokens" pareceria um turno de graça.
+      const tokens = evento.uso.tokensDeEntrada + evento.uso.tokensDeSaida;
+      const uso = `${formatarDuracao(evento.uso.duracaoMs)} · ${tokens > 0 ? `${formatarTokens(tokens)} tokens` : "uso de tokens não informado"}`;
       // Pedido de execução em que o Orquestrador preferiu propor um plano antes de alterar.
       const planoProposto = evento.planoPendente === true && turno.modo === "execucao";
       return {

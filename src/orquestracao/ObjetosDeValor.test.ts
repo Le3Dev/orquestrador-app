@@ -527,17 +527,19 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect([noClaude.modeloDoOrquestrador, noClaude.modeloDosSubagentes]).toEqual(["opus", "sonnet"]);
     });
 
-    it("o esforço só se aplica ao Claude Code: nos outros motores vale o padrão, e o valor guardado não se perde", () => {
+    it("o esforço vale no Claude Code e nos CLIs embutidos; num agente cadastrado vale o padrão, e o valor guardado não se perde", () => {
       const configuracao = ConfiguracaoDoOrquestrador.de({
         ...dados,
         esforcoDoOrquestrador: "alto",
         esforcoDosSubagentes: "medio",
       });
 
-      expect(configuracao.esforcoDoOrquestradorNo("claude-code")).toBe("alto");
-      expect(configuracao.esforcoDosSubagentesNo("claude-code")).toBe("medio");
-      expect(configuracao.esforcoDoOrquestradorNo("codex")).toBe("padrao");
-      expect(configuracao.esforcoDosSubagentesNo("copilot")).toBe("padrao");
+      for (const motor of ["claude-code", "codex", "copilot", "gemini"]) {
+        expect(configuracao.esforcoDoOrquestradorNo(motor)).toBe("alto");
+        expect(configuracao.esforcoDosSubagentesNo(motor)).toBe("medio");
+      }
+      expect(configuracao.esforcoDoOrquestradorNo("qwen-code")).toBe("padrao");
+      expect(configuracao.esforcoDosSubagentesNo("qwen-code")).toBe("padrao");
       expect(configuracao.paraMotor("codex").paraDados()).toMatchObject({
         esforcoDoOrquestrador: "alto",
         esforcoDosSubagentes: "medio",

@@ -3,12 +3,13 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
-import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, MOTIVO_DO_SILENCIO, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
+import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, motivoDoSilencio, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "../claudecode/SondaDeEnderecoLocal";
 import { NOME_DO_SERVIDOR_MCP, RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import {
@@ -99,6 +100,8 @@ interface ParametrosDaSessao {
   pedido: PedidoDeTurno;
   contexto: ContextoDePermissao;
   modelo: string;
+  /** O esforço do papel que vale neste motor (`padrao`: o do próprio CLI). */
+  esforco: EsforcoDeRaciocinio;
   texto: string;
   imagens: readonly ImagemParaAcp[];
   /** A sessão a retomar; nulo abre uma nova. */
@@ -209,6 +212,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
         pedido,
         contexto: contextoDePermissaoDoPedido(pedido),
         modelo: pedido.configuracao.modeloDoOrquestrador,
+        esforco: pedido.configuracao.esforcoDoOrquestradorNo(this.perfil.motor),
         texto: promptComRegras(pedido, this.plataforma),
         imagens,
         sessaoParaRetomar: pedido.sessaoIniciada && pedido.sessaoId !== "" ? pedido.sessaoId : null,
@@ -246,6 +250,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       pedido,
       contexto: contextoDePermissaoDoPedido(pedido),
       modelo: pedido.configuracao.modeloDosSubagentes,
+      esforco: pedido.configuracao.esforcoDosSubagentesNo(this.perfil.motor),
       texto: promptDaSubtarefa(pedido, execucao.subtarefa, execucao.especialidade, this.plataforma),
       imagens: [],
       sessaoParaRetomar: null,
@@ -287,7 +292,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
     });
     if (sinal.aborted) {
       return sinal.reason === ABORTO_POR_SILENCIO
-        ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: null }
+        ? { sucesso: false, causa: "silencio", motivo: motivoDoSilencio(this.perfil.nomeDoCli), uso: null }
         : { sucesso: false, motivo: "Turno cancelado.", uso: null };
     }
 
@@ -316,7 +321,13 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
         const arquivo = path.join(pastaDaConfiguracao, "configuracao.json");
         await writeFile(
           arquivo,
-          JSON.stringify(configuracaoPorArquivo.conteudo({ contexto: parametros.contexto, servidor: parametros.servidorDoApp ?? null })),
+          JSON.stringify(
+            configuracaoPorArquivo.conteudo({
+              contexto: parametros.contexto,
+              servidor: parametros.servidorDoApp ?? null,
+              esforco: parametros.esforco,
+            }),
+          ),
           { encoding: "utf8", mode: 0o600 },
         );
         ambienteDaConfiguracao = configuracaoPorArquivo.ambiente(arquivo);
@@ -341,7 +352,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
         executavel: comando.executavel,
         argumentos: [
           ...comando.argumentosIniciais,
-          ...perfil.argumentosDoTurno({ contexto: parametros.contexto, modelo: parametros.modelo }),
+          ...perfil.argumentosDoTurno({ contexto: parametros.contexto, modelo: parametros.modelo, esforco: parametros.esforco }),
           ...(parametros.argumentosExtras ?? []),
         ],
         pasta: parametros.pedido.pastaDeTrabalho.caminho,
@@ -422,7 +433,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       const usoDoTurno = uso(resposta.uso?.tokensDeEntrada ?? 0, resposta.uso?.tokensDeSaida ?? 0);
 
       if (sinal.aborted && sinal.reason === ABORTO_POR_SILENCIO) {
-        return { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: usoDoTurno, sessaoDoMotor };
+        return { sucesso: false, causa: "silencio", motivo: motivoDoSilencio(this.perfil.nomeDoCli), uso: usoDoTurno, sessaoDoMotor };
       }
       // O Copilot responde `end_turn` (e não `cancelled`) ao `session/cancel` de um turno que estava numa ferramenta.
       if (sinal.aborted) {
@@ -446,7 +457,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       emitir(adaptador.finalizar());
       if (sinal.aborted) {
         return sinal.reason === ABORTO_POR_SILENCIO
-          ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: uso(), ...(sessaoDoMotor === undefined ? {} : { sessaoDoMotor }) }
+          ? { sucesso: false, causa: "silencio", motivo: motivoDoSilencio(this.perfil.nomeDoCli), uso: uso(), ...(sessaoDoMotor === undefined ? {} : { sessaoDoMotor }) }
           : { sucesso: false, motivo: "Turno cancelado.", uso: uso(), ...(sessaoDoMotor === undefined ? {} : { sessaoDoMotor }) };
       }
       return this.falhaDoErro(erro, fachada.erroPadrao, uso(), sessaoDoMotor);

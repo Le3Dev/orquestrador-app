@@ -1,3 +1,4 @@
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { FERRAMENTA_DE_DELEGACAO } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { ContextoDePermissao, permiteComandos } from "../motores/PoliticaDePermissao";
 import { ehFerramentaComONome } from "./AdaptadorDeEventosAcp";
@@ -33,6 +34,56 @@ export function tituloTrazAFerramenta(titulo: string, nomes: readonly string[]):
   return nomes.some((nome) => new RegExp(`(?:^|[\\s./:_-])${nome}(?:$|[\\s(])`).test(titulo));
 }
 
+/** Os níveis de raciocínio (`thinkingLevel`) dos modelos Gemini 3 que o app usa. */
+export type NivelDeEsforcoDoGemini = "LOW" | "MEDIUM" | "HIGH";
+
+/**
+ * Adaptador do Esforço de Raciocínio para o `thinkingLevel` do Gemini CLI. O
+ * CLI não tem flag de esforço: o nível vive no apelido de configuração
+ * `chat-base-3` (padrão `thinkingLevel: "HIGH"`), de onde os modelos Gemini 3
+ * herdam, e o usuário pode sobrepor um apelido em `modelConfigs.customAliases`
+ * (https://geminicli.com/docs/reference/configuration/ e
+ * https://geminicli.com/docs/cli/generation-settings/). Os níveis vão até
+ * `HIGH` (https://ai.google.dev/gemini-api/docs/thinking): `extra_alto`,
+ * `maximo` e `ultracode` rodam em `HIGH`. `padrao` não sobrepõe nada. Os
+ * modelos 2.5 (`chat-base-2.5`, com orçamento de tokens) seguem o padrão do CLI.
+ */
+const NIVEL_DE_ESFORCO_DO_GEMINI: Readonly<Record<EsforcoDeRaciocinio, NivelDeEsforcoDoGemini | null>> = {
+  padrao: null,
+  baixo: "LOW",
+  medio: "MEDIUM",
+  alto: "HIGH",
+  extra_alto: "HIGH",
+  maximo: "HIGH",
+  ultracode: "HIGH",
+};
+
+export function nivelDeEsforcoDoGemini(esforco: EsforcoDeRaciocinio): NivelDeEsforcoDoGemini | null {
+  return NIVEL_DE_ESFORCO_DO_GEMINI[esforco];
+}
+
+/**
+ * O `modelConfigs` do arquivo de configurações com o esforço: o apelido
+ * `chat-base-3` sobreposto com o mesmo formato do padrão do CLI (herda de
+ * `chat-base`), só com o nível. Vazio no `padrao`.
+ */
+export function configuracaoDoEsforcoNoGemini(esforco: EsforcoDeRaciocinio): Record<string, unknown> {
+  const nivel = nivelDeEsforcoDoGemini(esforco);
+  if (nivel === null) {
+    return {};
+  }
+  return {
+    modelConfigs: {
+      customAliases: {
+        "chat-base-3": {
+          extends: "chat-base",
+          modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: nivel } } },
+        },
+      },
+    },
+  };
+}
+
 export interface OpcoesDoPerfilDoGemini {
   /** Os nomes das ferramentas do servidor MCP do app, para reconhecer as chamadas dele. Padrão: a delegação. */
   ferramentasDoApp?: readonly string[];
@@ -46,6 +97,8 @@ export interface OpcoesDoPerfilDoGemini {
  *   e a política do app decide; o modo automático (YOLO) nunca é ligado.
  * - A pasta de artefatos e a dos anexos entram em `--include-directories`.
  * - `--model` só quando o modelo não é `padrao`.
+ * - O esforço do papel, fora do `padrao`, vai no mesmo arquivo de configurações
+ *   (`modelConfigs.customAliases`, ver `configuracaoDoEsforcoNoGemini`).
  * - O servidor MCP do app e a segunda barreira vão num arquivo de configurações
  *   do sistema (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`): `mcpServers` com `httpUrl`,
  *   `headers` e `timeout` longo; `tools.exclude` com o shell (sem comandos no
@@ -84,10 +137,11 @@ export function criarPerfilDoGemini(executavel: string | (() => string), opcoes:
     ehFerramentaDoApp: (chamada) =>
       chamada.tipo === "other" && (ehFerramentaComONome(chamada, ferramentasDoApp) || tituloTrazAFerramenta(chamada.titulo, ferramentasDoApp)),
     configuracaoPorArquivo: {
-      conteudo: ({ contexto, servidor }) => ({
+      conteudo: ({ contexto, servidor, esforco = "padrao" }) => ({
         general: { enableAutoUpdate: false, enableAutoUpdateNotification: false, defaultApprovalMode: "default" },
         security: { disableYoloMode: true },
         tools: { exclude: ferramentasExcluidasDoGemini(contexto) },
+        ...configuracaoDoEsforcoNoGemini(esforco),
         ...(servidor === null
           ? {}
           : {

@@ -888,7 +888,7 @@ describe("TranscricaoDoTerminal", () => {
       render(<Transcricao conversa={conversa} />);
 
       const cartao = screen.getByRole("group", { name: "Retomada automática sem sucesso" });
-      expect(cartao).toHaveTextContent("Não consegui retomar sozinho (Claude em silêncio, 2 de 2 tentativas)");
+      expect(cartao).toHaveTextContent("Não consegui retomar sozinho (agente em silêncio, 2 de 2 tentativas)");
       expect(cartao).toHaveTextContent("Tentei 2 vezes; o Claude travou nas duas no mesmo comando.");
       expect(cartao).toHaveTextContent(/reenvie o pedido .* ou confira o log acima/);
       expect(screen.queryByRole("button", { name: "cancelar retomada" })).not.toBeInTheDocument();

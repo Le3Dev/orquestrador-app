@@ -27,7 +27,7 @@ import { aplicarVariaveis, InstrucoesAplicadas, resolverInstrucoes } from "./Ins
 import { MedidorDeConsumo, PeriodoDoTurno } from "./MedidorDeConsumo";
 import { comoModeloClaude, ModeloDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { Motor, MOTOR_PADRAO } from "./Motor";
+import { Motor, MOTOR_PADRAO, nomeCurtoDoMotor } from "./Motor";
 import { ABORTO_POR_SILENCIO, CausaDaFalha, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "./MotorDeAgentes";
 import { DadosDaRetomadaPendente, Orquestrador, TAMANHO_MAXIMO_DA_MENSAGEM } from "./Orquestrador";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
@@ -74,7 +74,7 @@ export interface DependenciasDoServico {
   /** Lê o esforço que o Claude Code da máquina usa no "Padrão". Sem ele, nada é herdado. */
   esforcoDaMaquina?: EsforcoDaMaquina | undefined;
   /**
-   * Examina o Claude de um turno que ficou em silêncio (ver ADR-36). Sem ele,
+   * Examina o motor de um turno que ficou em silêncio, em qualquer motor (ver ADR-36). Sem ele,
    * não há vigia: o turno espera o quanto for. As falhas por limite de uso,
    * sobrecarga e rede são retomadas do mesmo jeito.
    */
@@ -1320,7 +1320,7 @@ export class ServicoDeOrquestracao {
         encerrado.falha = {
           causa: "silencio",
           liberaEm: null,
-          motivo: `O app encerrou o turno porque o Claude ficou sem dar notícias (${diagnostico}).`,
+          motivo: `O app encerrou o turno porque o ${nomeCurtoDoMotor(motorDoTurno)} ficou sem dar notícias (${diagnostico}).`,
         };
         this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
       } else if (resultado !== null && resultado.sucesso) {
@@ -1403,8 +1403,9 @@ export class ServicoDeOrquestracao {
    * A vigia do turno (ver ADR-36), ou `null` sem diagnosticador. Durante o
    * silêncio publica o diagnóstico como sinal de vida; se o turno travar e a
    * autorrecuperação estiver ligada, publica a etapa "encerrado" e aborta a
-   * execução com o motivo "silencio". Só o Claude Code é vigiado: o
-   * diagnóstico lê as transcrições dele.
+   * execução com o motivo "silencio". Vale em qualquer motor: o diagnóstico
+   * acha o processo dele no registro pela sessão do motor; só no Claude Code
+   * também lê as transcrições.
    */
   private vigiarTurno(
     orquestrador: Orquestrador,
@@ -1415,11 +1416,11 @@ export class ServicoDeOrquestracao {
     aoTravar: (resumo: string) => void,
   ): VigiaDoTurno | null {
     const { diagnosticador, agendador, preferencias, publicador, execucoes, agora } = this.dependencias;
-    if (diagnosticador === undefined || motorDoTurno !== "claude-code") {
+    if (diagnosticador === undefined) {
       return null;
     }
     return new VigiaDoTurno({
-      alvo: { orquestradorId: orquestrador.id, sessaoId, pastaDoTurno },
+      alvo: { orquestradorId: orquestrador.id, sessaoId, pastaDoTurno, motor: motorDoTurno },
       diagnosticador,
       agendador: agendador ?? agendadorDoRelogio,
       agora,
@@ -1555,7 +1556,7 @@ export class ServicoDeOrquestracao {
           tentativa: de,
           de,
           resumo:
-            `O app desistiu de retomar sozinho: ${descreverCausa(causa)}. ` +
+            `O app desistiu de retomar sozinho: ${descreverCausa(causa, encerrado.motor)}. ` +
             `Retomou a mesma sessão ${de} ${de === 1 ? "vez" : "vezes"}, ${descreverEsperas(causa)}, ` +
             `e o turno falhou de novo. Última falha: ${falha.motivo}`,
           retomaEm: null,
@@ -1573,7 +1574,7 @@ export class ServicoDeOrquestracao {
         causa,
         tentativa,
         de,
-        resumo: resumoDaEspera(causa, falha.liberaEm, retomaEm),
+        resumo: resumoDaEspera(causa, falha.liberaEm, retomaEm, encerrado.motor),
         retomaEm: retomaEm.toISOString(),
       });
       const retomada: DadosDaRetomadaPendente = {
@@ -1649,7 +1650,7 @@ export class ServicoDeOrquestracao {
           causa,
           tentativa,
           de,
-          resumo: `O app não conseguiu retomar o turno (${descreverCausa(causa)}): ${descreverErro(falha)}`,
+          resumo: `O app não conseguiu retomar o turno (${descreverCausa(causa, agendada.motor)}): ${descreverErro(falha)}`,
           retomaEm: null,
         });
       } catch {

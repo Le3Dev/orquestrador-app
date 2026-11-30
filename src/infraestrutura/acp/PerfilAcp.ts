@@ -1,3 +1,4 @@
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { Motor } from "../../orquestracao/Motor";
 import { ContextoDePermissao } from "../motores/PoliticaDePermissao";
 import { ChamadaDeFerramentaAcp } from "./AdaptadorDeEventosAcp";
@@ -10,13 +11,16 @@ export interface PerfilAcp {
   /** O comando que inicia o servidor ACP e os argumentos fixos dele (`copilot` + `--acp --stdio`). */
   comando(): { executavel: string; argumentosIniciais: readonly string[] };
   /**
-   * Argumentos que dependem do turno: pastas liberadas, modelo e as negações
-   * que o CLI aplica por conta própria (a segunda barreira, depois da política do app).
+   * Argumentos que dependem do turno: pastas liberadas, modelo, esforço (no CLI
+   * que o aceita na linha de comando) e as negações que o CLI aplica por conta
+   * própria (a segunda barreira, depois da política do app).
    */
   argumentosDoTurno(turno: {
     contexto: ContextoDePermissao;
     /** O modelo do papel: `padrao` ou o id de um modelo. */
     modelo: string;
+    /** O esforço do papel que vale neste motor; ausente ou `padrao`: o do próprio CLI. */
+    esforco?: EsforcoDeRaciocinio;
   }): string[];
   /** O ambiente do processo: sem o que liberaria tudo por fora do app. */
   ambiente(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
@@ -42,7 +46,12 @@ export interface PerfilAcp {
    * sobrescreveria o do arquivo (sem o tempo limite).
    */
   configuracaoPorArquivo?: {
-    conteudo(entrada: { contexto: ContextoDePermissao; servidor: { nome: string; url: string; token: string } | null }): unknown;
+    conteudo(entrada: {
+      contexto: ContextoDePermissao;
+      servidor: { nome: string; url: string; token: string } | null;
+      /** O esforço do papel, para o CLI que o lê da configuração; ausente ou `padrao`: o do próprio CLI. */
+      esforco?: EsforcoDeRaciocinio;
+    }): unknown;
     ambiente(caminhoDoArquivo: string): Record<string, string>;
   };
   /**

@@ -34,7 +34,7 @@ describe("resumoDaConfiguracao", () => {
       expect(resumoDaConfiguracao(antiga)).toBe("Somente leitura, Opus (esforço automático) com até 3 subagentes Opus.");
     });
 
-    it("mostra o motor no lugar do modelo quando não é o Claude Code, sem falar de esforço", () => {
+    it("mostra o motor no lugar do modelo quando não é o Claude Code, com o esforço nos CLIs que o aceitam", () => {
       expect(
         resumoDaConfiguracao({
           ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
@@ -43,7 +43,30 @@ describe("resumoDaConfiguracao", () => {
           motorDosSubagentes: "copilot",
           modeloDosSubagentes: "padrao",
         }),
-      ).toBe("Somente leitura, Codex com até 3 subagentes GitHub Copilot CLI.");
+      ).toBe("Somente leitura, Codex (esforço médio) com até 3 subagentes GitHub Copilot CLI (esforço médio).");
+      // No padrão, sem esforço.
+      expect(
+        resumoDaConfiguracao({
+          ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+          motorDoOrquestrador: "gemini",
+          modeloDoOrquestrador: "padrao",
+          esforcoDoOrquestrador: "padrao",
+          motorDosSubagentes: "gemini",
+          modeloDosSubagentes: "padrao",
+          esforcoDosSubagentes: "maximo",
+        }),
+      ).toBe("Somente leitura, Gemini CLI com até 3 subagentes Gemini CLI (esforço alto).");
+    });
+
+    it("num agente cadastrado, o esforço não entra: vale o do agente", () => {
+      expect(
+        resumoDaConfiguracao({
+          ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+          motorDoOrquestrador: "qwen-code",
+          modeloDoOrquestrador: "padrao",
+          esforcoDoOrquestrador: "alto",
+        }),
+      ).toBe("Somente leitura, qwen-code com até 3 subagentes Sonnet (esforço médio).");
     });
 
     it("com um modelo escolhido, ele vem junto do motor", () => {
@@ -53,10 +76,10 @@ describe("resumoDaConfiguracao", () => {
           motorDoOrquestrador: "codex",
           modeloDoOrquestrador: "gpt-5",
         }),
-      ).toBe("Somente leitura, Codex (gpt-5) com até 3 subagentes Sonnet (esforço médio).");
+      ).toBe("Somente leitura, Codex (gpt-5, esforço médio) com até 3 subagentes Sonnet (esforço médio).");
     });
 
-    it("cada papel no seu motor: o Claude Code mantém modelo e esforço, o outro mostra só o motor", () => {
+    it("cada papel no seu motor, cada um com o esforço que vale nele", () => {
       expect(
         resumoDaConfiguracao({
           ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
@@ -64,7 +87,7 @@ describe("resumoDaConfiguracao", () => {
           motorDosSubagentes: "codex",
           modeloDosSubagentes: "padrao",
         }),
-      ).toBe("Somente leitura, Sonnet (esforço alto) com até 3 subagentes Codex.");
+      ).toBe("Somente leitura, Sonnet (esforço alto) com até 3 subagentes Codex (esforço médio).");
     });
 
     it("lista a reserva na ordem, e o navegador do agente, no fim", () => {

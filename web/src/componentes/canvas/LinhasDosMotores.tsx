@@ -1,6 +1,12 @@
-import type { DadosDaConfiguracao, EsforcosHerdados, Motor } from "../../shared/api/tipos";
+import type { DadosDaConfiguracao, EsforcoDeRaciocinio, EsforcosHerdados, Motor } from "../../shared/api/tipos";
 import { type DescricaoDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
-import { AVISO_DO_ULTRACODE } from "../../shared/formatacao";
+import {
+  aceitaEsforco,
+  DICA_DO_ESFORCO_SEM_SUPORTE,
+  esforcoQueValeNoMotor,
+  esforcosDoMotor,
+} from "../../shared/esforcoDosMotores";
+import { AVISO_DO_ULTRACODE, ROTULOS_DOS_ESFORCOS } from "../../shared/formatacao";
 import {
   avisoDoMotor,
   motivoDoMotorIndisponivel,
@@ -29,10 +35,6 @@ import { MenuDeModelo } from "./MenuDeModelo";
  * (NoRascunho) e pela ⚙ do terminal (CamposDaConfiguracao), que mostram exatamente as mesmas linhas. Os motores vêm
  * do catálogo da tela (`GET /api/motores`); antes dele, valem os embutidos.
  */
-
-/** A dica de por que o esforço não aparece fora do Claude Code. */
-export const DICA_DO_ESFORCO_FORA_DO_CLAUDE_CODE =
-  "O esforço só vale para o Claude Code: neste motor, o CLI usa o esforço dele.";
 
 /** A frase de que a reserva assume o pedido (a explicação da ordem de reserva). */
 export const EXPLICACAO_DA_RESERVA =
@@ -149,7 +151,7 @@ interface PropsDoModelo {
 
 /**
  * O modelo de um motor que não fala os modelos do Claude: o padrão do CLI ou o id de um modelo, digitado (o servidor
- * repassa o id ao CLI como veio). Sem esforço: o CLI usa o dele.
+ * repassa o id ao CLI como veio). O esforço, quando o CLI o aceita, vem ao lado (`EsforcoDoCli`).
  */
 function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
   const dono = papel === "orquestrador" ? "do orquestrador" : "dos subagentes";
@@ -186,6 +188,53 @@ function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
   );
 }
 
+/**
+ * O esforço de um papel num CLI que o aceita e não fala os modelos do Claude (Codex, Copilot, Gemini), só com os
+ * níveis dele (`esforcosDoMotor`). Mostra o nível que vale no motor: um escolhido que ele não tem (ex.: "Máximo"
+ * vindo do Claude Code) aparece como o mais alto dele abaixo, com a explicação.
+ */
+function EsforcoDoCli({ id, papel, motor, valor, aoMudar }: PropsDoModelo & { motor: Motor }) {
+  const dono = papel === "orquestrador" ? "do orquestrador" : "dos subagentes";
+  const campo = papel === "orquestrador" ? "esforcoDoOrquestrador" : "esforcoDosSubagentes";
+  const escolhido = papel === "orquestrador" ? valor.esforcoDoOrquestrador : valor.esforcoDosSubagentes;
+  const vale = esforcoQueValeNoMotor(motor, escolhido);
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <select
+        id={`${id}-esforco`}
+        className="select select-compacto"
+        aria-label={`Esforço ${dono}`}
+        value={vale}
+        onChange={(evento) => aoMudar({ ...valor, [campo]: evento.target.value as EsforcoDeRaciocinio })}
+      >
+        {esforcosDoMotor(motor, papel).map((esforco) => (
+          <option key={esforco} value={esforco}>
+            {esforco === "padrao" ? "Esforço padrão do CLI" : `Esforço ${ROTULOS_DOS_ESFORCOS[esforco].toLowerCase()}`}
+          </option>
+        ))}
+      </select>
+      {vale !== escolhido && (
+        <span className="hint">
+          {`${ROTULOS_DOS_ESFORCOS[escolhido]} não existe no ${rotuloDoMotor(motor)}: vale ${ROTULOS_DOS_ESFORCOS[vale].toLowerCase()}.`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** No lugar do menu do Claude: o modelo do CLI e, se ele aceita, o esforço; senão, a dica de que o esforço não vale. */
+function ModeloEEsforcoDoCli({ id, papel, motor, valor, aoMudar }: PropsDoModelo & { motor: Motor }) {
+  return (
+    <>
+      <div className="flex min-w-0 flex-wrap items-start gap-2">
+        <ModeloDoCli id={id} papel={papel} valor={valor} aoMudar={aoMudar} />
+        {aceitaEsforco(motor) && <EsforcoDoCli id={id} papel={papel} motor={motor} valor={valor} aoMudar={aoMudar} />}
+      </div>
+      {!aceitaEsforco(motor) && <span className="hint">{DICA_DO_ESFORCO_SEM_SUPORTE}</span>}
+    </>
+  );
+}
+
 interface PropsDosPapeis {
   /** Prefixo dos ids dos campos (um `useId` do formulário). */
   idDoCampo: string;
@@ -199,7 +248,8 @@ interface PropsDosPapeis {
 /**
  * Uma linha de configuração com os dois papéis, cada um com o motor e o modelo: o Orquestrador (que conversa com o
  * usuário) e os Subagentes (que trabalham em paralelo). No motor que fala os modelos do Claude (o Claude Code), o
- * modelo vem com o menu de esforço; nos outros, "Padrão do CLI" ou um id, e uma dica no lugar do esforço.
+ * modelo vem com o menu de esforço; nos outros, "Padrão do CLI" ou um id e, nos CLIs que o aceitam (Codex, Copilot,
+ * Gemini), o seletor de esforço com os níveis deles; num agente cadastrado, uma dica no lugar do esforço.
  */
 export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }: PropsDosPapeis) {
   const catalogo = useMotoresDoCatalogo();
@@ -214,7 +264,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
         htmlFor={`${idDoCampo}-orquestrador`}
         titulo="Orquestrador"
         dica="Quem conversa com você."
-        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Agentes de IA) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar."
+        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Agentes de IA) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar; o Codex, o Copilot e o Gemini também recebem o esforço, nos níveis de cada CLI, e os agentes ACP cadastrados usam o deles."
         alinharAoTopo
       />
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -245,10 +295,13 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             {valor.esforcoDoOrquestrador === "ultracode" && <span className="hint-warning">{AVISO_DO_ULTRACODE}</span>}
           </>
         ) : (
-          <>
-            <ModeloDoCli id={`${idDoCampo}-orquestrador`} papel="orquestrador" valor={valor} aoMudar={aoMudar} />
-            <span className="hint">{DICA_DO_ESFORCO_FORA_DO_CLAUDE_CODE}</span>
-          </>
+          <ModeloEEsforcoDoCli
+            id={`${idDoCampo}-orquestrador`}
+            papel="orquestrador"
+            motor={motorDoOrquestrador}
+            valor={valor}
+            aoMudar={aoMudar}
+          />
         )}
         <AvisosDoMotorEscolhido motor={motorDoOrquestrador} situacao={motores} />
         <MotoresIndisponiveis situacao={motores} catalogo={catalogo} />
@@ -285,10 +338,13 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
         {subagentesNoClaude ? (
           <AvisoDoEsforcoHerdado esforco={valor.esforcoDosSubagentes} herdado={herdados?.subagentes ?? null} />
         ) : (
-          <>
-            <ModeloDoCli id={`${idDoCampo}-subagentes`} papel="subagentes" valor={valor} aoMudar={aoMudar} />
-            <span className="hint">{DICA_DO_ESFORCO_FORA_DO_CLAUDE_CODE}</span>
-          </>
+          <ModeloEEsforcoDoCli
+            id={`${idDoCampo}-subagentes`}
+            papel="subagentes"
+            motor={motorDosSubagentes}
+            valor={valor}
+            aoMudar={aoMudar}
+          />
         )}
         {motorDosSubagentes !== motorDoOrquestrador && <AvisosDoMotorEscolhido motor={motorDosSubagentes} situacao={motores} />}
       </div>

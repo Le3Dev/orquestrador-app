@@ -382,6 +382,46 @@ describe("MotorAcp com um agente ACP falso", () => {
       expect(lido?.conteudo).toBeDefined();
       expect(lido?.conteudo).not.toHaveProperty("mcpServers");
     });
+
+    it("o esforço do Orquestrador vai no arquivo, no apelido chat-base-3", async () => {
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "gemini", motorDosSubagentes: "gemini", esforcoDoOrquestrador: "medio" });
+
+      await executar(pedidoDeTeste(pastas, "gemini", { texto: "Oi.", configuracao }), motorDoGemini());
+
+      const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: unknown } | undefined;
+      expect(lido?.conteudo).toMatchObject({
+        modelConfigs: { customAliases: { "chat-base-3": { modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: "MEDIUM" } } } } } },
+      });
+    });
+  });
+
+  describe("esforço de raciocínio no Copilot", () => {
+    const comEsforco = configuracaoDeTeste({ esforcoDoOrquestrador: "alto", esforcoDosSubagentes: "baixo" });
+
+    it("o do Orquestrador vai na linha de comando do turno", async () => {
+      await executar(pedidoCom("Oi.", { configuracao: comEsforco }));
+
+      expect(lerLog().find((linha) => linha.tipo === "argv")?.argv).toContain("--reasoning-effort=high");
+    });
+
+    it("o dos Subagentes vale na subtarefa; no padrão, a flag não vai", async () => {
+      const subtarefa = (configuracao: typeof comEsforco) =>
+        criarMotor().executarSubtarefa({
+          pedido: pedidoCom("Pedido.", { configuracao }),
+          subtarefa: { descricao: "Ler", prompt: "Leia.", subagente: null },
+          especialidade: null,
+          subagenteId: "sub-1",
+          aoProgredir: () => undefined,
+          sinal: new AbortController().signal,
+        });
+
+      await subtarefa(comEsforco);
+      expect(lerLog().find((linha) => linha.tipo === "argv")?.argv).toContain("--reasoning-effort=low");
+
+      rmSync(arquivoDeLog);
+      await subtarefa(configuracaoDeTeste());
+      expect(lerLog().find((linha) => linha.tipo === "argv")?.argv?.some((argumento) => argumento.startsWith("--reasoning-effort"))).toBe(false);
+    });
   });
 
   describe("ferramentas do app (MCP)", () => {

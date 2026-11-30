@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import { ESFORCOS_DE_RACIOCINIO } from "../../orquestracao/EsforcoDeRaciocinio";
 import { ContextoDePermissao } from "../motores/PoliticaDePermissao";
 import { ChamadaDeFerramentaAcp } from "./AdaptadorDeEventosAcp";
-import { ferramentasExcluidasDoGemini, criarPerfilDoGemini, VARIAVEL_DAS_CONFIGURACOES_DO_GEMINI } from "./PerfilDoGemini";
+import {
+  configuracaoDoEsforcoNoGemini,
+  criarPerfilDoGemini,
+  ferramentasExcluidasDoGemini,
+  nivelDeEsforcoDoGemini,
+  VARIAVEL_DAS_CONFIGURACOES_DO_GEMINI,
+} from "./PerfilDoGemini";
 
 const CONTEXTO: ContextoDePermissao = {
   nivel: "edicao_e_comandos",
@@ -94,6 +101,38 @@ describe("PerfilDoGemini", () => {
 
     it("aponta o CLI para o arquivo pela variável das configurações do sistema", () => {
       expect(porArquivo?.ambiente("/tmp/c.json")).toEqual({ [VARIAVEL_DAS_CONFIGURACOES_DO_GEMINI]: "/tmp/c.json" });
+    });
+
+    it("o esforço sobrepõe o apelido chat-base-3 com o thinkingLevel; no padrão, não mexe nos apelidos", () => {
+      expect(porArquivo?.conteudo({ contexto: CONTEXTO, servidor: null, esforco: "baixo" })).toMatchObject({
+        modelConfigs: {
+          customAliases: {
+            "chat-base-3": {
+              extends: "chat-base",
+              modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: "LOW" } } },
+            },
+          },
+        },
+      });
+      expect(porArquivo?.conteudo({ contexto: CONTEXTO, servidor: null, esforco: "padrao" })).not.toHaveProperty("modelConfigs");
+      expect(porArquivo?.conteudo({ contexto: CONTEXTO, servidor: null })).not.toHaveProperty("modelConfigs");
+      // O esforço não vai na linha de comando: o Gemini CLI não tem flag para ele.
+      expect(perfil.argumentosDoTurno({ contexto: CONTEXTO, modelo: "padrao", esforco: "alto" })).not.toContain("--effort");
+    });
+  });
+
+  describe("o esforço no Gemini", () => {
+    it("cada nível do app vira um thinkingLevel; acima de HIGH, roda em HIGH", () => {
+      expect(Object.fromEntries(ESFORCOS_DE_RACIOCINIO.map((esforco) => [esforco, nivelDeEsforcoDoGemini(esforco)]))).toEqual({
+        padrao: null,
+        baixo: "LOW",
+        medio: "MEDIUM",
+        alto: "HIGH",
+        extra_alto: "HIGH",
+        maximo: "HIGH",
+        ultracode: "HIGH",
+      });
+      expect(configuracaoDoEsforcoNoGemini("padrao")).toEqual({});
     });
   });
 

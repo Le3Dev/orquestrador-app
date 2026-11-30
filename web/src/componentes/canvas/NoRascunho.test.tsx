@@ -347,8 +347,12 @@ describe("NoRascunho", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Ordem de reserva" })).getByRole("checkbox", { name: "Claude Code" }));
     fireEvent.click(screen.getByRole("switch", { name: "Navegador do agente" }));
 
-    // O resumo mostra o motor no lugar do modelo, a reserva e o navegador.
-    expect(screen.getByText(/Codex \(gpt-5\) com até 3 subagentes Sonnet \(esforço médio\)\. Reserva: Claude Code\. Navegador do agente ligado\./)).toBeInTheDocument();
+    // O resumo mostra o motor no lugar do modelo (com o esforço, que o Codex aceita), a reserva e o navegador.
+    expect(
+      screen.getByText(
+        /Codex \(gpt-5, esforço médio\) com até 3 subagentes Sonnet \(esforço médio\)\. Reserva: Claude Code\. Navegador do agente ligado\./,
+      ),
+    ).toBeInTheDocument();
     expect(await criarEPegarPayload(criar)).toMatchObject({
       motorDoOrquestrador: "codex",
       modeloDoOrquestrador: "gpt-5",

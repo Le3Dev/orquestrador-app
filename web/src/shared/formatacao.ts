@@ -1,4 +1,5 @@
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, ModeloClaude, ModeloDoMotor, Motor, NivelDePermissao } from "./api/tipos";
+import { esforcoQueValeNoMotor } from "./esforcoDosMotores";
 import {
   aceitaModelosClaude,
   ehModeloClaude,
@@ -82,12 +83,15 @@ function nomeDoModelo(modelo: ModeloDoMotor): string {
 
 /**
  * Ex.: "Opus" ou, com um esforço escolhido, "Opus (esforço alto)". Nos outros motores (embutidos ou agentes ACP),
- * o motor e o modelo ("Codex" com o modelo do CLI; "Codex gpt-5" com um escolhido), sem esforço: só o Claude Code
- * o aplica.
+ * o motor e o modelo ("Codex" com o modelo do CLI; "Codex gpt-5" com um escolhido) e, nos CLIs que aceitam esforço
+ * (Codex, Copilot, Gemini), o nível que vale lá ("Codex (esforço alto)"); num agente cadastrado, sem esforço: vale
+ * o do agente.
  */
 function descreverModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeRaciocinio): string {
   if (!aceitaModelosClaude(motor)) {
-    return modelo === MODELO_PADRAO_DO_CLI ? rotuloDoMotor(motor) : `${rotuloDoMotor(motor)} ${modelo}`;
+    const doCli = modelo === MODELO_PADRAO_DO_CLI ? rotuloDoMotor(motor) : `${rotuloDoMotor(motor)} ${modelo}`;
+    const vale = esforcoQueValeNoMotor(motor, esforco);
+    return vale === "padrao" ? doCli : `${doCli} (esforço ${ROTULOS_DOS_ESFORCOS[vale].toLowerCase()})`;
   }
   const nome = nomeDoModelo(modelo);
   return esforco === "padrao" ? nome : `${nome} (esforço ${ROTULOS_DOS_ESFORCOS[esforco].toLowerCase()})`;
