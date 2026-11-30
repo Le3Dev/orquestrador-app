@@ -5,6 +5,7 @@ import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
+import { apiDaJanela } from "../../shared/ponteDoDesktop";
 import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeGrade, IconeOrquestrador } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { ControlesDaJanela } from "./ControlesDaJanela";
@@ -34,6 +35,26 @@ export const DICA_DO_DESENHAR = "Desenhar: caneta, marca-texto, formas e texto p
  * tudo o que precisa receber clique, porque o `no-drag` de quem vem depois é o que a recorta.
  */
 export function FaixaDeArrasto() {
+  // Maximizada, nada arrasta a janela: a classe no <html> desliga o arrasto das ilhas (ilhas.css).
+  useEffect(() => {
+    const api = apiDaJanela();
+    if (!api) return;
+    const raiz = document.documentElement;
+    let ativo = true;
+    const aplicar = (maximizada: boolean) => raiz.classList.toggle("janela-maximizada", maximizada);
+    api
+      .estaMaximizada()
+      .then((valor) => {
+        if (ativo) aplicar(valor);
+      })
+      .catch(() => undefined);
+    const cancelar = api.aoMudarMaximizada?.(aplicar);
+    return () => {
+      ativo = false;
+      cancelar?.();
+      raiz.classList.remove("janela-maximizada");
+    };
+  }, []);
   return <div className="faixa-de-arrasto" data-testid="faixa-de-arrasto" aria-hidden="true" />;
 }
 
