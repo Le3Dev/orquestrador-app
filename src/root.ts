@@ -22,6 +22,7 @@ import { criarVinculosRoutes } from "./controllers/vinculosRoutes";
 import { criarOrquestradoresRoutes } from "./controllers/orquestradoresRoutes";
 import { criarPluginsRoutes } from "./controllers/pluginsRoutes";
 import { criarPromptsRoutes } from "./controllers/promptsRoutes";
+import { responderCorpoInvalido } from "./controllers/respostasHttp";
 import { criarServidoresLocaisRoutes } from "./controllers/servidoresLocaisRoutes";
 import { criarSkillsRoutes } from "./controllers/skillsRoutes";
 import {
@@ -139,7 +140,13 @@ export function montarAplicacao(
       proximo();
       return;
     }
-    lerCorpoJson(requisicao, resposta, proximo);
+    lerCorpoJson(requisicao, resposta, (erro?: unknown) => {
+      if (erro === undefined || erro === null) {
+        proximo();
+        return;
+      }
+      responderCorpoInvalido(resposta, erro);
+    });
   });
 
   registrarRotas(aplicacao);

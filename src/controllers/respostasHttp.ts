@@ -30,6 +30,29 @@ export function responderErroGenerico(resposta: Response, erro: unknown, prefixo
   resposta.status(500).json({ erro: `Erro inesperado no servidor: ${detalhe}` });
 }
 
+/**
+ * A falha ao ler o corpo JSON (`express.json`) no formato de erro do app. Sem
+ * isto, o tratador padrão do Express responde uma página HTML com a pilha e
+ * os caminhos do disco.
+ */
+export function responderCorpoInvalido(resposta: Response, erro: unknown): void {
+  const { status, type } = (typeof erro === "object" && erro !== null ? erro : {}) as { status?: unknown; type?: unknown };
+  if (type === "entity.parse.failed") {
+    resposta.status(400).json({ erro: "Corpo da requisição inválido: JSON malformado." });
+    return;
+  }
+  if (status === 413) {
+    resposta.status(413).json({ erro: "Corpo da requisição grande demais." });
+    return;
+  }
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    resposta.status(status).json({ erro: "Corpo da requisição inválido." });
+    return;
+  }
+  console.error("[http] Erro ao ler o corpo da requisição:", erro);
+  resposta.status(500).json({ erro: "Erro inesperado ao ler o corpo da requisição." });
+}
+
 type Tratador<Parametros> = (requisicao: Request<Parametros>, resposta: Response) => Promise<void> | void;
 
 /**
