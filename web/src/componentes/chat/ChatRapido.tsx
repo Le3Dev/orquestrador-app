@@ -80,16 +80,15 @@ import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import { TextoFormatado } from "../TextoFormatado";
-import { AvisoDaEscuta } from "./AvisoDaEscuta";
+// Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
+// deixaram de ser importados (os componentes continuam existindo, só não são mais usados aqui).
 import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
 import { CartaoDeAutorizacao } from "./CartaoDeAutorizacao";
 import { CartaoDePausaDoOrquestrador } from "./CartaoDePausaDoOrquestrador";
 import { CartaoDePergunta } from "./CartaoDePergunta";
 import { CartaoDeSubagente } from "./CartaoDeSubagente";
 import { HoraDaMensagem } from "./HoraDaMensagem";
-import { IndicadorDaEscuta } from "./IndicadorDaEscuta";
 import { MenuDeMaisAcoes, type ItemDoMenuDeMaisAcoes } from "./MenuDeMaisAcoes";
-import { PainelDaTranscricao } from "./PainelDaTranscricao";
 import { SeletorDeModelo } from "./SeletorDeModelo";
 import "../../theme/chat-lateral.css";
 import "../../theme/controles-de-janela.css";
@@ -349,26 +348,8 @@ function IconeOlho({ cortado }: { cortado: boolean }) {
   );
 }
 
-/** Escuta do áudio (sem o modo invisível): fones de ouvido. */
-function IconeFones() {
-  return (
-    <IconeDaBarra>
-      <path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3" />
-      <rect x="3.5" y="14" width="4" height="6" rx="1.6" />
-      <rect x="16.5" y="14" width="4" height="6" rx="1.6" />
-    </IconeDaBarra>
-  );
-}
-
-/** Painel da transcrição: um balão de fala com linhas de texto. */
-function IconeTranscricao() {
-  return (
-    <IconeDaBarra>
-      <path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" />
-      <path d="M7.5 9.5h9M7.5 12.5h5.5" />
-    </IconeDaBarra>
-  );
-}
+// Escuta/transcrição desativada temporariamente: IconeFones e IconeTranscricao (usados só nos
+// botões removidos "Escuta do áudio" e "Transcrição") deixaram de ser definidos aqui.
 
 /** Alterações autorizadas: um escudo com o visto. */
 function IconeEscudo() {
@@ -809,7 +790,6 @@ export function ChatRapido({
     ativo: modoAtivo,
     escutaDisponivel,
     escutaManualLigada,
-    alternarEscutaManual,
     entrar: entrarNoModo,
     capturarTela,
     aoCapturarQuadro,
@@ -1033,11 +1013,14 @@ export function ChatRapido({
     });
   }, []);
 
-  // A escuta do áudio liga sozinha no modo invisível (depois do aviso da primeira vez) e para ao sair.
+  // Escuta/transcrição desativada temporariamente: o hook continua sendo chamado (preserva a
+  // lógica interna e as dependências de hooks), mas `escutaDisponivel` é forçado para `false`
+  // para que a captura de áudio e as chamadas ao backend de escuta não rodem, independente do
+  // suporte do ambiente ou de preferências do usuário. Para religar, volte a passar `escutaDisponivel`.
   const escuta = useEscuta({
     modoInvisivelAtivo: modoAtivo,
     escutaManualLigada,
-    escutaDisponivel,
+    escutaDisponivel: false,
     chatLivre: !respondendo && !enviando && !desconectado && !melhoria.melhorando,
     autorizacaoAtiva: chat.alteracoesAutorizadas,
     enviar: enviarDaEscuta,
@@ -1045,10 +1028,8 @@ export function ChatRapido({
   });
   const comEscuta = escutaDisponivel && (modoAtivo || escutaManualLigada);
 
-  // A transcrição não entra na conversa: tem painel próprio (PainelDaTranscricao), com "Responder agora".
-  // Abre sozinho ao ligar a escuta ou o modo fantasma (mesmo que tenha sido fechado antes); o × do painel fecha.
-  // O ref nasce false: ao entrar no modo o chat sai do painel fixo para o flutuante e é remontado já com o modo ligado.
-  const transcricaoAberta = escutaDisponivel && preferencias.transcricaoAberta;
+  // Escuta/transcrição desativada temporariamente: o painel próprio (PainelDaTranscricao) não é mais
+  // montado, mas a preferência "transcricaoAberta" continua sendo guardada (útil ao religar a feature).
   const escutaLigadaAntes = useRef(false);
   useEffect(() => {
     if (comEscuta && !escutaLigadaAntes.current && !preferencias.transcricaoAberta) {
@@ -1514,24 +1495,7 @@ export function ChatRapido({
         ? "Respondendo: esc cancela, e já dá para escrever a próxima pergunta"
         : "Enter envia, Shift+Enter quebra a linha, / para comandos";
 
-  // O indicador da escuta (estado, motor, pausar e o menu de idioma): na barra, ou no cabeçalho do painel da transcrição.
-  const indicadorDaEscuta = (
-    <IndicadorDaEscuta
-      situacao={escuta.situacao}
-      progressoDoDownload={escuta.progressoDoDownload}
-      download={escuta.download}
-      motor={escuta.motor}
-      erro={escuta.erro}
-      pausar={escuta.pausar}
-      retomar={escuta.retomar}
-      automatico={escuta.automatico}
-      alternarAutomatico={escuta.alternarAutomatico}
-      preferenciasDaTela={escuta.preferenciasDaTela}
-      mudarIdioma={escuta.mudarIdioma}
-      mudarPrioridadeDoMotor={escuta.mudarPrioridadeDoMotor}
-      nomeDoMotorDaEscuta={nomeDasChamadasCurtas}
-    />
-  );
+  // Escuta/transcrição desativada temporariamente: o indicador (IndicadorDaEscuta) deixou de ser montado.
 
   // O menu ⋯ da barra: melhorar o pedido e, no flutuante, fixar ao lado.
   const itensDoMenu: ItemDoMenuDeMaisAcoes[] = [
@@ -1670,19 +1634,7 @@ export function ChatRapido({
       {arrastando && <div className="soltar-imagens" data-area-clicavel>solte para anexar os arquivos à pergunta</div>}
       {fixo && aoMudarLargura !== undefined && <AlcaDaLargura largura={largura} aoMudar={aoMudarLargura} lado={lado} />}
 
-      {/* Oculta, a conversa continua montada: os cartões de ação lembram o que já fizeram. */}
-      {transcricaoAberta && (
-        <div className="painel-da-transcricao-no-chat">
-          <PainelDaTranscricao
-            legenda={escuta.legenda}
-            escutando={comEscuta}
-            respondendo={respondendo || enviando}
-            aoResponderAgora={(pedido) => void responderAgora(pedido)}
-            aoFechar={() => mudarPreferencias({ transcricaoAberta: false })}
-            indicador={comEscuta ? indicadorDaEscuta : undefined}
-          />
-        </div>
-      )}
+      {/* Escuta/transcrição desativada temporariamente: o painel (PainelDaTranscricao) deixou de ser montado. */}
 
       {(temMensagens || fixo) && (
         <section
@@ -1924,10 +1876,7 @@ export function ChatRapido({
         </p>
       )}
 
-      {/* Escuta do áudio: dentro do .chat-rapido, a única área que recebe cliques no modo invisível. */}
-      {comEscuta && escuta.precisaDoAviso && (
-        <AvisoDaEscuta aoConfirmar={escuta.confirmarAviso} aoRecusar={escuta.recusarAviso} nomeDoMotor={nomeDasChamadasCurtas} />
-      )}
+      {/* Escuta/transcrição desativada temporariamente: o aviso (AvisoDaEscuta) deixou de ser montado. */}
       {/* A escuta não tem caixa à parte: só o erro, numa linha com "fechar", acima do campo. */}
       {comEscuta && escuta.erro !== null && (
         <p className="hint-error texto-longo erro-da-escuta" role="alert" data-testid="erro-da-escuta" data-area-clicavel>
@@ -2081,40 +2030,8 @@ export function ChatRapido({
                 {modoAtivo && <span className="ponto-tela-vista" aria-hidden="true" />}
               </button>
             )}
-            {escutaDisponivel && !modoAtivo && (
-              <button
-                type="button"
-                className="botao-icone botao-de-escuta-manual"
-                aria-label="Escuta do áudio"
-                aria-pressed={escutaManualLigada}
-                title={
-                  escutaManualLigada
-                    ? "Escutando o áudio do sistema: clique para parar"
-                    : "Escutar o áudio do sistema: transcreve o que toca no computador e mostra na conversa (nada é gravado)"
-                }
-                onClick={() => void alternarEscutaManual()}
-              >
-                <IconeFones />
-              </button>
-            )}
-            {/* Com o painel da transcrição aberto, o indicador mora no cabeçalho dele. */}
-            {comEscuta && !transcricaoAberta && indicadorDaEscuta}
-            {escutaDisponivel && (
-              <button
-                type="button"
-                className="botao-icone botao-da-transcricao"
-                aria-label="Transcrição"
-                aria-pressed={transcricaoAberta}
-                title={
-                  transcricaoAberta
-                    ? "Fechar o painel da transcrição"
-                    : "Abrir o painel da transcrição: o que o áudio do computador está dizendo, com Responder agora (Ctrl+Shift+Enter)"
-                }
-                onClick={() => mudarPreferencias({ transcricaoAberta: !transcricaoAberta })}
-              >
-                <IconeTranscricao />
-              </button>
-            )}
+            {/* Escuta/transcrição desativada temporariamente: o botão de fones ("Escuta do áudio"), o
+                indicador flutuante e o botão "Transcrição" deixaram de ser montados. */}
             <SeletorDeModelo
               preferencias={chat.preferencias}
               modeloUsado={ultimoModeloUsado(chat)}
@@ -2167,11 +2084,7 @@ export function ChatRapido({
               {dica}
             </p>
           )}
-          {origemDoComposer === "escuta" && (
-            <p className="hint nota-da-escuta px-3" data-testid="nota-da-escuta">
-              Pergunta da escuta: confira e aperte Enter
-            </p>
-          )}
+          {/* Escuta/transcrição desativada temporariamente: a nota "Pergunta da escuta" deixou de ser montada. */}
           <AvisoDaMelhoria melhoria={melhoria} className="px-3" nomeDoMotor={nomeDasChamadasCurtas} />
           {aviso !== null && (
             <p className="hint px-3" role="status" data-testid="aviso-curto-do-chat">
