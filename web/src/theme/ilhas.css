@@ -66,7 +66,14 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  -webkit-app-region: drag;
+  /* NÃO arrasta a janela: o vão entre as ilhas deixa o canvas ser arrastado (pan). Só as ilhas arrastam. */
+  -webkit-app-region: no-drag;
+  pointer-events: none;
+}
+/* Maximizada ou em tela cheia, nem as ilhas arrastam a janela. */
+html.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
+@media (display-mode: fullscreen) {
+  .ilha-arrasta { -webkit-app-region: no-drag; }
 }
 /* No modo invisível a janela deixa os cliques passarem para o que está atrás: a faixa não captura nada. */
 html.modo-invisivel .faixa-de-arrasto { display: none; }

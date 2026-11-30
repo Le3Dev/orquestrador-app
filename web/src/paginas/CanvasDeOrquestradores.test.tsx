@@ -1563,7 +1563,10 @@ describe("CanvasDeOrquestradores · zoom e barra de título", () => {
     const css = readFileSync(resolve(__dirname, "../theme/ilhas.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const regra = /\.faixa-de-arrasto\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(regra).toMatch(/height:\s*36px/);
-    expect(regra).toMatch(/-webkit-app-region:\s*drag/);
+    // Regressão: a faixa NÃO arrasta a janela (arrastaria a janela ao puxar o canvas); só as ilhas arrastam.
+    expect(regra).toMatch(/-webkit-app-region:\s*no-drag/);
+    expect(regra).not.toMatch(/-webkit-app-region:\s*drag/);
+    expect(css).toMatch(/html\.janela-maximizada\s+\.ilha-arrasta\s*\{\s*-webkit-app-region:\s*no-drag/);
     expect(regra).toMatch(/background:\s*transparent/);
     expect(regra).toMatch(/border:\s*0/);
     expect(regra).toMatch(/box-shadow:\s*none/);

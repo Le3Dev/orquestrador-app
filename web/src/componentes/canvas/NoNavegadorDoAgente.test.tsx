@@ -264,6 +264,35 @@ describe("NoNavegadorDoAgente", () => {
       };
     }
 
+    describe("tela cheia", () => {
+      it("o botão amplia (a foto vai para o modal), e o Esc ou o botão voltam ao canvas", async () => {
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+
+        const modal = await screen.findByRole("dialog");
+        expect(within(modal).getByText("Pedidos · Exemplo")).toBeInTheDocument();
+        expect(screen.getByText("Aberto em tela cheia.")).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.queryByText("Aberto em tela cheia.")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+        await screen.findByRole("dialog");
+        fireEvent.click(screen.getByRole("button", { name: "Fechar a tela cheia" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      });
+
+      it("sem o navegador aberto, não há o que ampliar", () => {
+        ligar([]);
+        renderizar();
+
+        expect(screen.getByRole("button", { name: "Ampliar o navegador do agente" })).toBeDisabled();
+      });
+    });
+
     describe("o que a janela mostra", () => {
       it("a barra traz o título e o endereço (só leitura), a faixa e a última ação, vindos do que o app já tinha aberto", async () => {
         renderizar();
