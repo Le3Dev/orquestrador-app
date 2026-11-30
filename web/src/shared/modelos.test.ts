@@ -148,23 +148,36 @@ describe("motores", () => {
       modeloDosSubagentes: "sonnet",
     };
 
-    it("traz os dois papéis de volta ao Claude Code e tira o Claude da reserva", () => {
+    it("mantém o motor de cada papel e a reserva; fora do Claude Code, o modelo vai para o padrão do CLI", () => {
       const noCodex: DadosDaConfiguracao = {
         ...configuracao,
         motorDoOrquestrador: "codex",
-        modeloDoOrquestrador: "padrao",
+        modeloDoOrquestrador: "gpt-5",
         motorDosSubagentes: "copilot",
-        modeloDosSubagentes: "padrao",
+        modeloDosSubagentes: "gpt-5",
         ordemDeReserva: ["claude-code", "copilot"],
       };
 
       expect(comPredefinicao(noCodex, economico)).toMatchObject({
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "padrao",
+        esforcoDoOrquestrador: "medio",
+        motorDosSubagentes: "copilot",
+        modeloDosSubagentes: "padrao",
+        ordemDeReserva: ["claude-code", "copilot"],
+      });
+    });
+
+    it("no Claude Code, aplica os modelos dela; com um papel só fora, só ele vai para o padrão do CLI", () => {
+      expect(comPredefinicao(configuracao, economico)).toMatchObject({
         motorDoOrquestrador: "claude-code",
         modeloDoOrquestrador: "opus",
-        esforcoDoOrquestrador: "medio",
-        motorDosSubagentes: "claude-code",
         modeloDosSubagentes: "sonnet",
-        ordemDeReserva: ["copilot"],
+      });
+      expect(comPredefinicao({ ...configuracao, motorDosSubagentes: "gemini", modeloDosSubagentes: "padrao" }, economico)).toMatchObject({
+        modeloDoOrquestrador: "opus",
+        motorDosSubagentes: "gemini",
+        modeloDosSubagentes: "padrao",
       });
     });
 

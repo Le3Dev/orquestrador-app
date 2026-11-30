@@ -201,6 +201,11 @@ export interface DadosDasPreferencias {
    * servidores anteriores a ela (vale `true`).
    */
   autorrecuperacao?: boolean;
+  /**
+   * O motor dos novos orquestradores; `null` é o Automático (o primeiro motor pronto, na ordem do catálogo). Falta
+   * em servidores anteriores a ele (vale `null`). Ver `motorPadrao.ts`.
+   */
+  motorPadrao?: Motor | null;
 }
 
 /** O que o orquestrador receberia num pedido com uma configuração (`POST /previa-do-prompt`). */

@@ -27,7 +27,7 @@ import { aplicarVariaveis, InstrucoesAplicadas, resolverInstrucoes } from "./Ins
 import { MedidorDeConsumo, PeriodoDoTurno } from "./MedidorDeConsumo";
 import { comoModeloClaude, ModeloDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { Motor } from "./Motor";
+import { Motor, MOTOR_PADRAO } from "./Motor";
 import { ABORTO_POR_SILENCIO, CausaDaFalha, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "./MotorDeAgentes";
 import { DadosDaRetomadaPendente, Orquestrador, TAMANHO_MAXIMO_DA_MENSAGEM } from "./Orquestrador";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
@@ -47,6 +47,7 @@ import {
 } from "./RecuperacaoDoTurno";
 import { RepositorioDeOrquestradores } from "./RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "./RepositorioDePreferencias";
+import { ServicoDoMotorPadrao } from "./ServicoDoMotorPadrao";
 import { DadosDoSubagentePronto, subagentesProntosSelecionados } from "./SubagentesProntos";
 import { AgendadorDeTarefas, agendadorDoRelogio, VigiaDoTurno } from "./VigiaDoTurno";
 import { VinculosDoOrquestrador } from "./VinculosDoOrquestrador";
@@ -92,6 +93,11 @@ export interface DependenciasDoServico {
    * escritas pelos agentes e limpeza ao remover. Sem ele, ninguém tem vínculos.
    */
   vinculos?: VinculosDoOrquestrador | undefined;
+  /**
+   * O motor de um papel ainda sem motor num Orquestrador que está nascendo
+   * (ver ADR-55). Sem ele, o Claude Code.
+   */
+  motorPadrao?: Pick<ServicoDoMotorPadrao, "efetivo"> | undefined;
 }
 
 /** O esforço que cada papel herda da máquina quando a configuração está em "Padrão". */
@@ -102,7 +108,8 @@ export interface EsforcoHerdadoDosPapeis {
 
 /**
  * Os motores, os modelos e a pasta de um Orquestrador ainda não criado
- * (formulário de criação). Sem motor: Claude Code, o único que herda esforço.
+ * (formulário de criação). Sem motor: o motor padrão efetivo (ver ADR-55); só
+ * o Claude Code herda esforço.
  */
 export interface ConsultaDeEsforcoDosPapeis {
   motorDoOrquestrador?: Motor | undefined;
@@ -418,21 +425,31 @@ export class ServicoDeOrquestracao {
 
   /** O mesmo, para um Orquestrador ainda no formulário de criação. */
   async esforcoHerdadoPara(consulta: ConsultaDeEsforcoDosPapeis): Promise<EsforcoHerdadoDosPapeis> {
+    // Só pergunta pelo motor padrão se algum papel veio sem motor.
+    const padrao =
+      consulta.motorDoOrquestrador === undefined || consulta.motorDosSubagentes === undefined
+        ? await this.motorPadraoEfetivo()
+        : MOTOR_PADRAO;
     const [doOrquestrador, dosSubagentes] = await Promise.all([
       this.esforcoHerdado({
-        motor: consulta.motorDoOrquestrador ?? "claude-code",
+        motor: consulta.motorDoOrquestrador ?? padrao,
         modelo: consulta.modeloDoOrquestrador,
         pastaDoProjeto: consulta.pastaDoProjeto,
         modeloReal: null,
       }),
       this.esforcoHerdado({
-        motor: consulta.motorDosSubagentes ?? "claude-code",
+        motor: consulta.motorDosSubagentes ?? padrao,
         modelo: consulta.modeloDosSubagentes,
         pastaDoProjeto: consulta.pastaDoProjeto,
         modeloReal: null,
       }),
     ]);
     return { orquestrador: doOrquestrador, subagentes: dosSubagentes };
+  }
+
+  /** O motor de um papel sem motor num Orquestrador que está nascendo (ver ADR-55); sem a dependência, o Claude Code. */
+  private async motorPadraoEfetivo(): Promise<Motor> {
+    return (await this.dependencias.motorPadrao?.efetivo()) ?? MOTOR_PADRAO;
   }
 
   /**

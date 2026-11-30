@@ -46,6 +46,7 @@ import { LIMITE_DE_SUBAGENTES } from "../orquestracao/QuantidadeDeSubagentes";
 import { RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
 import { EsforcoHerdadoDosPapeis, ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
+import { comMotorPadrao, ComMotores } from "../orquestracao/ServicoDoMotorPadrao";
 import { UsoDeTokens } from "../orquestracao/UsoDeTokens";
 import { esquemaDasPreviasAbertas } from "../previas/PreviaDoApp";
 import { enviarAnexo, esquemaDosAnexosDaMensagem } from "./anexosHttp";
@@ -66,6 +67,11 @@ interface Dependencias {
    * Padrão: só os embutidos.
    */
   motorExiste?: (motor: Motor) => boolean;
+  /**
+   * O motor de um papel sem motor num Orquestrador que está nascendo
+   * (`ServicoDoMotorPadrao.efetivo`, ver ADR-55). Padrão: o Claude Code.
+   */
+  motorPadrao?: () => Promise<Motor>;
 }
 
 /**
@@ -124,33 +130,65 @@ interface DadosDeMotorEModelo {
   modeloDosSubagentes?: string | undefined;
 }
 
+/** Os papéis cujo modelo não serve ao motor (o informado ou, na ausência, `motorPadrao`). */
+function papeisComModeloInvalido(
+  dados: DadosDeMotorEModelo,
+  motorPadrao: Motor | undefined,
+): { campo: string; mensagem: string }[] {
+  const papeis = [
+    { motor: dados.motorDoOrquestrador, modelo: dados.modeloDoOrquestrador, campo: "modeloDoOrquestrador", nome: "do orquestrador" },
+    { motor: dados.motorDosSubagentes, modelo: dados.modeloDosSubagentes, campo: "modeloDosSubagentes", nome: "dos subagentes" },
+  ];
+  return papeis
+    .filter(({ motor, modelo }) => {
+      const motorDoPapel = motor ?? motorPadrao;
+      return motorDoPapel !== undefined && modelo !== undefined && !ehModeloDoMotor(motorDoPapel, modelo);
+    })
+    .map(({ campo, nome }) => ({ campo, mensagem: `Modelo ${nome} inválido.` }));
+}
+
 /**
  * Cada modelo tem de servir ao motor do papel dele: um apelido do Claude no
- * Claude Code; `padrao` ou um id nos outros. Sem motor informado vale
- * `motorPadrao` — o Claude Code, ao criar; ao alterar, `undefined`: quem decide
- * é o domínio, com o motor que o Orquestrador já tem. As mensagens são as de
- * sempre ("Modelo do orquestrador inválido.").
+ * Claude Code; `padrao` ou um id nos outros. Aqui só os papéis com motor
+ * informado: os sem motor são conferidos com o motor padrão efetivo
+ * (`comMotoresPreenchidos`), ao criar; ao alterar, quem decide é o domínio, com
+ * o motor que o Orquestrador já tem. As mensagens são as de sempre ("Modelo do
+ * orquestrador inválido.").
  */
-function conferirModelosDosMotores(motorPadrao: Motor | undefined) {
-  return (
-    dados: DadosDeMotorEModelo,
-    contexto: { addIssue(problema: { code: "custom"; message: string; path: string[] }): void },
-  ): void => {
-    const papeis = [
-      { motor: dados.motorDoOrquestrador, modelo: dados.modeloDoOrquestrador, campo: "modeloDoOrquestrador", nome: "do orquestrador" },
-      { motor: dados.motorDosSubagentes, modelo: dados.modeloDosSubagentes, campo: "modeloDosSubagentes", nome: "dos subagentes" },
-    ];
-    for (const { motor, modelo, campo, nome } of papeis) {
-      const motorDoPapel = motor ?? motorPadrao;
-      if (motorDoPapel !== undefined && modelo !== undefined && !ehModeloDoMotor(motorDoPapel, modelo)) {
-        contexto.addIssue({ code: "custom", message: `Modelo ${nome} inválido.`, path: [campo] });
-      }
-    }
-  };
+function conferirModelosDosMotoresInformados(
+  dados: DadosDeMotorEModelo,
+  contexto: { addIssue(problema: { code: "custom"; message: string; path: string[] }): void },
+): void {
+  for (const { campo, mensagem } of papeisComModeloInvalido(dados, undefined)) {
+    contexto.addIssue({ code: "custom", message: mensagem, path: [campo] });
+  }
+}
+
+/**
+ * Os papéis sem motor de um Orquestrador que está nascendo (criação, prévia e
+ * esforço herdado do formulário) ficam no motor padrão efetivo (ver ADR-55),
+ * consultado só quando falta algum. O modelo é conferido com ele, com a
+ * mensagem de sempre; um modelo do Claude num motor que não é o Claude Code vira
+ * o padrão do CLI (`comMotorPadrao`).
+ */
+async function comMotoresPreenchidos<Dados extends DadosDeMotorEModelo>(
+  dados: Dados,
+  motorPadrao: () => Promise<Motor>,
+): Promise<ComMotores<Dados>> {
+  const { motorDoOrquestrador, motorDosSubagentes } = dados;
+  if (motorDoOrquestrador !== undefined && motorDosSubagentes !== undefined) {
+    return { ...dados, motorDoOrquestrador, motorDosSubagentes };
+  }
+  const motor = await motorPadrao();
+  const invalido = papeisComModeloInvalido(dados, motor)[0];
+  if (invalido !== undefined) {
+    throw new ErroDeOrquestracao("dados_invalidos", invalido.mensagem);
+  }
+  return comMotorPadrao(dados, motor);
 }
 
 const objetoDaConfiguracao = z.object({
-  // Opcionais também na criação: ausentes valem Claude Code (`claude-code`).
+  // Opcionais também na criação: ausentes valem o motor padrão efetivo (ver ADR-55).
   motorDoOrquestrador: esquemaDoMotor("do orquestrador").optional(),
   motorDosSubagentes: esquemaDoMotor("dos subagentes").optional(),
   modeloDoOrquestrador: esquemaDoModelo("do orquestrador"),
@@ -207,13 +245,11 @@ const objetoDaConfiguracao = z.object({
     .optional(),
 });
 
-/** A configuração inteira, como na criação: sem motor, vale o Claude Code. */
-const esquemaDaConfiguracao = objetoDaConfiguracao.superRefine(conferirModelosDosMotores(MOTOR_PADRAO));
+/** A configuração inteira, como na criação: sem motor, vale o motor padrão efetivo (`comMotoresPreenchidos`). */
+const esquemaDaConfiguracao = objetoDaConfiguracao.superRefine(conferirModelosDosMotoresInformados);
 
 /** Só os campos que mudam: sem motor, o domínio confere o modelo com o motor atual do Orquestrador. */
-const esquemaDaAlteracaoDaConfiguracao = objetoDaConfiguracao
-  .partial()
-  .superRefine(conferirModelosDosMotores(undefined));
+const esquemaDaAlteracaoDaConfiguracao = objetoDaConfiguracao.partial().superRefine(conferirModelosDosMotoresInformados);
 
 const esquemaDoNome = z
   .string({ error: "Dê um nome ao orquestrador." })
@@ -228,7 +264,7 @@ const esquemaDeCriacao = objetoDaConfiguracao
       error: "Escolha a pasta de trabalho.",
     }),
   })
-  .superRefine(conferirModelosDosMotores(MOTOR_PADRAO));
+  .superRefine(conferirModelosDosMotoresInformados);
 
 /**
  * Forma de cada subagente pronto. Nome, tamanhos, nomes repetidos e modelo
@@ -267,6 +303,8 @@ const esquemaDasPreferencias = z.object({
   autorrecuperacao: z
     .boolean({ error: 'A opção "Autorrecuperação" deve ser verdadeira ou falsa.' })
     .optional(),
+  // `null` volta ao Automático. Se o motor existe é conferido depois (`motorExiste`), como na configuração.
+  motorPadrao: esquemaDoMotor("padrão").nullable().optional(),
 });
 
 /**
@@ -383,7 +421,7 @@ const esquemaDaConsultaDeEsforco = z
     modeloDosSubagentes: esquemaDoModelo("dos subagentes"),
     pasta: z.string({ error: "Escolha a pasta de trabalho." }).min(1, { error: "Escolha a pasta de trabalho." }),
   })
-  .superRefine(conferirModelosDosMotores(MOTOR_PADRAO));
+  .superRefine(conferirModelosDosMotoresInformados);
 
 function responderErro(resposta: Response, erro: unknown): void {
   if (erro instanceof ErroDeOrquestracao) {
@@ -519,6 +557,7 @@ export function criarOrquestradoresRoutes({
   pastaRaiz,
   plataforma = "unix",
   motorExiste = ehMotorEmbutido,
+  motorPadrao = async () => MOTOR_PADRAO,
 }: Dependencias): Router {
   const rotas = Router();
   const resumo = (orquestrador: Orquestrador) =>
@@ -570,8 +609,10 @@ export function criarOrquestradoresRoutes({
   rotas.post(
     "/orquestradores",
     rota(async (requisicao, resposta) => {
-      const { nome, pastaDeTrabalho, ...configuracao } = esquemaDeCriacao.parse(requisicao.body);
-      conferirMotoresExistentes(configuracao, motorExiste);
+      const { nome, pastaDeTrabalho, ...informada } = esquemaDeCriacao.parse(requisicao.body);
+      conferirMotoresExistentes(informada, motorExiste);
+      // Sem motor, o Orquestrador nasce no motor padrão efetivo, não mais sempre no Claude Code (ADR-55).
+      const configuracao = await comMotoresPreenchidos(informada, motorPadrao);
 
       // Caminho absoluto = pasta escolhida à mão pelo navegador de pastas, que
       // pode ficar fora da raiz. Relativo = veio do seletor de projetos, preso
@@ -621,7 +662,8 @@ export function criarOrquestradoresRoutes({
 
   /**
    * Preferências que valem para todos os Orquestradores (instruções gerais,
-   * subagentes prontos, perfis de instruções e autorrecuperação dos turnos).
+   * subagentes prontos, perfis de instruções, autorrecuperação dos turnos e o
+   * motor padrão dos novos).
    */
   rotas.get(
     "/preferencias",
@@ -630,11 +672,17 @@ export function criarOrquestradoresRoutes({
     }),
   );
 
-  /** Só os campos enviados mudam. Vale a partir do próximo pedido de cada Orquestrador. */
+  /**
+   * Só os campos enviados mudam. Vale a partir do próximo pedido de cada
+   * Orquestrador; o `motorPadrao`, a partir do próximo Orquestrador criado.
+   */
   rotas.patch(
     "/preferencias",
     rota(async (requisicao, resposta) => {
       const alteracoes = esquemaDasPreferencias.parse(requisicao.body ?? {});
+      if (typeof alteracoes.motorPadrao === "string" && !motorExiste(alteracoes.motorPadrao)) {
+        throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${alteracoes.motorPadrao}.`);
+      }
       const novas = preferencias.atuais().com(alteracoes);
       await preferencias.salvar(novas);
       resposta.json(novas.paraDados());
@@ -650,10 +698,10 @@ export function criarOrquestradoresRoutes({
    */
   rotas.post(
     "/previa-do-prompt",
-    rota((requisicao, resposta) => {
+    rota(async (requisicao, resposta) => {
       const { configuracao: dados, pastaDeTrabalho, nome, modo } = esquemaDaPrevia.parse(requisicao.body ?? {});
       conferirMotoresExistentes(dados, motorExiste);
-      const configuracao = ConfiguracaoDoOrquestrador.de(dados);
+      const configuracao = ConfiguracaoDoOrquestrador.de(await comMotoresPreenchidos(dados, motorPadrao));
       const informada = pastaDeTrabalho?.trim() ?? "";
       const pasta =
         informada === ""
@@ -723,8 +771,9 @@ export function criarOrquestradoresRoutes({
   rotas.get(
     "/esforco-herdado",
     rota(async (requisicao, resposta) => {
-      const consulta = esquemaDaConsultaDeEsforco.parse(requisicao.query);
-      conferirMotoresExistentes(consulta, motorExiste);
+      const informada = esquemaDaConsultaDeEsforco.parse(requisicao.query);
+      conferirMotoresExistentes(informada, motorExiste);
+      const consulta = await comMotoresPreenchidos(informada, motorPadrao);
       const pasta = PastaDeTrabalho.dentroDe(pastaRaiz, consulta.pasta);
       if (!(await explorador.existe(pasta.caminho))) {
         throw new ErroDeOrquestracao("dados_invalidos", `A pasta "${pasta.caminho}" não existe.`);

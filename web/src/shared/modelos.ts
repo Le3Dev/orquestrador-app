@@ -139,7 +139,7 @@ export function ordemDeReservaDe(configuracao: Pick<DadosDaConfiguracao, "ordemD
   return configuracao.ordemDeReserva ?? [];
 }
 
-/** Os dois papéis no Claude Code: só aí o esforço, o Modo econômico e o aviso do esforço herdado valem. */
+/** Os dois papéis no Claude Code: só aí o esforço e o aviso do esforço herdado valem inteiros. */
 export function usaSoOClaudeCode(configuracao: DadosDaConfiguracao): boolean {
   return motorDoOrquestradorDe(configuracao) === MOTOR_PADRAO && motorDosSubagentesDe(configuracao) === MOTOR_PADRAO;
 }
@@ -173,20 +173,25 @@ export function comMotorDoPapel(
 }
 
 /**
- * Aplica uma predefinição (Modo econômico) só na tela, quando não há servidor para fazê-lo: as predefinições falam
- * em modelos do Claude, então os dois papéis voltam ao Claude Code (como o servidor faz) e o motor que perdeu o
- * posto sai da reserva.
+ * Aplica uma predefinição (Modo econômico) só na tela, quando não há servidor para fazê-lo, com a regra do servidor
+ * (ADR-55): o motor de cada papel e a reserva ficam como estão. As predefinições falam em modelos do Claude, então
+ * um papel fora do Claude Code fica no modelo do próprio CLI; o resto (esforço, quantidade) vale em qualquer motor.
  */
 export function comPredefinicao(
   configuracao: DadosDaConfiguracao,
   alteracoes: Partial<DadosDaConfiguracao>,
 ): DadosDaConfiguracao {
+  const motorDoOrquestrador = motorDoOrquestradorDe(configuracao);
+  const motorDosSubagentes = motorDosSubagentesDe(configuracao);
   return {
     ...configuracao,
-    motorDoOrquestrador: MOTOR_PADRAO,
-    motorDosSubagentes: MOTOR_PADRAO,
-    ordemDeReserva: ordemDeReservaDe(configuracao).filter((motor) => motor !== MOTOR_PADRAO),
     ...alteracoes,
+    ...(alteracoes.modeloDoOrquestrador !== undefined && !aceitaModelosClaude(motorDoOrquestrador)
+      ? { modeloDoOrquestrador: modeloPadraoDoMotor(motorDoOrquestrador, "orquestrador") }
+      : {}),
+    ...(alteracoes.modeloDosSubagentes !== undefined && !aceitaModelosClaude(motorDosSubagentes)
+      ? { modeloDosSubagentes: modeloPadraoDoMotor(motorDosSubagentes, "subagentes") }
+      : {}),
   };
 }
 

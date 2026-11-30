@@ -389,22 +389,88 @@ describe("NoRascunho", () => {
     expect(screen.getByText("Codex: Codex não encontrado no PATH.")).toBeInTheDocument();
   });
 
-  it("o Modo econômico volta os dois papéis ao Claude Code (as predefinições são de modelos do Claude)", async () => {
+  it("o Modo econômico mantém os motores; fora do Claude Code, o modelo fica no padrão do CLI", async () => {
     vi.spyOn(api, "listarPredefinicoes").mockResolvedValue([ECONOMICO]);
     const criar = espiarCriacao();
     await abrirComPasta();
     fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "copilot" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do orquestrador" }), { target: { value: "outro" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt-5" } });
 
     fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));
 
-    expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
+    expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("codex");
     expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("claude-code");
     expect(await criarEPegarPayload(criar)).toMatchObject({
-      motorDoOrquestrador: "claude-code",
-      modeloDoOrquestrador: "sonnet",
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "padrao",
       motorDosSubagentes: "claude-code",
       modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+    });
+  });
+
+  describe("motor padrão dos novos (ADR-55)", () => {
+    const base = { tipo: "embutido", versao: null, caminho: null, comandoDeLogin: null, mensagem: null } as const;
+    const situacao = (motor: string, rotulo: string, instalado: boolean, logado: boolean | null) => ({
+      ...base,
+      motor,
+      rotulo,
+      nomeCurto: rotulo,
+      instalado,
+      logado,
+      aceitaModelosClaude: motor === "claude-code",
+    });
+
+    it("parte da preferência instalada: os dois papéis nela, com o modelo do CLI, sem pedir para descartar", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: "codex" });
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        situacao("claude-code", "Claude Code", true, true),
+        situacao("codex", "Codex", true, true),
+      ]);
+      const criar = espiarCriacao();
+      const acoes = await abrirComPasta();
+
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("codex"));
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("codex");
+      // O motor que veio sozinho não conta como algo preenchido.
+      const confirmar = vi.spyOn(window, "confirm").mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Descartar rascunho" }));
+      expect(confirmar).not.toHaveBeenCalled();
+      expect(acoes.descartarRascunho).toHaveBeenCalledWith("rascunho:1");
+      expect(await criarEPegarPayload(criar)).toMatchObject({
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "padrao",
+        motorDosSubagentes: "codex",
+        modeloDosSubagentes: "padrao",
+      });
+    });
+
+    it("no Automático, parte do primeiro motor pronto; sem nenhum, fica no Claude Code", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: null });
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        situacao("claude-code", "Claude Code", false, null),
+        situacao("codex", "Codex", true, false),
+        situacao("gemini", "Gemini CLI", true, null),
+      ]);
+      abrir();
+
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("gemini"));
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
+    });
+
+    it("não troca os motores que o usuário já escolheu antes de a resposta chegar", async () => {
+      let responder: (lista: ReturnType<typeof situacao>[]) => void = () => undefined;
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: "codex" });
+      vi.spyOn(api, "listarMotores").mockReturnValue(new Promise((resolver) => (responder = resolver)));
+      abrir();
+      await screen.findByRole("option", { name: "app" });
+      fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "gemini" } });
+
+      await act(async () => responder([situacao("claude-code", "Claude Code", true, true), situacao("codex", "Codex", true, true)]));
+
+      expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
     });
   });
 

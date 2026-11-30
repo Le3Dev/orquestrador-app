@@ -315,13 +315,26 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenCalledWith({
         ...configuracao,
         ...ECONOMICO.configuracao,
-        // O que a predefinição não muda fica como estava.
+        // O que a predefinição não muda fica como estava, inclusive os motores (aqui, os de antes deles: o Claude Code).
         nivelDePermissao: "leitura",
-        // As predefinições falam em modelos do Claude: os dois papéis ficam no Claude Code.
-        motorDoOrquestrador: "claude-code",
-        motorDosSubagentes: "claude-code",
-        ordemDeReserva: [],
       });
+    });
+
+    it("sem aplicarPredefinicao, num papel fora do Claude Code mantém o motor e põe o modelo no padrão do CLI", async () => {
+      vi.spyOn(api, "listarPredefinicoes").mockResolvedValue([ECONOMICO]);
+      const { aoMudar } = renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "gpt-5", ordemDeReserva: ["claude-code"] });
+
+      fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));
+
+      expect(aoMudar).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          motorDoOrquestrador: "codex",
+          modeloDoOrquestrador: "padrao",
+          ordemDeReserva: ["claude-code"],
+          modeloDosSubagentes: ECONOMICO.configuracao.modeloDosSubagentes,
+          esforcoDoOrquestrador: "medio",
+        }),
+      );
     });
 
     it("no ⚙, aplica no servidor (\"Aplicando…\") e mostra a configuração devolvida", async () => {

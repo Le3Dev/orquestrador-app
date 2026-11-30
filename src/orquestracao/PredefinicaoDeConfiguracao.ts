@@ -1,4 +1,5 @@
 import { AlteracoesDaConfiguracao, ConfiguracaoDoOrquestrador, DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
+import { modeloPadraoDoMotor } from "./ModeloDoMotor";
 
 export type NomeDaPredefinicao = "economico";
 
@@ -36,25 +37,38 @@ export class PredefinicaoDeConfiguracao {
   }
 
   /**
-   * As predefinições falam em modelos do Claude (Opus, Sonnet): aplicada sobre
-   * uma configuração com outro motor, ela traz os dois papéis de volta ao
-   * Claude Code, para os modelos dela fazerem sentido.
+   * O que ela muda nesta configuração (ver ADR-55): os motores ficam como
+   * estão. As predefinições falam em modelos do Claude (Opus, Sonnet), então
+   * um papel fora do Claude Code fica no modelo do próprio CLI (`padrao`); o
+   * resto (esforço, quantidade de Subagentes) vale em qualquer motor.
    */
+  alteracoesPara(configuracao: ConfiguracaoDoOrquestrador): AlteracoesDaConfiguracao {
+    const alteracoes: AlteracoesDaConfiguracao = { ...this.alteracoes };
+    const { motorDoOrquestrador, motorDosSubagentes } = configuracao;
+    if (alteracoes.modeloDoOrquestrador !== undefined && motorDoOrquestrador !== "claude-code") {
+      alteracoes.modeloDoOrquestrador = modeloPadraoDoMotor(motorDoOrquestrador, "orquestrador");
+    }
+    if (alteracoes.modeloDosSubagentes !== undefined && motorDosSubagentes !== "claude-code") {
+      alteracoes.modeloDosSubagentes = modeloPadraoDoMotor(motorDosSubagentes, "subagentes");
+    }
+    return alteracoes;
+  }
+
+  /** Aplica mantendo o motor de cada papel (`alteracoesPara`). */
   aplicarEm(configuracao: ConfiguracaoDoOrquestrador): ConfiguracaoDoOrquestrador {
-    return configuracao.com({ motorDoOrquestrador: "claude-code", motorDosSubagentes: "claude-code", ...this.alteracoes });
+    return configuracao.com(this.alteracoesPara(configuracao));
   }
 
   /**
    * Se todos os campos da predefinição estão com o valor dela nesta
-   * configuração, e os dois papéis no Claude Code (os modelos dela são dele).
+   * configuração, no motor de cada papel: fora do Claude Code, o modelo dela é
+   * o padrão do CLI.
    */
   correspondeA(configuracao: ConfiguracaoDoOrquestrador): boolean {
-    if (configuracao.motorDoOrquestrador !== "claude-code" || configuracao.motorDosSubagentes !== "claude-code") {
-      return false;
-    }
     const atual = configuracao.paraDados();
-    return (Object.keys(this.alteracoes) as Array<keyof DadosDaConfiguracao>).every((campo) => {
-      const esperado = this.alteracoes[campo];
+    const esperadas = this.alteracoesPara(configuracao);
+    return (Object.keys(esperadas) as Array<keyof DadosDaConfiguracao>).every((campo) => {
+      const esperado = esperadas[campo];
       return esperado === undefined || JSON.stringify(esperado) === JSON.stringify(atual[campo]);
     });
   }
@@ -79,6 +93,7 @@ const ECONOMICO = new PredefinicaoDeConfiguracao(
   "economico",
   "Modo econômico",
   "Orquestrador no Opus e subagentes no Sonnet, os dois com esforço médio; no máximo 1 subagente. " +
+    "O motor de cada papel não muda: fora do Claude Code, o modelo fica no padrão do CLI. " +
     "Permissões e commit/push não mudam.",
   {
     modeloDoOrquestrador: "opus",

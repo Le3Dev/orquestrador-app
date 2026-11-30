@@ -232,7 +232,13 @@ export const api = {
 
   /** O esforço que o Claude Code usaria em "padrao" para estes modelos, nesta pasta (formulário de criação). */
   lerEsforcoHerdado: (modeloDoOrquestrador: ModeloClaude, modeloDosSubagentes: ModeloClaude, pasta: string) => {
-    const parametros = new URLSearchParams({ modeloDoOrquestrador, modeloDosSubagentes });
+    // Os motores vão explícitos: sem eles, o servidor usaria o motor padrão dos novos, que pode não ser o Claude Code.
+    const parametros = new URLSearchParams({
+      motorDoOrquestrador: "claude-code",
+      motorDosSubagentes: "claude-code",
+      modeloDoOrquestrador,
+      modeloDosSubagentes,
+    });
     if (pasta !== "") {
       parametros.set("pasta", pasta);
     }

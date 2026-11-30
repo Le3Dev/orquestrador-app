@@ -76,6 +76,7 @@ import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "./orquestracao/InstrucoesDo
 import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
+import { ServicoDoMotorPadrao } from "./orquestracao/ServicoDoMotorPadrao";
 import { agendadorDoRelogio } from "./orquestracao/VigiaDoTurno";
 import { CatalogoDePlugins, criarExecutorDoClaude } from "./plugins/CatalogoDePlugins";
 import { PendentesEmArquivo } from "./plugins/PendentesDePlugins";
@@ -303,6 +304,16 @@ async function iniciar(): Promise<void> {
     agentes: repositorioDeAgentes,
   });
 
+  // Motor padrão dos novos Orquestradores (ADR-55): a preferência global e, pela porta, o catálogo dos motores
+  // (instalado e logado), na ordem dele. Adaptador: só o que o domínio precisa saber de cada motor.
+  const motorPadrao = new ServicoDoMotorPadrao({
+    preferencias,
+    situacao: {
+      listar: async () =>
+        (await motores.catalogo.listar()).map(({ motor, instalado, logado }) => ({ motor, instalado, logado })),
+    },
+  });
+
   // Vínculos entre Orquestradores. A mensagem entra direto na fila do destino
   // pelo `servico` de orquestração, criado logo abaixo (que, por sua vez, usa
   // os vínculos): a referência só é usada depois da montagem.
@@ -324,6 +335,7 @@ async function iniciar(): Promise<void> {
     worktrees,
     pastaDeArtefatos: (orquestradorId) => entradaDosArtefatos.pastaDoOrquestrador(orquestradorId),
     preferencias,
+    motorPadrao,
     gerarId: randomUUID,
     agora: () => new Date(),
     // Economia de tokens (ADR-21): custo de cada turno lido das transcrições e
@@ -461,6 +473,7 @@ async function iniciar(): Promise<void> {
         pastaRaiz: configuracao.pastaRaizDosProjetos,
         plataforma,
         motorExiste: (motor) => agentes.existe(motor),
+        motorPadrao: () => motorPadrao.efetivo(),
       }),
     );
     // Painel de alterações do worktree: só leitura, sobre o mesmo repositório dos Orquestradores.
