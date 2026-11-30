@@ -1,7 +1,7 @@
 ﻿/* A bolinha de ligação de toda janela do canvas: uma porta (meia cápsula azul
  * com o elo) sempre à vista, colada por fora no meio da borda direita (os
- * quatro cantos ficam livres para redimensionar). Parada mostra 14 × 27 px; no
- * hover, no arraste e na escolha pelo teclado se estende para 18 px e ganha
+ * quatro cantos ficam livres para redimensionar). Parada mostra 18 × 35 px; no
+ * hover, no arraste e na escolha pelo teclado se estende para 24 px e ganha
  * brilho azul. Escala junto com a janela (o zoom do canvas), sem tamanho
  * mínimo na tela. O selo laranja conta as linhas que tocam a janela. As transições são curtas, pausadas durante o
  * movimento do canvas e somem com o reduzir movimento.
@@ -14,8 +14,8 @@
   left: 100%;
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 27px;
+  width: 18px;
+  height: 35px;
   min-width: 0;
   min-height: 0;
   /* Colada na borda, centrada na altura; o hover se estende para fora. */
@@ -23,7 +23,7 @@
   border: 0;
   border-radius: 0 999px 999px 0;
   background: linear-gradient(90deg, color-mix(in srgb, var(--info) 77%, black), var(--info));
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.45);
   color: color-mix(in srgb, var(--primary) 90%, var(--info));
   opacity: 1;
   cursor: crosshair;
@@ -34,27 +34,27 @@
     box-shadow 0.18s ease;
 }
 
-/* Área de toque: a porta inteira e mais 4 px em volta. Só no meio da borda, longe dos cantos de redimensionar. */
+/* Área de toque: a porta inteira e mais 5 px em volta. Só no meio da borda, longe dos cantos de redimensionar. */
 .react-flow__handle.alca-de-ligacao::before {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: -5px;
   border-radius: 0 999px 999px 0;
 }
 
 .react-flow__handle.alca-de-ligacao:hover,
 .react-flow__handle.alca-de-ligacao.connectingfrom,
 .react-flow__handle.alca-de-ligacao.escolhendo {
-  width: 18px;
+  width: 24px;
   box-shadow:
-    0 2px 6px rgb(0 0 0 / 0.45),
-    0 0 12px color-mix(in srgb, var(--info) 60%, transparent);
+    0 3px 8px rgb(0 0 0 / 0.45),
+    0 0 16px color-mix(in srgb, var(--info) 60%, transparent);
 }
 
 /* O contorno do foco segue a meia cápsula (o outline acompanha o border-radius). */
 .react-flow__handle.alca-de-ligacao:focus-visible {
-  outline: 2px solid var(--active);
-  outline-offset: 2px;
+  outline: 2.5px solid var(--active);
+  outline-offset: 3px;
 }
 
 /* O elo, em cor clara sobre o azul, no meio da parte visível. */
@@ -73,14 +73,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 8px;
-  border: 1.5px solid var(--screen-bg);
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 10px;
+  border: 2px solid var(--screen-bg);
   background: var(--brand);
   color: var(--claude-escuro);
-  font: 800 9.5px/1 var(--fonte-texto);
+  font: 800 12px/1 var(--fonte-texto);
   pointer-events: none;
 }
 .bolinha-de-ligacao-numero {
@@ -126,9 +126,9 @@
 /* Chegou uma comunicação do vínculo: um contorno laranja com o formato da porta se abre para fora, uma vez. */
 .bolinha-de-ligacao-anel {
   position: absolute;
-  inset: -3px -3px -3px 0;
+  inset: -4px -4px -4px 0;
   border-radius: 0 999px 999px 0;
-  border: 2.5px solid var(--brand);
+  border: 3px solid var(--brand);
   border-left: 0;
   opacity: 0;
   pointer-events: none;
@@ -148,8 +148,8 @@
 
 .bolinha-de-ligacao-dica {
   position: absolute;
-  top: calc(100% + 7px);
-  right: -4px;
+  top: calc(100% + 9px);
+  right: -5px;
   width: max-content;
   max-width: 210px;
   padding: 6px 9px;
@@ -175,8 +175,8 @@
 /* A escolha do destino pelo teclado, logo abaixo da bolinha. */
 .bolinha-de-ligacao-escolha {
   position: absolute;
-  top: calc(50% + 20px);
-  right: -14px;
+  top: calc(50% + 24px);
+  right: -18px;
   z-index: 21;
   display: flex;
   flex-direction: column;

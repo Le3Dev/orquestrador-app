@@ -96,7 +96,7 @@ function useMudancaDoSelo(ligacoes: number): "subiu" | "desceu" | null {
 /** O elo (dois aros de corrente) desenhado dentro da porta. */
 function IconeDoElo() {
   return (
-    <svg className="bolinha-de-ligacao-elo" width={10} height={10} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <svg className="bolinha-de-ligacao-elo" width={13} height={13} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
       <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
     </svg>
