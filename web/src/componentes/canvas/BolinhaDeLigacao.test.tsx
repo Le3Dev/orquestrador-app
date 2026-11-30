@@ -218,24 +218,32 @@ describe("BolinhaDeLigacao · chegada de uma comunicação", () => {
 describe("BolinhaDeLigacao · tamanho mínimo na tela", () => {
   const escala = () => (propsDoHandle.at(-1)?.style as Record<string, number> | undefined)?.["--escala-da-bolinha"];
 
-  it("perto, fica com 24 px; afastado, cresce para nunca ficar menor que 18 px na tela", () => {
+  it("a porta tem o elo dentro, escondido dos leitores de tela", () => {
+    montar("nota", "nota:n1");
+
+    const elo = screen.getByRole("button").querySelector("svg.bolinha-de-ligacao-elo");
+    expect(elo).not.toBeNull();
+    expect(elo).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("perto, fica no tamanho de 100%; afastado, cresce para nunca ficar menor na tela do que a 100%", () => {
     montar("previa", "previa:p1");
     expect(escala()).toBe(1);
 
     act(() => mudarFlow({ transform: [0, 0, 0.25] }));
-    // 18 / (24 × 0,25) = 3: na tela, 24 × 3 × 0,25 = 18 px.
-    expect(escala()).toBe(3);
+    // 1 / 0,25 = 4: na tela, 27 × 4 × 0,25 = 27 px, a altura de 100%.
+    expect(escala()).toBe(4);
 
-    act(() => mudarFlow({ transform: [0, 0, 0.4] }));
-    // 18 / (24 × 0,4) = 1,875, arredondado para cima em passos de 0,1.
-    expect(escala()).toBe(1.9);
+    act(() => mudarFlow({ transform: [0, 0, 0.66] }));
+    // 1 / 0,66 = 1,515..., arredondado para cima em passos de 0,1.
+    expect(escala()).toBe(1.6);
   });
 
-  it("com o zoom de 0,75 para cima, mexer no zoom não re-renderiza a bolinha", () => {
+  it("com o zoom de 1 para cima, mexer no zoom não re-renderiza a bolinha", () => {
     montar("navegador", "navegador:o1");
     const renderizacoes = propsDoHandle.length;
 
-    act(() => mudarFlow({ transform: [10, 20, 0.8] }));
+    act(() => mudarFlow({ transform: [10, 20, 1.2] }));
     act(() => mudarFlow({ transform: [30, 40, 1.6] }));
 
     expect(propsDoHandle).toHaveLength(renderizacoes);

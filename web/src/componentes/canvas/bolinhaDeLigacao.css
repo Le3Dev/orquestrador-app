@@ -1,69 +1,88 @@
-﻿/* A bolinha de ligação de toda janela do canvas: sempre à vista, 24 px, no meio
- * da borda direita, metade para fora do cartão (os quatro cantos ficam livres
- * para redimensionar). Com o canvas afastado, cresce por `--escala-da-bolinha`
- * para nunca ficar menor que 18 px na tela. O selo laranja conta as linhas que
- * tocam a janela. Só transform e opacity animam, pausadas durante o movimento
- * do canvas e sem animação com o reduzir movimento.
+﻿/* A bolinha de ligação de toda janela do canvas: uma porta (meia cápsula azul
+ * com o elo) sempre à vista, colada por fora no meio da borda direita (os
+ * quatro cantos ficam livres para redimensionar). Parada mostra 14 × 27 px; no
+ * hover, no arraste e na escolha pelo teclado se estende para 18 px e ganha
+ * brilho azul. Com o canvas afastado, cresce por `--escala-da-bolinha` a partir
+ * da borda para nunca ficar menor na tela do que a 100%. O selo laranja conta
+ * as linhas que tocam a janela. As transições são curtas, pausadas durante o
+ * movimento do canvas e somem com o reduzir movimento.
  *
  * O `.alca-de-ligacao` sozinho também veste a alça antiga da nota, até ela
  * trocar por esta bolinha. */
 .react-flow__handle.alca-de-ligacao {
   top: 50%;
-  right: 0;
-  width: 24px;
-  height: 24px;
+  right: auto;
+  left: 100%;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 27px;
   min-width: 0;
   min-height: 0;
-  transform: translate(50%, -50%) scale(var(--escala-da-bolinha, 1));
-  border-radius: 50%;
-  background: var(--info);
-  border: 2px solid var(--screen-bg);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  /* Colada na borda: cresce para fora, a partir da borda esquerda dela. */
+  transform: translate(0, -50%) scale(var(--escala-da-bolinha, 1));
+  transform-origin: left center;
+  border: 0;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--info) 77%, black), var(--info));
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+  color: color-mix(in srgb, var(--primary) 90%, var(--info));
   opacity: 1;
   cursor: crosshair;
   touch-action: none;
   z-index: 20;
   transition:
-    transform 0.2s ease,
-    filter 0.15s ease;
+    width 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
-/* Área de toque maior que o desenho. */
+/* Área de toque: a porta inteira e mais 4 px em volta. Só no meio da borda, longe dos cantos de redimensionar. */
 .react-flow__handle.alca-de-ligacao::before {
   content: "";
   position: absolute;
-  inset: -10px;
-  border-radius: 50%;
+  inset: -4px;
+  border-radius: 0 999px 999px 0;
 }
 
 .react-flow__handle.alca-de-ligacao:hover,
 .react-flow__handle.alca-de-ligacao.connectingfrom,
 .react-flow__handle.alca-de-ligacao.escolhendo {
-  filter: brightness(1.18);
-  transform: translate(50%, -50%) scale(calc(var(--escala-da-bolinha, 1) * 1.18));
+  width: 18px;
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.45),
+    0 0 12px color-mix(in srgb, var(--info) 60%, transparent);
 }
 
+/* O contorno do foco segue a meia cápsula (o outline acompanha o border-radius). */
 .react-flow__handle.alca-de-ligacao:focus-visible {
   outline: 2px solid var(--active);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
-/* O selo: no canto superior direito da bolinha, cresce junto com ela. */
+/* O elo, em cor clara sobre o azul, no meio da parte visível. */
+.bolinha-de-ligacao-elo {
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+/* O selo: no canto superior direito da porta, cresce junto com ela. */
 .bolinha-de-ligacao-selo {
   position: absolute;
-  left: 58%;
-  bottom: 58%;
+  left: 62%;
+  bottom: 74%;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 10px;
-  border: 2px solid var(--screen-bg);
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 1.5px solid var(--screen-bg);
   background: var(--brand);
   color: var(--claude-escuro);
-  font: 800 11.5px/1 var(--fonte-texto);
+  font: 800 9.5px/1 var(--fonte-texto);
   pointer-events: none;
 }
 .bolinha-de-ligacao-numero {
@@ -106,30 +125,32 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 45%, transparent);
 }
 
-/* Chegou uma comunicação do vínculo: um anel laranja se abre da bolinha, uma vez. */
+/* Chegou uma comunicação do vínculo: um contorno laranja com o formato da porta se abre para fora, uma vez. */
 .bolinha-de-ligacao-anel {
   position: absolute;
-  inset: -3px;
-  border-radius: 50%;
-  border: 3px solid var(--brand);
+  inset: -3px -3px -3px 0;
+  border-radius: 0 999px 999px 0;
+  border: 2.5px solid var(--brand);
+  border-left: 0;
   opacity: 0;
   pointer-events: none;
+  transform-origin: left center;
   animation: bolinha-de-ligacao-anel .9s ease-out;
 }
 @keyframes bolinha-de-ligacao-anel {
   0% {
-    transform: scale(0.8);
+    transform: scale(0.9);
     opacity: 1;
   }
   100% {
-    transform: scale(2.4);
+    transform: scale(2.1);
     opacity: 0;
   }
 }
 
 .bolinha-de-ligacao-dica {
   position: absolute;
-  top: 32px;
+  top: calc(100% + 7px);
   right: -4px;
   width: max-content;
   max-width: 210px;
@@ -156,8 +177,8 @@
 /* A escolha do destino pelo teclado, logo abaixo da bolinha. */
 .bolinha-de-ligacao-escolha {
   position: absolute;
-  top: calc(50% + 22px);
-  right: -9px;
+  top: calc(50% + 20px);
+  right: -14px;
   z-index: 21;
   display: flex;
   flex-direction: column;

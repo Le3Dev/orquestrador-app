@@ -18,9 +18,6 @@ export type TipoDoNoComBolinha = "terminal" | TipoDoItemLigavel;
  */
 export const SAIDA_DA_BOLINHA = ALCA_DE_LIGACAO;
 
-/** O diâmetro da bolinha no canvas, em px, e o mínimo dela na tela com o canvas afastado. */
-const TAMANHO_DA_BOLINHA = 24;
-const TAMANHO_MINIMO_NA_TELA = 18;
 /** A escala muda em passos: o zoom contínuo não re-renderiza a bolinha a cada quadro. */
 const PASSO_DA_ESCALA = 0.1;
 
@@ -44,12 +41,12 @@ const ROTULO_DO_DESTINO: Readonly<Record<TipoDoDestino, string>> = {
 };
 
 /**
- * Quanto a bolinha cresce para não ficar menor que 18 px na tela: 1 com o canvas perto, mais com ele afastado.
+ * Quanto a porta cresce para não ficar menor na tela do que a 100%: 1 com o canvas perto, 1/zoom com ele afastado.
  * Arredondada para cima em passos, então só muda (e só re-renderiza a bolinha) quando o zoom cruza um passo.
  */
 function escalaMinima(estado: ReactFlowState): number {
   const zoom = estado.transform[2];
-  const escala = zoom > 0 ? TAMANHO_MINIMO_NA_TELA / (TAMANHO_DA_BOLINHA * zoom) : 1;
+  const escala = zoom > 0 ? 1 / zoom : 1;
   return escala <= 1 ? 1 : Math.round(Math.ceil(escala / PASSO_DA_ESCALA) * PASSO_DA_ESCALA * 100) / 100;
 }
 
@@ -109,9 +106,20 @@ function useMudancaDoSelo(ligacoes: number): "subiu" | "desceu" | null {
   return mudanca;
 }
 
+/** O elo (dois aros de corrente) desenhado dentro da porta. */
+function IconeDoElo() {
+  return (
+    <svg className="bolinha-de-ligacao-elo" width={10} height={10} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+    </svg>
+  );
+}
+
 /**
- * A bolinha de ligação de toda janela do canvas: sempre à vista, com 24 px, no meio da borda direita (os quatro
- * cantos ficam para redimensionar), com um selo do número de linhas que tocam a janela. Arrastar dela até outra
+ * A bolinha de ligação de toda janela do canvas: sempre à vista, uma porta (meia cápsula azul com o elo) colada
+ * por fora no meio da borda direita (os quatro cantos ficam para redimensionar), com um selo do número de linhas
+ * que tocam a janela. Arrastar dela até outra
  * janela liga (o `onConnect` do canvas decide). Pelo teclado, é um botão: Enter abre a escolha do destino, as
  * setas percorrem, Enter confirma e Esc cancela; o destino atual é anunciado (`aria-live`).
  *
@@ -298,6 +306,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
           }
         }}
       >
+        <IconeDoElo />
         {chegada !== undefined && <span key={chegada} className="bolinha-de-ligacao-anel" aria-hidden="true" />}
         {ligacoes > 0 && (
           <span
