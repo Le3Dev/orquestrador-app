@@ -61,11 +61,16 @@ export function meioDoLado(caixa: CaixaNoCanvas, lado: LadoDaJanela): PontoNoCan
   }
 }
 
+/** Os quatro pontos de uma cúbica: a saída, as duas alças e a chegada. */
+export type CubicaNoCanvas = readonly [PontoNoCanvas, PontoNoCanvas, PontoNoCanvas, PontoNoCanvas];
+
 export interface CurvaNoCanvas {
   /** O `d` do caminho SVG (uma cúbica). */
   caminho: string;
   /** O ponto do meio da curva (onde fica o elo do vínculo). */
   meio: PontoNoCanvas;
+  /** Os pontos da cúbica do `caminho` (para o fluxo da linha acesa). */
+  cubica: CubicaNoCanvas;
 }
 
 /**
@@ -82,7 +87,74 @@ export function curvaEntre(de: PontoNoCanvas, ladoDe: LadoDaJanela, para: PontoN
     caminho: `M${de.x},${de.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${para.x},${para.y}`,
     // A cúbica em t = 0,5.
     meio: { x: (de.x + 3 * c1.x + 3 * c2.x + para.x) / 8, y: (de.y + 3 * c1.y + 3 * c2.y + para.y) / 8 },
+    cubica: [de, c1, c2, para],
   };
+}
+
+/**
+ * Em quantos trechos iguais o fluxo da linha acesa divide a curva. O `@keyframes fluxo-do-vinculo` do CSS tem
+ * um quadro para cada ponta de trecho (de `--x0` a `--x16`): mudando aqui, muda lá.
+ */
+export const TRECHOS_DO_FLUXO = 16;
+
+/** Um ponto do caminho do fluxo e para onde a curva aponta ali, em graus. */
+export interface PassoDoFluxo extends PontoNoCanvas {
+  angulo: number;
+}
+
+/** Quantas amostras medem o comprimento da cúbica. */
+const AMOSTRAS_DA_CUBICA = 64;
+
+function pontoDaCubica([p0, p1, p2, p3]: CubicaNoCanvas, t: number): PontoNoCanvas {
+  const u = 1 - t;
+  return {
+    x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+    y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+  };
+}
+
+function direcaoDaCubica([p0, p1, p2, p3]: CubicaNoCanvas, t: number): PontoNoCanvas {
+  const u = 1 - t;
+  return {
+    x: 3 * u * u * (p1.x - p0.x) + 6 * u * t * (p2.x - p1.x) + 3 * t * t * (p3.x - p2.x),
+    y: 3 * u * u * (p1.y - p0.y) + 6 * u * t * (p2.y - p1.y) + 3 * t * t * (p3.y - p2.y),
+  };
+}
+
+/**
+ * O caminho do fluxo da linha acesa: `trechos + 1` pontos da cúbica igualmente espaçados pelo comprimento (as
+ * faíscas andam em velocidade constante), cada um com o ângulo da curva, sem saltos de 360° entre um e o
+ * seguinte (o CSS interpola o giro em linha reta). Também devolve o comprimento da curva.
+ */
+export function passosDoFluxo(cubica: CubicaNoCanvas, trechos = TRECHOS_DO_FLUXO): { passos: PassoDoFluxo[]; comprimento: number } {
+  // O comprimento da curva até cada amostra.
+  const acumulado = [0];
+  const ate = (i: number) => acumulado[i] ?? 0;
+  let anterior = cubica[0];
+  for (let i = 1; i <= AMOSTRAS_DA_CUBICA; i++) {
+    const ponto = pontoDaCubica(cubica, i / AMOSTRAS_DA_CUBICA);
+    acumulado.push(ate(i - 1) + Math.hypot(ponto.x - anterior.x, ponto.y - anterior.y));
+    anterior = ponto;
+  }
+  const comprimento = ate(AMOSTRAS_DA_CUBICA);
+  const passos: PassoDoFluxo[] = [];
+  let amostra = 0;
+  for (let j = 0; j <= trechos; j++) {
+    const alvo = (comprimento * j) / trechos;
+    while (amostra < AMOSTRAS_DA_CUBICA - 1 && ate(amostra + 1) < alvo) {
+      amostra++;
+    }
+    const trecho = ate(amostra + 1) - ate(amostra);
+    const t = (amostra + (trecho > 0 ? Math.min(1, (alvo - ate(amostra)) / trecho) : 0)) / AMOSTRAS_DA_CUBICA;
+    const direcao = direcaoDaCubica(cubica, t);
+    let angulo = (Math.atan2(direcao.y, direcao.x) * 180) / Math.PI;
+    const antes = passos[j - 1]?.angulo;
+    if (antes !== undefined) {
+      angulo += Math.round((antes - angulo) / 360) * 360;
+    }
+    passos.push({ ...pontoDaCubica(cubica, t), angulo });
+  }
+  return { passos, comprimento };
 }
 
 export interface LinhaFlutuante extends CurvaNoCanvas {

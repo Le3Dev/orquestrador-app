@@ -1,6 +1,18 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { curvaEntre, ladoMaisPerto, linhaAteOMouse, linhaEntre, meioDoLado, regrasDoDestaque } from "./linhaFlutuante";
+import {
+  curvaEntre,
+  ladoMaisPerto,
+  linhaAteOMouse,
+  linhaEntre,
+  meioDoLado,
+  passosDoFluxo,
+  regrasDoDestaque,
+  TRECHOS_DO_FLUXO,
+} from "./linhaFlutuante";
 
 const terminal = { x: 0, y: 0, largura: 600, altura: 500 };
 
@@ -41,6 +53,43 @@ describe("linha flutuante pelo menor caminho", () => {
     expect(linhaAteOMouse({ x: 0, y: 0 }, { x: 300, y: 20 }).caminho.endsWith(" 300,20")).toBe(true);
     // Indo para a esquerda, a alça do fim aponta para a direita (chega pela direita do mouse).
     expect(linhaAteOMouse({ x: 0, y: 0 }, { x: -300, y: 0 }).caminho).toContain("-200,0 -300,0");
+  });
+});
+
+describe("passosDoFluxo (o caminho das faíscas da linha acesa)", () => {
+  it("numa reta, divide o comprimento em trechos iguais, de ponta a ponta, apontando para a frente", () => {
+    const { passos, comprimento } = passosDoFluxo(curvaEntre({ x: 0, y: 0 }, "direita", { x: 400, y: 0 }, "esquerda").cubica);
+
+    expect(comprimento).toBeCloseTo(400, 3);
+    expect(passos).toHaveLength(TRECHOS_DO_FLUXO + 1);
+    passos.forEach((passo, i) => {
+      expect(passo.x).toBeCloseTo((400 * i) / TRECHOS_DO_FLUXO, 0);
+      expect(passo.y).toBeCloseTo(0, 6);
+      expect(passo.angulo).toBeCloseTo(0, 6);
+    });
+  });
+
+  it("numa curva que dá a volta, os passos ficam igualmente espaçados e o giro não salta 360°", () => {
+    const { passos } = passosDoFluxo(curvaEntre({ x: 0, y: 0 }, "direita", { x: 0, y: 300 }, "direita").cubica);
+    const cordas = passos.slice(1).map((passo, i) => Math.hypot(passo.x - (passos[i]?.x ?? 0), passo.y - (passos[i]?.y ?? 0)));
+    const media = cordas.reduce((a, b) => a + b, 0) / cordas.length;
+
+    expect(passos[0]).toMatchObject({ x: 0, y: 0 });
+    expect(passos.at(-1)?.x).toBeCloseTo(0, 6);
+    expect(passos.at(-1)?.y).toBeCloseTo(300, 6);
+    cordas.forEach((corda) => expect(Math.abs(corda - media) / media).toBeLessThan(0.05));
+    // Sai para a direita (0°) e chega vindo da direita (180°), girando aos poucos.
+    expect(passos[0]?.angulo).toBeCloseTo(0, 3);
+    expect(passos.at(-1)?.angulo).toBeCloseTo(180, 3);
+    passos.slice(1).forEach((passo, i) => expect(Math.abs(passo.angulo - (passos[i]?.angulo ?? 0))).toBeLessThan(45));
+  });
+
+  it("o @keyframes do CSS tem um quadro para cada ponta de trecho", () => {
+    const css = readFileSync(resolve(__dirname, "../../theme/index.css"), "utf8");
+    const quadros = /@keyframes fluxo-do-vinculo \{([^}]*\}\s*)*?\}/.exec(css)?.[0] ?? "";
+
+    expect(quadros.match(/rotate\(var\(--a\d+\)\)/g)).toHaveLength(TRECHOS_DO_FLUXO + 1);
+    expect(quadros).toContain(`translate(var(--x${TRECHOS_DO_FLUXO}), var(--y${TRECHOS_DO_FLUXO}))`);
   });
 });
 

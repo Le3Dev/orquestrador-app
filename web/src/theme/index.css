@@ -2290,29 +2290,56 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   transition-duration: .35s;
   animation: acender-o-vinculo .35s ease-out;
 }
+/* O fluxo: faíscas HTML (6 × 2 px, como os traços de antes) que andam pela curva só com `transform`, então o
+ * navegador as anima no compositor, a 60 quadros, sem repintar a linha nem ocupar a thread principal. O
+ * `stroke-dashoffset` (antes) repintava a linha a cada passo: contínuo pesava o dobro, e em `steps(8)` ficava
+ * travado. Os pontos da curva vêm em `--x0`...`--a16` (`passosDoFluxo`). Só existe com a linha acesa ou apagando. */
 .fluxo-do-vinculo {
-  fill: none;
-  stroke: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-dasharray: 4 12;
+  position: absolute;
+  top: 0;
+  left: 0;
   opacity: 0;
   pointer-events: none;
   transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
 }
-/* O fluxo anda em passos (cerca de 11 por segundo), não a cada quadro: repintar a linha a 60 fps custava
- * mais que o resto do canvas parado. Só corre com a linha acesa ou apagando. */
-.fluxo-do-vinculo.apagando { animation: fluxo-do-vinculo .72s steps(8) infinite; }
 .fluxo-do-vinculo.acesa {
   opacity: .9;
   transition-duration: .35s;
-  animation: fluxo-do-vinculo .72s steps(8) infinite, acender-o-vinculo .35s ease-out;
+  animation: acender-o-vinculo .35s ease-out;
 }
-.fluxo-do-vinculo.volta { animation-direction: reverse, normal; }
-@keyframes fluxo-do-vinculo { to { stroke-dashoffset: -16; } }
+.faisca-do-vinculo {
+  position: absolute;
+  top: -1px;
+  left: -3px;
+  width: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  animation: fluxo-do-vinculo 1s linear infinite;
+}
+.fluxo-do-vinculo.volta .faisca-do-vinculo { animation-direction: reverse; }
+@keyframes fluxo-do-vinculo {
+  0% { transform: translate(var(--x0), var(--y0)) rotate(var(--a0)); }
+  6.25% { transform: translate(var(--x1), var(--y1)) rotate(var(--a1)); }
+  12.5% { transform: translate(var(--x2), var(--y2)) rotate(var(--a2)); }
+  18.75% { transform: translate(var(--x3), var(--y3)) rotate(var(--a3)); }
+  25% { transform: translate(var(--x4), var(--y4)) rotate(var(--a4)); }
+  31.25% { transform: translate(var(--x5), var(--y5)) rotate(var(--a5)); }
+  37.5% { transform: translate(var(--x6), var(--y6)) rotate(var(--a6)); }
+  43.75% { transform: translate(var(--x7), var(--y7)) rotate(var(--a7)); }
+  50% { transform: translate(var(--x8), var(--y8)) rotate(var(--a8)); }
+  56.25% { transform: translate(var(--x9), var(--y9)) rotate(var(--a9)); }
+  62.5% { transform: translate(var(--x10), var(--y10)) rotate(var(--a10)); }
+  68.75% { transform: translate(var(--x11), var(--y11)) rotate(var(--a11)); }
+  75% { transform: translate(var(--x12), var(--y12)) rotate(var(--a12)); }
+  81.25% { transform: translate(var(--x13), var(--y13)) rotate(var(--a13)); }
+  87.5% { transform: translate(var(--x14), var(--y14)) rotate(var(--a14)); }
+  93.75% { transform: translate(var(--x15), var(--y15)) rotate(var(--a15)); }
+  100% { transform: translate(var(--x16), var(--y16)) rotate(var(--a16)); }
+}
 @keyframes acender-o-vinculo { from { opacity: 0; } }
-.canvas-movendo .fluxo-do-vinculo,
-.canvas-desconectado .fluxo-do-vinculo { animation-play-state: paused; }
+.canvas-movendo .faisca-do-vinculo,
+.canvas-desconectado .faisca-do-vinculo { animation-play-state: paused; }
 
 /* O pulso: um ponto de luz que corre uma vez de quem mandou para quem recebeu. É SMIL: some, em vez de pausar,
  * com o canvas em movimento e sem servidor. */
