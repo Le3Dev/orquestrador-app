@@ -97,11 +97,8 @@ import { BotaoDeAlteracoes } from "./BotaoDeAlteracoes";
 import { BotaoDeArquivos } from "./BotaoDeArquivos";
 import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
 import type { AcoesDoPlano } from "./CartaoDoPlano";
-import { BotaoDeVincular } from "./BotaoDeVincular";
 import { ChipDaFila } from "./ChipDaFila";
 import { ChipDaPergunta } from "./ChipDaPergunta";
-import { estadoDaPilula } from "./estadoDaPilula";
-import { PilulaDeEstado } from "./PilulaDeEstado";
 import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
@@ -1703,7 +1700,6 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             {nome}
           </strong>
         )}
-        <PilulaDeEstado estado={estadoDaPilula(ultimoTurno, pausado, perguntaPendente !== null)} />
         {chipsDaEsquerda.filter(naBarra).map((chip) => (
           <Fragment key={chip.id}>{chip.elemento}</Fragment>
         ))}
@@ -1719,7 +1715,6 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           <BotaoDeLimparBixinhos orquestradorId={orquestradorId} />
           <BotaoDeAlteracoes orquestradorId={orquestradorId} />
           <BotaoDeArquivos orquestradorId={orquestradorId} nomeDoOrquestrador={nome} />
-          <BotaoDeVincular orquestradorId={orquestradorId} />
           {acoesDosShells !== null && (
             <button
               type="button"

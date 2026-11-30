@@ -1020,8 +1020,7 @@ describe("NoTerminal", () => {
     expect(barra).not.toBeNull();
     expect(barra).not.toHaveTextContent(/RAM/);
     expect(barra).not.toHaveTextContent(/ocioso/i);
-    expect(container.querySelector(".estado-pilula")).toHaveAttribute("data-e", "trabalhando");
-    expect(container.querySelector(".estado-pilula")).toHaveTextContent("Estado: trabalhando");
+    expect(container.querySelector(".estado-pilula")).toBeNull();
     expect(container.querySelector(".janela-terminal")).toHaveClass("janela-terminal-ativa");
   });
 });

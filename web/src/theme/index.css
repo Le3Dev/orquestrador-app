@@ -963,31 +963,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
  * encolhem. O ✕ fica depois de um separador, sem o círculo vermelho: não se
  * confunde com o fechar da janela do sistema. */
 .barra-do-terminal .chip { flex-shrink: 1; }
-/* Pílula de estado: o ponto e a palavra levam a cor; só "trabalhando" pulsa (opacity). */
-.estado-pilula {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: 6px;
-  padding: 1px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--border-forte);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.6;
-  color: var(--secondary);
-  white-space: nowrap;
-}
-.estado-pilula::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.estado-pilula[data-e="trabalhando"] { color: var(--active); border-color: color-mix(in srgb, var(--active) 45%, transparent); }
-.estado-pilula[data-e="trabalhando"]::before { animation: pilula-pulsa 1200ms ease-in-out infinite; }
-.estado-pilula[data-e="aguardando"] { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
-.estado-pilula[data-e="pausado"] { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
-.estado-pilula[data-e="concluido"] { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
-.estado-pilula[data-e="erro"] { color: var(--error); border-color: color-mix(in srgb, var(--error) 45%, transparent); }
-@keyframes pilula-pulsa { 50% { opacity: .25; } }
-.canvas-movendo .estado-pilula::before { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) { .estado-pilula::before { animation: none !important; } }
 .controles-da-barra { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .separador-da-barra { width: 1px; height: 18px; margin: 0 2px; flex-shrink: 0; background: var(--border-forte); }
 .botao-fechar-do-terminal { color: var(--muted); }
@@ -2274,19 +2249,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .react-flow__edge.aresta-vinculo.selected .react-flow__edge-path { opacity: 1; stroke-width: 3.5; }
 .react-flow__edge.aresta-vinculo { cursor: pointer; }
 .elo-do-vinculo { fill: var(--surface-2); stroke: var(--active); stroke-width: 2; pointer-events: none; }
-.item-de-vinculo {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  min-width: 0;
-  padding: 5px 8px;
-  border-radius: 6px;
-  text-align: left;
-  font-size: 12px;
-}
-.item-de-vinculo:hover:not(:disabled) { background: color-mix(in srgb, var(--active) 12%, transparent); }
-.item-de-vinculo:disabled { opacity: .6; }
 /* O painel do vínculo: no canto de cima à direita da área do canvas, por cima das janelas. */
 .painel-do-vinculo {
   position: absolute;
