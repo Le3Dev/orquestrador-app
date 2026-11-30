@@ -1,4 +1,7 @@
-import { memo, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, useEffect, useState } from "react";
+
+/** Pedidos cuja síntese já se montou animada nesta sessão: remontar o componente não repete a entrada. */
+const sintesesJaAnimadas = new Set<string>();
 
 import { ehAnexoDeImagem } from "../../shared/anexos";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
@@ -16,10 +19,12 @@ import {
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
 import { faseDoTurno } from "../../shared/estado/faseDoTurno";
+import { definirLogTecnico, useLogTecnico } from "../../shared/estado/logTecnico";
 import { type EstadoDeVida, estadoDeVida } from "../../shared/estado/sinalDeVida";
 import { useAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import "../../theme/recuperacao-do-turno.css";
 import "../../theme/motores.css";
+import "../../theme/animacao-sintese.css";
 import { nomeCurtoDoMotor, rotuloDoMotor } from "../../shared/modelos";
 import {
   descreverConfiguracao,
@@ -31,32 +36,38 @@ import {
 } from "../../shared/formatacao";
 import { useRelogio } from "../../shared/hooks/useRelogio";
 import { ChipDeAnexo } from "../ChipDeAnexo";
-import { IconeAlerta, IconeCoracao, IconeOrquestrador, IconeRaio } from "../Icones";
+import { IconeAlerta, IconeCoracao, IconeOrquestrador } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
 import { CustoDoTurno } from "./CustoDoTurno";
+import { FichasDaSintese } from "./FichasDaSintese";
+import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
+import { IconeConcluido, IconeErro, IconeFala, IconeNascimento, IconeSistema } from "./iconesDoTerminal";
 import { ProgressoDasTarefas } from "./ProgressoDasTarefas";
 
 const SIMBOLOS: Readonly<Record<TipoDeLinhaDoLog, ReactNode>> = {
-  sistema: "○",
-  spawn: <IconeRaio className="inline-block align-[-1px]" />,
+  sistema: <IconeSistema />,
+  spawn: <IconeNascimento />,
   ferramenta: "·",
-  texto: "◆",
-  fim: "✓",
-  erro: "✗",
+  texto: <IconeFala />,
+  fim: <IconeConcluido />,
+  erro: <IconeErro />,
 };
 
-const QUADROS_DO_GIRADOR = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const QUADROS_DO_GIRADOR = "⠋\n⠙\n⠹\n⠸\n⠼\n⠴\n⠦\n⠧\n⠇\n⠏";
 
-/** O "spinner" dos terminais. Só existe enquanto há trabalho em andamento. */
+/**
+ * O "spinner" dos terminais. Só existe enquanto há trabalho em andamento. Os
+ * quadros trocam por animação CSS (`.girador-do-terminal`, 90 ms cada), e não
+ * por timer: nada re-renderiza, e o giro pausa com o canvas em movimento.
+ */
 function Girador() {
-  const [quadro, setQuadro] = useState(0);
-  useEffect(() => {
-    const intervalo = setInterval(() => setQuadro((atual) => (atual + 1) % QUADROS_DO_GIRADOR.length), 90);
-    return () => clearInterval(intervalo);
-  }, []);
-  return <span className="text-active">{QUADROS_DO_GIRADOR[quadro]}</span>;
+  return (
+    <span className="text-active girador-do-terminal" aria-hidden="true">
+      <span className="girador-do-terminal-quadros">{QUADROS_DO_GIRADOR}</span>
+    </span>
+  );
 }
 
 /**
@@ -138,6 +149,7 @@ function SinalDoTurno({ turno, sinal }: { turno: TurnoNaTela; sinal: SinalDeVida
   const vida = estadoDeVida(turno, sinal, agora);
   // Os turnos gravados antes dos outros motores não trazem o motor: rodaram no Claude Code.
   const motor = nomeCurtoDoMotor(turno.motor ?? "claude-code");
+  const icone = vida.preocupante ? <IconeAlerta tamanho={12} className="inline-block align-[-1px]" /> : <IconeCoracao className="inline-block align-[-1px]" />;
 
   return (
     <>
@@ -150,15 +162,35 @@ function SinalDoTurno({ turno, sinal }: { turno: TurnoNaTela; sinal: SinalDeVida
       </div>
       <div className={`linha-do-terminal ${vida.preocupante ? "linha-erro" : "linha-sistema"}`}>
         <span />
-        {/* A chave muda a cada sinal: o coração pulsa de novo cada vez que o motor dá notícia. */}
+        {/* A chave muda a cada sinal: o coração pulsa de novo cada vez que o motor dá notícia.
+            A cópia por cima é o laranja do começo, que se apaga (`opacity`, no compositor). */}
         <span key={sinal?.em ?? turno.ultimaAtividadeEm} className="linha-simbolo batimento">
-          {vida.preocupante ? <IconeAlerta tamanho={12} className="inline-block align-[-1px]" /> : <IconeCoracao className="inline-block align-[-1px]" />}
+          {icone}
+          <span className="batimento-cor" aria-hidden="true">
+            {icone}
+          </span>
         </span>
         <span className="linha-texto col-span-2">
           <TextoDoSinal vida={vida} motor={motor} />
         </span>
       </div>
     </>
+  );
+}
+
+/**
+ * No lugar do sinal de vida enquanto o Orquestrador está pausado (o turno congelado):
+ * o silêncio é esperado, então nada de fase correndo nem de aviso de travamento.
+ */
+function LinhaDaPausa() {
+  return (
+    <div className="linha-do-terminal linha-sistema">
+      <span />
+      <span className="linha-simbolo text-warning">⏸</span>
+      <span className="linha-texto col-span-2 text-warning">
+        Orquestrador pausado · o Continuar segue de onde parou
+      </span>
+    </div>
   );
 }
 
@@ -266,8 +298,12 @@ interface PropsDoTurno {
   desconectado: boolean;
   /** Algum pedido da conversa está rodando: as perguntas não podem ser respondidas agora. */
   trabalhando: boolean;
+  /** Este pedido está em andamento, mas congelado pela pausa: sem sinal de vida. */
+  pausado: boolean;
   acoesDoPlano: AcoesDoPlano;
   aoResponderPergunta: (texto: string) => Promise<void>;
+  /** Mostra o log linha a linha (formato antigo) no lugar do fio de raciocínio. */
+  logTecnico: boolean;
 }
 
 /**
@@ -283,10 +319,24 @@ const Turno = memo(function Turno({
   sinal,
   desconectado,
   trabalhando,
+  pausado,
   acoesDoPlano,
   aoResponderPergunta,
+  logTecnico,
 }: PropsDoTurno) {
   const emAndamento = turno.situacao === "em_andamento";
+  // A síntese só se monta animada se o pedido terminou com este terminal aberto: o histórico carregado não anima.
+  const [viuEmAndamento, setViuEmAndamento] = useState(emAndamento);
+  if (emAndamento && !viuEmAndamento) {
+    setViuEmAndamento(true);
+  }
+  // Cada síntese anima uma vez só: remontar o turno (outro nível de detalhe, rolagem) não repete a entrada.
+  const [animaSintese] = useState(() => !sintesesJaAnimadas.has(turno.id));
+  const montaSintese = viuEmAndamento && animaSintese && turno.subagentes.length > 0;
+  const sinteseVisivel = turno.resposta !== null && turno.resposta !== "";
+  useEffect(() => {
+    if (montaSintese && sinteseVisivel) sintesesJaAnimadas.add(turno.id);
+  }, [montaSintese, sinteseVisivel, turno.id]);
   // Pedidos já encerrados mostram só os marcos: as centenas de ações dos
   // agentes interessam enquanto acontecem, não no histórico.
   const linhas = emAndamento ? turno.log : turno.log.filter((linha) => linha.tipo !== "ferramenta");
@@ -297,6 +347,14 @@ const Turno = memo(function Turno({
   const tarefas = emAndamento ? (turno.tarefas ?? []) : [];
   // O papel de cada Subagente do pedido, para o nome na origem das linhas.
   const papeis = new Map(turno.subagentes.map((subagente) => [subagente.id, subagente.papel]));
+  // No fio, a resposta final (que não é plano) é o cartão de síntese e o fio termina em "Síntese entregue".
+  const sinteseComoCartao =
+    !logTecnico &&
+    turno.situacao === "concluido" &&
+    turno.resposta !== null &&
+    turno.resposta !== "" &&
+    turno.modo !== "planejamento" &&
+    turno.decisaoDoPlano === null;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -356,11 +414,27 @@ const Turno = memo(function Turno({
         </div>
       )}
       {turno.trocaDeMotor != null && <AvisoDeTrocaDeMotor troca={turno.trocaDeMotor} />}
-      <div className="flex flex-col">
-        {linhas.map((linha) => (
-          <LinhaDoTerminal key={linha.sequencia} linha={linha} papel={papeis.get(linha.origem) ?? null} />
-        ))}
-      </div>
+      {logTecnico ? (
+        <div className="flex flex-col">
+          {linhas.map((linha) => (
+            <LinhaDoTerminal key={linha.sequencia} linha={linha} papel={papeis.get(linha.origem) ?? null} />
+          ))}
+        </div>
+      ) : (
+        <>
+          <FioDeRaciocinio turno={turno} sinteseEntregue={sinteseComoCartao} animaSintese={montaSintese} />
+          {/* Os erros não têm passo no fio, mas não podem sumir: ficam como no log técnico. */}
+          {linhas.some((linha) => linha.tipo === "erro") && (
+            <div className="flex flex-col">
+              {linhas
+                .filter((linha) => linha.tipo === "erro")
+                .map((linha) => (
+                  <LinhaDoTerminal key={linha.sequencia} linha={linha} papel={papeis.get(linha.origem) ?? null} />
+                ))}
+            </div>
+          )}
+        </>
+      )}
       {tarefas.length > 0 && <ProgressoDasTarefas tarefas={tarefas} />}
       {emAndamento &&
         (desconectado ? (
@@ -373,6 +447,8 @@ const Turno = memo(function Turno({
             </span>
             <span className="linha-texto col-span-2">sem conexão com o servidor — aguardando ele voltar</span>
           </div>
+        ) : pausado ? (
+          <LinhaDaPausa />
         ) : (
           <SinalDoTurno turno={turno} sinal={sinal} />
         ))}
@@ -388,8 +464,20 @@ const Turno = memo(function Turno({
             acoes={acoesDoPlano}
           />
         ) : (
-          <div className="resposta-no-terminal">
-            <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
+          <div
+            className={`flex flex-col${montaSintese ? " sintese-monta" : ""}`}
+            style={{ "--fichas": turno.subagentes.length } as CSSProperties}
+          >
+            <FichasDaSintese subagentes={turno.subagentes} />
+            {sinteseComoCartao ? (
+              <CartaoDeSintese turno={turno}>
+                <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
+              </CartaoDeSintese>
+            ) : (
+              <div className="resposta-no-terminal">
+                <TextoFormatado texto={turno.resposta} className="markdown-terminal" />
+              </div>
+            )}
           </div>
         ))}
       {/* Respondida quando já há um pedido depois deste: a escolha (ou outra mensagem) já foi enviada. */}
@@ -435,6 +523,8 @@ interface Props {
   acoesDoPlano: AcoesDoPlano;
   /** Envia a resposta às perguntas do último pedido como um pedido novo, pelo envio do prompt; lança se recusar. */
   aoResponderPergunta: (texto: string) => Promise<void>;
+  /** O Orquestrador está pausado: o pedido em andamento (congelado) não mostra o sinal de vida. Padrão: falso. */
+  pausado?: boolean;
 }
 
 /**
@@ -460,8 +550,10 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
   desconectado,
   acoesDoPlano,
   aoResponderPergunta,
+  pausado = false,
 }: Props) {
   const [quantosTurnos, setQuantosTurnos] = useState(TURNOS_POR_PAGINA);
+  const logTecnico = useLogTecnico();
   // Só os últimos turnos são desenhados (poupa memória); os demais continuam no estado.
   const primeiroVisivel = Math.max(0, turnos.length - quantosTurnos);
   const trabalhando = turnos.some((turno) => turno.situacao === "em_andamento");
@@ -506,6 +598,12 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           )}
         </div>
       )}
+      {turnos.length > 0 && (
+        <label className="interruptor-do-log-tecnico">
+          <input type="checkbox" checked={logTecnico} onChange={(e) => definirLogTecnico(e.target.checked)} />
+          Mostrar log técnico
+        </label>
+      )}
       {primeiroVisivel > 0 && (
         <button
           type="button"
@@ -529,8 +627,10 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           sinal={turno.situacao === "em_andamento" ? sinal : undefined}
           desconectado={desconectado}
           trabalhando={trabalhando}
+          pausado={pausado && turno.situacao === "em_andamento"}
           acoesDoPlano={acoesDoPlano}
           aoResponderPergunta={aoResponderPergunta}
+          logTecnico={logTecnico}
         />
         );
       })}

@@ -2,6 +2,7 @@ import type {
   CausaDaRecuperacao,
   CausaDaTrocaDeMotor,
   DadosDaConfiguracao,
+  DadosDaPausa,
   DadosDaRetomada,
   DadosDoAnexo,
   DadosDoConsumoDoTurno,
@@ -39,6 +40,11 @@ export interface SubagenteNaTela {
   resumo: string;
   resultado: string | null;
   textos: string[];
+  /**
+   * Quantas falas do Orquestrador já tinham chegado quando ele nasceu: ele pertence à fala de índice `passo - 1`.
+   * Zero (ou ausente, nos estados gravados antes do campo) é o passo inicial, anterior a qualquer fala.
+   */
+  passo?: number;
 }
 
 export interface AcaoRegistrada {
@@ -85,7 +91,10 @@ export interface TurnoNaTela {
    * usuário (a resposta vai como o próximo pedido). Vazias, ou ausentes, sem perguntas.
    */
   perguntas?: PerguntaDoApp[];
+  /** As falas do Orquestrador, com o texto completo (o log guarda só a primeira linha de cada uma). */
   textosDoOrquestrador: string[];
+  /** A hora de cada fala de `textosDoOrquestrador`, na mesma ordem. Ausente nos estados antigos. */
+  emDosTextos?: string[];
   resposta: string | null;
   motivoDaFalha: string | null;
   uso: UsoDoTurno | null;
@@ -204,6 +213,12 @@ export interface EstadoDaConversa {
    * poucos segundos). Não muda com o /clear: o nome é do Orquestrador.
    */
   nome: string | null;
+  /**
+   * A pausa segundo os eventos `orquestrador_pausado` e `orquestrador_continuado`
+   * (nula depois de continuar, cancelar ou começar outro pedido). Ausente sem
+   * nenhum desses eventos no histórico: vale a do resumo (ver `pausaDoOrquestrador`).
+   */
+  pausa?: DadosDaPausa | null;
 }
 
 export interface EnderecoDetectado {
@@ -228,6 +243,29 @@ export interface FimDeTurno {
 export interface AvisosDaConversaNova {
   worktreeComAlteracoes: boolean;
   planoDescartado: boolean;
+}
+
+/**
+ * A pausa que a tela mostra. O evento chega na hora e o resumo só na próxima
+ * consulta: vale o evento, se houver algum. Mas o resumo traz o modo mais novo
+ * da mesma pausa (a que era "congelado" vira "retomada" se o processo cai).
+ */
+export function pausaDoOrquestrador(
+  estado: EstadoDaConversa,
+  pausaDoResumo: DadosDaPausa | null | undefined,
+): DadosDaPausa | null {
+  if (estado.pausa === undefined) {
+    return pausaDoResumo ?? null;
+  }
+  if (estado.pausa !== null && pausaDoResumo?.desde === estado.pausa.desde) {
+    return pausaDoResumo;
+  }
+  return estado.pausa;
+}
+
+/** Os Subagentes que executavam quando o processo congelou: não foram cancelados, estão parados com ele. */
+export function subagentePausado(estado: EstadoDaConversa | undefined, subagente: SubagenteNaTela): boolean {
+  return subagente.situacao === "executando" && estado?.pausa?.modo === "congelado";
 }
 
 export const SEM_AVISOS_DA_CONVERSA_NOVA: AvisosDaConversaNova = { worktreeComAlteracoes: false, planoDescartado: false };
@@ -340,6 +378,31 @@ function atividadeDoOrquestrador(ferramenta: string, detalhe: string): string {
   return alvo === "" ? verbo : `${verbo} ${alvo}`;
 }
 
+/**
+ * A resposta final também chega como último texto do orquestrador; sem tirá-la das falas ela apareceria duas vezes.
+ * Os Subagentes que nasceram depois da fala tirada passam para a fala anterior (o `passo` acompanha o índice).
+ */
+function semFalaDaResposta(turno: TurnoNaTela, resposta: string): TurnoNaTela {
+  const alvo = resposta.trim();
+  const tiradas = turno.textosDoOrquestrador.flatMap((texto, indice) => (texto.trim() === alvo ? [indice] : []));
+  if (tiradas.length === 0) {
+    return turno;
+  }
+  const alinhadas = turno.emDosTextos?.length === turno.textosDoOrquestrador.length;
+  return {
+    ...turno,
+    textosDoOrquestrador: turno.textosDoOrquestrador.filter((_, indice) => !tiradas.includes(indice)),
+    ...(alinhadas && turno.emDosTextos !== undefined
+      ? { emDosTextos: turno.emDosTextos.filter((_, indice) => !tiradas.includes(indice)) }
+      : {}),
+    subagentes: turno.subagentes.map((subagente) =>
+      subagente.passo === undefined
+        ? subagente
+        : { ...subagente, passo: subagente.passo - tiradas.filter((indice) => indice < (subagente.passo ?? 0)).length },
+    ),
+  };
+}
+
 /** O que cada evento muda no turno a que pertence. */
 function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
   switch (evento.tipo) {
@@ -347,7 +410,16 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
       const texto = semBlocosDoOrquestrador(evento.texto);
       return texto.trim() === ""
         ? null
-        : (turno) => ({ ...turno, textosDoOrquestrador: [...turno.textosDoOrquestrador, texto] });
+        : (turno) => ({
+            ...turno,
+            textosDoOrquestrador: [...turno.textosDoOrquestrador, texto],
+            // Estado antigo, sem as horas: não dá para alinhá-las às falas que já existem.
+            ...(turno.emDosTextos?.length === turno.textosDoOrquestrador.length
+              ? { emDosTextos: [...turno.emDosTextos, evento.em] }
+              : turno.textosDoOrquestrador.length === 0
+                ? { emDosTextos: [evento.em] }
+                : {}),
+          });
     }
 
     case "ferramenta_do_orquestrador":
@@ -398,6 +470,7 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
             resumo: "",
             resultado: null,
             textos: [],
+            passo: turno.textosDoOrquestrador.length,
           },
         ],
       });
@@ -437,16 +510,13 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
 
     case "turno_concluido":
       return (turno) => ({
-        ...encerrar(turno, "concluido", evento.em),
+        ...semFalaDaResposta(encerrar(turno, "concluido", evento.em), evento.resposta),
         resposta: evento.resposta,
         uso: evento.uso,
         // O plano entregue fica esperando o usuário aprovar ou descartar.
         decisaoDoPlano: ficouComPlanoPendente(turno, evento.planoPendente) ? "pendente" : turno.decisaoDoPlano,
         // As perguntas com opções esperam a escolha do usuário, como o plano espera a decisão.
         perguntas: evento.perguntas ?? [],
-        // A resposta final também chega como último texto do orquestrador;
-        // sem este filtro ela apareceria duas vezes.
-        textosDoOrquestrador: turno.textosDoOrquestrador.filter((texto) => texto.trim() !== evento.resposta.trim()),
       });
 
     case "plano_aprovado":
@@ -761,6 +831,9 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
   if (evento.tipo === "orquestrador_renomeado") {
     return { ...proximo, nome: evento.nome };
   }
+  if (evento.tipo === "orquestrador_pausado" || evento.tipo === "orquestrador_continuado") {
+    return aplicarPausa(proximo, evento);
+  }
   if (evento.tipo === "conversa_limpa") {
     // Conversa nova (/clear): os pedidos anteriores ficam arquivados no servidor
     // e saem da tela, e os servidores que eles subiram também. A cota fica: é da
@@ -814,6 +887,8 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
   }
 
   const turnos = evento.tipo === "turno_iniciado" ? [...estado.turnos, novoTurno(evento)] : estado.turnos;
+  // Um pedido novo, ou o cancelamento, tira da pausa (o servidor também avisa ao continuar).
+  const saiuDaPausa = (evento.tipo === "turno_iniciado" || evento.tipo === "turno_cancelado") && estado.pausa != null;
   const [detectado] = enderecosDoEvento(evento);
   // Só o endereço citado na resposta abre a prévia sozinho; sem `origem`, é de ferramenta.
   const citadoNaResposta = evento.tipo === "endereco_local_detectado" && evento.origem === "resposta";
@@ -822,6 +897,7 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
 
   return {
     ...proximo,
+    ...(saiuDaPausa ? { pausa: null } : {}),
     enderecosLocais,
     sequenciasDosEnderecos:
       detectado === undefined
@@ -846,5 +922,46 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
       }
       return { ...alterado, log: log.length > limite ? log.slice(-limite) : log };
     }),
+  };
+}
+
+/**
+ * Pausa e continuação. No modo "congelado" o turno segue em andamento (os
+ * Subagentes também: parados com o processo, não cancelados); no "retomada"
+ * ele termina como "pausado", com os Subagentes que executavam cancelados, e
+ * o Continuar abre um turno novo. A linha vai para o log do último turno.
+ */
+function aplicarPausa(
+  proximo: EstadoDaConversa,
+  evento: Extract<EventoRegistrado, { tipo: "orquestrador_pausado" | "orquestrador_continuado" }>,
+): EstadoDaConversa {
+  const pausa = evento.tipo === "orquestrador_pausado" ? evento.pausa : null;
+  // Saiu da pausa pelo cancelamento: o `turno_cancelado` já conta no log.
+  const texto =
+    evento.tipo === "orquestrador_continuado"
+      ? evento.cancelado === true
+        ? null
+        : evento.modo === "retomada"
+          ? "orquestrador continuado · segue pela conversa"
+          : "orquestrador continuado · de onde parou"
+      : evento.pausa.modo === "congelado"
+        ? "orquestrador pausado · congelado, continua de onde parou"
+        : "orquestrador pausado · o continuar segue pela conversa";
+  // O turno pausado vem no evento; sem ele, vale o último.
+  const turnoId = evento.tipo === "orquestrador_pausado" ? evento.turnoId : undefined;
+  const indice = turnoId === undefined ? proximo.turnos.length - 1 : proximo.turnos.findIndex((turno) => turno.id === turnoId);
+  const turno = proximo.turnos[indice];
+  if (turno === undefined || texto === null) {
+    return { ...proximo, pausa };
+  }
+  const encerrado =
+    pausa?.modo === "retomada" && turno.situacao === "em_andamento" ? encerrar(turno, "pausado", evento.em) : turno;
+  const linha: LinhaDoLog = { origem: "orquestrador", tipo: "sistema", texto, sequencia: evento.sequencia, em: evento.em };
+  return {
+    ...proximo,
+    pausa,
+    turnos: proximo.turnos.map((atual, posicao) =>
+      posicao === indice ? { ...encerrado, log: [...encerrado.log, linha] } : atual,
+    ),
   };
 }

@@ -2,7 +2,7 @@ import type { Edge, Node, NodeChange } from "@xyflow/react";
 
 import type { ResumoDoArtefato } from "../api/artefatos";
 import type { ItemLigadoParaEnvio } from "../api/cliente";
-import type { DadosDaNota, SituacaoDoSubagente } from "../api/tipos";
+import type { DadosDaNota, SituacaoDoSubagente, VinculoDto } from "../api/tipos";
 import type { EstadoDaConversa, SubagenteNaTela } from "../estado/aplicarEvento";
 import {
   ALTURA_DA_NOTA_MINIMIZADA,
@@ -45,7 +45,15 @@ export type DadosDoTerminal = {
   ligados?: readonly string[];
 };
 export type DadosDoRascunho = { escalaDaLetra?: EscalaDaLetra };
-export type DadosDoBixinho = { orquestradorId: string; subagenteId: string };
+export type DadosDoBixinho = {
+  orquestradorId: string;
+  subagenteId: string;
+  /** Posição na fila de quem nasceu junto (0 = primeiro, sem atraso): escalona a animação de entrada. */
+  entrada?: number;
+};
+
+/** A fila de entrada para de crescer aqui, para uma delegação grande não demorar a aparecer. */
+export const ENTRADA_MAXIMA_DO_BIXINHO = 8;
 /**
  * A nota no canvas guarda só o id e o que é de layout: título e texto ficam
  * na loja das notas, para digitar não mexer nos nós.
@@ -143,6 +151,8 @@ export type DadosDaArestaDoBixinho = {
   encerradoEm: string | null;
   /** O bixinho está saindo sozinho do canvas: a linha se recolhe até o terminal. */
   saindo?: boolean;
+  /** Lugar do bixinho na fila de entrada (`DadosDoBixinho.entrada`): o pacote da tarefa só parte quando ele já nasceu. */
+  entrada?: number;
 };
 /** A linha do terminal a um bixinho; `animated` já diz se o Subagente trabalha. */
 export type ArestaDoBixinho = Edge<DadosDaArestaDoBixinho, "bixinho">;
@@ -181,6 +191,8 @@ export const ALCA_DO_SHELL = "alca-do-shell";
 export const ALCA_DO_NAVEGADOR = "alca-do-navegador";
 /** A alça de onde se puxa a linha que liga uma nota, prévia ou artefato a um terminal. */
 export const ALCA_DE_LIGACAO = "ligacao";
+/** A bolinha única do terminal, de onde o usuário puxa a linha até outro orquestrador, nota ou artefato. */
+export const SAIDA_DA_LIGACAO_DO_TERMINAL = "ligacao-do-terminal";
 /** Onde essa linha chega: uma alça que cobre o terminal inteiro, para soltar em qualquer ponto dele. */
 export const CHEGADA_DA_LIGACAO = "chegada";
 /** Quantos itens um terminal leva ligados (o servidor recusa mais de 10 por pedido). */
@@ -951,7 +963,11 @@ export function sincronizarBixinhos(
       ...outrasJanelas(janelas, terminal.id),
       ...bixinhosNoLugar,
     ]);
+    // Quem nasce junto entra em fila (a ordem vira o atraso da animação); quem já estava no canvas mantém a sua.
+    let novos = 0;
     for (const [indice, { id, subagenteId }] of membros.entries()) {
+      const anterior = atuais.get(id);
+      const entrada = anterior === undefined ? Math.min(novos++, ENTRADA_MAXIMA_DO_BIXINHO) : anterior.data.entrada;
       const bixinho: NoBixinho = {
         ...atuais.get(id),
         id,
@@ -960,7 +976,11 @@ export function sincronizarBixinhos(
         position: posicoes[indice] ?? { x: 0, y: retangulo.altura },
         width: TAMANHO_DO_BIXINHO.largura,
         height: TAMANHO_DO_BIXINHO.altura,
-        data: { orquestradorId: terminal.data.orquestradorId, subagenteId },
+        data: {
+          orquestradorId: terminal.data.orquestradorId,
+          subagenteId,
+          ...(entrada ? { entrada } : {}),
+        },
       };
       reposicionados.push(bixinho);
       bixinhosNoLugar.push(retanguloNoCanvas(bixinho, terminal.position));
@@ -1180,9 +1200,12 @@ export function arestasDosBixinhos(
         className: saindo.has(bixinho.id)
           ? `${CLASSE_DA_ARESTA[subagente.situacao]} aresta-bixinho-saindo`
           : CLASSE_DA_ARESTA[subagente.situacao],
-        data: saindo.has(bixinho.id)
-          ? { situacao: subagente.situacao, encerradoEm: subagente.encerradoEm, saindo: true }
-          : { situacao: subagente.situacao, encerradoEm: subagente.encerradoEm },
+        data: {
+          situacao: subagente.situacao,
+          encerradoEm: subagente.encerradoEm,
+          ...(saindo.has(bixinho.id) ? { saindo: true } : {}),
+          ...(bixinho.data.entrada ? { entrada: bixinho.data.entrada } : {}),
+        },
         selectable: false,
         focusable: false,
       },
@@ -1339,18 +1362,68 @@ export interface ConexaoProposta {
   targetHandle?: string | null;
 }
 
+/** O que uma conexão proposta vira: um item ligado ao terminal, ou um vínculo entre dois orquestradores. */
+export type LigacaoResolvida =
+  | { tipo: "item"; conexao: ConexaoProposta }
+  | { tipo: "vinculo"; orquestradorAId: string; orquestradorBId: string };
+
 /**
- * Só vale puxar a linha da alça de ligação de uma nota, prévia ou artefato até
- * a chegada de um terminal de Orquestrador: nada de terminal a terminal, nem
- * de shell, bixinho ou rascunho.
+ * Entende a conexão: puxada da alça de uma nota, prévia ou artefato até a
+ * chegada de um terminal, ou da bolinha do terminal (`SAIDA_DA_LIGACAO_DO_TERMINAL`)
+ * até a chegada de outro terminal (vínculo) ou de uma nota, prévia ou artefato
+ * (o item é ligado, com origem e destino invertidos: igual a ligar a partir
+ * dele). Nada de shell, bixinho ou rascunho; sem o próprio terminal, sem
+ * vínculo repetido, sem item já ligado. Inválida: `null`.
  */
-export function ehLigacaoValida(conexao: ConexaoProposta, nos: readonly NoDoCanvas[]): boolean {
-  if (conexao.sourceHandle !== ALCA_DE_LIGACAO || conexao.targetHandle !== CHEGADA_DA_LIGACAO) {
-    return false;
+export function resolverLigacao(
+  conexao: ConexaoProposta,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): LigacaoResolvida | null {
+  if (conexao.targetHandle !== CHEGADA_DA_LIGACAO) {
+    return null;
   }
   const origem = nos.find((no) => no.id === conexao.source);
   const destino = nos.find((no) => no.id === conexao.target);
-  return origem !== undefined && destino !== undefined && ehItemLigavel(origem) && ehTerminal(destino);
+  if (origem === undefined || destino === undefined) {
+    return null;
+  }
+  if (conexao.sourceHandle === ALCA_DE_LIGACAO) {
+    return ehItemLigavel(origem) && ehTerminal(destino) ? { tipo: "item", conexao } : null;
+  }
+  if (conexao.sourceHandle !== SAIDA_DA_LIGACAO_DO_TERMINAL || !ehTerminal(origem) || origem.id === destino.id) {
+    return null;
+  }
+  if (ehTerminal(destino)) {
+    const a = origem.data.orquestradorId;
+    const b = destino.data.orquestradorId;
+    const repetido = vinculos.some(
+      (vinculo) =>
+        (vinculo.orquestradorAId === a && vinculo.orquestradorBId === b) ||
+        (vinculo.orquestradorAId === b && vinculo.orquestradorBId === a),
+    );
+    return a === b || repetido ? null : { tipo: "vinculo", orquestradorAId: a, orquestradorBId: b };
+  }
+  if (ehItemLigavel(destino) && !(origem.data.ligados ?? []).includes(destino.id)) {
+    return {
+      tipo: "item",
+      conexao: {
+        source: destino.id,
+        target: origem.id,
+        sourceHandle: ALCA_DE_LIGACAO,
+        targetHandle: CHEGADA_DA_LIGACAO,
+      },
+    };
+  }
+  return null;
+}
+
+export function ehLigacaoValida(
+  conexao: ConexaoProposta,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): boolean {
+  return resolverLigacao(conexao, nos, vinculos) !== null;
 }
 
 /** O terminal com a lista nova; vazia, sem o campo (como nos layouts antigos). */
@@ -1364,9 +1437,14 @@ function comLigados(terminal: NoTerminal, ligados: readonly string[]): NoTermina
  * Liga o item ao terminal (no fim da lista). Ligação repetida, conexão
  * inválida ou terminal já com `MAXIMO_DE_ITENS_LIGADOS` itens: o mesmo array.
  */
-export function ligarItem(nos: NoDoCanvas[], conexao: ConexaoProposta): NoDoCanvas[] {
+export function ligarItem(nos: NoDoCanvas[], proposta: ConexaoProposta): NoDoCanvas[] {
+  const resolvida = resolverLigacao(proposta, nos);
+  if (resolvida === null || resolvida.tipo !== "item") {
+    return nos;
+  }
+  const { conexao } = resolvida;
   const terminal = nos.find((no) => no.id === conexao.target);
-  if (!ehLigacaoValida(conexao, nos) || terminal === undefined || !ehTerminal(terminal)) {
+  if (terminal === undefined || !ehTerminal(terminal)) {
     return nos;
   }
   const ligados = terminal.data.ligados ?? [];

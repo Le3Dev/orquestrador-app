@@ -6,7 +6,14 @@ import type {
   EventoRegistrado,
   ModoDoTurno,
 } from "../api/tipos";
-import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa, filaDePedidos } from "./aplicarEvento";
+import {
+  aplicarEvento,
+  ESTADO_INICIAL,
+  type EstadoDaConversa,
+  filaDePedidos,
+  pausaDoOrquestrador,
+  subagentePausado,
+} from "./aplicarEvento";
 
 const configuracao: DadosDaConfiguracao = {
   modeloDoOrquestrador: "opus",
@@ -50,6 +57,61 @@ const historico = registrar([
   { tipo: "uso_da_cota", turnoId: "t1", janelas: [{ nome: "5 horas", utilizacao: 0.1, renovaEm: null, situacao: "allowed" }] },
   { tipo: "texto_do_orquestrador", turnoId: "t1", texto: "Síntese final" },
 ]);
+
+describe("aplicarEvento: fio de raciocínio", () => {
+  const iniciou = (id: string): EventoDeOrquestracao => ({
+    tipo: "subagente_iniciado",
+    turnoId: "t1",
+    subagenteId: id,
+    descricao: id,
+    tarefa: id,
+  });
+  const fala = (texto: string): EventoDeOrquestracao => ({ tipo: "texto_do_orquestrador", turnoId: "t1", texto });
+  const inicio: EventoDeOrquestracao = { tipo: "turno_iniciado", turnoId: "t1", texto: "x", configuracao };
+
+  it("guarda o texto completo de cada fala, com a hora", () => {
+    const estado = reproduzir(registrar([inicio, fala("Primeira linha\nsegunda linha\nterceira"), fala("Outra")]));
+    expect(estado.turnos[0]?.textosDoOrquestrador).toEqual(["Primeira linha\nsegunda linha\nterceira", "Outra"]);
+    expect(estado.turnos[0]?.emDosTextos).toEqual(["2026-10-28T12:00:01Z", "2026-10-28T12:00:02Z"]);
+    // O log segue com a primeira linha só.
+    expect(estado.turnos[0]?.log.filter((linha) => linha.tipo === "texto").map((linha) => linha.texto)).toEqual([
+      "Primeira linha",
+      "Outra",
+    ]);
+  });
+
+  it("associa cada subagente à fala em que nasceu; antes de qualquer fala é o passo inicial", () => {
+    const estado = reproduzir(registrar([inicio, iniciou("a"), fala("um"), iniciou("b"), iniciou("c"), fala("dois"), iniciou("d")]));
+    expect(estado.turnos[0]?.subagentes.map((subagente) => [subagente.id, subagente.passo])).toEqual([
+      ["a", 0],
+      ["b", 1],
+      ["c", 1],
+      ["d", 2],
+    ]);
+  });
+
+  it("ao concluir, a fala repetida pela resposta sai e os subagentes dela passam para a fala anterior", () => {
+    const estado = reproduzir(
+      registrar([
+        inicio,
+        fala("um"),
+        iniciou("a"),
+        fala("Resposta final"),
+        iniciou("b"),
+        {
+          tipo: "turno_concluido",
+          turnoId: "t1",
+          resposta: "Resposta final",
+          uso: { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 2 },
+        },
+      ]),
+    );
+    const [turno] = estado.turnos;
+    expect(turno?.textosDoOrquestrador).toEqual(["um"]);
+    expect(turno?.emDosTextos).toHaveLength(1);
+    expect(turno?.subagentes.map((subagente) => subagente.passo)).toEqual([1, 1]);
+  });
+});
 
 describe("aplicarEvento", () => {
   it("reconstrói um turno em andamento com os subagentes", () => {
@@ -1335,5 +1397,93 @@ describe("aplicarEvento", () => {
       const abertoDepois = reproduzir(registrar([limpa]));
       expect(filaDePedidos(abertoDepois, [b])).toEqual([b]);
     });
+  });
+});
+
+describe("pausa do orquestrador", () => {
+  const CONGELADO = { desde: "2026-10-28T12:00:09Z", modo: "congelado" } as const;
+  const RETOMADA = { desde: "2026-10-28T12:00:09Z", modo: "retomada" } as const;
+  const pausar = (pausa: typeof CONGELADO | typeof RETOMADA): EventoDeOrquestracao => ({
+    tipo: "orquestrador_pausado",
+    orquestradorId: "o1",
+    turnoId: "t1",
+    pausa,
+  });
+
+  it("congelado: o turno segue em andamento e os subagentes que executavam não são cancelados", () => {
+    const estado = reproduzir(registrar([...historico, pausar(CONGELADO)]));
+    const turno = estado.turnos[0];
+
+    expect(estado.pausa).toEqual(CONGELADO);
+    expect(turno?.situacao).toBe("em_andamento");
+    expect(turno?.subagentes.map((subagente) => subagente.situacao)).toEqual(["concluido", "executando"]);
+    expect(turno?.log.at(-1)).toMatchObject({ tipo: "sistema", texto: "orquestrador pausado · congelado, continua de onde parou" });
+    expect(turno?.subagentes[1] && subagentePausado(estado, turno.subagentes[1])).toBe(true);
+    expect(turno?.subagentes[0] && subagentePausado(estado, turno.subagentes[0])).toBe(false);
+  });
+
+  it("congelado e continuado: a pausa sai e o turno segue de onde estava", () => {
+    const estado = reproduzir(
+      registrar([...historico, pausar(CONGELADO), { tipo: "orquestrador_continuado", orquestradorId: "o1", modo: "congelado" }]),
+    );
+
+    expect(estado.pausa).toBeNull();
+    expect(estado.turnos[0]?.situacao).toBe("em_andamento");
+    expect(estado.turnos[0]?.subagentes[1]?.situacao).toBe("executando");
+    expect(estado.turnos[0]?.log.at(-1)?.texto).toBe("orquestrador continuado · de onde parou");
+  });
+
+  it("retomada: o turno termina como pausado e os subagentes que executavam viram cancelados", () => {
+    const estado = reproduzir(registrar([...historico, pausar(RETOMADA)]));
+    const turno = estado.turnos[0];
+
+    expect(estado.pausa).toEqual(RETOMADA);
+    expect(turno?.situacao).toBe("pausado");
+    expect(turno?.encerradoEm).not.toBeNull();
+    expect(turno?.subagentes.map((subagente) => subagente.situacao)).toEqual(["concluido", "cancelado"]);
+  });
+
+  it("um congelado que vira retomada (o processo caiu) encerra o turno", () => {
+    const estado = reproduzir(registrar([...historico, pausar(CONGELADO), pausar(RETOMADA)]));
+
+    expect(estado.pausa?.modo).toBe("retomada");
+    expect(estado.turnos[0]?.situacao).toBe("pausado");
+  });
+
+  it("um turno novo, ou o cancelamento, tira da pausa", () => {
+    const comTurnoNovo = reproduzir(
+      registrar([
+        ...historico,
+        pausar(RETOMADA),
+        { tipo: "turno_iniciado", turnoId: "t2", texto: "continue de onde parou", configuracao },
+      ]),
+    );
+    const cancelado = reproduzir(
+      registrar([
+        ...historico,
+        pausar(CONGELADO),
+        { tipo: "orquestrador_continuado", orquestradorId: "o1", modo: "congelado", cancelado: true },
+        { tipo: "turno_cancelado", turnoId: "t1" },
+      ]),
+    );
+    const soOCancelamento = reproduzir(registrar([...historico, pausar(CONGELADO), { tipo: "turno_cancelado", turnoId: "t1" }]));
+
+    expect(comTurnoNovo.pausa).toBeNull();
+    expect(comTurnoNovo.turnos.map((turno) => turno.situacao)).toEqual(["pausado", "em_andamento"]);
+    expect(cancelado.pausa).toBeNull();
+    expect(cancelado.turnos[0]?.situacao).toBe("cancelado");
+    // A saída por cancelamento não repete a linha: o "turno cancelado" já conta.
+    expect(cancelado.turnos[0]?.log.filter((linha) => linha.texto.startsWith("orquestrador continuado"))).toEqual([]);
+    expect(soOCancelamento.pausa).toBeNull();
+  });
+
+  it("pausaDoOrquestrador: sem eventos de pausa vale o resumo; com eles, o evento (e o modo novo do resumo, se é a mesma pausa)", () => {
+    expect(pausaDoOrquestrador(ESTADO_INICIAL, CONGELADO)).toEqual(CONGELADO);
+    expect(pausaDoOrquestrador(ESTADO_INICIAL, undefined)).toBeNull();
+    // Continuou: o resumo ainda não sabe.
+    expect(pausaDoOrquestrador({ ...ESTADO_INICIAL, pausa: null }, CONGELADO)).toBeNull();
+    // Pausou: o resumo ainda não sabe.
+    expect(pausaDoOrquestrador({ ...ESTADO_INICIAL, pausa: CONGELADO }, null)).toEqual(CONGELADO);
+    expect(pausaDoOrquestrador({ ...ESTADO_INICIAL, pausa: CONGELADO }, RETOMADA)).toEqual(RETOMADA);
   });
 });

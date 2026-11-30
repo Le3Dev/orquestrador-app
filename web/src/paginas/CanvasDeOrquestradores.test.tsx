@@ -1378,6 +1378,8 @@ describe("CanvasDeOrquestradores · zoom e barra de título", () => {
       versaoNova: null,
       progresso: null,
       mensagemDeErro: null,
+      etapa: null,
+      orquestradoresTrabalhando: null,
       ...alteracoes,
     };
   }
@@ -2594,5 +2596,92 @@ describe("CanvasDeOrquestradores · seleção múltipla e barra do grupo", { tim
     fireEvent.click(within(barra).getByRole("button", { name: "Restaurar" }));
     await waitFor(() => expect(lerLayout().terminais.o1?.minimizada).toBeUndefined());
     expect(lerLayout().terminais.o2?.minimizada).toBeUndefined();
+  });
+});
+
+describe("CanvasDeOrquestradores · bolinha de ligação do terminal", () => {
+  beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", ObservadorDeTamanhoFalso);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(api, "listarNotas").mockResolvedValue([nota("n1", { titulo: "Compras" })]);
+    vi.spyOn(api, "listarVinculos").mockResolvedValue([]);
+    localStorage.setItem(
+      "orquestrador-agentes:canvas:v1",
+      JSON.stringify({
+        terminais: {
+          o1: { x: 0, y: 0, largura: 600, altura: 520 },
+          o2: { x: 1500, y: 0, largura: 600, altura: 520 },
+        },
+        notas: { n1: { x: 800, y: 0, largura: 320, altura: 280, minimizada: false } },
+        viewport: { x: 0, y: 0, zoom: 1 },
+      }),
+    );
+    simulados.orquestradores.orquestradores = [orquestrador("o1"), orquestrador("o2")];
+  });
+
+  afterEach(() => {
+    simulados.orquestradores.orquestradores = [];
+    simulados.conversas.conversas = new Map();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const NOME_DA_BOLINHA = "Ligar a outro orquestrador, nota ou artefato";
+
+  async function bolinhaDe(id: string): Promise<HTMLElement> {
+    await waitFor(() => expect(noNaTela(id)).toBeInTheDocument());
+    return within(noNaTela(id)).getByRole("button", { name: NOME_DA_BOLINHA });
+  }
+
+  it("cada terminal tem uma só bolinha de ligação, fora do arraste do nó", async () => {
+    render(<CanvasDeOrquestradores />);
+
+    const bolinha = await bolinhaDe("o1");
+
+    expect(within(noNaTela("o1")).getAllByRole("button", { name: NOME_DA_BOLINHA })).toHaveLength(1);
+    expect(bolinha).toHaveClass("nodrag", "nopan", "source");
+  });
+
+  it("pelo teclado, Enter abre a escolha e Enter no outro orquestrador cria o vínculo", async () => {
+    const criar = vi.spyOn(api, "criarVinculo").mockResolvedValue({
+      id: "v1",
+      orquestradorAId: "o1",
+      orquestradorBId: "o2",
+      criadoEm: "2026-10-28T12:00:00Z",
+      notas: "",
+      atualizadoEm: "2026-10-28T12:00:00Z",
+    });
+    render(<CanvasDeOrquestradores />);
+    const bolinha = await bolinhaDe("o1");
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    const lista = within(noNaTela("o1")).getByRole("listbox", { name: "Destinos da ligação" });
+    expect(within(lista).getAllByRole("option")).toHaveLength(2);
+    expect(within(lista).getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    await waitFor(() => expect(criar).toHaveBeenCalledWith("o1", "o2"));
+    expect(within(noNaTela("o1")).queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("pelo teclado, as setas chegam até a nota e Enter a liga ao terminal; Esc cancela", async () => {
+    const criar = vi.spyOn(api, "criarVinculo");
+    render(<CanvasDeOrquestradores />);
+    const bolinha = await bolinhaDe("o1");
+    await screen.findByText("Compras");
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    fireEvent.keyDown(bolinha, { key: "Escape" });
+    expect(within(noNaTela("o1")).queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    fireEvent.keyDown(bolinha, { key: "ArrowDown" });
+    expect(within(noNaTela("o1")).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    expect(within(noNaTela("o1")).getByRole("status")).toHaveTextContent("nota Compras");
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(await within(noNaTela("o1")).findByRole("button", { name: "Desligar a nota Compras" })).toBeInTheDocument();
+    expect(criar).not.toHaveBeenCalled();
   });
 });

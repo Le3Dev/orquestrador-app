@@ -1,6 +1,4 @@
 import {
-  Background,
-  BackgroundVariant,
   BezierEdge,
   ControlButton,
   Controls,
@@ -25,8 +23,10 @@ import {
   type ComponentType,
   type Dispatch,
   type DragEvent,
+  lazy,
   memo,
   type SetStateAction,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -42,6 +42,7 @@ import { ArestaDoVinculo } from "../componentes/canvas/ArestaDoVinculo";
 import { PainelDoVinculo } from "../componentes/canvas/PainelDoVinculo";
 import { BarraDoGrupo } from "../componentes/canvas/BarraDoGrupo";
 import { CamadaDeDesenho } from "../componentes/canvas/CamadaDeDesenho";
+import { FundoDoCanvas } from "../componentes/canvas/FundoDoCanvas";
 import { NoArtefato } from "../componentes/canvas/NoArtefato";
 import { NoBixinho } from "../componentes/canvas/NoBixinho";
 import { NoNavegadorDoAgente } from "../componentes/canvas/NoNavegadorDoAgente";
@@ -62,8 +63,7 @@ import {
 import { type ControleDaPaleta, PaletaDeComandos } from "../componentes/canvas/PaletaDeComandos";
 import { rodandoNoDesktop, rodandoNoMac } from "../shared/ponteDoDesktop";
 import { AvisoDeConexao, ErroDoCanvas, RotinasDoCanvas, StatusDoCanvas } from "../componentes/canvas/PaineisDoCanvas";
-import { type AbaDoPainelDeSkills, PainelDeSkills } from "../componentes/canvas/PainelDeSkills";
-import { PainelDeSubagentes } from "../componentes/canvas/PainelDeSubagentes";
+import type { AbaDoPainelDeSkills } from "../componentes/canvas/PainelDeSkills";
 import { api, ErroDaApi, mensagemDeErro } from "../shared/api/cliente";
 import type { ResumoDoArtefato } from "../shared/api/artefatos";
 import type { DadosDaSkill, DadosDoSubagentePronto, ResumoDoOrquestrador } from "../shared/api/tipos";
@@ -116,6 +116,9 @@ import {
   ALCA_DE_LIGACAO,
   ALCA_DO_TERMINAL,
   type Ancora,
+  CHEGADA_DA_LIGACAO,
+  resolverLigacao,
+  SAIDA_DA_LIGACAO_DO_TERMINAL,
   type ArestaDoCanvas,
   arestasDasLigacoes,
   arestasDasPrevias,
@@ -211,6 +214,16 @@ import { markdownParaTexto } from "../shared/markdownParaTexto";
 import type { AcaoDaPaleta, FonteDaPaleta, ItemDaPaleta } from "../shared/paletaDeComandos";
 import { aoMudarSubagentesProntos } from "../shared/subagentesProntos";
 
+// Os painéis do `+ Novo` (subagentes e skills) ficam fora do bundle principal: o código de cada um só é
+// baixado na primeira vez que ele abre. Enquanto chega, nada aparece no lugar (o painel é flutuante e
+// não empurra o layout); depois, abrir de novo é imediato.
+const PainelDeSkills = lazy(() =>
+  import("../componentes/canvas/PainelDeSkills").then((modulo) => ({ default: modulo.PainelDeSkills })),
+);
+const PainelDeSubagentes = lazy(() =>
+  import("../componentes/canvas/PainelDeSubagentes").then((modulo) => ({ default: modulo.PainelDeSubagentes })),
+);
+
 /** Onde chega a linha do terminal a uma nota ou artefato ligados: o meio de cada lado (a prévia já tem as dela). */
 const ANCORAS_DO_ITEM_LIGADO: readonly { id: Ancora; posicao: Position }[] = [
   { id: "cima", posicao: Position.Top },
@@ -232,6 +245,14 @@ const AlcaDeLigacao = memo(function AlcaDeLigacao({ comAncoras }: { comAncoras: 
         ANCORAS_DO_ITEM_LIGADO.map(({ id, posicao }) => (
           <Handle key={id} id={id} type="target" position={posicao} className="ancora" isConnectable={false} />
         ))}
+      {/* Onde chega a linha puxada da bolinha de um terminal: cobre o item e só recebe o mouse durante a ligação. */}
+      <Handle
+        id={CHEGADA_DA_LIGACAO}
+        type="target"
+        position={Position.Left}
+        className="chegada-da-ligacao"
+        isConnectableStart={false}
+      />
       <Handle
         id={ALCA_DE_LIGACAO}
         type="source"
@@ -722,10 +743,21 @@ function Canvas() {
   }, [vinculos, vinculoAberto, orquestradores, fecharVinculo, vinculosDoCanvas, desfazerVinculo]);
 
   // Puxar a linha de uma nota, prévia ou artefato até um terminal os liga; repetida, nada muda.
-  const aoLigar = useCallback((conexao: Connection) => setNos((atuais) => ligarItem(atuais, conexao)), [setNos]);
+  // Da bolinha do terminal: até outro terminal (vínculo, como o "Vincular a…") ou até uma nota ou artefato (o item se liga).
+  const aoLigar = useCallback(
+    (conexao: Connection) => {
+      const resolvida = resolverLigacao(conexao, fluxo.getNodes(), vinculos);
+      if (resolvida?.tipo === "vinculo") {
+        criarVinculo(resolvida.orquestradorAId, resolvida.orquestradorBId).catch(() => undefined);
+      } else if (resolvida !== null) {
+        setNos((atuais) => ligarItem(atuais, conexao));
+      }
+    },
+    [fluxo, vinculos, criarVinculo, setNos],
+  );
   const ligacaoValida = useCallback<IsValidConnection<ArestaDoCanvas>>(
-    (conexao) => ehLigacaoValida(conexao, fluxo.getNodes()),
-    [fluxo],
+    (conexao) => ehLigacaoValida(conexao, fluxo.getNodes(), vinculos),
+    [fluxo, vinculos],
   );
   // Só as linhas dos itens ligados se selecionam; a seleção fica aqui, porque as linhas são calculadas.
   const aoMudarArestas = useCallback((mudancas: EdgeChange<ArestaDoCanvas>[]) => {
@@ -1611,6 +1643,38 @@ function Canvas() {
     (orquestradorId: string, itemId: string) => setNos((atuais) => desligarItem(atuais, orquestradorId, itemId)),
     [setNos],
   );
+  const ligarItemAoTerminal = useCallback(
+    (orquestradorId: string, itemId: string) =>
+      setNos((atuais) =>
+        ligarItem(atuais, {
+          source: orquestradorId,
+          target: itemId,
+          sourceHandle: SAIDA_DA_LIGACAO_DO_TERMINAL,
+          targetHandle: CHEGADA_DA_LIGACAO,
+        }),
+      ),
+    [setNos],
+  );
+  const listarItensLigaveis = useCallback(
+    (orquestradorId: string) => {
+      const nosAgora = fluxo.getNodes();
+      const terminal = nosAgora.find((no) => no.id === orquestradorId);
+      const jaLigados = terminal !== undefined && ehTerminal(terminal) ? (terminal.data.ligados ?? []) : [];
+      const itens: { id: string; tipo: "nota" | "artefato"; titulo: string }[] = [];
+      for (const no of nosAgora) {
+        if (jaLigados.includes(no.id)) {
+          continue;
+        }
+        if (ehNota(no)) {
+          itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? "nota" });
+        } else if (ehArtefato(no)) {
+          itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? "artefato" });
+        }
+      }
+      return itens;
+    },
+    [fluxo, lojaDasNotas, lojaDosArtefatos],
+  );
   const lerItensLigados = useCallback(
     (orquestradorId: string) =>
       itensLigadosParaEnvio(fluxo.getNodes(), orquestradorId, {
@@ -1644,6 +1708,8 @@ function Canvas() {
       fecharPreviasDoAgente,
       lerPreviasAbertas,
       desligarItem: desligarItemDoTerminal,
+      ligarItem: ligarItemAoTerminal,
+      listarItensLigaveis,
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
@@ -1666,6 +1732,8 @@ function Canvas() {
       fecharPreviasDoAgente,
       lerPreviasAbertas,
       desligarItemDoTerminal,
+      ligarItemAoTerminal,
+      listarItensLigaveis,
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
@@ -1957,16 +2025,22 @@ function Canvas() {
           aoFechar={fecharPainel}
           aoMudarAguardandoAprovacao={setRotinasAguardandoAprovacao}
         />
-        {painelAberto === "subagentes" && <PainelDeSubagentes aoFechar={fecharPainel} aoSalvar={aoSalvarPainel} />}
+        {painelAberto === "subagentes" && (
+          <Suspense fallback={null}>
+            <PainelDeSubagentes aoFechar={fecharPainel} aoSalvar={aoSalvarPainel} />
+          </Suspense>
+        )}
         {painelAberto === "skills" && (
-          <PainelDeSkills
-            key={aberturaDeSkills.abertura}
-            orquestradores={orquestradoresParaSkills}
-            abaInicial={aberturaDeSkills.aba}
-            quantidadeDeSkills={skills?.length ?? null}
-            aoMudarPlugins={recarregarSkills}
-            aoFechar={fecharPainel}
-          />
+          <Suspense fallback={null}>
+            <PainelDeSkills
+              key={aberturaDeSkills.abertura}
+              orquestradores={orquestradoresParaSkills}
+              abaInicial={aberturaDeSkills.aba}
+              quantidadeDeSkills={skills?.length ?? null}
+              aoMudarPlugins={recarregarSkills}
+              aoFechar={fecharPainel}
+            />
+          </Suspense>
         )}
         {avisoDoLimite && (
           <ErroDoCanvas erro={AVISO_DO_LIMITE_DE_ORQUESTRADORES} aoFechar={fecharAvisoDoLimite} nivel="aviso" />
@@ -2255,7 +2329,8 @@ function Canvas() {
                     onDragOver={aoArrastarSobreOCanvas}
                     onDrop={aoSoltarNoCanvas}
                   >
-                    <Background variant={BackgroundVariant.Dots} gap={24} size={1.4} />
+                    {/* Os pontos do fundo: seguem a câmera sem um render do React por quadro. */}
+                    <FundoDoCanvas />
                     {/* Por cima das janelas e abaixo dos painéis; a barra de desenho vem com ela. */}
                     <CamadaDeDesenho
                       aberta={desenhoAberto}

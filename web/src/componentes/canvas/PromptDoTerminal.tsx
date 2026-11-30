@@ -12,6 +12,7 @@ import {
 
 import { type DadosDoPedidoNaFila, LIMITE_DA_FILA, type ModoDoTurno } from "../../shared/api/tipos";
 import { comandoDoPrompt, completarComando, dicaDeComando, dicaDePedidoGrande } from "../../shared/comandosDoPrompt";
+import { useFilaAnimada } from "../../shared/canvas/filaAnimada";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { formatarBytes } from "../../shared/formatacao";
 import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
@@ -20,6 +21,7 @@ import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
 import { IconeAnexo, IconeFechar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
+import "../../theme/animacao-fila.css";
 
 const ALTURA_MAXIMA = 140;
 
@@ -63,8 +65,13 @@ interface PropsDaFila {
  * "enviar agora".
  */
 function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover, aoEnviarAgora }: PropsDaFila) {
+  const itens = useFilaAnimada(fila);
+  if (itens.length === 0) {
+    return null;
+  }
+  const proximo = itens.find((item) => !item.saindo);
   return (
-    <section className="flex flex-col gap-0.5 px-3 pt-2" aria-label="Fila de pedidos">
+    <section className="fila-de-pedidos flex flex-col gap-0.5 px-3 pt-2" aria-label="Fila de pedidos">
       <p className="mono flex items-center gap-1.5 text-muted">
         {pausada ? (
           <span className="text-warning">fila pausada</span>
@@ -83,10 +90,15 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
         </span>
       </p>
       <ol className="custom-scrollbar flex max-h-24 flex-col overflow-y-auto">
-        {fila.map((pedido, indice) => {
-          const numero = indice + 1;
+        {itens.map((item) => {
+          const { pedido, numero, saindo } = item;
+          const primeiro = item === proximo;
           return (
-            <li key={pedido.id} className="mono flex min-h-5 items-center gap-2 text-caption">
+            <li
+              key={pedido.id}
+              className={`fila-item mono flex min-h-5 items-center gap-2 text-caption ${item.novo ? "fila-item-novo" : ""} ${saindo ? "fila-item-saindo" : ""}`}
+              aria-hidden={saindo ? true : undefined}
+            >
               <span className="w-4 shrink-0 text-right text-muted">{numero}</span>
               {pedido.modo === "planejamento" && (
                 <span className="shrink-0 rounded border border-border px-1 text-[10px] text-info">plan mode</span>
@@ -94,11 +106,12 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
               <span className="min-w-0 flex-1 truncate" title={pedido.texto}>
                 {trechoDoPedido(pedido.texto)}
               </span>
-              {pausada && indice === 0 && (
+              {primeiro && !pausada && <span className="fila-selo-proximo shrink-0 text-[10px] uppercase text-active">próximo</span>}
+              {pausada && primeiro && (
                 <button
                   type="button"
                   className="shrink-0 rounded px-1.5 text-active hover:bg-surface-3 disabled:opacity-50"
-                  disabled={desconectado}
+                  disabled={desconectado || saindo}
                   title="Tira o pedido da fila e o envia agora"
                   onClick={() => aoEnviarAgora(pedido.id)}
                 >
@@ -108,7 +121,7 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
               <button
                 type="button"
                 className="grid h-5 w-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-3 hover:text-error disabled:opacity-50"
-                disabled={desconectado}
+                disabled={desconectado || saindo}
                 aria-label={`Remover da fila o pedido ${numero}`}
                 title="Remover da fila"
                 onClick={() => aoRemover(pedido.id)}
@@ -158,6 +171,15 @@ interface Props {
   aoLimparConversa: () => Promise<boolean>;
   aoCancelar: () => void;
   /**
+   * O Orquestrador está pausado (congelado ou à espera da retomada). Enviar
+   * volta a valer: tira da pausa e manda a mensagem junto. Padrão: falso.
+   */
+  pausado?: boolean;
+  /** Pausar ou continuar já foi pedido e o servidor ainda não respondeu. Padrão: falso. */
+  alternandoPausa?: boolean;
+  aoPausar: () => void;
+  aoContinuar: () => void;
+  /**
    * O texto com que o campo nasce: o que estava escrito quando o terminal
    * entrou ou saiu da tela cheia (o prompt é montado de novo). Só vale na
    * montagem. Padrão: vazio.
@@ -172,7 +194,8 @@ interface Props {
  * Continua editável durante o trabalho: aí o Enter põe o pedido na fila (com
  * o modo; anexos não entram), que sai sozinha quando o pedido atual termina
  * bem. "/clear" sozinho começa uma conversa nova (Tab completa o comando). O
- * microfone dita o pedido por voz. O ✨ reescreve o pedido para ficar mais
+ * Pausado, o botão Pausar vira Continuar e o Enter envia normalmente (o
+ * servidor tira da pausa e manda junto). O microfone dita o pedido por voz. O ✨ reescreve o pedido para ficar mais
  * claro (não envia; "desfazer" volta o texto) e só fica livre sem pedido rodando.
  *
  * Memorizado: novidades de outros terminais não o re-renderizam (o terminal
@@ -198,6 +221,10 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   aoEnviarDaFila,
   aoLimparConversa,
   aoCancelar,
+  pausado = false,
+  alternandoPausa = false,
+  aoPausar,
+  aoContinuar,
   textoInicial = "",
 }: Props) {
   const [texto, setTexto] = useState(textoInicial);
@@ -207,9 +234,13 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   // Tentou pôr anexos na fila; some quando eles saem ou o pedido acaba.
   const [avisoDosAnexos, setAvisoDosAnexos] = useState(false);
   // O aviso é do pedido em andamento: começou ou acabou um pedido, ele sai.
-  const [trabalhandoAntes, setTrabalhandoAntes] = useState(trabalhando);
-  if (trabalhando !== trabalhandoAntes) {
-    setTrabalhandoAntes(trabalhando);
+  // Pausado, o pedido não roda: o Enter envia em vez de pôr na fila.
+  const rodando = trabalhando && !pausado;
+  // Pausado ainda há um pedido pela metade: o /clear e o Esc valem como durante o trabalho.
+  const comPedido = trabalhando || pausado;
+  const [rodandoAntes, setRodandoAntes] = useState(rodando);
+  if (rodando !== rodandoAntes) {
+    setRodandoAntes(rodando);
     setAvisoDosAnexos(false);
   }
   const seletor = useRef<HTMLInputElement>(null);
@@ -217,7 +248,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   const planejando = modo === "planejamento";
   const enviandoProximoDaFila = !trabalhando && fila.length > 0 && proximoDaFilaACaminho;
   const filaPausada = !trabalhando && fila.length > 0 && !enviandoProximoDaFila;
-  const dica = dicaDeComando(texto, trabalhando) ?? dicaDePedidoGrande(texto, modo);
+  const dica = dicaDeComando(texto, comPedido) ?? dicaDePedidoGrande(texto, modo);
 
   const ajustarAltura = useCallback((): void => {
     const elemento = campo.current;
@@ -262,7 +293,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
 
   async function limparConversa(): Promise<void> {
     // Durante um pedido o servidor recusaria: a dica já avisa, então nada acontece.
-    if (trabalhando || enviando || desconectado) {
+    if (comPedido || enviando || desconectado) {
       return;
     }
     setEnviando(true);
@@ -306,7 +337,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     if (!temConteudo || enviando || desconectado || melhoria.melhorando) {
       return;
     }
-    if (trabalhando) {
+    if (rodando) {
       await enfileirar();
       return;
     }
@@ -340,7 +371,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       evento.preventDefault();
       void enviar();
     }
-    if (evento.key === "Escape" && trabalhando && !cancelando && !desconectado) {
+    if (evento.key === "Escape" && comPedido && !cancelando && !desconectado) {
       evento.preventDefault();
       aoCancelar();
     }
@@ -375,16 +406,14 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
 
   return (
     <div className="area-do-prompt nodrag nowheel">
-      {fila.length > 0 && (
-        <FilaDePedidos
-          fila={fila}
-          pausada={filaPausada}
-          enviandoProximo={enviandoProximoDaFila}
-          desconectado={desconectado}
-          aoRemover={aoRemoverDaFila}
-          aoEnviarAgora={aoEnviarDaFila}
-        />
-      )}
+      <FilaDePedidos
+        fila={fila}
+        pausada={filaPausada}
+        enviandoProximo={enviandoProximoDaFila}
+        desconectado={desconectado}
+        aoRemover={aoRemoverDaFila}
+        aoEnviarAgora={aoEnviarDaFila}
+      />
       {anexos.length > 0 && (
         <div className="miniaturas-do-prompt">
           {anexos.map((anexo) =>
@@ -430,7 +459,9 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           placeholder={
             desconectado
               ? "servidor desconectado — dá para escrever, o envio volta quando ele voltar"
-              : trabalhando
+              : pausado
+                ? "Orquestrador pausado: enviar continua e manda a mensagem junto · esc cancela"
+                : trabalhando
                 ? "trabalhando… escreva o próximo e enter põe na fila · esc cancela"
                 : planejando
                   ? "descreva o que planejar — nada é alterado até você aprovar"
@@ -451,7 +482,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
         />
         <BotaoDeMelhorar
           melhoria={melhoria}
-          desabilitado={texto.trim() === "" || desconectado || trabalhando || enviando}
+          desabilitado={texto.trim() === "" || desconectado || rodando || enviando}
         />
         <BotaoDeDitado destino="a mensagem" aoTranscrever={receberDitado} />
         <button
@@ -463,7 +494,34 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
         >
           <IconeAnexo />
         </button>
-        {trabalhando ? (
+        {/* Só o ícone (⏸ / ▶), quadrado e da altura do cancelar; o nome vem do aria-label. */}
+        {comPedido &&
+          (pausado ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline botao-de-pausa"
+              title="Continuar orquestrador"
+              aria-label="Continuar orquestrador"
+              aria-busy={alternandoPausa}
+              onClick={aoContinuar}
+              disabled={alternandoPausa || cancelando || desconectado}
+            >
+              <span aria-hidden="true">▶</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline botao-de-pausa"
+              title="Pausar orquestrador"
+              aria-label="Pausar orquestrador"
+              aria-busy={alternandoPausa}
+              onClick={aoPausar}
+              disabled={alternandoPausa || cancelando || desconectado}
+            >
+              <span aria-hidden="true">⏸</span>
+            </button>
+          ))}
+        {comPedido && (
           <button
             type="button"
             className="btn btn-sm btn-danger"
@@ -472,7 +530,8 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           >
             {cancelando ? "cancelando…" : "cancelar"}
           </button>
-        ) : (
+        )}
+        {!rodando && (
           <button
             type="button"
             className="btn btn-sm btn-cta"
@@ -483,7 +542,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           </button>
         )}
       </div>
-      {avisoDosAnexos && trabalhando && anexos.length > 0 && (
+      {avisoDosAnexos && rodando && anexos.length > 0 && (
         <p className="mono hint-warning px-[14px] pb-0.5" role="alert">
           {AVISO_DOS_ANEXOS}
         </p>

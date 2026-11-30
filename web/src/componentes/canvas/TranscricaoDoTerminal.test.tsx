@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import type {
   DadosDaConfiguracao,
@@ -11,6 +13,7 @@ import { api } from "../../shared/api/cliente";
 import { aparenciaDoBixinho } from "../../shared/canvas/bixinhos";
 import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa } from "../../shared/estado/aplicarEvento";
 import { esquecerAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
+import { CHAVE_DO_LOG_TECNICO } from "../../shared/estado/logTecnico";
 import type { AcoesDoPlano } from "./CartaoDoPlano";
 import { TranscricaoDoTerminal } from "./TranscricaoDoTerminal";
 
@@ -68,11 +71,13 @@ function Transcricao({
   sinal,
   desconectado = false,
   aoResponderPergunta = semResposta,
+  pausado = false,
 }: {
   conversa: EstadoDaConversa;
   sinal?: SinalDeVida;
   desconectado?: boolean;
   aoResponderPergunta?: (texto: string) => Promise<void>;
+  pausado?: boolean;
 }) {
   return (
     <TranscricaoDoTerminal
@@ -87,6 +92,7 @@ function Transcricao({
       desconectado={desconectado}
       acoesDoPlano={acoesDoPlano}
       aoResponderPergunta={aoResponderPergunta}
+      pausado={pausado}
     />
   );
 }
@@ -98,10 +104,28 @@ describe("TranscricaoDoTerminal", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-28T12:00:06Z"));
     analises.total = 0;
+    // Estes testes cobrem o log técnico (o formato linha a linha); o fio tem a própria suíte, no fim do arquivo.
+    localStorage.setItem(CHAVE_DO_LOG_TECNICO, "1");
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it("pausado (congelado), o pedido em andamento troca o sinal de vida pela linha da pausa, sem aviso de travado", () => {
+    const conversa = aplicar(
+      ESTADO_INICIAL,
+      { tipo: "turno_iniciado", turnoId: "t1", texto: "corrija o bug", configuracao },
+      { tipo: "orquestrador_pausado", orquestradorId: "o1", pausa: { desde: "2026-10-28T12:00:00Z", modo: "congelado" } },
+    );
+    // Dez minutos de silêncio: sem a pausa, viraria o aviso de que pode ter travado.
+    vi.setSystemTime(new Date("2026-10-28T12:10:00Z"));
+    render(<Transcricao conversa={conversa} pausado />);
+
+    expect(screen.getByText("Orquestrador pausado · o Continuar segue de onde parou")).toBeInTheDocument();
+    expect(screen.queryByText(/último sinal/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/pode ter travado/)).not.toBeInTheDocument();
   });
 
   it("linha nova de log e sinal de vida não re-analisam as respostas antigas", () => {
@@ -126,6 +150,43 @@ describe("TranscricaoDoTerminal", () => {
     expect(screen.getByText("lendo o código")).toBeInTheDocument();
     expect(screen.getByText(/120 tokens de raciocínio/)).toBeInTheDocument();
     expect(analises.total).toBe(2);
+  });
+
+  it("o girador do pedido em andamento é a faixa de quadros da animação CSS, sem timer", () => {
+    const emAndamento = aplicar(ESTADO_INICIAL, { tipo: "turno_iniciado", turnoId: "t1", texto: "corrija o bug", configuracao });
+    const { container } = render(<Transcricao conversa={emAndamento} />);
+
+    const girador = container.querySelector(".girador-do-terminal");
+    expect(girador).toHaveAttribute("aria-hidden", "true");
+    const quadros = girador?.querySelector(".girador-do-terminal-quadros");
+    expect(quadros?.textContent).toBe("⠋\n⠙\n⠹\n⠸\n⠼\n⠴\n⠦\n⠧\n⠇\n⠏");
+    // Os quadros trocam pelo CSS: o tempo passa e o React não mexe na faixa.
+    act(() => vi.advanceTimersByTime(900));
+    expect(container.querySelector(".girador-do-terminal-quadros")).toBe(quadros);
+    expect(quadros?.textContent).toBe("⠋\n⠙\n⠹\n⠸\n⠼\n⠴\n⠦\n⠧\n⠇\n⠏");
+  });
+
+  it("o coração bate só com transform e opacity: o laranja do começo é uma cópia por cima, escondida do leitor de tela", () => {
+    const emAndamento = aplicar(ESTADO_INICIAL, { tipo: "turno_iniciado", turnoId: "t1", texto: "corrija o bug", configuracao });
+    const { container, rerender } = render(<Transcricao conversa={emAndamento} />);
+
+    const batimento = container.querySelector(".batimento");
+    const copia = batimento?.querySelector(":scope > .batimento-cor");
+    expect(copia).toHaveAttribute("aria-hidden", "true");
+    expect(batimento?.querySelectorAll("svg")).toHaveLength(2);
+    // Cada notícia monta o coração de novo: as duas animações recomeçam juntas.
+    rerender(<Transcricao conversa={emAndamento} sinal={{ turnoId: "t1", em: "2026-10-28T12:00:05Z", tokensPensando: 0 }} />);
+    expect(container.querySelector(".batimento")).not.toBe(batimento);
+
+    // O CSS é lido do arquivo (o jsdom não o aplica): nada que repinte a cada quadro.
+    const css = readFileSync(resolve(__dirname, "../../theme/index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const nome of ["bater", "bater-cor", "pulso-ponto", "pulso-ponto-da-etiqueta", "pulso-ponto-de-erro"]) {
+      const corpo = new RegExp(`@keyframes ${nome}\\s*\\{((?:[^{}]*\\{[^{}]*\\})*[^{}]*)\\}`).exec(css)?.[1];
+      expect(corpo, nome).toBeDefined();
+      const propriedades = [...(corpo ?? "").matchAll(/([a-z-]+)\s*:/g)].map(([, propriedade]) => propriedade);
+      expect(propriedades.length, nome).toBeGreaterThan(0);
+      expect(propriedades.filter((propriedade) => propriedade !== "transform" && propriedade !== "opacity"), nome).toEqual([]);
+    }
   });
 
   describe("anexos do pedido", () => {
@@ -236,6 +297,90 @@ describe("TranscricaoDoTerminal", () => {
 
     expect(screen.getByText("Corrigido.")).toBeInTheDocument();
     expect(screen.queryByText("plano proposto")).not.toBeInTheDocument();
+  });
+
+  describe("síntese que se monta", () => {
+    const comSubagentes = (...eventos: EventoDeOrquestracao[]) =>
+      aplicar(
+        ESTADO_INICIAL,
+        { tipo: "turno_iniciado", turnoId: "t1", texto: "faça a parte", configuracao },
+        { tipo: "subagente_iniciado", turnoId: "t1", subagenteId: "sub-aaaa", descricao: "a", tarefa: "a", papel: "revisor" },
+        { tipo: "subagente_iniciado", turnoId: "t1", subagenteId: "sub-bbbb", descricao: "b", tarefa: "b" },
+        ...eventos,
+      );
+    const concluido: EventoDeOrquestracao = { tipo: "turno_concluido", turnoId: "t1", resposta: "Tudo certo.", uso: USO };
+
+    it("a resposta com subagentes ganha as fichas, uma por subagente, na ordem", () => {
+      const { container } = render(<Transcricao conversa={comSubagentes(concluido)} />);
+
+      const fichas = [...container.querySelectorAll(".ficha-da-sintese")].map((ficha) => ficha.textContent);
+      expect(fichas).toHaveLength(2);
+      expect(fichas[0]).toBe("revisor");
+    });
+
+    it("pedido sem subagentes não tem fichas nem animação", () => {
+      const conversa = aplicar(
+        ESTADO_INICIAL,
+        { tipo: "turno_iniciado", turnoId: "t1", texto: "oi", configuracao },
+        concluido,
+      );
+      const { container } = render(<Transcricao conversa={conversa} />);
+
+      expect(container.querySelector(".fichas-da-sintese")).toBeNull();
+      expect(container.querySelector(".sintese-monta")).toBeNull();
+    });
+
+    it("histórico já concluído ao abrir não anima; o que termina com o terminal aberto, sim", () => {
+      const aberto = render(<Transcricao conversa={comSubagentes(concluido)} />);
+      expect(aberto.container.querySelector(".sintese-monta")).toBeNull();
+      aberto.unmount();
+
+      const aoVivo = render(<Transcricao conversa={comSubagentes()} />);
+      aoVivo.rerender(<Transcricao conversa={comSubagentes(concluido)} />);
+      expect(aoVivo.container.querySelector(".sintese-monta .ficha-da-sintese")).not.toBeNull();
+    });
+
+    it("remontar a transcrição não reaplica a animação de entrada da síntese", () => {
+      const aoVivo = (...eventos: EventoDeOrquestracao[]) =>
+        aplicar(
+          ESTADO_INICIAL,
+          { tipo: "turno_iniciado", turnoId: "t-remonta", texto: "faça", configuracao },
+          { tipo: "subagente_iniciado", turnoId: "t-remonta", subagenteId: "sub-cccc", descricao: "c", tarefa: "c" },
+          ...eventos,
+        );
+      const fim: EventoDeOrquestracao = { tipo: "turno_concluido", turnoId: "t-remonta", resposta: "Pronto.", uso: USO };
+
+      const primeira = render(<Transcricao conversa={aoVivo()} />);
+      primeira.rerender(<Transcricao conversa={aoVivo(fim)} />);
+      expect(primeira.container.querySelector(".sintese-monta")).not.toBeNull();
+      primeira.unmount();
+
+      const remontada = render(<Transcricao conversa={aoVivo(fim)} />);
+      expect(remontada.container.querySelector(".sintese-monta")).toBeNull();
+      expect(remontada.container.querySelector(".ficha-da-sintese")).not.toBeNull();
+    });
+
+    it("a marca \"Síntese entregue\" do fio anima só na 1ª aparição; remontar não reaplica a entrada", () => {
+      localStorage.setItem(CHAVE_DO_LOG_TECNICO, "0"); // o fio, não o log técnico
+      const aoVivo = (...eventos: EventoDeOrquestracao[]) =>
+        aplicar(
+          ESTADO_INICIAL,
+          { tipo: "turno_iniciado", turnoId: "t-fio-remonta", texto: "faça", configuracao },
+          { tipo: "subagente_iniciado", turnoId: "t-fio-remonta", subagenteId: "sub-dddd", descricao: "d", tarefa: "d" },
+          ...eventos,
+        );
+      const fim: EventoDeOrquestracao = { tipo: "turno_concluido", turnoId: "t-fio-remonta", resposta: "Pronto.", uso: USO };
+
+      const primeira = render(<Transcricao conversa={aoVivo()} />);
+      primeira.rerender(<Transcricao conversa={aoVivo(fim)} />);
+      expect(primeira.container.querySelector(".fio-sintese.fio-sintese-monta")).not.toBeNull();
+      primeira.unmount();
+
+      const remontada = render(<Transcricao conversa={aoVivo(fim)} />);
+      expect(remontada.container.querySelector(".fio-sintese")).not.toBeNull();
+      expect(remontada.container.querySelector(".fio-sintese-monta")).toBeNull();
+      expect(remontada.container.querySelector(".cartao-de-sintese")).not.toBeNull();
+    });
   });
 
   it("no log, o subagente pronto aparece pelo nome dele; executor, workflow e evento antigo, pelo nome do bicho", () => {
@@ -874,5 +1019,199 @@ describe("TranscricaoDoTerminal", () => {
       render(<Transcricao conversa={iniciar("codex")} />);
       expect(screen.queryByRole("status", { name: "Troca de motor" })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("TranscricaoDoTerminal: fio de raciocínio", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-28T12:00:06Z"));
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  const inicio: EventoDeOrquestracao = { tipo: "turno_iniciado", turnoId: "t1", texto: "faça tudo", configuracao };
+  const fala = (texto: string): EventoDeOrquestracao => ({ tipo: "texto_do_orquestrador", turnoId: "t1", texto });
+  const iniciou = (id: string, descricao = `tarefa ${id}`): EventoDeOrquestracao => ({
+    tipo: "subagente_iniciado",
+    turnoId: "t1",
+    subagenteId: id,
+    descricao,
+    tarefa: descricao,
+    papel: "executor",
+  });
+  const concluiu = (id: string, tokens: number, resumo = "pronto"): EventoDeOrquestracao => ({
+    tipo: "subagente_concluido",
+    turnoId: "t1",
+    subagenteId: id,
+    situacao: "concluido",
+    resumo,
+    tokens,
+    duracaoMs: 4000,
+  });
+  const concluido = (resposta: string): EventoDeOrquestracao => ({
+    tipo: "turno_concluido",
+    turnoId: "t1",
+    resposta,
+    uso: { duracaoMs: 65000, tokensDeEntrada: 1000, tokensDeSaida: 500, subagentesLancados: 2 },
+  });
+
+  it("mostra o texto completo da fala, não só a primeira linha", () => {
+    const conversa = aplicar(ESTADO_INICIAL, inicio, fala("Primeira frase.\n\nSegunda frase do mesmo passo."));
+    const { container } = render(<Transcricao conversa={conversa} />);
+    expect(container.querySelector(".fio-fala")).toHaveTextContent("Segunda frase do mesmo passo.");
+    expect(container.querySelector(".linha-do-terminal.linha-texto")).toBeNull();
+  });
+
+  it("histórico presente na montagem não leva classe de entrada; passo ao vivo anima uma vez e remontar não reanima", () => {
+    const antigo = aplicar(ESTADO_INICIAL, inicio, fala("Fala antiga"), concluido("fim"));
+    const historico = render(<Transcricao conversa={antigo} />);
+    expect(historico.container.querySelectorAll(".fio-passo").length).toBeGreaterThan(0);
+    expect(historico.container.querySelector(".fio-anima")).toBeNull();
+    historico.unmount();
+
+    const aoVivo = (...eventos: EventoDeOrquestracao[]) => aplicar(ESTADO_INICIAL, inicio, fala("Já estava"), ...eventos);
+    const vivo = render(<Transcricao conversa={aoVivo()} />);
+    expect(vivo.container.querySelector(".fio-anima")).toBeNull();
+    vivo.rerender(<Transcricao conversa={aoVivo(fala("Chegou agora"))} />);
+    const animados = vivo.container.querySelectorAll(".fio-anima");
+    expect(animados).toHaveLength(1);
+    expect(animados[0]).toHaveTextContent("Chegou agora");
+    // Novo render com o mesmo conteúdo mantém a classe (a animação não reinicia).
+    vivo.rerender(<Transcricao conversa={aoVivo(fala("Chegou agora"))} />);
+    expect(vivo.container.querySelectorAll(".fio-anima")).toHaveLength(1);
+    vivo.unmount();
+
+    const remontado = render(<Transcricao conversa={aoVivo(fala("Chegou agora"))} />);
+    expect(remontado.container.querySelector(".fio-anima")).toBeNull();
+  });
+
+  it("agrupa os subagentes no passo em que nasceram, recolhidos, e expande com aria-expanded", () => {
+    const conversa = aplicar(
+      ESTADO_INICIAL,
+      inicio,
+      iniciou("sub-0001"),
+      concluiu("sub-0001", 800),
+      fala("Passo A"),
+      iniciou("sub-0002", "ler domínio"),
+      iniciou("sub-0003", "ler testes"),
+      concluiu("sub-0002", 1500, "achou 3 arquivos"),
+      concluiu("sub-0003", 2500),
+    );
+    const { container } = render(<Transcricao conversa={conversa} />);
+    const passos = container.querySelectorAll(".fio-passo-inicial, .fio-passo-fala");
+    expect(passos).toHaveLength(2);
+    expect(passos[0]).toHaveClass("fio-passo-inicial");
+    expect(passos[1]).toHaveTextContent("Passo A");
+
+    const botao = screen.getByRole("button", { name: /2 subagentes/ });
+    expect(botao).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("ler domínio")).not.toBeInTheDocument();
+    fireEvent.click(botao);
+    expect(botao).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("ler domínio")).toBeInTheDocument();
+    expect(screen.getByText("ler testes")).toBeInTheDocument();
+    expect(screen.getByText(/achou 3 arquivos/)).toBeInTheDocument();
+    expect(screen.getByText(/4s · 1,5 mil tokens/)).toBeInTheDocument();
+  });
+
+  it("subagentes de 0 tokens e comandos de shell viram verificações rápidas", () => {
+    const conversa = aplicar(
+      ESTADO_INICIAL,
+      inicio,
+      fala("Checando"),
+      iniciou("sub-0001", "conferir git"),
+      concluiu("sub-0001", 0),
+      iniciou("sub-0002", "implementar"),
+      concluiu("sub-0002", 900),
+      { tipo: "ferramenta_do_orquestrador", turnoId: "t1", ferramenta: "PowerShell", detalhe: "git status" },
+      { tipo: "ferramenta_do_orquestrador", turnoId: "t1", ferramenta: "Read", detalhe: "a.ts" },
+    );
+    render(<Transcricao conversa={conversa} />);
+    expect(screen.getByRole("button", { name: /1 subagente ·/ })).toBeInTheDocument();
+    const rapidas = screen.getAllByRole("button", { name: /1 verificação rápida/ });
+    expect(rapidas).toHaveLength(2);
+    fireEvent.click(rapidas[0] as HTMLElement);
+    expect(screen.getByText("conferir git")).toBeInTheDocument();
+  });
+
+  it("enquanto trabalha, o último trecho do fio é o vivo; ao concluir, 'Síntese entregue' com totais e a resposta só no cartão", () => {
+    const andamento = aplicar(ESTADO_INICIAL, inicio, fala("Vou começar"), iniciou("sub-0001"));
+    const { container, rerender } = render(<Transcricao conversa={andamento} />);
+    expect(container.querySelector(".fio-passo-vivo")).not.toBeNull();
+    expect(screen.queryByText(/Síntese entregue/)).not.toBeInTheDocument();
+
+    const pronto = aplicar(andamento, concluiu("sub-0001", 700), fala("RESPOSTA FINAL"), concluido("RESPOSTA FINAL"));
+    rerender(<Transcricao conversa={pronto} />);
+    expect(container.querySelector(".fio-passo-vivo")).toBeNull();
+    expect(container.querySelector(".fio-sintese")).toHaveTextContent("Síntese entregue");
+    expect(container.querySelector(".sintese-totais")).toHaveTextContent("1 subagente1min 05s1,5 mil tokens");
+    expect(screen.getAllByText("RESPOSTA FINAL")).toHaveLength(1);
+    expect(container.querySelector(".cartao-de-sintese")).toHaveTextContent("RESPOSTA FINAL");
+  });
+
+  it("o cartão de síntese esconde o chip de subagentes quando nenhum foi usado", () => {
+    const pronto = aplicar(ESTADO_INICIAL, inicio, fala("RESPOSTA SIMPLES"), concluido("RESPOSTA SIMPLES"));
+    const { container } = render(<Transcricao conversa={pronto} />);
+    const totais = container.querySelector(".sintese-totais");
+    expect(totais).not.toBeNull();
+    expect(totais).not.toHaveTextContent(/subagente/);
+    expect(totais).not.toHaveTextContent(/\b0 tokens/);
+  });
+
+  it("o botão do cartão copia a síntese e avisa 'Copiado'", async () => {
+    const escrever = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    const pronto = aplicar(ESTADO_INICIAL, inicio, fala("RESPOSTA FINAL"), concluido("RESPOSTA FINAL"));
+    render(<Transcricao conversa={pronto} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copiar" }));
+    });
+    expect(screen.getByRole("button", { name: "Copiado" })).toBeInTheDocument();
+    expect(escrever).toHaveBeenCalledWith("RESPOSTA FINAL");
+  });
+
+  it("o interruptor volta ao log técnico e a preferência fica no localStorage", () => {
+    const conversa = aplicar(ESTADO_INICIAL, inicio, fala("Olá\ncom mais linhas"));
+    const { container } = render(<Transcricao conversa={conversa} />);
+    const interruptor = screen.getByRole("checkbox", { name: "Mostrar log técnico" });
+    expect(interruptor).not.toBeChecked();
+    expect(container.querySelector(".fio-de-raciocinio")).not.toBeNull();
+
+    fireEvent.click(interruptor);
+    expect(localStorage.getItem(CHAVE_DO_LOG_TECNICO)).toBe("1");
+    expect(container.querySelector(".fio-de-raciocinio")).toBeNull();
+    expect(container.querySelector(".linha-do-terminal.linha-texto .linha-texto")).toHaveTextContent(/^Olá$/);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mostrar log técnico" }));
+    expect(localStorage.getItem(CHAVE_DO_LOG_TECNICO)).toBe("0");
+    expect(container.querySelector(".fio-de-raciocinio")).not.toBeNull();
+  });
+
+  it("estado antigo (sem passo nem horas): subagentes no passo inicial e falas recuperadas do log", () => {
+    const novo = aplicar(ESTADO_INICIAL, inicio, fala("Fala antiga"), iniciou("sub-0001"), concluiu("sub-0001", 500));
+    const [turno] = novo.turnos;
+    if (turno === undefined) throw new Error("sem turno");
+    const antigo: EstadoDaConversa = {
+      ...novo,
+      turnos: [
+        {
+          ...turno,
+          textosDoOrquestrador: [],
+          subagentes: turno.subagentes.map((subagente) => {
+            const { passo, ...resto } = subagente;
+            void passo;
+            return resto;
+          }),
+        },
+      ],
+    };
+    const { container } = render(<Transcricao conversa={antigo} />);
+    expect(container.querySelector(".fio-passo-inicial")).toHaveTextContent(/1 subagente/);
+    expect(container.querySelector(".fio-passo-fala")).toHaveTextContent("Fala antiga");
   });
 });

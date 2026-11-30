@@ -37,7 +37,7 @@ import {
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
 } from "../../shared/api/tipos";
 import { type ChipDaBarra, chipsParaOMenu } from "../../shared/canvas/barraDoTerminal";
-import { useCanvas } from "../../shared/canvas/contexto";
+import { useAcoesDoCanvas, useConversaDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
 import {
   DURACAO_DA_ENTREGA_MS,
   DURACAO_DO_PISCAR_MS,
@@ -63,9 +63,12 @@ import { abrirPreviaSozinha, enderecoCurto, eventoAoVivo } from "../../shared/en
 import {
   ESTADO_INICIAL,
   filaDePedidos,
+  pausaDoOrquestrador,
   type SubagenteNaTela,
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
+import { perguntaPendenteDoTurno, useAvisoDaPergunta } from "../../shared/hooks/useAvisoDaPergunta";
+import { usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
 import { mesmoConteudo, useReaproveitado } from "../../shared/hooks/useReaproveitado";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import {
@@ -89,11 +92,14 @@ import {
   IconePasta,
   IconeShell,
 } from "../Icones";
+import { AlcaDoTerminal } from "./AlcaDoTerminal";
 import { BotaoDeAlteracoes } from "./BotaoDeAlteracoes";
 import { BotaoDeArquivos } from "./BotaoDeArquivos";
 import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
 import type { AcoesDoPlano } from "./CartaoDoPlano";
-import { BotaoDeVincular } from "./BotaoDeVincular";
+import { ChipDaFila } from "./ChipDaFila";
+import { ChipDaPergunta } from "./ChipDaPergunta";
+import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
 import { Rotulo } from "./LinhasDaConfiguracao";
@@ -384,7 +390,7 @@ export function PainelDeConfiguracao({
   tamanhoDaLetra,
   nome: nomeAtual = orquestrador.nome,
 }: PropsDaConfiguracao) {
-  const { acoes } = useCanvas();
+  const acoes = useAcoesDoCanvas();
   const idDoNome = useId();
   const [configuracao, setConfiguracao] = useState(orquestrador.configuracao);
   // A configuração com que o formulário abriu (ou a devolvida pela predefinição):
@@ -1097,8 +1103,9 @@ function TerminalEmTelaCheia({
  * em `JanelaDoTerminal`, memorizada, que não recebe nada disso.
  */
 export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
-  const { orquestradores } = useCanvas();
-  const orquestrador = orquestradores.get(data.orquestradorId);
+  const { orquestradorId } = data;
+  // Só o resumo deste Orquestrador: a lista nova traz o mesmo objeto quando ele não mudou.
+  const orquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(data.orquestradorId));
 
   // As âncoras das linhas existem desde a primeira medida, até carregando.
   if (orquestrador === undefined) {
@@ -1115,6 +1122,7 @@ export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
     <>
       <Redimensionador visivel={selected && !minimizada} />
       <AncorasDoTerminal />
+      <AlcaDoTerminal orquestradorId={orquestradorId} />
       <JanelaDoTerminal
         orquestrador={orquestrador}
         escalaDaLetra={data.escalaDaLetra ?? ESCALA_DA_LETRA_PADRAO}
@@ -1150,9 +1158,13 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   /** Os ids dos nós ligados a este terminal (`DadosDoTerminal.ligados`). */
   ligados: readonly string[];
 }) {
-  const { conversas, conexoes, sinais, servidor, acoes } = useCanvas();
   const orquestradorId = orquestrador.id;
-  const conversa = conversas.get(orquestradorId) ?? ESTADO_INICIAL;
+  // Cada pedaço do canvas lido à parte: um evento de outra conversa não re-renderiza esta janela.
+  const conversa = useConversaDoCanvas(orquestradorId) ?? ESTADO_INICIAL;
+  const conexao = useSeletorDoCanvas((canvas) => canvas.conexoes.get(orquestradorId));
+  const sinal = useSeletorDoCanvas((canvas) => canvas.sinais.get(orquestradorId));
+  const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
+  const acoes = useAcoesDoCanvas();
   // Onde a tela cheia é desenhada (a área do canvas); nulo fora dela.
   const [telaCheiaEm, setTelaCheiaEm] = useState<HTMLElement | null>(null);
   const emTelaCheia = telaCheiaEm !== null;
@@ -1165,6 +1177,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const [editandoNome, setEditandoNome] = useState(false);
   const [nomePendente, setNomePendente] = useState<string | null>(null);
   const [cancelamentoPedido, setCancelamentoPedido] = useState(false);
+  // Pausar ou continuar pedido: guarda se estava pausado ao pedir; quando a pausa muda, a espera acaba sozinha.
+  const [pausaPedidaQuando, setPausaPedidaQuando] = useState<boolean | null>(null);
   const [anexos, setAnexos] = useState<AnexoPendente[]>([]);
   // Os anexados agora, para liberar as miniaturas ao remover e ao desmontar.
   const anexosAtuais = useRef(anexos);
@@ -1187,8 +1201,16 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const nome = nomePendente ?? conversa.nome ?? orquestrador.nome;
   const ultimoTurno = conversa.turnos.at(-1);
   const trabalhando = ultimoTurno?.situacao === "em_andamento";
-  const cancelando = cancelamentoPedido && trabalhando;
-  const piscando = usePiscarNaEntrega(ultimoTurno?.subagentes ?? SEM_SUBAGENTES, servidor.conectado);
+  // Congelado, o turno segue "em_andamento"; na retomada, ele terminou como "pausado".
+  const pausa = pausaDoOrquestrador(conversa, orquestrador.pausa);
+  const pausado = pausa !== null;
+  const cancelando = cancelamentoPedido && (trabalhando || pausado);
+  const alternandoPausa = pausaPedidaQuando === pausado;
+  const piscando = usePiscarNaEntrega(ultimoTurno?.subagentes ?? SEM_SUBAGENTES, conectado);
+  // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço e o som opcional.
+  const perguntaPendente = perguntaPendenteDoTurno(ultimoTurno);
+  const { preferencias: preferenciasDaTela } = usePreferenciasDaTela();
+  const aviso = useAvisoDaPergunta(perguntaPendente, preferenciasDaTela.somDaPergunta);
 
   // A fila vem do resumo do servidor, corrigida pelos eventos (ver `filaDePedidos`).
   const fila = useReaproveitado<readonly DadosDoPedidoNaFila[]>(
@@ -1220,7 +1242,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   );
   useEffect(() => {
     void recarregar();
-  }, [trabalhando, recarregar]);
+  }, [trabalhando, pausado, recarregar]);
 
   // As funções abaixo são estáveis (useCallback/useMemo): a transcrição e o
   // prompt são memorizados e só re-renderizam se alguma prop mudar de fato.
@@ -1353,6 +1375,24 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   }, [orquestradorId]);
 
   const aoCancelar = useCallback(() => void cancelar(), [cancelar]);
+
+  /** Pausar (sem perder onde estava) e continuar. A tela muda com os eventos do servidor. */
+  const alternarPausa = useCallback(
+    async (continuar: boolean): Promise<void> => {
+      setErro(null);
+      setPausaPedidaQuando(continuar);
+      try {
+        await (continuar ? api.continuar(orquestradorId) : api.pausar(orquestradorId));
+      } catch (falha) {
+        setErro(mensagemDeErro(falha));
+        setPausaPedidaQuando(null);
+      }
+    },
+    [orquestradorId],
+  );
+
+  const aoPausar = useCallback(() => void alternarPausa(false), [alternarPausa]);
+  const aoContinuar = useCallback(() => void alternarPausa(true), [alternarPausa]);
 
   /**
    * Conversa nova: a atual fica arquivada no servidor, que avisa pelo evento
@@ -1557,9 +1597,12 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     });
   }
   const chipsDaDireita: ItemDaBarra[] = [];
+  if (pausa !== null) {
+    chipsDaDireita.push({ id: "pausa", elemento: <ChipDaPausa desde={pausa.desde} modo={pausa.modo} /> });
+  }
   // As instruções (do orquestrador e as gerais) não têm chip na barra: ficam na
   // engrenagem desta janela e em Configurações, aba Padrões.
-  if (servidor.conectado && conexoes.get(orquestradorId) === "reconectando") {
+  if (conectado && conexao === "reconectando") {
     chipsDaDireita.push({
       id: "reconectando",
       elemento: (
@@ -1596,7 +1639,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
 
   const janela = (
     <div
-      className={`janela-terminal ${trabalhando ? "janela-terminal-ativa" : ""} ${modo === "planejamento" ? "janela-terminal-planejando" : ""} ${piscando ? "janela-terminal-entrega" : ""} ${escondido ? "janela-terminal-minimizada" : ""}`}
+      className={`janela-terminal ${trabalhando && !pausado ? "janela-terminal-ativa" : ""} ${pausado ? "janela-terminal-pausada" : ""} ${modo === "planejamento" ? "janela-terminal-planejando" : ""} ${piscando ? "janela-terminal-entrega" : ""} ${perguntaPendente !== null ? "janela-terminal-pergunta" : ""} ${aviso.balancando ? "janela-terminal-balanca" : ""} ${escondido ? "janela-terminal-minimizada" : ""}`}
       onDragOver={(evento) => {
         // Uma linha ou uma nota arrastada vira texto no prompt; arquivos, anexos (imagens e documentos).
         if (temPedidoArrastado(evento.dataTransfer)) {
@@ -1661,6 +1704,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           <Fragment key={chip.id}>{chip.elemento}</Fragment>
         ))}
         <span className="flex-1" />
+        {perguntaPendente !== null && <ChipDaPergunta />}
+        <ChipDaFila total={fila.length} />
         {chipsDaDireita.filter(naBarra).map((chip) => (
           <Fragment key={chip.id}>{chip.elemento}</Fragment>
         ))}
@@ -1670,7 +1715,6 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           <BotaoDeLimparBixinhos orquestradorId={orquestradorId} />
           <BotaoDeAlteracoes orquestradorId={orquestradorId} />
           <BotaoDeArquivos orquestradorId={orquestradorId} nomeDoOrquestrador={nome} />
-          <BotaoDeVincular orquestradorId={orquestradorId} />
           {acoesDosShells !== null && (
             <button
               type="button"
@@ -1750,10 +1794,11 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             turnos={conversa.turnos}
             conversaIniciadaEm={conversa.conversaIniciadaEm}
             avisosDaConversaNova={conversa.avisosDaConversaNova}
-            sinal={sinais.get(orquestradorId)}
-            desconectado={!servidor.conectado}
+            sinal={sinal}
+            desconectado={!conectado}
             acoesDoPlano={acoesDoPlano}
             aoResponderPergunta={responderPergunta}
+            pausado={pausado}
           />
           {erro !== null && <p className="mono texto-longo mt-3 text-error">✗ {erro}</p>}
         </div>
@@ -1767,7 +1812,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         <ItensLigados ligados={ligados} aoDesligar={aoDesligarItem} />
         <PromptDoTerminal
           pasta={orquestrador.nomeDaPasta}
-          desconectado={!servidor.conectado}
+          desconectado={!conectado}
           trabalhando={trabalhando}
           cancelando={cancelando}
           modo={modo}
@@ -1785,10 +1830,17 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           aoEnviarDaFila={aoEnviarDaFila}
           aoLimparConversa={limparConversa}
           aoCancelar={aoCancelar}
+          pausado={pausado}
+          alternandoPausa={alternandoPausa}
+          aoPausar={aoPausar}
+          aoContinuar={aoContinuar}
           textoInicial={textoDoPrompt}
         />
       </div>
-      {trabalhando && servidor.conectado && <div className="faixa-de-progresso" />}
+      {(trabalhando || pausado) && conectado && (
+        // Pausado, a faixa fica parada e esmaecida: há um pedido pela metade, mas nada roda.
+        <div className={`faixa-de-progresso ${pausado ? "faixa-de-progresso-pausada" : ""}`} />
+      )}
     </div>
   );
 
