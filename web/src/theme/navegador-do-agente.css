@@ -8,7 +8,7 @@
 
 /* Linha do terminal até o navegador do agente: como a da prévia, discreta e tracejada. */
 .react-flow__edge.aresta-navegador .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--info) 45%, transparent);
+  stroke: color-mix(in srgb, var(--brand) 45%, transparent);
   stroke-dasharray: 5 6;
 }
 

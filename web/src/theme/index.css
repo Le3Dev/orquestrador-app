@@ -2029,7 +2029,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 
 /* Linha do terminal até a prévia que saiu dele: discreta, tracejada. */
 .react-flow__edge.aresta-previa .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--info) 45%, transparent);
+  stroke: color-mix(in srgb, var(--brand) 45%, transparent);
   stroke-dasharray: 5 6;
 }
 
@@ -2220,14 +2220,14 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   z-index: 5;
   /* Durante o arraste, a `LinhaDeConexao` acende por id as janelas que aceitam a linha (de leve) e a de
    * destino (forte), com estas sombras; as que não aceitam ficam apagadas. */
-  --sombra-da-candidata: 0 0 0 1px color-mix(in srgb, var(--info) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--info) 55%, transparent);
-  --sombra-do-alvo: 0 0 0 3px color-mix(in srgb, var(--info) 50%, transparent), inset 0 0 0 1.5px var(--info);
+  --sombra-da-candidata: 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent);
+  --sombra-do-alvo: 0 0 0 3px color-mix(in srgb, var(--brand) 50%, transparent), inset 0 0 0 1.5px var(--brand);
   transition: box-shadow .25s ease;
 }
 /* A linha que segue o mouse ao arrastar da bolinha: tracejada, correndo no sentido da ligação. */
 .linha-de-conexao-traco {
   fill: none;
-  stroke: var(--info);
+  stroke: var(--brand);
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-dasharray: 7 6;
@@ -2235,9 +2235,9 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 @keyframes linha-de-conexao-correndo { to { stroke-dashoffset: -13; } }
 .canvas-movendo .linha-de-conexao-traco { animation-play-state: paused; }
-.react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 55%, transparent); stroke-width: 1.5; }
-.react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 80%, transparent); }
-.react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--info); stroke-width: 2.5; }
+.react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--brand) 55%, transparent); stroke-width: 1.5; }
+.react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: color-mix(in srgb, var(--brand) 80%, transparent); }
+.react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--brand); stroke-width: 2.5; }
 
 /* ---------------- Vínculos entre orquestradores ----------------
  * A linha mais grossa e quente (a cor de destaque), com um elo no meio. */
