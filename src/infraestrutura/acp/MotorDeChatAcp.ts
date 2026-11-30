@@ -127,8 +127,9 @@ export function motivoDaParadaAcp(perfil: PerfilAcp, motivoDeParada: string): st
 }
 
 /** O prompt de uma sessão nova: as instruções do chat num bloco antes da mensagem (o ACP não tem prompt de sistema). */
-export function promptComInstrucoesDoChat(instrucoes: string, mensagem: string): string {
-  return `<${MARCA_DAS_INSTRUCOES_DO_CHAT}>\n${instrucoes}\n</${MARCA_DAS_INSTRUCOES_DO_CHAT}>\n\n${mensagem}`;
+export function promptComInstrucoesDoChat(instrucoes: string, mensagem: string, instrucoesDoUsuario = ""): string {
+  const doUsuario = instrucoesDoUsuario === "" ? "" : `${instrucoesDoUsuario}\n\n`;
+  return `<${MARCA_DAS_INSTRUCOES_DO_CHAT}>\n${instrucoes}\n</${MARCA_DAS_INSTRUCOES_DO_CHAT}>\n\n${doUsuario}${mensagem}`;
 }
 
 /**
@@ -278,7 +279,7 @@ export class MotorDeChatAcp implements MotorDeChat {
       promptEmAndamento = true;
       const resposta = await fachada.enviarPrompt(
         sessao.sessaoId,
-        retomada ? mensagem : promptComInstrucoesDoChat(pergunta.instrucoes, mensagem),
+        retomada ? mensagem : promptComInstrucoesDoChat(pergunta.instrucoes, mensagem, pergunta.instrucoesDoUsuario),
         capacidades.aceitaImagens ? imagens : [],
       );
       promptEmAndamento = false;

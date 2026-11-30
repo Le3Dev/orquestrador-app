@@ -100,6 +100,11 @@ function resolver<T>(): { promessa: Promise<T>; resolver: (valor: T) => void } {
   return { promessa, resolver: resolverDaPromessa };
 }
 
+/** As instruções do chat seguidas do bloco `<instrucoes-do-usuario>`, quando há. */
+export function comInstrucoesDoUsuario(instrucoes: string, instrucoesDoUsuario: string | undefined): string {
+  return instrucoesDoUsuario === undefined || instrucoesDoUsuario === "" ? instrucoes : `${instrucoes}\n\n${instrucoesDoUsuario}`;
+}
+
 /**
  * `MotorDeChat` sobre o Codex pelo protocolo dele (`codex app-server`): um
  * processo por pergunta, com o login do usuário no Codex.
@@ -217,7 +222,8 @@ export class MotorDeChatCodex implements MotorDeChat {
         cwd: pergunta.pastaDosProjetos,
         approvalPolicy: POLITICA_DE_APROVACAO_DO_CODEX,
         sandbox: modoDoSandbox(contexto),
-        developerInstructions: pergunta.instrucoes,
+        // O Codex recebe as instruções a cada abertura ou retomada; o bloco do usuário vai junto, para não se perder.
+        developerInstructions: comInstrucoesDoUsuario(pergunta.instrucoes, pergunta.instrucoesDoUsuario),
         ...modelo,
       };
       let thread: ThreadDoCodex | null = null;

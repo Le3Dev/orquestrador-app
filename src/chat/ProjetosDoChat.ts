@@ -6,6 +6,30 @@ export interface ProjetoDoChat {
 }
 
 /**
+ * O projeto de que a pergunta fala: o único cujo nome (inteiro, sem diferenciar
+ * maiúsculas) aparece no texto; sem nenhum, ou com mais de um, nulo (vale só a
+ * raiz dos projetos).
+ */
+export function projetoDaPergunta(texto: string, projetos: readonly ProjetoDoChat[]): ProjetoDoChat | null {
+  const minusculo = texto.toLocaleLowerCase("pt-BR");
+  const citados = projetos.filter((projeto) => {
+    const nome = projeto.nome.toLocaleLowerCase("pt-BR");
+    if (nome === "") {
+      return false;
+    }
+    for (let inicio = minusculo.indexOf(nome); inicio !== -1; inicio = minusculo.indexOf(nome, inicio + 1)) {
+      const antes = minusculo[inicio - 1] ?? " ";
+      const depois = minusculo[inicio + nome.length] ?? " ";
+      if (!/[\p{L}\p{N}_-]/u.test(antes) && !/[\p{L}\p{N}_-]/u.test(depois)) {
+        return true;
+      }
+    }
+    return false;
+  });
+  return citados.length === 1 ? (citados[0] ?? null) : null;
+}
+
+/**
  * Um Orquestrador que já existe no app, como o chat o enxerga: o bastante
  * para o Claude saber quem está livre antes de sugerir para onde vai um pedido.
  */

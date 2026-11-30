@@ -120,6 +120,18 @@ describe("agente ACP no chat e nas chamadas curtas, com um agente falso", { time
       expect(argumentos().some((argumento) => argumento.startsWith("--deny-tool"))).toBe(false);
     });
 
+    it("leva o bloco <instrucoes-do-usuario> no prompt da sessão nova, e não ao retomar", async () => {
+      const bloco = "<instrucoes-do-usuario>\nregras\n</instrucoes-do-usuario>";
+      await responder(pergunta("Olá", { instrucoesDoUsuario: bloco }));
+      expect(textoDoPrompt()).toContain("<instrucoes-do-usuario>");
+      expect(textoDoPrompt().indexOf("instrucoes-do-chat")).toBeLessThan(textoDoPrompt().indexOf("<instrucoes-do-usuario>"));
+
+      rmSync(arquivoDeLog, { force: true });
+      await responder(pergunta("de novo", { sessaoDoMotor: "sessao-antiga", instrucoesDoUsuario: bloco }));
+      expect(recebidos("session/load")).toHaveLength(1);
+      expect(textoDoPrompt()).not.toContain("instrucoes-do-usuario");
+    });
+
     it("retoma a sessão com session/load, ignora o histórico repetido e manda só as trocas que ela não viu", async () => {
       const historico = { trocas: [{ pergunta: "antes", resposta: "visto" }, { pergunta: "no codex", resposta: "novo" }], vistasPelaSessao: 1 };
       const { resultado, eventos } = await responder(pergunta("de novo", { sessaoDoMotor: "sessao-antiga", historico }));

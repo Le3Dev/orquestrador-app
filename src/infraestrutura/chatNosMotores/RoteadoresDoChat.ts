@@ -2,8 +2,9 @@ import type { EventoDoMotorDeChat, MotorDeChat, PerguntaAoMotorDeChat, Resultado
 import type { MotorEModelo } from "../../chat/MotorDoChat";
 import type { ClassificadorDePergunta, PedidoAoClassificador, ResultadoDoClassificador } from "../../escuta/ClassificadorDePergunta";
 import type { ModeloDoMotor } from "../../orquestracao/ModeloDoMotor";
-import type { Motor } from "../../orquestracao/Motor";
+import { Motor, MOTOR_PADRAO } from "../../orquestracao/Motor";
 import type { MotorDeMelhoriaDePrompt, PedidoAoMotorDeMelhoria, ResultadoDoMotorDeMelhoria } from "../../prompts/MotorDeMelhoriaDePrompt";
+import { instrucoesDoUsuarioParaMotores } from "../motores/InstrucoesDoUsuarioParaMotores";
 
 /** O motor que não é embutido nem está cadastrado (o mesmo texto do `RoteadorDeMotores`). */
 export function motivoDoMotorDesconhecido(motor: Motor): string {
@@ -21,6 +22,11 @@ export interface DependenciasDoRoteadorDoChat {
    * cadastrar um agente não exige reiniciar); nula para um motor desconhecido.
    */
   motorDe(motor: Motor): MotorDeChat | null;
+  /**
+   * O bloco `<instrucoes-do-usuario>` (CLAUDE.md e skills) da pasta do projeto,
+   * ou só o global com `null`; padrão: `instrucoesDoUsuarioParaMotores`.
+   */
+  instrucoesDoUsuario?: (pastaDoProjeto: string | null) => string;
 }
 
 /**
@@ -45,7 +51,18 @@ export class RoteadorDoMotorDeChat implements MotorDeChat {
     if (motor === null) {
       return { sucesso: false, motivo: motivoDoMotorDesconhecido(pergunta.motor), uso: null };
     }
-    return motor.responder(pergunta, aoObservar, sinal);
+    // O Claude Code lê o CLAUDE.md e as skills sozinho; os outros motores recebem o bloco.
+    if (pergunta.motor === MOTOR_PADRAO) {
+      return motor.responder(pergunta, aoObservar, sinal);
+    }
+    const montar = this.dependencias.instrucoesDoUsuario ?? instrucoesDoUsuarioParaMotores;
+    let instrucoesDoUsuario = "";
+    try {
+      instrucoesDoUsuario = montar(pergunta.pastaDoProjeto ?? null);
+    } catch {
+      // Sem o bloco, o chat responde do mesmo jeito.
+    }
+    return motor.responder({ ...pergunta, instrucoesDoUsuario }, aoObservar, sinal);
   }
 }
 

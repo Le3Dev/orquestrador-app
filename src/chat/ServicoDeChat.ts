@@ -15,7 +15,7 @@ import type { AnexoDaPergunta, EventoDoMotorDeChat, MotorDeChat, ResultadoDaResp
 import { motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 import { AlteracoesDasPreferenciasDoChat, DadosDasPreferenciasDoChat, PreferenciasDoChat } from "./PreferenciasDoChat";
-import type { OrquestradorExistente, ProjetoDoChat, ProjetosDoChat } from "./ProjetosDoChat";
+import { projetoDaPergunta, type OrquestradorExistente, type ProjetoDoChat, type ProjetosDoChat } from "./ProjetosDoChat";
 import type { RepositorioDoChat } from "./RepositorioDoChat";
 import type { SubagenteDoChat, SubagentesDoChat } from "./SubagentesDoChat";
 
@@ -388,6 +388,7 @@ export class ServicoDeChat {
           pastaDosAnexos: anexosDoMotor.length > 0 ? anexos.pastaDe(ID_DO_CHAT) : null,
           pastaDaSessao,
           pastaDosProjetos,
+          pastaDoProjeto: projetoDaPergunta(textoDaPergunta, contexto.projetos)?.caminho ?? null,
           pastaDeArtefatos,
           modelo,
           esforco: preferencias.esforco,

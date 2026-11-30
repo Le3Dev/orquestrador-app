@@ -253,14 +253,18 @@ function cortarNaLinha(texto: string, maximo: number): string {
 }
 
 /** As seções na ordem de importância: regras globais, regras do projeto e a lista das skills. */
-function secoes(pastaDeTrabalho: string, pastaDaConfiguracao: string, limite: number): Secao[] {
+function secoes(pastaDeTrabalho: string | null, pastaDaConfiguracao: string, limite: number): Secao[] {
   const lidas: Secao[] = [];
   const vistos = new Set<string>();
   const regras: ReadonlyArray<{ marca: string; arquivo: string }> = [
     { marca: "regras-globais", arquivo: path.join(pastaDaConfiguracao, "CLAUDE.md") },
-    { marca: "regras-do-projeto", arquivo: path.join(pastaDeTrabalho, "CLAUDE.md") },
-    { marca: "regras-do-projeto", arquivo: path.join(pastaDeTrabalho, ".claude", "CLAUDE.md") },
-    { marca: "regras-do-projeto", arquivo: path.join(pastaDeTrabalho, "CLAUDE.local.md") },
+    ...(pastaDeTrabalho === null
+      ? []
+      : [
+          { marca: "regras-do-projeto", arquivo: path.join(pastaDeTrabalho, "CLAUDE.md") },
+          { marca: "regras-do-projeto", arquivo: path.join(pastaDeTrabalho, ".claude", "CLAUDE.md") },
+          { marca: "regras-do-projeto", arquivo: path.join(pastaDeTrabalho, "CLAUDE.local.md") },
+        ]),
   ];
   for (const { marca, arquivo } of regras) {
     const chave = identidade(arquivo);
@@ -278,7 +282,7 @@ function secoes(pastaDeTrabalho: string, pastaDaConfiguracao: string, limite: nu
   const raizDasSkillsDoUsuario = path.join(pastaDaConfiguracao, "skills");
   const pastasDeSkills = [
     { raiz: raizDasSkillsDoUsuario, origem: "usuario" as const },
-    { raiz: path.join(pastaDeTrabalho, ".claude", "skills"), origem: "projeto" as const },
+    ...(pastaDeTrabalho === null ? [] : [{ raiz: path.join(pastaDeTrabalho, ".claude", "skills"), origem: "projeto" as const }]),
   ].filter((pasta, indice, todas) => todas.findIndex((outra) => identidade(outra.raiz) === identidade(pasta.raiz)) === indice);
   const sincronizadas = skillsSincronizadas(raizDasSkillsDoUsuario);
   const skills = [...pastasDeSkills.flatMap((pasta) => skillsDaPasta(pasta.raiz, pasta.origem)), ...sincronizadas];
@@ -302,12 +306,12 @@ function secoes(pastaDeTrabalho: string, pastaDaConfiguracao: string, limite: nu
  * as do projeto (`CLAUDE.md`, `.claude/CLAUDE.md` e `CLAUDE.local.md` da pasta
  * de trabalho) e a lista das skills do usuário, do projeto e das sincronizadas
  * da conta (nome, descrição e caminho do `SKILL.md`); a frase das skills só vai
- * quando há skills. Leitura síncrona com cache por caminho e data de
+ * quando há skills. Com `pastaDeTrabalho` nula, só as globais (sem projeto). Leitura síncrona com cache por caminho e data de
  * modificação; até `limite` caracteres, com aviso do que foi cortado. Sem nada
  * para mostrar, `""`. Nunca lança: um arquivo ilegível é ignorado com aviso.
  */
 export function instrucoesDoUsuarioParaMotores(
-  pastaDeTrabalho: string,
+  pastaDeTrabalho: string | null,
   opcoes: OpcoesDasInstrucoesDoUsuario = {},
 ): string {
   try {

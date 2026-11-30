@@ -113,6 +113,13 @@ describe("Codex no chat e nas chamadas curtas, com um app-server falso", { timeo
       expect(recebidos("turn/start")[0]?.params).toMatchObject({ sandboxPolicy: { type: "readOnly" } });
     });
 
+    it("leva o bloco <instrucoes-do-usuario> nas instruções da thread", async () => {
+      const bloco = "<instrucoes-do-usuario>\nregras\n</instrucoes-do-usuario>";
+      await responder(pergunta("Olá", { instrucoesDoUsuario: bloco }));
+
+      expect(recebidos("thread/start")[0]?.params?.["developerInstructions"]).toBe(`Instruções do chat.\n\n${bloco}`);
+    });
+
     it("retoma a thread da conversa e manda só as trocas que ela não viu", async () => {
       const historico = { trocas: [{ pergunta: "antes", resposta: "resposta antes" }, { pergunta: "no claude", resposta: "r" }], vistasPelaSessao: 1 };
       const { resultado, eventos } = await responder(pergunta("de novo", { sessaoDoMotor: "thread-antiga", historico, modelo: "gpt-5-codex" }));

@@ -68,6 +68,29 @@ describe("roteadores do chat, da melhoria e da escuta", () => {
     });
   });
 
+  it("o chat fora do Claude Code recebe <instrucoes-do-usuario> da pasta do projeto; o do Claude Code, não", async () => {
+    const recebidas: PerguntaAoMotorDeChat[] = [];
+    const motorDe = (): MotorDeChat => ({
+      responder: async (enviada) => {
+        recebidas.push(enviada);
+        return { sucesso: true, resposta: "", uso, autorizacaoPendente: null, avisos: [] };
+      },
+    });
+    const instrucoesDoUsuario = vi.fn((pasta: string | null) => `<instrucoes-do-usuario>${pasta ?? "global"}</instrucoes-do-usuario>`);
+    const roteador = new RoteadorDoMotorDeChat({ motorDe, instrucoesDoUsuario });
+
+    await roteador.responder(pergunta("codex"), () => undefined, sinal);
+    await roteador.responder({ ...pergunta("gemini"), pastaDoProjeto: "/projetos/app" }, () => undefined, sinal);
+    await roteador.responder({ ...pergunta("claude-code"), pastaDoProjeto: "/projetos/app" }, () => undefined, sinal);
+
+    expect(recebidas.map((enviada) => enviada.instrucoesDoUsuario)).toEqual([
+      "<instrucoes-do-usuario>global</instrucoes-do-usuario>",
+      "<instrucoes-do-usuario>/projetos/app</instrucoes-do-usuario>",
+      undefined,
+    ]);
+    expect(instrucoesDoUsuario).toHaveBeenCalledTimes(2);
+  });
+
   it("a melhoria e a escuta escolhem o motor e o modelo a cada chamada", async () => {
     let escolha = { motor: "codex", modelo: "gpt-5-mini" };
     const usados: string[] = [];

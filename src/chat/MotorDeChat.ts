@@ -73,6 +73,18 @@ export interface PerguntaAoMotorDeChat {
    * Sem autorização, a tentativa é negada e volta como `autorizacaoPendente`.
    */
   alteracoesAutorizadas: boolean;
+  /**
+   * A pasta do projeto de que a pergunta fala (dentro da raiz), para achar o
+   * `CLAUDE.md` e as skills dele; nula ou ausente: só as instruções globais.
+   */
+  pastaDoProjeto?: string | null;
+  /**
+   * Fora do Claude Code (que lê os próprios arquivos), o bloco
+   * `<instrucoes-do-usuario>` com o `CLAUDE.md` e as skills; vazio ou ausente:
+   * nada a levar. Preenchido pelo roteador do chat, e o motor o leva ao abrir
+   * a sessão.
+   */
+  instrucoesDoUsuario?: string;
 }
 
 /** O que acontece enquanto o motor responde, para a tela acompanhar ao vivo. */
