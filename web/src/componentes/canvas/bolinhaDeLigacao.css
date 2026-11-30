@@ -2,9 +2,8 @@
  * com o elo) sempre à vista, colada por fora no meio da borda direita (os
  * quatro cantos ficam livres para redimensionar). Parada mostra 14 × 27 px; no
  * hover, no arraste e na escolha pelo teclado se estende para 18 px e ganha
- * brilho azul. Com o canvas afastado, cresce por `--escala-da-bolinha` a partir
- * da borda para nunca ficar menor na tela do que a 100%. O selo laranja conta
- * as linhas que tocam a janela. As transições são curtas, pausadas durante o
+ * brilho azul. Escala junto com a janela (o zoom do canvas), sem tamanho
+ * mínimo na tela. O selo laranja conta as linhas que tocam a janela. As transições são curtas, pausadas durante o
  * movimento do canvas e somem com o reduzir movimento.
  *
  * O `.alca-de-ligacao` sozinho também veste a alça antiga da nota, até ela
@@ -19,9 +18,8 @@
   height: 27px;
   min-width: 0;
   min-height: 0;
-  /* Colada na borda: cresce para fora, a partir da borda esquerda dela. */
-  transform: translate(0, -50%) scale(var(--escala-da-bolinha, 1));
-  transform-origin: left center;
+  /* Colada na borda, centrada na altura; o hover se estende para fora. */
+  transform: translate(0, -50%);
   border: 0;
   border-radius: 0 999px 999px 0;
   background: linear-gradient(90deg, color-mix(in srgb, var(--info) 77%, black), var(--info));

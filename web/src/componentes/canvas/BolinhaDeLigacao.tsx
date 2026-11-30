@@ -1,5 +1,5 @@
-import { Handle, Position, type ReactFlowState, useNodeId, useStore, useUpdateNodeInternals } from "@xyflow/react";
-import { type CSSProperties, type KeyboardEvent as EventoDeTeclado, memo, useEffect, useId, useRef, useState } from "react";
+import { Handle, Position, useNodeId, useStore, useUpdateNodeInternals } from "@xyflow/react";
+import { type KeyboardEvent as EventoDeTeclado, memo, useEffect, useId, useRef, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { type TipoDoItemLigavel, useAcoesDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
@@ -17,9 +17,6 @@ export type TipoDoNoComBolinha = "terminal" | TipoDoItemLigavel;
  * para as ligações de hoje continuarem valendo.
  */
 export const SAIDA_DA_BOLINHA = ALCA_DE_LIGACAO;
-
-/** A escala muda em passos: o zoom contínuo não re-renderiza a bolinha a cada quadro. */
-const PASSO_DA_ESCALA = 0.1;
 
 type TipoDoDestino = "orquestrador" | TipoDoItemLigavel;
 
@@ -39,16 +36,6 @@ const ROTULO_DO_DESTINO: Readonly<Record<TipoDoDestino, string>> = {
   previa: "prévia",
   navegador: "navegador",
 };
-
-/**
- * Quanto a porta cresce para não ficar menor na tela do que a 100%: 1 com o canvas perto, 1/zoom com ele afastado.
- * Arredondada para cima em passos, então só muda (e só re-renderiza a bolinha) quando o zoom cruza um passo.
- */
-function escalaMinima(estado: ReactFlowState): number {
-  const zoom = estado.transform[2];
-  const escala = zoom > 0 ? 1 / zoom : 1;
-  return escala <= 1 ? 1 : Math.round(Math.ceil(escala / PASSO_DA_ESCALA) * PASSO_DA_ESCALA * 100) / 100;
-}
 
 /** A linha está se recolhendo depois de desligada: já não conta. */
 function saindo(aresta: { data?: Record<string, unknown> }): boolean {
@@ -127,8 +114,11 @@ function IconeDoElo() {
  * nas outras janelas, só orquestradores (`listarOrquestradoresLigaveis`), e confirmar chama
  * `ligarItem(orquestradorId, noId)`.
  *
- * Memorizada e com props estáveis: o arraste do nó não a re-renderiza; o zoom e as linhas a re-renderizam só
- * quando a escala (em passos) ou o número do selo mudam, sem tocar no nó.
+ * A porta, o elo e o selo escalam junto com a janela (o zoom do canvas), como qualquer conteúdo do nó: sem
+ * tamanho mínimo na tela, para não ficarem enormes perto das janelas com o canvas afastado.
+ *
+ * Memorizada e com props estáveis: o arraste do nó e o zoom não a re-renderizam; as linhas, só quando o número
+ * do selo muda, sem tocar no nó.
  */
 export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
   noId,
@@ -141,7 +131,6 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
   const vinculos = useVinculosSeHouver();
   const orquestradores = useSeletorDoCanvas((canvas) => canvas.orquestradores);
   const { ligarItem, listarItensLigaveis, listarOrquestradoresLigaveis } = useAcoesDoCanvas();
-  const escala = useStore(escalaMinima);
   const ligacoes = useLigacoesDoNo(noId);
   const mudancaDoSelo = useMudancaDoSelo(ligacoes);
   // Mais itens ligados do que vão no pedido: o selo avisa.
@@ -279,7 +268,6 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
   const rotulo = ehTerminal ? "Ligar a outro orquestrador, nota ou artefato" : "Ligar a um orquestrador";
   const contagem = ligacoes === 0 ? "" : ` (${ligacoes} ${ligacoes === 1 ? "ligação" : "ligações"})`;
   const avisoDoTeto = passouDoTeto ? `. Só os ${MAXIMO_DE_ITENS_LIGADOS} primeiros vão no pedido` : "";
-  const estilo = { "--escala-da-bolinha": escala } as CSSProperties;
 
   return (
     <>
@@ -288,7 +276,6 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
         type="source"
         position={Position.Right}
         className={`alca-de-ligacao bolinha-de-ligacao nodrag nopan${aberto ? " escolhendo" : ""}`}
-        style={estilo}
         isConnectableEnd={false}
         role="button"
         tabIndex={0}

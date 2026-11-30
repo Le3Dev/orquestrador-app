@@ -18,7 +18,7 @@ interface ArestaFalsa {
   data?: Record<string, unknown>;
 }
 
-/** Um store do React Flow de mentira: só o zoom e as linhas, que a bolinha lê com `useStore`. */
+/** Um store do React Flow de mentira: o zoom (que a bolinha não deve ler) e as linhas, que ela lê com `useStore`. */
 let estadoDoFlow: { transform: [number, number, number]; edges: ArestaFalsa[] } = { transform: [0, 0, 1], edges: [] };
 const ouvintesDoFlow = new Set<() => void>();
 function mudarFlow(parcial: Partial<typeof estadoDoFlow>): void {
@@ -215,9 +215,7 @@ describe("BolinhaDeLigacao · chegada de uma comunicação", () => {
   });
 });
 
-describe("BolinhaDeLigacao · tamanho mínimo na tela", () => {
-  const escala = () => (propsDoHandle.at(-1)?.style as Record<string, number> | undefined)?.["--escala-da-bolinha"];
-
+describe("BolinhaDeLigacao · escala junto com a janela", () => {
   it("a porta tem o elo dentro, escondido dos leitores de tela", () => {
     montar("nota", "nota:n1");
 
@@ -226,27 +224,17 @@ describe("BolinhaDeLigacao · tamanho mínimo na tela", () => {
     expect(elo).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("perto, fica no tamanho de 100%; afastado, cresce para nunca ficar menor na tela do que a 100%", () => {
-    montar("previa", "previa:p1");
-    expect(escala()).toBe(1);
-
-    act(() => mudarFlow({ transform: [0, 0, 0.25] }));
-    // 1 / 0,25 = 4: na tela, 27 × 4 × 0,25 = 27 px, a altura de 100%.
-    expect(escala()).toBe(4);
-
-    act(() => mudarFlow({ transform: [0, 0, 0.66] }));
-    // 1 / 0,66 = 1,515..., arredondado para cima em passos de 0,1.
-    expect(escala()).toBe(1.6);
-  });
-
-  it("com o zoom de 1 para cima, mexer no zoom não re-renderiza a bolinha", () => {
+  it("mudar o zoom (perto ou afastado) não muda o estilo nem re-renderiza a bolinha: ela escala com o nó", () => {
     montar("navegador", "navegador:o1");
     const renderizacoes = propsDoHandle.length;
+    expect(propsDoHandle.at(-1)?.style).toBeUndefined();
 
-    act(() => mudarFlow({ transform: [10, 20, 1.2] }));
+    act(() => mudarFlow({ transform: [0, 0, 0.25] }));
+    act(() => mudarFlow({ transform: [10, 20, 0.66] }));
     act(() => mudarFlow({ transform: [30, 40, 1.6] }));
 
     expect(propsDoHandle).toHaveLength(renderizacoes);
+    expect(screen.getByRole("button").getAttribute("style")).toBeNull();
   });
 });
 
