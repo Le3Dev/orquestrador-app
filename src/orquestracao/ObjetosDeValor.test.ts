@@ -124,6 +124,8 @@ describe("ConfiguracaoDoOrquestrador", () => {
     ordemDeReserva: [],
     // E sem o navegador do agente.
     navegadorDoAgente: false,
+    // E sem compactar as conversas longas.
+    compactarConversasLongas: false,
   } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
@@ -189,6 +191,27 @@ describe("ConfiguracaoDoOrquestrador", () => {
 
     it("recusa valor que não é verdadeiro ou falso", () => {
       const invalido = { ...dados, permitirArtefatosOnline: "sim" as unknown as boolean };
+
+      expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
+    });
+  });
+
+  describe("compactar conversas longas", () => {
+    it("nasce desligada e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).compactarConversasLongas).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().compactarConversasLongas).toBe(false);
+    });
+
+    it("com() liga só ela e a ausência mantém o valor atual", () => {
+      const ligada = ConfiguracaoDoOrquestrador.de(dados).com({ compactarConversasLongas: true });
+
+      expect(ligada.compactarConversasLongas).toBe(true);
+      expect(ligada.com({ nivelDePermissao: "edicao" }).compactarConversasLongas).toBe(true);
+      expect(ligada.com({ compactarConversasLongas: false }).compactarConversasLongas).toBe(false);
+    });
+
+    it("recusa valor que não é verdadeiro ou falso", () => {
+      const invalido = { ...dados, compactarConversasLongas: "sim" as unknown as boolean };
 
       expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
     });
@@ -557,6 +580,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "permitirCommitEPush",
           "quantidadeDeSubagentes",
           "subagentesProntos",
+          "compactarConversasLongas",
         ].sort(),
       );
     });

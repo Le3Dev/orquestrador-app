@@ -38,7 +38,7 @@ import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
 import { IconeAlerta, IconeFechar } from "../Icones";
 import { PreviaDoPromptFinal } from "../PreviaDoPromptFinal";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
-import { LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
 import { NavegadorDePastas } from "./NavegadorDePastas";
 import { QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 
@@ -414,6 +414,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             </div>
 
             <LinhaDoNavegador valor={configuracao} aoMudar={setConfiguracao} />
+            <LinhaDaCompactacao valor={configuracao} aoMudar={setConfiguracao} />
 
             <div className="linha-da-criacao">
               <Rotulo
