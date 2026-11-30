@@ -7,6 +7,7 @@ import {
 } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { DadosDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import { instrucoesDoUsuarioParaMotores } from "./InstrucoesDoUsuarioParaMotores";
 
 /** Marca que envolve as regras fixas do Orquestrador quando elas vão dentro do prompt. */
 export const MARCA_DAS_REGRAS_DO_ORQUESTRADOR = "regras-do-orquestrador";
@@ -40,9 +41,22 @@ export function mensagemDoTurno(pedido: PedidoDeTurno, plataforma: Plataforma): 
   );
 }
 
-/** As regras fixas do Orquestrador (as que o Claude Code recebe como prompt de sistema). */
+/**
+ * As regras acrescidas das instruções do usuário (`CLAUDE.md` e skills), que só
+ * o Claude Code lê sozinho; sem nenhuma, as regras como estão.
+ */
+function comInstrucoesDoUsuario(regras: string, pedido: PedidoDeTurno): string {
+  const instrucoes = instrucoesDoUsuarioParaMotores(pedido.pastaDeTrabalho.caminho);
+  return instrucoes === "" ? regras : `${regras}\n\n${instrucoes}`;
+}
+
+/**
+ * As regras fixas do Orquestrador (as que o Claude Code recebe como prompt de
+ * sistema). Num motor fora do Claude Code, também as instruções do usuário.
+ */
 export function regrasDoOrquestrador(pedido: PedidoDeTurno): string {
-  return instrucoesDoOrquestrador(pedido.pastaDeTrabalho, precisaDeDelegacaoPeloApp(pedido.configuracao));
+  const regras = instrucoesDoOrquestrador(pedido.pastaDeTrabalho, precisaDeDelegacaoPeloApp(pedido.configuracao));
+  return pedido.motor === "claude-code" ? regras : comInstrucoesDoUsuario(regras, pedido);
 }
 
 /**
@@ -69,14 +83,15 @@ export interface SubtarefaParaOPrompt {
 /**
  * As regras de um Subagente (`executor` ou um subagente pronto, com a
  * especialidade). Valem as permissões do pedido: a regra de commit é a de
- * sempre, e só vale para quem a subtarefa designar.
+ * sempre, e só vale para quem a subtarefa designar. Com os subagentes fora do
+ * Claude Code, também as instruções do usuário (no Claude Code, ele já as lê).
  */
 export function regrasDoSubagente(
   pedido: PedidoDeTurno,
   especialidade: DadosDoSubagentePronto | null,
   plataforma: Plataforma,
 ): string {
-  return instrucoesDoSubagente(
+  const regras = instrucoesDoSubagente(
     pedido.pastaDeTrabalho,
     pedido.configuracao.permiteCommitEPush(pedido.modo),
     pedido.pastaDeArtefatos,
@@ -84,6 +99,7 @@ export function regrasDoSubagente(
     plataforma,
     false,
   );
+  return pedido.configuracao.motorDosSubagentes === "claude-code" ? regras : comInstrucoesDoUsuario(regras, pedido);
 }
 
 /** O pedido da subtarefa em si, sem as regras. */
