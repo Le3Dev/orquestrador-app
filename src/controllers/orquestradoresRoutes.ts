@@ -260,8 +260,10 @@ export const PEDIDO_DE_EXEMPLO = "(aqui entra a sua mensagem)";
 
 /**
  * Um item que o usuário ligou ao Orquestrador no canvas: a nota com o texto
- * (a tela o corta antes do limite), a prévia com o endereço e o artefato com o
- * caminho do arquivo, relativo à pasta de entrada dos artefatos.
+ * (a tela o corta antes do limite), a prévia e o navegador do agente com o
+ * endereço, o artefato com o caminho do arquivo, relativo à pasta de entrada
+ * dos artefatos, e o shell com a pasta em `caminho` e as últimas linhas da
+ * saída em `conteudo` (a tela as corta antes do limite).
  */
 const esquemaDoItemLigado = z.object({
   tipo: z.enum(TIPOS_DE_ITEM_LIGADO, { error: "Tipo de item ligado inválido." }),

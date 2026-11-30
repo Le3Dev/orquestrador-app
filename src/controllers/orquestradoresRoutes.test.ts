@@ -884,6 +884,18 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(orquestrador.ultimoTurno?.texto).toBe("analise");
     });
 
+    it("aceita shell e navegador do agente, até 30 itens, e os leva ao motor como vieram", async () => {
+      const shell = { tipo: "shell", titulo: "zsh", caminho: "/projeto", conteudo: "$ npm test\n3 passed" };
+      const navegador = { tipo: "navegador", titulo: "Exemplo", url: "https://exemplo.com/" };
+      const itens = [shell, navegador, ...Array.from({ length: 28 }, () => nota)];
+
+      const resposta = await postar(`/orquestradores/${orquestrador.id}/mensagens`, { texto: "analise", itensLigados: itens });
+
+      expect(resposta.status).toBe(202);
+      await aguardarOcioso();
+      expect(motor.pedidos.at(-1)?.itensLigados).toEqual(itens);
+    });
+
     it("sem o campo, o pedido vai sem itens ligados", async () => {
       expect((await postar(`/orquestradores/${orquestrador.id}/mensagens`, { texto: "oi" })).status).toBe(202);
       await aguardarOcioso();
@@ -892,16 +904,26 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     });
 
     it.each<[string, unknown, string]>([
-      ["mais de 10 itens", Array.from({ length: 11 }, () => nota), "Ligue até 10 itens por pedido."],
+      ["mais de 30 itens", Array.from({ length: 31 }, () => nota), "Ligue até 30 itens por pedido."],
       [
         "texto de nota grande demais",
         [{ ...nota, conteudo: "a".repeat(4_001) }],
+        "O texto de cada item ligado deve ter até 4000 caracteres.",
+      ],
+      [
+        "saída de shell grande demais",
+        [{ tipo: "shell", titulo: "zsh", caminho: "/projeto", conteudo: "a".repeat(4_001) }],
         "O texto de cada item ligado deve ter até 4000 caracteres.",
       ],
       ["tipo desconhecido", [{ tipo: "pasta", titulo: "x" }], "Tipo de item ligado inválido."],
       [
         "endereço que não é http",
         [{ ...previa, url: "file:///etc/passwd" }],
+        "O endereço do item ligado deve começar com http:// ou https://.",
+      ],
+      [
+        "navegador com endereço que não é http",
+        [{ tipo: "navegador", titulo: "x", url: "javascript:alert(1)" }],
         "O endereço do item ligado deve começar com http:// ou https://.",
       ],
     ])("recusa %s com 400, na mensagem e na fila", async (_caso, itensLigados, mensagem) => {

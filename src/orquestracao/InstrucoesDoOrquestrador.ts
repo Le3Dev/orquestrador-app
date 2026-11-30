@@ -50,20 +50,21 @@ const MARCA_DOS_ITENS_LIGADOS = "itens-ligados";
 const MARCA_DO_CONTEXTO_DA_TROCA = "contexto-da-troca";
 
 /** O que o usuário pode ligar a um Orquestrador no canvas (uma linha do item até o terminal). */
-export const TIPOS_DE_ITEM_LIGADO = ["nota", "previa", "artefato"] as const;
+export const TIPOS_DE_ITEM_LIGADO = ["nota", "previa", "artefato", "shell", "navegador"] as const;
 export type TipoDeItemLigado = (typeof TIPOS_DE_ITEM_LIGADO)[number];
 
 /** Quantos itens ligados um pedido leva, no máximo. */
-export const MAXIMO_DE_ITENS_LIGADOS = 10;
+export const MAXIMO_DE_ITENS_LIGADOS = 30;
 export const TAMANHO_MAXIMO_DO_TITULO_LIGADO = 200;
-/** O texto de uma nota ligada: a tela corta antes disso, com o aviso do corte. */
+/** O texto de uma nota ou a saída de um shell ligado: a tela corta antes disso, com o aviso do corte. */
 export const TAMANHO_MAXIMO_DO_CONTEUDO_LIGADO = 4_000;
 export const TAMANHO_MAXIMO_DO_ENDERECO_LIGADO = 2_000;
 
 /**
  * Um item que o usuário ligou ao Orquestrador no canvas e que vai como
- * contexto no pedido: a nota com o texto, a prévia com o endereço, o artefato
- * com o caminho do arquivo (sem o conteúdo).
+ * contexto no pedido: a nota com o texto, a prévia e o navegador do agente com
+ * o endereço, o artefato com o caminho do arquivo (sem o conteúdo) e o shell
+ * com a pasta (`caminho`) e as últimas linhas da saída (`conteudo`).
  */
 export interface ItemLigado {
   tipo: TipoDeItemLigado;
@@ -77,6 +78,8 @@ const ROTULO_DO_ITEM_LIGADO: Readonly<Record<TipoDeItemLigado, string>> = {
   nota: "Nota",
   previa: "Prévia ao vivo",
   artefato: "Artefato",
+  shell: "Shell",
+  navegador: "Navegador do agente",
 };
 
 /** Como começa a mensagem que aprova um Plano (`mensagemDeAprovacaoDoPlano`). */
@@ -311,23 +314,29 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
   ].join("\n");
 }
 
-/** As linhas de um item ligado: o tipo e o título, e o endereço, o arquivo ou o texto (recuado). */
+/**
+ * As linhas de um item ligado: o tipo e o título, e o endereço, o arquivo ou a
+ * pasta, e o texto ou a saída do shell (recuados).
+ */
 function linhasDoItemLigado(item: ItemLigado): string[] {
-  // O título e o texto vêm do usuário: entram como dado, sem poder fechar os blocos antes da hora.
+  // Título, texto, endereço e a saída do terminal vêm de fora: entram como dado, sem poder fechar os blocos antes da hora.
   const desarmar = (texto: string) => desarmarMarcas(texto, [MARCA_DOS_ITENS_LIGADOS, MARCA_DA_CONFIGURACAO]);
+  const shell = item.tipo === "shell";
   const titulo = item.titulo.trim() === "" ? "sem título" : desarmar(item.titulo.trim());
   const linhas = [`- ${ROTULO_DO_ITEM_LIGADO[item.tipo]} "${titulo}"`];
   if (item.url !== undefined && item.url !== "") {
-    linhas.push(`  Endereço: ${item.url}`);
+    linhas.push(`  Endereço: ${desarmar(item.url)}`);
   }
   if (item.caminho !== undefined && item.caminho !== "") {
-    linhas.push(`  Arquivo (leia se precisar do conteúdo): ${item.caminho}`);
+    const rotulo = shell ? "Pasta" : "Arquivo (leia se precisar do conteúdo)";
+    linhas.push(`  ${rotulo}: ${desarmar(item.caminho)}`);
   }
   if (item.conteudo !== undefined) {
+    const [rotulo, vazio] = shell ? ["Últimas linhas da saída", "(vazia)"] : ["Texto", "(vazio)"];
     linhas.push(
       ...(item.conteudo.trim() === ""
-        ? ["  Texto: (vazio)"]
-        : ["  Texto:", ...desarmar(item.conteudo).split(/\r?\n/).map((linha) => `    ${linha}`)]),
+        ? [`  ${rotulo}: ${vazio}`]
+        : [`  ${rotulo}:`, ...desarmar(item.conteudo).split(/\r?\n/).map((linha) => `    ${linha}`)]),
     );
   }
   return linhas;
