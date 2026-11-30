@@ -139,6 +139,19 @@ function detectarCliDoWindows(nome, ambiente, existe, plataforma = process.platf
   return null;
 }
 
+// O caminho de um motor opcional na tela de configuração: o gravado; vazio (um config.json
+// de antes do motor, ou o campo deixado em branco), o achado por `detectar`. É o que o
+// servidor faz: sem CODEX_BIN/COPILOT_BIN/GEMINI_BIN, ele procura o CLI no PATH.
+function caminhoDoMotorNaTela(atual, campo, detectar) {
+  const gravado = atual && typeof atual[campo] === "string" ? atual[campo].trim() : "";
+  if (gravado) return gravado;
+  try {
+    return detectar() || "";
+  } catch {
+    return "";
+  }
+}
+
 // %USERPROFILE%\projetos quando existe; senão, a própria pasta do usuário.
 function sugerirPastaDosProjetos(ambiente, existe) {
   const pastaPessoal = pastaDoUsuarioDoSistema(ambiente);
@@ -225,6 +238,7 @@ function copiarDaPastaAntiga({ pastaNova, pastaAntiga, sistemaDeArquivos = fs })
 
 module.exports = {
   caminhoDaConfiguracao,
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   escolherPortaDaInstalacao,
   portaValida,

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const {
   caminhoDaConfiguracao,
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   detectarClaudeCode,
   detectarCliDoWindows,
@@ -124,6 +125,30 @@ describe("detectarCliDoWindows", () => {
   it("devolve null fora do Windows ou sem o CLI", () => {
     expect(detectarCliDoWindows("codex", ambiente, () => true, "linux")).toBeNull();
     expect(detectarCliDoWindows("codex", ambiente, () => false, "win32")).toBeNull();
+  });
+});
+
+describe("caminhoDoMotorNaTela", () => {
+  const ambiente = { PATH: "C:\\bin", APPDATA: "C:\\Users\\ana\\AppData\\Roaming" };
+  const copilot = "C:\\Users\\ana\\AppData\\Roaming\\npm\\copilot.cmd";
+  const detectar = () => detectarCliDoWindows("copilot", ambiente, existeSo(copilot), "win32");
+
+  it("com config.json gravado sem o motor (ou com ele vazio), acha o CLI como o servidor", () => {
+    // Um config.json de antes dos motores: o Copilot está no npm, mas o campo não existe.
+    const antigo = { pastaRaizDosProjetos: "C:\\projetos", caminhoDoClaudeCode: "C:\\claude.exe" };
+    expect(caminhoDoMotorNaTela(antigo, "caminhoDoCopilot", detectar)).toBe(copilot);
+    expect(caminhoDoMotorNaTela({ ...antigo, caminhoDoCopilot: "  " }, "caminhoDoCopilot", detectar)).toBe(copilot);
+    expect(caminhoDoMotorNaTela(null, "caminhoDoCopilot", detectar)).toBe(copilot);
+  });
+
+  it("o caminho gravado vale; sem CLI ou com a detecção falhando, vazio", () => {
+    expect(caminhoDoMotorNaTela({ caminhoDoCopilot: "D:\\copilot.exe" }, "caminhoDoCopilot", detectar)).toBe("D:\\copilot.exe");
+    expect(caminhoDoMotorNaTela({}, "caminhoDoCopilot", () => null)).toBe("");
+    expect(
+      caminhoDoMotorNaTela({}, "caminhoDoCopilot", () => {
+        throw new Error("sem acesso");
+      }),
+    ).toBe("");
   });
 });
 

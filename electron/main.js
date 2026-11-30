@@ -116,6 +116,7 @@ const {
 const config = require("./config");
 const licenca = require("./licenca");
 const {
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   detectarClaudeCode,
   detectarCliDoWindows,
@@ -1651,16 +1652,13 @@ function historicoParaImportar(atual) {
   return encontrado || (app.isPackaged ? mac.historicoDoRepositorio(lerPacoteDoApp(), ehPasta) : null);
 }
 
-// Caminho gravado; sem configuração gravada (primeira abertura), o CLI achado no PATH.
+// Caminho gravado; vazio, o CLI achado no PATH (o servidor também o acha assim).
 function caminhoDoMotor(atual, campo, executavel) {
-  if (atual) return atual[campo] || "";
-  try {
-    return (
-      detectarCliDoWindows(executavel, process.env, ehArquivo) || mac.executavelDoPath(executavel, ehArquivo) || ""
-    );
-  } catch {
-    return "";
-  }
+  return caminhoDoMotorNaTela(
+    atual,
+    campo,
+    () => detectarCliDoWindows(executavel, process.env, ehArquivo) || mac.executavelDoPath(executavel, ehArquivo),
+  );
 }
 
 ipcMain.handle("primeira-abertura:carregar", (e) => {
@@ -1672,7 +1670,7 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
     pastaRaizDosProjetos:
       (atual && atual.pastaRaizDosProjetos) || sugerirPastaDosProjetos(process.env, ehPasta) || "",
     caminhoDoClaudeCode: (atual && atual.caminhoDoClaudeCode) || detectarClaudeCode(process.env, ehArquivo) || mac.claudeCodeDoPath(ehArquivo) || "",
-    // Na reabertura em Ajustes, campo vazio significa "motor não usado": só detecta sem configuração gravada.
+    // Campo gravado vazio (config.json de antes do motor) também detecta: o servidor usa o CLI do PATH de qualquer jeito.
     caminhoDoCodex: caminhoDoMotor(atual, "caminhoDoCodex", "codex"),
     caminhoDoCopilot: caminhoDoMotor(atual, "caminhoDoCopilot", "copilot"),
     caminhoDoGemini: caminhoDoMotor(atual, "caminhoDoGemini", "gemini"),

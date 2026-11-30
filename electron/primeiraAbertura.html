@@ -36,6 +36,8 @@
         -webkit-app-region: no-drag;
       }
       h1 { font-size: 20px; margin: 0 0 6px; }
+      /* O título recebe o foco ao abrir (só por script, para o leitor de tela começar por ele). */
+      h1:focus { outline: none; }
       p.sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; line-height: 1.5; }
       .campo { margin-bottom: 18px; }
       label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
@@ -100,7 +102,7 @@
   <body>
     <div class="barra"></div>
     <div class="conteudo">
-      <h1 id="titulo">Bem-vindo ao Orquestrador de Agentes</h1>
+      <h1 id="titulo" tabindex="-1">Bem-vindo ao Orquestrador de Agentes</h1>
       <p class="sub" id="subtitulo">Antes de começar, diga onde ficam os seus projetos e quais IAs você vai usar. Você pode mudar isso depois em Ajustes.</p>
 
       <div class="campo">
@@ -183,6 +185,14 @@
       const botaoCancelar = document.getElementById("cancelar");
       const msg = document.getElementById("msg");
       let historicoAntigo = null;
+
+      // A tela abre no topo, com o título à vista e o foco nele (o leitor de tela o lê primeiro; o Tab segue
+      // para o primeiro campo). Sem isso, a janela podia abrir rolada até o fim, com o título fora da vista.
+      function abrirNoTopo() {
+        document.querySelector(".conteudo").scrollTop = 0;
+        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+        document.getElementById("titulo").focus({ preventScroll: true });
+      }
 
       function mostrar(texto, tipo) {
         msg.textContent = texto;
@@ -286,7 +296,11 @@
       );
       botaoSalvar.addEventListener("click", salvar);
       botaoCancelar.addEventListener("click", () => ponte.janela.fechar());
-      carregar();
+      // Depois de preencher (as dicas e o histórico mudam a altura), e de novo no quadro seguinte.
+      carregar().finally(() => {
+        abrirNoTopo();
+        requestAnimationFrame(abrirNoTopo);
+      });
     </script>
   </body>
 </html>
