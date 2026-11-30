@@ -203,6 +203,21 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.queryByRole("tabpanel", { name: "Padrões" })).not.toBeInTheDocument();
       expect(screen.getByRole("tabpanel", { name: "Sistema" })).toHaveAttribute("aria-labelledby", aba("Sistema").id);
     });
+
+    it("cada aba abre no topo, sem a rolagem da aba anterior", async () => {
+      renderizar();
+      await esperar();
+      const corpo = screen.getByRole("tabpanel", { name: "Padrões" }).parentElement as HTMLElement;
+      corpo.scrollTop = 480;
+      expect(corpo.scrollTop).toBe(480);
+
+      fireEvent.click(aba("Sistema"));
+      expect(corpo.scrollTop).toBe(0);
+
+      corpo.scrollTop = 200;
+      fireEvent.click(aba("Padrões"));
+      expect(corpo.scrollTop).toBe(0);
+    });
   });
 
   describe("fechar e foco", () => {

@@ -663,14 +663,16 @@ describe("CamposDaConfiguracao", () => {
         expect(opcao).toHaveAttribute("title", "Codex não encontrado no PATH.");
       }
       expect(screen.getAllByRole("option", { name: "GitHub Copilot CLI" }).every((opcao) => !(opcao as HTMLOptionElement).disabled)).toBe(true);
-      expect(screen.getByText("Codex: Codex não encontrado no PATH.")).toBeInTheDocument();
+      // O motivo de um motor não escolhido fica só no title da opção: a linha não lista todos os não instalados.
+      expect(screen.queryByText(/Codex não encontrado no PATH\./)).not.toBeInTheDocument();
     });
 
     it("o motor já escolhido nunca é desabilitado, e o aviso diz o que falta", async () => {
       vi.spyOn(api, "listarMotores").mockResolvedValue(MOTORES_DO_SERVIDOR);
       renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao", motorDosSubagentes: "copilot", modeloDosSubagentes: "padrao" });
 
-      expect(await screen.findAllByText("Codex não encontrado no PATH.")).not.toHaveLength(0);
+      // O aviso do motor escolhido aparece uma vez só, sem a lista dos outros não instalados.
+      expect(await screen.findAllByText(/Codex não encontrado no PATH\./)).toHaveLength(1);
       const escolhido = within(motorDe("do orquestrador")).getByRole("option", { name: "Codex (não instalado)" });
       expect(escolhido).toBeEnabled();
       // Instalado, mas sem login: avisa, sem bloquear.

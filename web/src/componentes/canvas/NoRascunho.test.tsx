@@ -389,8 +389,11 @@ describe("NoRascunho", () => {
     ]);
     abrir();
 
-    expect(await screen.findAllByRole("option", { name: "Codex (não instalado)" })).toHaveLength(2);
-    expect(screen.getByText("Codex: Codex não encontrado no PATH.")).toBeInTheDocument();
+    const opcoes = await screen.findAllByRole("option", { name: "Codex (não instalado)" });
+    expect(opcoes).toHaveLength(2);
+    // O motivo fica no title da opção; a linha não lista os não instalados que não foram escolhidos.
+    expect(opcoes[0]).toHaveAttribute("title", "Codex não encontrado no PATH.");
+    expect(screen.queryByText(/Codex não encontrado no PATH\./)).not.toBeInTheDocument();
   });
 
   it("o Modo econômico mantém os motores; fora do Claude Code, o modelo fica no padrão do CLI", async () => {

@@ -122,24 +122,12 @@ function AvisosDoMotorEscolhido({ motor, situacao }: { motor: Motor; situacao: S
   return aviso === null ? null : <span className="hint-warning">{aviso}</span>;
 }
 
-/** Os motores que o servidor diz não estar instalados, com o motivo: explica as opções desabilitadas. */
-function MotoresIndisponiveis({ situacao, catalogo }: { situacao: SituacaoDosMotores; catalogo: readonly DescricaoDoMotor[] }) {
-  if (situacao.naoVerificou) {
-    return <span className="hint">Não foi possível verificar quais motores estão instalados.</span>;
-  }
-  const motivos = catalogo.flatMap(({ motor }) => {
-    const motivo = motivoDoMotorIndisponivel(situacao, motor);
-    return motivo === null ? [] : [{ motor, motivo }];
-  });
-  return (
-    <>
-      {motivos.map(({ motor, motivo }) => (
-        <span key={motor} className="hint">
-          {rotuloDoMotor(motor)}: {motivo}
-        </span>
-      ))}
-    </>
-  );
+/**
+ * Só quando não deu para verificar os motores. Os não instalados já aparecem como "(não instalado)" no seletor, com o
+ * motivo no `title`, e o do motor escolhido no aviso dele: listar todos aqui repetia o escolhido e enchia a linha.
+ */
+function MotoresNaoVerificados({ situacao }: { situacao: SituacaoDosMotores }) {
+  return situacao.naoVerificou ? <span className="hint">Não foi possível verificar quais motores estão instalados.</span> : null;
 }
 
 interface PropsDoModelo {
@@ -304,7 +292,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
           />
         )}
         <AvisosDoMotorEscolhido motor={motorDoOrquestrador} situacao={motores} />
-        <MotoresIndisponiveis situacao={motores} catalogo={catalogo} />
+        <MotoresNaoVerificados situacao={motores} />
       </div>
 
       <Rotulo

@@ -1,4 +1,4 @@
-import { type KeyboardEvent as EventoDeTeclado, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent as EventoDeTeclado, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
   avisoDosOrquestradoresTrabalhando,
@@ -95,6 +95,7 @@ function PainelAberto({
   );
   const id = useId();
   const painel = useRef<HTMLElement>(null);
+  const corpo = useRef<HTMLDivElement>(null);
   const botoesDasAbas = useRef(new Map<AbaDasConfiguracoes, HTMLButtonElement>());
   const idDaAba = (item: AbaDasConfiguracoes) => `${id}-aba-${item}`;
   const idDoPainelDaAba = (item: AbaDasConfiguracoes) => `${id}-painel-${item}`;
@@ -111,6 +112,13 @@ function PainelAberto({
     // Só na abertura e no fechamento: trocar de aba não rouba o foco de volta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // O corpo rola junto para todas as abas: cada aba abre no topo, e não onde a anterior estava.
+  useLayoutEffect(() => {
+    if (corpo.current !== null) {
+      corpo.current.scrollTop = 0;
+    }
+  }, [aba]);
 
   // Esc fecha. Só o Esc dado no painel (ou sem nada focado): o painel não é
   // modal, e um Esc num terminal ou num menu aberto não pode fechá-lo.
@@ -196,7 +204,7 @@ function PainelAberto({
         ))}
       </div>
 
-      <div className="configuracoes-do-app-corpo custom-scrollbar">
+      <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
         {/* Padrões fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
         <div
           role="tabpanel"
