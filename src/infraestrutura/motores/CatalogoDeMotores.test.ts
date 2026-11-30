@@ -52,11 +52,12 @@ describe("CatalogoDeMotores", () => {
   it("lista os quatro motores na ordem, com caminho, versão e login", async () => {
     const { catalogo: motores } = catalogo(TUDO_INSTALADO, RESPOSTAS_COMPLETAS);
 
+    const comuns = { tipo: "embutido", instalado: true, logado: true, mensagem: null };
     expect(await motores.listar()).toEqual([
-      { motor: "claude-code", rotulo: "Claude Code", instalado: true, versao: "2.1.322", caminho: "/bin/claude", logado: true, mensagem: null },
-      { motor: "codex", rotulo: "Codex", instalado: true, versao: "0.169.0", caminho: "/bin/codex", logado: true, mensagem: null },
-      { motor: "copilot", rotulo: "GitHub Copilot CLI", instalado: true, versao: "1.0.83", caminho: "/bin/copilot", logado: true, mensagem: null },
-      { motor: "gemini", rotulo: "Gemini CLI", instalado: true, versao: "0.21.0", caminho: "/bin/gemini", logado: true, mensagem: null },
+      { ...comuns, motor: "claude-code", rotulo: "Claude Code", nomeCurto: "Claude", versao: "2.1.322", caminho: "/bin/claude", comandoDeLogin: "claude", aceitaModelosClaude: true },
+      { ...comuns, motor: "codex", rotulo: "Codex", nomeCurto: "Codex", versao: "0.169.0", caminho: "/bin/codex", comandoDeLogin: "codex login", aceitaModelosClaude: false },
+      { ...comuns, motor: "copilot", rotulo: "GitHub Copilot CLI", nomeCurto: "Copilot", versao: "1.0.83", caminho: "/bin/copilot", comandoDeLogin: "copilot login", aceitaModelosClaude: false },
+      { ...comuns, motor: "gemini", rotulo: "Gemini CLI", nomeCurto: "Gemini", versao: "0.21.0", caminho: "/bin/gemini", comandoDeLogin: "gemini", aceitaModelosClaude: false },
     ]);
   });
 
@@ -148,6 +149,117 @@ describe("CatalogoDeMotores", () => {
     const { catalogo: motores } = catalogo(TUDO_INSTALADO, RESPOSTAS_COMPLETAS);
 
     expect(await motores.situacaoDe("codex")).toMatchObject({ motor: "codex", versao: "0.169.0" });
+    expect(await motores.situacaoDe("grok")).toBeNull();
+  });
+
+  it("testar consulta só aquele embutido, sem a resposta guardada, e a guarda no lugar da antiga", async () => {
+    const { catalogo: motores, executar } = catalogo(TUDO_INSTALADO, RESPOSTAS_COMPLETAS);
+    await motores.listar();
+    const antes = executar.mock.calls.length;
+
+    const situacao = await motores.testar("codex");
+
+    expect(situacao).toMatchObject({ motor: "codex", versao: "0.169.0", logado: true });
+    expect(executar.mock.calls.slice(antes).map(([executavel]) => executavel)).toEqual(["/bin/codex", "/bin/codex"]);
+    expect(await motores.testar("grok")).toBeNull();
+  });
+});
+
+describe("CatalogoDeMotores com agentes ACP cadastrados", () => {
+  const QWEN = {
+    id: "qwen-code",
+    nome: "Qwen Code",
+    comando: "qwen",
+    argumentos: ["--acp"],
+    comoInstalar: "npm install -g @qwen-code/qwen-code",
+    comoEntrar: "qwen",
+  };
+  const GOOSE = { id: "goose", nome: "Goose", comando: "goose", argumentos: ["acp"], comoInstalar: null, comoEntrar: null };
+
+  it("lista os cadastrados depois dos embutidos, com versão e login pela conversa ACP", async () => {
+    const verificarAgenteAcp = vi.fn(async (_executavel: string, agente: { id: string }) =>
+      agente.id === "qwen-code" ? { versao: "0.26.9", logado: false, erro: null } : { versao: null, logado: true, erro: null },
+    );
+    const { catalogo: motores } = catalogo({ ...TUDO_INSTALADO, qwen: "/bin/qwen", goose: "/bin/goose" }, RESPOSTAS_COMPLETAS, {
+      agentesCadastrados: () => [GOOSE, QWEN],
+      verificarAgenteAcp,
+    });
+
+    const lista = await motores.listar();
+
+    expect(lista.map((situacao) => situacao.motor)).toEqual(["claude-code", "codex", "copilot", "gemini", "goose", "qwen-code"]);
+    expect(lista[5]).toEqual({
+      motor: "qwen-code",
+      rotulo: "Qwen Code",
+      nomeCurto: "Qwen Code",
+      tipo: "acp",
+      instalado: true,
+      versao: "0.26.9",
+      caminho: "/bin/qwen",
+      logado: false,
+      mensagem: "Entre no Qwen Code: rode `qwen` no terminal.",
+      comandoDeLogin: "qwen",
+      aceitaModelosClaude: false,
+    });
+    expect(lista[4]).toMatchObject({ motor: "goose", logado: true, mensagem: null, comandoDeLogin: null });
+    expect(verificarAgenteAcp).toHaveBeenCalledWith("/bin/qwen", QWEN);
+  });
+
+  it("um agente cujo comando não existe aparece como não instalado, com o como instalar", async () => {
+    const verificarAgenteAcp = vi.fn();
+    const { catalogo: motores } = catalogo(TUDO_INSTALADO, RESPOSTAS_COMPLETAS, {
+      agentesCadastrados: () => [QWEN, GOOSE],
+      verificarAgenteAcp,
+    });
+
+    const [qwen, goose] = (await motores.listar()).slice(4);
+
+    expect(qwen).toMatchObject({ instalado: false, caminho: null, logado: null, mensagem: "Instale o Qwen Code (npm install -g @qwen-code/qwen-code) e teste de novo." });
+    expect(goose?.mensagem).toContain('O comando "goose" não foi encontrado');
+    expect(verificarAgenteAcp).not.toHaveBeenCalled();
+  });
+
+  it("um erro na conversa ACP vira a mensagem, com o login desconhecido", async () => {
+    const { catalogo: motores } = catalogo({ ...TUDO_INSTALADO, qwen: "/bin/qwen" }, RESPOSTAS_COMPLETAS, {
+      agentesCadastrados: () => [QWEN],
+      verificarAgenteAcp: async () => ({ versao: null, logado: null, erro: "o processo terminou" }),
+    });
+
+    const qwen = (await motores.listar())[4];
+
+    expect(qwen).toMatchObject({ instalado: true, logado: null });
+    expect(qwen?.mensagem).toContain("o processo terminou");
+  });
+
+  it("guarda a consulta do agente enquanto o comando não muda; testar refaz só a dele", async () => {
+    let agentes = [QWEN];
+    const verificarAgenteAcp = vi.fn(async () => ({ versao: "1.0.0", logado: true, erro: null }));
+    const { catalogo: motores } = catalogo({ ...TUDO_INSTALADO, qwen: "/bin/qwen", "/opt/qwen": "/opt/qwen" }, RESPOSTAS_COMPLETAS, {
+      agentesCadastrados: () => agentes,
+      verificarAgenteAcp,
+    });
+
+    await motores.listar();
+    await motores.listar();
+    expect(verificarAgenteAcp).toHaveBeenCalledTimes(1);
+
+    // Renomear não refaz a consulta, mas o nome novo aparece na hora.
+    agentes = [{ ...QWEN, nome: "Qwen" }];
+    expect((await motores.listar())[4]?.rotulo).toBe("Qwen");
+    expect(verificarAgenteAcp).toHaveBeenCalledTimes(1);
+
+    // Trocar o comando refaz.
+    agentes = [{ ...QWEN, comando: "/opt/qwen" }];
+    expect((await motores.listar())[4]?.caminho).toBe("/opt/qwen");
+    expect(verificarAgenteAcp).toHaveBeenCalledTimes(2);
+
+    expect(await motores.testar("qwen-code")).toMatchObject({ motor: "qwen-code", tipo: "acp", versao: "1.0.0" });
+    expect(verificarAgenteAcp).toHaveBeenCalledTimes(3);
+
+    // Removido do cadastro, some da lista e não se testa mais.
+    agentes = [];
+    expect((await motores.listar()).map((situacao) => situacao.motor)).toHaveLength(4);
+    expect(await motores.testar("qwen-code")).toBeNull();
   });
 });
 

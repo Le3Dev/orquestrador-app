@@ -80,6 +80,16 @@ describe("falhaDoMotor", () => {
     }
   });
 
+  it("num agente cadastrado, reconhece o limite genérico (429, quota, rate limit, usage limit) e usa o nome dele", () => {
+    for (const texto of ["HTTP 429 Too Many Requests", "Quota exceeded", "rate limit reached", "You have reached your usage limit"]) {
+      const falha = falhaDoMotor({ rotulo: "Qwen Code" }, texto, [], uso);
+      expect(falha.causa).toBe("limite_de_uso");
+      expect(falha.motivo).toMatch(/^Limite de uso do Qwen Code atingido/);
+    }
+    // Só com o id (sem o nome), a frase leva o id.
+    expect(falhaDoMotor("qwen-code", "503 overloaded", [], uso).motivo).toContain("Os servidores do qwen-code");
+  });
+
   it("só informa liberaEm no limite de uso", () => {
     expect(falhaDoMotor("codex", "usage limit", [], uso)).toHaveProperty("liberaEm");
     expect(falhaDoMotor("codex", "503 overloaded", [], uso)).not.toHaveProperty("liberaEm");

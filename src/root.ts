@@ -8,6 +8,8 @@ import { ProjetosDoChat } from "./chat/ProjetosDoChat";
 import { ServicoDeChat } from "./chat/ServicoDeChat";
 import { SubagentesDoChat } from "./chat/SubagentesDoChat";
 import { acessoSoPeloApp } from "./controllers/acessoSoPeloApp";
+import { ServicoDeAgentes } from "./agentes/ServicoDeAgentes";
+import { criarAgentesRoutes } from "./controllers/agentesRoutes";
 import { criarAlteracoesRoutes } from "./controllers/alteracoesRoutes";
 import { criarArquivosRoutes } from "./controllers/arquivosRoutes";
 import { temCorpoComLimiteProprio } from "./controllers/artefatosRoutes";
@@ -30,6 +32,7 @@ import { ServicoDeEscuta } from "./escuta/ServicoDeEscuta";
 import { ArmazemDeAnexosEmArquivo } from "./infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { PastaDeEntradaDosArtefatos } from "./infraestrutura/arquivos/ColetorDeArtefatosEmPasta";
 import { ExploradorDePastas } from "./infraestrutura/arquivos/ExploradorDePastas";
+import { RepositorioDeAgentesEmArquivo } from "./infraestrutura/arquivos/RepositorioDeAgentesEmArquivo";
 import { RepositorioDeNotasEmArquivo } from "./infraestrutura/arquivos/RepositorioDeNotasEmArquivo";
 import { RepositorioDeVinculosEmArquivo } from "./infraestrutura/arquivos/RepositorioDeVinculosEmArquivo";
 import { RepositorioDeOrquestradoresEmArquivo } from "./infraestrutura/arquivos/RepositorioDeOrquestradoresEmArquivo";
@@ -205,6 +208,22 @@ async function iniciar(): Promise<void> {
   const repositorioDeVinculos = await RepositorioDeVinculosEmArquivo.abrir(configuracao.pastaDeDados);
   const preferencias = await RepositorioDePreferenciasEmArquivo.abrir(configuracao.pastaDeDados);
   const repositorioDoChat = await RepositorioDoChatEmArquivo.abrir(configuracao.pastaDeDados, randomUUID);
+  // Agentes ACP cadastrados pelo usuário (dados/agentes.json): viram motores como os embutidos.
+  const repositorioDeAgentes = await RepositorioDeAgentesEmArquivo.abrir(configuracao.pastaDeDados);
+  const agentes = new ServicoDeAgentes({
+    repositorio: repositorioDeAgentes,
+    // Adaptador: quem usa um motor, pela configuração de cada Orquestrador (motor, subagentes e reserva).
+    uso: {
+      orquestradoresQueUsam: (motor) =>
+        repositorio
+          .listar()
+          .filter((orquestrador) => {
+            const { motorDoOrquestrador, motorDosSubagentes, ordemDeReserva } = orquestrador.configuracao;
+            return motorDoOrquestrador === motor || motorDosSubagentes === motor || ordemDeReserva.includes(motor);
+          })
+          .map((orquestrador) => orquestrador.nome),
+    },
+  });
 
   // Antes de registrar processos novos: se o servidor anterior caiu, os
   // agentes dele podem ter ficado rodando sozinhos.
@@ -280,6 +299,8 @@ async function iniciar(): Promise<void> {
     plataforma,
     ferramentasDoApp: [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR],
     ferramentasDoTurno: FERRAMENTAS_DO_APP_NO_TURNO,
+    // Lidos do repositório a cada turno: cadastrar ou editar um agente não exige reiniciar.
+    agentes: repositorioDeAgentes,
   });
 
   // Vínculos entre Orquestradores. A mensagem entra direto na fila do destino
@@ -439,6 +460,7 @@ async function iniciar(): Promise<void> {
         preferencias,
         pastaRaiz: configuracao.pastaRaizDosProjetos,
         plataforma,
+        motorExiste: (motor) => agentes.existe(motor),
       }),
     );
     // Painel de alterações do worktree: só leitura, sobre o mesmo repositório dos Orquestradores.
@@ -490,6 +512,8 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", rotinas.rotas);
     // Motores instalados e logados (Claude Code, Codex, Copilot): `GET /api/motores`.
     rotas.use("/api", motores.rotas);
+    // Agentes ACP cadastrados: `GET/POST /api/agentes`, `PUT/DELETE /api/agentes/:id`.
+    rotas.use("/api", criarAgentesRoutes({ servico: agentes }));
     rotas.use(
       "/api",
       criarTerminaisRoutes({

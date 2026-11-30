@@ -16,8 +16,9 @@ export interface FalhaClassificada {
  * exceeded. Try again later.") e, da API, "RESOURCE_EXHAUSTED" e "You have exhausted
  * your capacity on this model"; o Codex diz o motivo pelo `codexErrorInfo`
  * (`usageLimitExceeded`), tratado à parte, e em "usage limit"; ambos podem devolver
- * HTTP 429. É heurística sobre texto: o que não casar cai em "outro" e não
- * dispara a reserva.
+ * HTTP 429. Os agentes ACP cadastrados caem nos mesmos sinais genéricos (429,
+ * "quota", "rate limit", "usage limit"...). É heurística sobre texto: o que não
+ * casar cai em "outro" e não dispara a reserva.
  */
 const SINAIS_DE_LIMITE_DE_USO =
   /usage limit|rate[ _-]?limit|limit (?:reached|exceeded)|(?:exceeded|reached|hit) (?:your |the )?(?:[\w'’-]+ )*(?:limit|quota|allowance)|\bquota\b|\ballowance\b|too many requests|\b429\b|insufficient[_ ]quota|out of (?:ai )?credits|credits? (?:exhausted|depleted)|premium requests?|ai credits|(?:monthly|weekly|session) (?:limit|quota)|resource[_ ]exhausted|exhausted your (?:[\w'’-]+ )*(?:capacity|quota)/i;
@@ -117,9 +118,12 @@ const FRASES_DAS_CAUSAS: Readonly<Record<"limite_de_uso" | "sobrecarga" | "rede"
  * original resumido; em "outro", fica o `motivoBase`. `liberaEm` só vai no
  * limite de uso. `classificada` (quando o motor sabe a causa pelo próprio
  * protocolo, como o `codexErrorInfo` do Codex) vale sobre o texto.
+ *
+ * `motor`: o id (a frase usa `rotuloDoMotor`) ou, quando quem chama sabe o nome
+ * de verdade (o de um agente cadastrado, que o domínio não conhece), o rótulo.
  */
 export function falhaDoMotor(
-  motor: Motor,
+  motor: Motor | { rotulo: string },
   motivoBase: string,
   textos: readonly string[],
   uso: UsoDoTurno | null,
@@ -132,7 +136,7 @@ export function falhaDoMotor(
     return { sucesso: false, motivo: motivoBase, uso, causa, ...sessao };
   }
   const detalhe = resumirDetalhe([motivoBase, ...textos].find((parte) => parte.trim() !== "") ?? "");
-  const frase = FRASES_DAS_CAUSAS[causa](rotuloDoMotor(motor));
+  const frase = FRASES_DAS_CAUSAS[causa](typeof motor === "string" ? rotuloDoMotor(motor) : motor.rotulo);
   const motivo = detalhe === "" ? `${frase}.` : `${frase} (${detalhe}).`;
   return causa === "limite_de_uso"
     ? { sucesso: false, motivo, uso, causa, liberaEm, ...sessao }

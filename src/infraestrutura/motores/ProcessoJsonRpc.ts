@@ -47,6 +47,12 @@ export interface ExecucaoDoProcessoJsonRpc {
   versaoNoEnvelope: boolean;
   /** Nome do CLI, para as mensagens de erro ("GitHub Copilot CLI", "Codex"). */
   nomeDoCli: string;
+  /**
+   * O nome do executável a guardar no registro de processos: um agente ACP
+   * cadastrado não tem uma linha de comando conhecida, e é por ele (e pela hora
+   * de criação) que o próximo servidor o reconhece depois de uma queda.
+   */
+  executavelNoRegistro?: string;
 }
 
 export interface TratadoresDoProcessoJsonRpc {
@@ -112,7 +118,12 @@ export class ProcessoJsonRpc {
     });
     const pid = this.filho.pid;
     if (pid !== undefined) {
-      this.registro?.registrar({ pid, ...execucao.dono, iniciadoEm: new Date().toISOString() });
+      this.registro?.registrar({
+        pid,
+        ...execucao.dono,
+        iniciadoEm: new Date().toISOString(),
+        ...(execucao.executavelNoRegistro === undefined ? {} : { executavel: execucao.executavelNoRegistro }),
+      });
       this.acompanhamento?.iniciou({ pid, orquestradorId: execucao.dono.orquestradorId, pasta: execucao.pasta });
     }
 

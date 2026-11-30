@@ -45,6 +45,21 @@ export interface PerfilAcp {
     conteudo(entrada: { contexto: ContextoDePermissao; servidor: { nome: string; url: string; token: string } | null }): unknown;
     ambiente(caminhoDoArquivo: string): Record<string, string>;
   };
+  /**
+   * Opcional (agentes cadastrados): o servidor MCP do app só vai ao `session/new`
+   * (e ao `session/load`) se o agente anunciar `mcpCapabilities.http` no
+   * `initialize` — o ACP pede que o cliente não ofereça o transporte que o agente
+   * não anunciou. Sem o anúncio, a sessão segue sem as ferramentas do app
+   * (delegação e navegador), nenhuma chamada é tratada como do app e as regras
+   * ganham o aviso de que o agente faz as tarefas ele mesmo.
+   */
+  mcpSoComHttpAnunciado?: boolean;
+  /**
+   * Opcional (agentes cadastrados): guardar o nome do executável no registro de
+   * processos, para reconhecer o processo depois de uma queda do servidor
+   * quando a linha de comando não tem uma forma conhecida.
+   */
+  registrarExecutavel?: boolean;
   /** Se a falha do JSON-RPC é "não logado" (o CLI recusa abrir a sessão por falta de login). */
   ehFaltaDeLogin(mensagem: string, codigo: number): boolean;
   /** O que o usuário faz para entrar no CLI. */

@@ -21,6 +21,7 @@ import {
   REGRA_DOS_SERVIDORES_WINDOWS,
 } from "../orquestracao/InstrucoesDoOrquestrador";
 import { UsoDeTokens } from "../orquestracao/UsoDeTokens";
+import { ehMotorEmbutido } from "../orquestracao/Motor";
 import { MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../orquestracao/MotorDeAgentes";
 import { Orquestrador } from "../orquestracao/Orquestrador";
 import { PastaDeTrabalho } from "../orquestracao/PastaDeTrabalho";
@@ -1932,6 +1933,8 @@ describe("rotas de orquestradores — vários motores", () => {
         anexos,
         preferencias,
         pastaRaiz: raiz,
+        // Um agente ACP cadastrado (Qwen Code) existe ao lado dos embutidos.
+        motorExiste: (motor) => ehMotorEmbutido(motor) || motor === "qwen-code",
       }),
     );
     servidor = aplicacao.listen(0, "127.0.0.1");
@@ -2008,9 +2011,11 @@ describe("rotas de orquestradores — vários motores", () => {
   });
 
   it.each<[string, Record<string, unknown>, string]>([
-    ["motor do orquestrador desconhecido", { motorDoOrquestrador: "grok" }, "Motor do orquestrador inválido. Use claude-code, codex, copilot, gemini."],
-    ["motor dos subagentes que não é texto", { motorDosSubagentes: 3 }, "Motor dos subagentes inválido. Use claude-code, codex, copilot, gemini."],
-    ["reserva com motor desconhecido", { ordemDeReserva: ["grok"] }, "Motor de reserva inválido. Use claude-code, codex, copilot, gemini."],
+    ["motor do orquestrador desconhecido", { motorDoOrquestrador: "grok" }, "Motor desconhecido: grok."],
+    ["motor do orquestrador sem a forma de um id", { motorDoOrquestrador: "Grok CLI!" }, "Motor do orquestrador inválido."],
+    ["motor dos subagentes que não é texto", { motorDosSubagentes: 3 }, "Motor dos subagentes inválido."],
+    ["motor dos subagentes desconhecido", { motorDosSubagentes: "opencode", modeloDosSubagentes: "padrao" }, "Motor desconhecido: opencode."],
+    ["reserva com motor desconhecido", { ordemDeReserva: ["grok"] }, "Motor desconhecido: grok."],
     ["reserva que não é uma lista", { ordemDeReserva: "codex" }, "A ordem de reserva deve ser uma lista de motores."],
     ["reserva com motor repetido", { ordemDeReserva: ["codex", "codex"] }, "A ordem de reserva não pode repetir motores."],
     ["reserva com o motor do orquestrador", { ordemDeReserva: ["claude-code"] }, "O motor do orquestrador não pode estar na ordem de reserva."],
@@ -2025,6 +2030,27 @@ describe("rotas de orquestradores — vários motores", () => {
     expect(resposta.status).toBe(400);
     expect(await resposta.json()).toEqual({ erro: mensagem });
     expect(repositorio.listar()).toHaveLength(total);
+  });
+
+  it("aceita um agente ACP cadastrado em qualquer papel e na reserva, e o turno vai a ele pelo id", async () => {
+    const criado = await criar({
+      motorDoOrquestrador: "qwen-code",
+      modeloDoOrquestrador: "padrao",
+      ordemDeReserva: ["claude-code"],
+    });
+    expect(criado.configuracao).toMatchObject({ motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "padrao" });
+
+    const nosSubagentes = await alterar(criado.id, { motorDosSubagentes: "qwen-code", ordemDeReserva: ["codex"] });
+    expect(nosSubagentes.status).toBe(200);
+    const previa = await requisitar("POST", "/previa-do-prompt", {
+      configuracao: { ...criacao, motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "padrao" },
+    });
+    expect(previa.status).toBe(200);
+
+    await requisitar("POST", `/orquestradores/${criado.id}/mensagens`, { texto: "oi" });
+    await vi.waitFor(() => expect(repositorio.buscarPorId(criado.id)?.situacao).toBe("ocioso"));
+    expect(motor.pedidos.at(-1)).toMatchObject({ motor: "qwen-code" });
+    expect(repositorio.eventos.find((evento) => evento.tipo === "turno_iniciado")).toMatchObject({ motor: "qwen-code" });
   });
 
   it("o PATCH troca o motor e a reserva; trocar o motor sem escolher o modelo volta ao modelo padrão dele", async () => {
@@ -2081,8 +2107,8 @@ describe("rotas de orquestradores — vários motores", () => {
       [{ modeloDoOrquestrador: "gpt-5" }, "Modelo inválido. Use opus, sonnet ou haiku."],
       [{ ordemDeReserva: ["claude-code"] }, "O motor do orquestrador não pode estar na ordem de reserva."],
       [{ ordemDeReserva: ["codex", "codex"] }, "A ordem de reserva não pode repetir motores."],
-      [{ motorDoOrquestrador: "grok" }, "Motor do orquestrador inválido. Use claude-code, codex, copilot, gemini."],
-      [{ ordemDeReserva: [1] }, "Motor de reserva inválido. Use claude-code, codex, copilot, gemini."],
+      [{ motorDoOrquestrador: "grok" }, "Motor desconhecido: grok."],
+      [{ ordemDeReserva: [1] }, "Motor de reserva inválido."],
     ];
 
     for (const [corpo, mensagem] of recusas) {
@@ -2166,7 +2192,7 @@ describe("rotas de orquestradores — vários motores", () => {
   });
 
   it.each<[string, string]>([
-    ["motorDoOrquestrador=grok&modeloDoOrquestrador=opus&modeloDosSubagentes=opus&pasta=painel", "Motor do orquestrador inválido. Use claude-code, codex, copilot, gemini."],
+    ["motorDoOrquestrador=grok&modeloDoOrquestrador=opus&modeloDosSubagentes=opus&pasta=painel", "Motor desconhecido: grok."],
     ["modeloDoOrquestrador=gpt-5&modeloDosSubagentes=opus&pasta=painel", "Modelo do orquestrador inválido."],
   ])("GET /esforco-herdado recusa %s com 400", async (query, mensagem) => {
     const resposta = await fetch(`${base}/esforco-herdado?${query}`);

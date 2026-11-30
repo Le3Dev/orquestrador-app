@@ -75,6 +75,29 @@ describe("montarMotores", () => {
     expect(motorClaudeCode.executarTurno).toHaveBeenCalledTimes(1);
   });
 
+  it("roteia um agente cadastrado ao motor ACP montado do cadastro atual, e recusa o que não está cadastrado", async () => {
+    const agenteFalso = path.join(__dirname, "..", "acp", "fixtures", "agenteAcpFalso.cjs");
+    let comando = path.join(novasPastas().raiz, "nao-existe");
+    const agente = () => ({ id: "falso-acp", nome: "Falso ACP", comando, argumentos: [agenteFalso], comoInstalar: null, comoEntrar: null });
+    const { montados } = montar({
+      executarComando: async () => SEM_CLI,
+      agentes: { buscar: (id) => (id === "falso-acp" ? agente() : null), todos: () => [agente()] },
+    });
+    await montados.iniciar();
+    const pastas = novasPastas();
+    const sinal = new AbortController().signal;
+
+    const semComando = await montados.motor.executarTurno(pedidoDeTeste(pastas, "falso-acp"), () => undefined, sinal);
+    // Editar o comando vale no turno seguinte, sem montar de novo.
+    comando = process.execPath;
+    const comComando = await montados.motor.executarTurno(pedidoDeTeste(pastas, "falso-acp"), () => undefined, sinal);
+    const naoCadastrado = await montados.motor.executarTurno(pedidoDeTeste(pastas, "grok"), () => undefined, sinal);
+
+    expect(semComando.sucesso === false && semComando.motivo).toContain("O Falso ACP não foi encontrado");
+    expect(comComando).toMatchObject({ sucesso: true, resposta: "Vou trabalhar. Pronto." });
+    expect(naoCadastrado).toMatchObject({ sucesso: false, motivo: "O agente grok não está cadastrado." });
+  });
+
   it("registra o grupo delegar_subtarefas no servidor MCP e não registra duas vezes no mesmo servidor", () => {
     const { servidorMcp } = montar();
 

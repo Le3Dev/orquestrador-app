@@ -32,7 +32,7 @@ import {
 } from "../orquestracao/InstrucoesPersonalizadas";
 import { ehModeloDoMotor } from "../orquestracao/ModeloDoMotor";
 import { MODOS_DO_TURNO } from "../orquestracao/ModoDoTurno";
-import { Motor, MOTOR_PADRAO, MOTORES } from "../orquestracao/Motor";
+import { ehMotorEmbutido, FORMATO_DO_ID_DO_MOTOR, Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
 import { NIVEIS_DE_PERMISSAO } from "../orquestracao/NivelDePermissao";
 import {
   ErroDeFilaCheia,
@@ -61,6 +61,11 @@ interface Dependencias {
   pastaRaiz: string;
   /** Plataforma do computador, para a prévia do prompt mostrar a regra dos servidores que vale nele. */
   plataforma?: Plataforma;
+  /**
+   * Se o motor existe: um embutido ou um agente ACP cadastrado (`ServicoDeAgentes.existe`).
+   * Padrão: só os embutidos.
+   */
+  motorExiste?: (motor: Motor) => boolean;
 }
 
 /**
@@ -87,8 +92,29 @@ function esquemaDoModelo(papel: string) {
     .regex(/^[A-Za-z0-9._:-]{1,64}$/, { error: `Modelo ${papel} inválido.` });
 }
 
+/**
+ * O motor de um papel: só a forma de um id aqui (um embutido ou um agente
+ * cadastrado). Se ele existe é conferido depois (`conferirMotoresExistentes`).
+ */
 function esquemaDoMotor(papel: string) {
-  return z.enum(MOTORES, { error: `Motor ${papel} inválido. Use ${MOTORES.join(", ")}.` });
+  return z
+    .string({ error: `Motor ${papel} inválido.` })
+    .regex(FORMATO_DO_ID_DO_MOTOR, { error: `Motor ${papel} inválido.` });
+}
+
+/** Quantos motores a ordem de reserva aceita, no máximo (os embutidos e os agentes cadastrados). */
+export const MAXIMO_DA_ORDEM_DE_RESERVA = 20;
+
+/** `dados_invalidos` ("Motor desconhecido: X.") se algum motor informado não é embutido nem agente cadastrado. */
+function conferirMotoresExistentes(
+  dados: { motorDoOrquestrador?: Motor | undefined; motorDosSubagentes?: Motor | undefined; ordemDeReserva?: readonly Motor[] | undefined },
+  motorExiste: (motor: Motor) => boolean,
+): void {
+  const motores = [dados.motorDoOrquestrador, dados.motorDosSubagentes, ...(dados.ordemDeReserva ?? [])];
+  const desconhecido = motores.find((motor) => motor !== undefined && !motorExiste(motor));
+  if (desconhecido !== undefined) {
+    throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${desconhecido}.`);
+  }
 }
 
 interface DadosDeMotorEModelo {
@@ -133,7 +159,7 @@ const objetoDaConfiguracao = z.object({
   // orquestrador são recusados pelo domínio, com a mensagem para o usuário.
   ordemDeReserva: z
     .array(esquemaDoMotor("de reserva"), { error: "A ordem de reserva deve ser uma lista de motores." })
-    .max(MOTORES.length, { error: "A ordem de reserva tem motores demais." })
+    .max(MAXIMO_DA_ORDEM_DE_RESERVA, { error: "A ordem de reserva tem motores demais." })
     .optional(),
   quantidadeDeSubagentes: z.object({
     modo: z.enum(["fixa", "automatica"], { error: "Modo da quantidade inválido." }),
@@ -492,6 +518,7 @@ export function criarOrquestradoresRoutes({
   preferencias,
   pastaRaiz,
   plataforma = "unix",
+  motorExiste = ehMotorEmbutido,
 }: Dependencias): Router {
   const rotas = Router();
   const resumo = (orquestrador: Orquestrador) =>
@@ -544,6 +571,7 @@ export function criarOrquestradoresRoutes({
     "/orquestradores",
     rota(async (requisicao, resposta) => {
       const { nome, pastaDeTrabalho, ...configuracao } = esquemaDeCriacao.parse(requisicao.body);
+      conferirMotoresExistentes(configuracao, motorExiste);
 
       // Caminho absoluto = pasta escolhida à mão pelo navegador de pastas, que
       // pode ficar fora da raiz. Relativo = veio do seletor de projetos, preso
@@ -585,6 +613,7 @@ export function criarOrquestradoresRoutes({
     "/orquestradores/:id/configuracao",
     rota(async (requisicao, resposta) => {
       const alteracoes = esquemaDaAlteracaoDaConfiguracao.parse(requisicao.body);
+      conferirMotoresExistentes(alteracoes, motorExiste);
       const orquestrador = await servico.alterarConfiguracao(requisicao.params.id, alteracoes);
       resposta.json(resumo(orquestrador));
     }),
@@ -623,6 +652,7 @@ export function criarOrquestradoresRoutes({
     "/previa-do-prompt",
     rota((requisicao, resposta) => {
       const { configuracao: dados, pastaDeTrabalho, nome, modo } = esquemaDaPrevia.parse(requisicao.body ?? {});
+      conferirMotoresExistentes(dados, motorExiste);
       const configuracao = ConfiguracaoDoOrquestrador.de(dados);
       const informada = pastaDeTrabalho?.trim() ?? "";
       const pasta =
@@ -694,6 +724,7 @@ export function criarOrquestradoresRoutes({
     "/esforco-herdado",
     rota(async (requisicao, resposta) => {
       const consulta = esquemaDaConsultaDeEsforco.parse(requisicao.query);
+      conferirMotoresExistentes(consulta, motorExiste);
       const pasta = PastaDeTrabalho.dentroDe(pastaRaiz, consulta.pasta);
       if (!(await explorador.existe(pasta.caminho))) {
         throw new ErroDeOrquestracao("dados_invalidos", `A pasta "${pasta.caminho}" não existe.`);

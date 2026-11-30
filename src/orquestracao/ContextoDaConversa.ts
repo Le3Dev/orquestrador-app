@@ -61,6 +61,7 @@ function resultadoDoTurno(turno: TurnoDoContexto): string {
 }
 
 function descreverTurno(turno: TurnoDoContexto, numero: number): string {
+  // Num agente cadastrado, o rótulo é o id dele: o domínio não lê o cadastro.
   const motor = rotuloDoMotor(turno.motor ?? MOTOR_PADRAO);
   return [
     `[Pedido ${numero}, atendido por ${motor}]`,

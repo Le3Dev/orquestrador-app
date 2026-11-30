@@ -62,6 +62,8 @@ export interface ExecucaoDaFachadaAcp {
   dono: { orquestradorId: string; sessaoId: string };
   nomeDoCli: string;
   informacoesDoCliente: { nome: string; versao: string };
+  /** O nome do executável a guardar no registro de processos (agentes cadastrados; ver `ExecucaoDoProcessoJsonRpc`). */
+  executavelNoRegistro?: string;
 }
 
 export interface CapacidadesDoAgenteAcp {
@@ -138,6 +140,7 @@ export class FachadaAcp {
         dono: execucao.dono,
         versaoNoEnvelope: true,
         nomeDoCli: execucao.nomeDoCli,
+        ...(execucao.executavelNoRegistro === undefined ? {} : { executavelNoRegistro: execucao.executavelNoRegistro }),
       },
       {
         aoReceberNotificacao: (metodo, parametros) => this.aoReceberNotificacao(metodo, parametros),

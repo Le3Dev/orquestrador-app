@@ -910,9 +910,12 @@ describe("Orquestrador e os vários motores", () => {
 
       const lixo = {
         ...dados,
-        sessoesDosMotores: { "claude-code": "x", grok: "y", codex: "  " } as unknown as Record<string, string>,
+        sessoesDosMotores: { "claude-code": "x", "Grok CLI!": "y", constructor: "z", codex: "  " } as unknown as Record<string, string>,
       };
       expect(Orquestrador.reconstituir(lixo).paraDados().sessoesDosMotores).toEqual({});
+      // Um agente cadastrado (qualquer id com a forma certa) guarda a sessão como os embutidos.
+      const doAgente = { ...dados, sessoesDosMotores: { "qwen-code": "sessao-q" } };
+      expect(Orquestrador.reconstituir(doAgente).sessaoDoMotor("qwen-code")).toEqual({ id: "sessao-q", iniciada: true });
     });
 
     it("a conversa limpa perde as sessões dos outros motores, e o app volta a gerar a do Claude Code", () => {

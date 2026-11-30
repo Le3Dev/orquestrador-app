@@ -9,7 +9,7 @@ import {
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
 import { ModeloDoMotor, modeloDoMotorValido, modeloPadraoDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { ehMotor, Motor, MOTOR_PADRAO, MOTORES } from "./Motor";
+import { ehMotor, Motor, MOTOR_PADRAO } from "./Motor";
 import { ehNivelDePermissao, NivelDePermissao } from "./NivelDePermissao";
 import { DadosDaQuantidade, QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 import { SelecaoDeSubagentesProntos, selecaoDeSubagentesProntosValida } from "./SubagentesProntos";
@@ -88,11 +88,16 @@ export type AlteracoesDaConfiguracao = {
   [Campo in keyof DadosDaConfiguracao]?: DadosDaConfiguracao[Campo] | undefined;
 };
 
-/** O motor de um papel: o padrão (`claude-code`) na ausência, `dados_invalidos` se não existir. */
+/**
+ * O motor de um papel: o padrão (`claude-code`) na ausência, `dados_invalidos`
+ * se não tiver a forma de um id de motor. Se o motor existe (embutido ou
+ * agente cadastrado) não é daqui: quem recebe a configuração do usuário (a API)
+ * confere, e um motor que deixou de existir falha no turno, com o nome dele.
+ */
 function motorValido(valor: unknown, papel: string): Motor {
   const motor = valor ?? MOTOR_PADRAO;
   if (!ehMotor(motor)) {
-    throw new ErroDeOrquestracao("dados_invalidos", `Motor ${papel} inválido. Use ${MOTORES.join(", ")}.`);
+    throw new ErroDeOrquestracao("dados_invalidos", `Motor ${papel} inválido.`);
   }
   return motor;
 }
@@ -106,7 +111,7 @@ function ordemDeReservaValida(valor: unknown, motorDoOrquestrador: Motor): reado
   const motores: Motor[] = [];
   for (const item of itens as readonly unknown[]) {
     if (!ehMotor(item)) {
-      throw new ErroDeOrquestracao("dados_invalidos", `Motor de reserva inválido. Use ${MOTORES.join(", ")}.`);
+      throw new ErroDeOrquestracao("dados_invalidos", "Motor de reserva inválido.");
     }
     if (item === motorDoOrquestrador) {
       throw new ErroDeOrquestracao(

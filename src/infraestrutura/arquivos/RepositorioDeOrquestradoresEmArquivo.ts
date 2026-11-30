@@ -8,7 +8,7 @@ import { ESFORCOS_DE_RACIOCINIO } from "../../orquestracao/EsforcoDeRaciocinio";
 import { EventoDeOrquestracao, EventoRegistrado } from "../../orquestracao/EventoDeOrquestracao";
 import { TIPOS_DE_ITEM_LIGADO } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { MODOS_DO_TURNO } from "../../orquestracao/ModoDoTurno";
-import { MOTOR_PADRAO, MOTORES } from "../../orquestracao/Motor";
+import { ehMotor, MOTOR_PADRAO } from "../../orquestracao/Motor";
 import { NIVEIS_DE_PERMISSAO } from "../../orquestracao/NivelDePermissao";
 import { DadosDoOrquestrador, Orquestrador } from "../../orquestracao/Orquestrador";
 import {
@@ -23,6 +23,13 @@ const ARQUIVO_DE_EVENTOS = "eventos.jsonl";
 const PASTA_DO_HISTORICO = "historico";
 
 const dataIso = z.iso.datetime({ offset: true });
+
+/**
+ * O id de um motor: um embutido ou um agente ACP cadastrado. Só a forma: um
+ * agente removido do cadastro não impede a leitura (o turno nele falha com a
+ * mensagem de agente não cadastrado).
+ */
+const idDoMotor = z.string().refine(ehMotor);
 
 /**
  * O `orquestrador.json` como ele pode estar no disco, inclusive o gravado por
@@ -40,12 +47,12 @@ const esquemaDoArquivo = z.object({
   criadoEm: dataIso,
   configuracao: z.object({
     // Ausentes nos arquivos gravados antes dos outros motores: valem Claude Code e nenhuma reserva.
-    motorDoOrquestrador: z.enum(MOTORES).optional(),
-    motorDosSubagentes: z.enum(MOTORES).optional(),
+    motorDoOrquestrador: idDoMotor.optional(),
+    motorDosSubagentes: idDoMotor.optional(),
     // Só o texto aqui: o agregado confere se o modelo serve ao motor do papel.
     modeloDoOrquestrador: z.string(),
     modeloDosSubagentes: z.string(),
-    ordemDeReserva: z.array(z.enum(MOTORES)).optional(),
+    ordemDeReserva: z.array(idDoMotor).optional(),
     quantidadeDeSubagentes: z.object({ modo: z.enum(["fixa", "automatica"]), limite: z.number() }),
     nivelDePermissao: z.enum(NIVEIS_DE_PERMISSAO),
     permitirCommitEPush: z.boolean().optional(),
@@ -103,7 +110,7 @@ const esquemaDoArquivo = z.object({
         .default([]),
       modo: z.enum(MODOS_DO_TURNO).default("execucao"),
       // Turnos gravados antes dos outros motores rodaram no Claude Code.
-      motor: z.enum(MOTORES).default(MOTOR_PADRAO),
+      motor: idDoMotor.default(MOTOR_PADRAO),
       decisaoDoPlano: z.enum(["pendente", "aprovado", "descartado"]).nullable().default(null),
       // Turnos gravados antes da marca da sessão: não se sabe se o motor viu o pedido.
       sessaoIniciada: z.boolean().nullable().default(null),
@@ -167,8 +174,8 @@ const esquemaDoArquivo = z.object({
     .default(null),
   // As sessões que os motores (exceto o Claude Code, que usa `sessaoId`) criaram, e o último
   // `liberaEm` do limite de uso de cada um. Ausentes nos arquivos antigos: nenhuma.
-  sessoesDosMotores: z.partialRecord(z.enum(MOTORES), z.string()).optional(),
-  liberaEmDosMotores: z.partialRecord(z.enum(MOTORES), dataIso).optional(),
+  sessoesDosMotores: z.partialRecord(idDoMotor, z.string()).optional(),
+  liberaEmDosMotores: z.partialRecord(idDoMotor, dataIso).optional(),
 });
 
 async function lerSeExistir(caminho: string): Promise<string | null> {

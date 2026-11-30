@@ -29,7 +29,7 @@ export function ferramentasExcluidasDoGemini(contexto: Pick<ContextoDePermissao,
 }
 
 /** O título do pedido de permissão da ferramenta do app: o nome dela, com ou sem o prefixo/sufixo do servidor MCP. */
-function tituloTrazAFerramenta(titulo: string, nomes: readonly string[]): boolean {
+export function tituloTrazAFerramenta(titulo: string, nomes: readonly string[]): boolean {
   return nomes.some((nome) => new RegExp(`(?:^|[\\s./:_-])${nome}(?:$|[\\s(])`).test(titulo));
 }
 
