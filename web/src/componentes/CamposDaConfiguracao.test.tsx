@@ -8,8 +8,9 @@ import type {
   DadosDasPreferencias,
   DadosDoSubagentePronto,
   EsforcosHerdados,
-  EstadoDoMotor,
+  SituacaoDoMotor,
 } from "../shared/api/tipos";
+import { restaurarCatalogoDosMotores } from "../shared/catalogoDosMotores";
 import { CamposDaConfiguracao } from "./CamposDaConfiguracao";
 
 const configuracao: DadosDaConfiguracao = {
@@ -89,7 +90,7 @@ describe("CamposDaConfiguracao", () => {
     // Idem as preferências: sem a biblioteca, a escolha dos subagentes prontos fica sem caixas.
     vi.spyOn(api, "lerPreferencias").mockReturnValue(new Promise<DadosDasPreferencias>(() => undefined));
     // Idem os motores: sem a lista, nenhum motor é desabilitado.
-    vi.spyOn(api, "listarMotores").mockReturnValue(new Promise<EstadoDoMotor[]>(() => undefined));
+    vi.spyOn(api, "listarMotores").mockReturnValue(new Promise<SituacaoDoMotor[]>(() => undefined));
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -436,36 +437,95 @@ describe("CamposDaConfiguracao", () => {
   describe("motores", () => {
     const motorDe = (dono: Dono) => screen.getByRole("combobox", { name: `Motor ${dono}` });
     const reserva = () => screen.getByRole("group", { name: "Ordem de reserva" });
-    const CODEX_FORA: EstadoDoMotor = {
+    const CODEX_FORA: SituacaoDoMotor = {
       motor: "codex",
       rotulo: "Codex",
+      nomeCurto: "Codex",
+      tipo: "embutido",
       instalado: false,
       versao: null,
       caminho: null,
       logado: null,
       mensagem: "Codex não encontrado no PATH.",
+      comandoDeLogin: "codex login",
+      aceitaModelosClaude: false,
     };
-    const MOTORES_DO_SERVIDOR: EstadoDoMotor[] = [
+    const MOTORES_DO_SERVIDOR: SituacaoDoMotor[] = [
       {
         motor: "claude-code",
         rotulo: "Claude Code",
+        nomeCurto: "Claude",
+        tipo: "embutido",
         instalado: true,
         versao: "2.1.0",
         caminho: "C:\\claude.exe",
         logado: true,
         mensagem: null,
+        comandoDeLogin: "claude",
+        aceitaModelosClaude: true,
       },
       CODEX_FORA,
       {
         motor: "copilot",
         rotulo: "GitHub Copilot CLI",
+        nomeCurto: "Copilot",
+        tipo: "embutido",
         instalado: true,
         versao: "1.0.0",
         caminho: "C:\\copilot.exe",
         logado: false,
         mensagem: "Entre no GitHub Copilot CLI antes de usar.",
+        comandoDeLogin: "copilot login",
+        aceitaModelosClaude: false,
       },
     ];
+    /** Um agente ACP cadastrado: vira um motor como os outros, depois dos embutidos. */
+    const QWEN: SituacaoDoMotor = {
+      motor: "agente-qwen",
+      rotulo: "Qwen Code",
+      nomeCurto: "Qwen Code",
+      tipo: "acp",
+      instalado: true,
+      versao: "0.4.0",
+      caminho: null,
+      logado: true,
+      mensagem: null,
+      comandoDeLogin: "qwen",
+      aceitaModelosClaude: false,
+    };
+
+    afterEach(() => {
+      restaurarCatalogoDosMotores();
+    });
+
+    it("um agente ACP cadastrado aparece nos Agentes ACP do seletor, usa o modelo do CLI e entra na reserva", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue([...MOTORES_DO_SERVIDOR, QWEN]);
+      const { aoMudar } = renderizar();
+
+      const qwen = await within(motorDe("do orquestrador")).findByRole("option", { name: "Qwen Code" });
+      expect(qwen.closest("optgroup")).toHaveAttribute("label", "Agentes ACP");
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "Claude Code" }).closest("optgroup")).toHaveAttribute(
+        "label",
+        "Embutidos",
+      );
+      expect(within(reserva()).getByRole("checkbox", { name: "Qwen Code" })).not.toBeChecked();
+
+      fireEvent.change(motorDe("do orquestrador"), { target: { value: "agente-qwen" } });
+
+      expect(aoMudar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ motorDoOrquestrador: "agente-qwen", modeloDoOrquestrador: "padrao" }),
+      );
+      // Não fala os modelos do Claude: no lugar do menu, o modelo do CLI e a dica do esforço.
+      expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
+      expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
+    });
+
+    it("um motor salvo que o catálogo não conhece (agente removido) continua na lista, pelo id", () => {
+      renderizar({ motorDoOrquestrador: "agente-antigo", modeloDoOrquestrador: "padrao" });
+
+      expect(motorDe("do orquestrador")).toHaveValue("agente-antigo");
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "agente-antigo" })).toBeEnabled();
+    });
 
     it("cada papel mostra o motor: no Claude Code por padrão (inclusive sem o campo), com os quatro para escolher", () => {
       renderizar();

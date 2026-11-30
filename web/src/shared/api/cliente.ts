@@ -1,4 +1,5 @@
 import type {
+  AgenteAcp,
   ClassificacaoDaEscuta,
   ConsumoDoOrquestrador,
   ConteudoDoArquivo,
@@ -7,11 +8,12 @@ import type {
   DadosDaPausa,
   DadosDaPredefinicao,
   DadosDasPreferencias,
+  DadosDoAgenteAcp,
   DadosDoShell,
   EsforcosHerdados,
   EstadoDoChat,
-  EstadoDoMotor,
   ListagemDaPasta,
+  ListagemDeAgentes,
   ListagemDeSkills,
   ListagemDoCatalogo,
   ModeloClaude,
@@ -32,6 +34,7 @@ import type {
   ResultadoDaInstalacao,
   ResumoDoOrquestrador,
   SaudeDoServidor,
+  SituacaoDoMotor,
   SituacaoDoServidorLocal,
   VinculoDto,
 } from "./tipos";
@@ -193,10 +196,28 @@ export const api = {
   listarPredefinicoes: () => requisitar<DadosDaPredefinicao[]>("/predefinicoes"),
 
   /**
-   * Os motores que o app conhece e se cada CLI está instalado, com a versão e o login. Servidor antigo (404) ou
-   * falha: quem chama trata como "não foi possível verificar".
+   * Os motores que o app conhece (os embutidos, na ordem, e depois os agentes ACP cadastrados) e se cada CLI está
+   * instalado, com a versão e o login. Servidor antigo (404) ou falha: quem chama trata como "não foi possível verificar".
    */
-  listarMotores: () => requisitar<EstadoDoMotor[]>("/motores"),
+  listarMotores: () => requisitar<SituacaoDoMotor[]>("/motores"),
+
+  /** Verifica de novo um motor só, sem cache e sem gastar cota. 404: o motor não existe (mais). */
+  testarMotor: (motor: string) =>
+    requisitar<SituacaoDoMotor>(`/motores/${encodeURIComponent(motor)}/testar`, { method: "POST" }),
+
+  /** Os agentes ACP cadastrados e os modelos prontos para cadastrar. */
+  listarAgentes: () => requisitar<ListagemDeAgentes>("/agentes"),
+
+  /** Cadastra um agente ACP; 400 com a mensagem do servidor se algum campo não serve. */
+  cadastrarAgente: (dados: DadosDoAgenteAcp) =>
+    requisitar<AgenteAcp>("/agentes", { method: "POST", body: JSON.stringify(dados) }),
+
+  /** Troca tudo de um agente cadastrado (o que fica de fora deixa de valer); 404 se ele não existe mais. */
+  alterarAgente: (id: string, dados: DadosDoAgenteAcp) =>
+    requisitar<AgenteAcp>(`/agentes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(dados) }),
+
+  /** Remove um agente cadastrado; 409 (com a mensagem de quais Orquestradores o usam) se algum ainda o usa. */
+  removerAgente: (id: string) => requisitar<null>(`/agentes/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Aplica uma predefinição (ex.: modo econômico) à configuração; devolve o resumo atualizado. */
   aplicarPredefinicao: (id: string, predefinicao: NomeDaPredefinicao) =>

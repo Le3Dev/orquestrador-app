@@ -377,10 +377,11 @@ describe("NoRascunho", () => {
   });
 
   it("um motor que o servidor diz não estar instalado aparece desabilitado também na criação", async () => {
+    const motor = { tipo: "embutido", versao: null, caminho: null, comandoDeLogin: null, aceitaModelosClaude: false } as const;
     vi.spyOn(api, "listarMotores").mockResolvedValue([
-      { motor: "claude-code", rotulo: "Claude Code", instalado: true, versao: null, caminho: null, logado: null, mensagem: null },
-      { motor: "codex", rotulo: "Codex", instalado: false, versao: null, caminho: null, logado: null, mensagem: "Codex não encontrado no PATH." },
-      { motor: "copilot", rotulo: "GitHub Copilot CLI", instalado: true, versao: null, caminho: null, logado: true, mensagem: null },
+      { ...motor, motor: "claude-code", rotulo: "Claude Code", nomeCurto: "Claude", instalado: true, logado: null, mensagem: null, aceitaModelosClaude: true },
+      { ...motor, motor: "codex", rotulo: "Codex", nomeCurto: "Codex", instalado: false, logado: null, mensagem: "Codex não encontrado no PATH." },
+      { ...motor, motor: "copilot", rotulo: "GitHub Copilot CLI", nomeCurto: "Copilot", instalado: true, logado: true, mensagem: null },
     ]);
     abrir();
 

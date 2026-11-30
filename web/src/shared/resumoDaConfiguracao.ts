@@ -1,6 +1,7 @@
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, ModeloDoMotor, Motor } from "./api/tipos";
 import { ROTULOS_DAS_PERMISSOES, ROTULOS_DOS_MODELOS, rotuloDoEsforcoNaCriacao } from "./formatacao";
 import {
+  aceitaModelosClaude,
   ehModeloClaude,
   MODELO_PADRAO_DO_CLI,
   motorDoOrquestradorDe,
@@ -30,8 +31,8 @@ function motorComModelo(motor: Motor, modelo: ModeloDoMotor): string {
 /**
  * A configuração numa frase, para o rodapé da criação e da ⚙ do terminal.
  * Ex.: "Somente leitura, Opus (esforço automático) com até 3 subagentes Opus."
- * Com um motor que não é o Claude Code, ele aparece no lugar do modelo ("Somente leitura, Codex com até 3
- * subagentes Codex."); com motores de reserva, termina com " Reserva: Codex, GitHub Copilot CLI."
+ * Com um motor que não é o Claude Code (embutido ou agente ACP), ele aparece no lugar do modelo ("Somente leitura,
+ * Codex com até 3 subagentes Codex."); com motores de reserva, termina com " Reserva: Codex, Qwen Code."
  * Com a publicação de artefatos online ligada, termina com " Artefatos online ligados."; com o navegador do
  * agente, " Navegador do agente ligado."
  */
@@ -41,12 +42,11 @@ export function resumoDaConfiguracao(configuracao: DadosDaConfiguracao): string 
   const subagentes = quantidade.limite === 1 ? "subagente" : "subagentes";
   const motorDoOrquestrador = motorDoOrquestradorDe(configuracao);
   const motorDosSubagentes = motorDosSubagentesDe(configuracao);
-  const doOrquestrador =
-    motorDoOrquestrador === "claude-code"
-      ? modeloComEsforco(configuracao.modeloDoOrquestrador, configuracao.esforcoDoOrquestrador)
-      : motorComModelo(motorDoOrquestrador, configuracao.modeloDoOrquestrador);
+  const doOrquestrador = aceitaModelosClaude(motorDoOrquestrador)
+    ? modeloComEsforco(configuracao.modeloDoOrquestrador, configuracao.esforcoDoOrquestrador)
+    : motorComModelo(motorDoOrquestrador, configuracao.modeloDoOrquestrador);
   const dosSubagentes =
-    motorDosSubagentes !== "claude-code"
+    !aceitaModelosClaude(motorDosSubagentes)
       ? motorComModelo(motorDosSubagentes, configuracao.modeloDosSubagentes)
       : configuracao.esforcoDosSubagentes === "padrao"
         ? nomeDoModeloClaude(configuracao.modeloDosSubagentes)

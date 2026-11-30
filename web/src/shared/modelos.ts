@@ -6,6 +6,7 @@ import type {
   Motor,
   PreferenciasDoChat,
 } from "./api/tipos";
+import { aceitaModelosClaude, MOTOR_PADRAO } from "./catalogoDosMotores";
 
 /** Um modelo do Claude como aparece no seletor do chat. */
 export interface ModeloNoSeletor {
@@ -60,42 +61,20 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
 };
 
 /* ---------------- Motores ----------------
- * Cada papel (Orquestrador e Subagentes) roda num motor: o Claude Code (o original e o padrão), o Codex, o
- * GitHub Copilot CLI ou o Gemini CLI. Os modelos, a reserva e o esforço dependem do motor. */
+ * Cada papel (Orquestrador e Subagentes) roda num motor: o Claude Code (o original e o padrão), outro CLI embutido
+ * (Codex, GitHub Copilot CLI, Gemini CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
+ * se fala os modelos do Claude) vem do catálogo (`catalogoDosMotores`); os modelos, a reserva e o esforço dependem
+ * do motor. */
 
-export const MOTORES: readonly Motor[] = ["claude-code", "codex", "copilot", "gemini"];
-export const MOTOR_PADRAO: Motor = "claude-code";
+export {
+  aceitaModelosClaude,
+  ehMotor,
+  MOTOR_PADRAO,
+  nomeCurtoDoMotor,
+  rotuloDoMotor,
+} from "./catalogoDosMotores";
 
-/** O nome do motor como o usuário o conhece. */
-export const ROTULOS_DOS_MOTORES: Readonly<Record<Motor, string>> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  copilot: "GitHub Copilot CLI",
-  gemini: "Gemini CLI",
-};
-
-/** O motor numa frase curta: "limite do Claude atingido". */
-const NOMES_CURTOS_DOS_MOTORES: Readonly<Record<Motor, string>> = {
-  "claude-code": "Claude",
-  codex: "Codex",
-  copilot: "Copilot",
-  gemini: "Gemini",
-};
-
-export function ehMotor(valor: unknown): valor is Motor {
-  return typeof valor === "string" && (MOTORES as readonly string[]).includes(valor);
-}
-
-/** O nome de um motor; um valor que a tela não conhece (servidor mais novo) volta como veio. */
-export function rotuloDoMotor(motor: string): string {
-  return ehMotor(motor) ? ROTULOS_DOS_MOTORES[motor] : motor;
-}
-
-export function nomeCurtoDoMotor(motor: string): string {
-  return ehMotor(motor) ? NOMES_CURTOS_DOS_MOTORES[motor] : motor;
-}
-
-/** O modelo que o próprio CLI usa quando nenhum é pedido (codex, copilot e gemini). */
+/** O modelo que o próprio CLI usa quando nenhum é pedido (todos os motores menos o Claude Code). */
 export const MODELO_PADRAO_DO_CLI = "padrao";
 export const ROTULO_DO_MODELO_PADRAO_DO_CLI = "Padrão do CLI";
 /** Letras, números e `. _ : -`, de 1 a 64 caracteres: como o servidor confere o id de um modelo. */
@@ -109,10 +88,10 @@ export function ehModeloClaude(modelo: string): modelo is ModeloClaude {
 
 /**
  * O modelo de um papel quando o motor dele muda e nenhum foi escolhido junto (a mesma regra do servidor): o do
- * próprio CLI nos motores novos; no Claude Code, o de sempre de cada papel (Opus no Orquestrador, Sonnet nos Subagentes).
+ * próprio CLI nos outros motores; no Claude Code, o de sempre de cada papel (Opus no Orquestrador, Sonnet nos Subagentes).
  */
 export function modeloPadraoDoMotor(motor: Motor, papel: PapelDoModelo): ModeloDoMotor {
-  if (motor !== "claude-code") {
+  if (!aceitaModelosClaude(motor)) {
     return MODELO_PADRAO_DO_CLI;
   }
   return papel === "orquestrador" ? "opus" : "sonnet";
@@ -120,7 +99,7 @@ export function modeloPadraoDoMotor(motor: Motor, papel: PapelDoModelo): ModeloD
 
 /** O modelo serve ao motor? No Claude Code, um apelido conhecido; nos outros, "padrao" ou um id bem formado. */
 export function modeloServeAoMotor(motor: Motor, modelo: string): boolean {
-  return motor === "claude-code" ? ehModeloClaude(modelo) : PADRAO_DO_ID_DE_MODELO.test(modelo);
+  return aceitaModelosClaude(motor) ? ehModeloClaude(modelo) : PADRAO_DO_ID_DE_MODELO.test(modelo);
 }
 
 /**
@@ -133,7 +112,7 @@ export function problemaDoModeloDoMotor(configuracao: DadosDaConfiguracao): stri
     { nome: "dos subagentes", motor: motorDosSubagentesDe(configuracao), modelo: configuracao.modeloDosSubagentes },
   ];
   for (const { nome, motor, modelo } of papeis) {
-    if (motor !== "claude-code" && !PADRAO_DO_ID_DE_MODELO.test(modelo)) {
+    if (!aceitaModelosClaude(motor) && !PADRAO_DO_ID_DE_MODELO.test(modelo)) {
       return modelo.trim() === ""
         ? `Informe o modelo ${nome} (ou escolha o padrão do CLI).`
         : `O modelo ${nome} só aceita letras, números, ponto, hífen, sublinhado e dois-pontos (até 64 caracteres).`;
@@ -162,7 +141,7 @@ export function ordemDeReservaDe(configuracao: Pick<DadosDaConfiguracao, "ordemD
 
 /** Os dois papéis no Claude Code: só aí o esforço, o Modo econômico e o aviso do esforço herdado valem. */
 export function usaSoOClaudeCode(configuracao: DadosDaConfiguracao): boolean {
-  return motorDoOrquestradorDe(configuracao) === "claude-code" && motorDosSubagentesDe(configuracao) === "claude-code";
+  return motorDoOrquestradorDe(configuracao) === MOTOR_PADRAO && motorDosSubagentesDe(configuracao) === MOTOR_PADRAO;
 }
 
 /**
@@ -204,9 +183,9 @@ export function comPredefinicao(
 ): DadosDaConfiguracao {
   return {
     ...configuracao,
-    motorDoOrquestrador: "claude-code",
-    motorDosSubagentes: "claude-code",
-    ordemDeReserva: ordemDeReservaDe(configuracao).filter((motor) => motor !== "claude-code"),
+    motorDoOrquestrador: MOTOR_PADRAO,
+    motorDosSubagentes: MOTOR_PADRAO,
+    ordemDeReserva: ordemDeReservaDe(configuracao).filter((motor) => motor !== MOTOR_PADRAO),
     ...alteracoes,
   };
 }
@@ -215,7 +194,7 @@ export function comPredefinicao(
  * O modelo de um papel como a tela o mostra: "Opus 5.5" no Claude Code; "Padrão do CLI" ou o id nos outros motores.
  */
 export function nomeDoModeloDoMotor(motor: Motor, modelo: ModeloDoMotor, modeloUsado: string | null = null): string {
-  if (motor === "claude-code") {
+  if (aceitaModelosClaude(motor)) {
     return ehModeloClaude(modelo) ? nomeComVersao(modelo, modeloUsado) : modelo;
   }
   return modelo === MODELO_PADRAO_DO_CLI ? ROTULO_DO_MODELO_PADRAO_DO_CLI : modelo;

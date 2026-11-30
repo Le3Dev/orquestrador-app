@@ -1,4 +1,5 @@
 import type { DadosDaConfiguracao, EsforcosHerdados, Motor } from "../../shared/api/tipos";
+import { type DescricaoDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
 import { AVISO_DO_ULTRACODE } from "../../shared/formatacao";
 import {
   avisoDoMotor,
@@ -6,10 +7,10 @@ import {
   type SituacaoDosMotores,
 } from "../../shared/hooks/useDadosDaConfiguracao";
 import {
+  aceitaModelosClaude,
   comMotorDoPapel,
   comoModeloClaude,
   MODELO_PADRAO_DO_CLI,
-  MOTORES,
   type PapelDoModelo,
   PADRAO_DO_ID_DE_MODELO,
   motorDoOrquestradorDe,
@@ -23,9 +24,10 @@ import { AvisoDoEsforcoHerdado, Rotulo } from "./LinhasDaConfiguracao";
 import { MenuDeModelo } from "./MenuDeModelo";
 
 /*
- * As linhas da configuração que dependem do motor (Claude Code, Codex, GitHub Copilot CLI ou Gemini CLI): o motor e o modelo de
- * cada papel, a ordem de reserva e o navegador do agente. Usadas pela criação (NoRascunho) e pela ⚙ do terminal
- * (CamposDaConfiguracao), que mostram exatamente as mesmas linhas.
+ * As linhas da configuração que dependem do motor (o Claude Code, os outros CLIs embutidos e os agentes ACP
+ * cadastrados): o motor e o modelo de cada papel, a ordem de reserva e o navegador do agente. Usadas pela criação
+ * (NoRascunho) e pela ⚙ do terminal (CamposDaConfiguracao), que mostram exatamente as mesmas linhas. Os motores vêm
+ * do catálogo da tela (`GET /api/motores`); antes dele, valem os embutidos.
  */
 
 /** A dica de por que o esforço não aparece fora do Claude Code. */
@@ -40,36 +42,73 @@ export const EXPLICACAO_DA_RESERVA =
 export const AVISO_DO_NAVEGADOR_DO_AGENTE =
   "O agente pode abrir qualquer site, sem pedir aprovação a cada ação, e usar os logins feitos neste navegador. Ligue só em orquestradores em que você confia.";
 
+/**
+ * Os motores do catálogo e, no fim, os já escolhidos que ele não tem (um agente removido, ou o nome dele ainda
+ * chegando): o que está salvo nunca some da tela.
+ */
+function comOsEscolhidos(catalogo: readonly DescricaoDoMotor[], escolhidos: readonly Motor[]): Motor[] {
+  const motores = catalogo.map((item) => item.motor);
+  for (const motor of escolhidos) {
+    if (!motores.includes(motor)) {
+      motores.push(motor);
+    }
+  }
+  return motores;
+}
+
 interface PropsDoMotor {
   id: string;
   rotulo: string;
   motor: Motor;
   aoEscolher: (motor: Motor) => void;
   situacao: SituacaoDosMotores;
+  catalogo: readonly DescricaoDoMotor[];
+}
+
+function OpcaoDoMotor({ candidato, escolhido, situacao }: { candidato: Motor; escolhido: Motor; situacao: SituacaoDosMotores }) {
+  const motivo = motivoDoMotorIndisponivel(situacao, candidato);
+  return (
+    <option value={candidato} disabled={motivo !== null && candidato !== escolhido} title={motivo ?? undefined}>
+      {rotuloDoMotor(candidato)}
+      {motivo !== null ? " (não instalado)" : ""}
+    </option>
+  );
 }
 
 /**
  * O motor de um papel. Um motor que o servidor diz não estar instalado aparece desabilitado, com o motivo; o motor
- * já escolhido nunca é desabilitado (ele pode ter sido salvo quando o CLI estava lá).
+ * já escolhido nunca é desabilitado (ele pode ter sido salvo quando o CLI estava lá). Com agentes ACP cadastrados,
+ * a lista se divide em "Embutidos" e "Agentes ACP".
  */
-function SeletorDoMotor({ id, rotulo, motor, aoEscolher, situacao }: PropsDoMotor) {
+function SeletorDoMotor({ id, rotulo, motor, aoEscolher, situacao, catalogo }: PropsDoMotor) {
+  const motores = comOsEscolhidos(catalogo, [motor]);
+  const ehAcp = (candidato: Motor) => catalogo.find((item) => item.motor === candidato)?.tipo === "acp";
+  const embutidos = motores.filter((candidato) => !ehAcp(candidato));
+  const agentes = motores.filter(ehAcp);
   return (
     <select
       id={id}
       className="select select-compacto select-do-motor"
       aria-label={rotulo}
       value={motor}
-      onChange={(evento) => aoEscolher(evento.target.value as Motor)}
+      onChange={(evento) => aoEscolher(evento.target.value)}
     >
-      {MOTORES.map((candidato) => {
-        const motivo = motivoDoMotorIndisponivel(situacao, candidato);
-        return (
-          <option key={candidato} value={candidato} disabled={motivo !== null && candidato !== motor} title={motivo ?? undefined}>
-            {rotuloDoMotor(candidato)}
-            {motivo !== null ? " (não instalado)" : ""}
-          </option>
-        );
-      })}
+      {agentes.length === 0 ? (
+        embutidos.map((candidato) => <OpcaoDoMotor key={candidato} candidato={candidato} escolhido={motor} situacao={situacao} />)
+      ) : (
+        <>
+          <optgroup label="Embutidos">
+            {embutidos.map((candidato) => (
+              <OpcaoDoMotor key={candidato} candidato={candidato} escolhido={motor} situacao={situacao} />
+            ))}
+          </optgroup>
+          <optgroup label="Agentes ACP">
+            {agentes.map((candidato) => (
+              <OpcaoDoMotor key={candidato} candidato={candidato} escolhido={motor} situacao={situacao} />
+            ))}
+          </optgroup>
+        </>
+      )}
     </select>
   );
 }
@@ -82,11 +121,11 @@ function AvisosDoMotorEscolhido({ motor, situacao }: { motor: Motor; situacao: S
 }
 
 /** Os motores que o servidor diz não estar instalados, com o motivo: explica as opções desabilitadas. */
-function MotoresIndisponiveis({ situacao }: { situacao: SituacaoDosMotores }) {
+function MotoresIndisponiveis({ situacao, catalogo }: { situacao: SituacaoDosMotores; catalogo: readonly DescricaoDoMotor[] }) {
   if (situacao.naoVerificou) {
     return <span className="hint">Não foi possível verificar quais motores estão instalados.</span>;
   }
-  const motivos = MOTORES.flatMap((motor) => {
+  const motivos = catalogo.flatMap(({ motor }) => {
     const motivo = motivoDoMotorIndisponivel(situacao, motor);
     return motivo === null ? [] : [{ motor, motivo }];
   });
@@ -109,8 +148,8 @@ interface PropsDoModelo {
 }
 
 /**
- * O modelo de um motor que não é o Claude Code: o padrão do CLI ou o id de um modelo, digitado (o servidor repassa o
- * id ao CLI como veio). Sem esforço: o CLI usa o dele.
+ * O modelo de um motor que não fala os modelos do Claude: o padrão do CLI ou o id de um modelo, digitado (o servidor
+ * repassa o id ao CLI como veio). Sem esforço: o CLI usa o dele.
  */
 function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
   const dono = papel === "orquestrador" ? "do orquestrador" : "dos subagentes";
@@ -159,12 +198,15 @@ interface PropsDosPapeis {
 
 /**
  * Uma linha de configuração com os dois papéis, cada um com o motor e o modelo: o Orquestrador (que conversa com o
- * usuário) e os Subagentes (que trabalham em paralelo). No Claude Code, o modelo vem com o menu de esforço; nos
- * outros motores, "Padrão do CLI" ou um id, e uma dica no lugar do esforço.
+ * usuário) e os Subagentes (que trabalham em paralelo). No motor que fala os modelos do Claude (o Claude Code), o
+ * modelo vem com o menu de esforço; nos outros, "Padrão do CLI" ou um id, e uma dica no lugar do esforço.
  */
 export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }: PropsDosPapeis) {
+  const catalogo = useMotoresDoCatalogo();
   const motorDoOrquestrador = motorDoOrquestradorDe(valor);
   const motorDosSubagentes = motorDosSubagentesDe(valor);
+  const orquestradorNoClaude = aceitaModelosClaude(motorDoOrquestrador);
+  const subagentesNoClaude = aceitaModelosClaude(motorDosSubagentes);
 
   return (
     <div className="linha-da-criacao">
@@ -172,7 +214,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
         htmlFor={`${idDoCampo}-orquestrador`}
         titulo="Orquestrador"
         dica="Quem conversa com você."
-        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (Claude Code, Codex, GitHub Copilot CLI ou Gemini CLI) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. No Codex, no Copilot e no Gemini, vale o modelo do próprio CLI ou o id que você digitar."
+        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Agentes de IA) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar."
         alinharAoTopo
       />
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -183,8 +225,9 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             motor={motorDoOrquestrador}
             aoEscolher={(motor) => aoMudar(comMotorDoPapel(valor, "orquestrador", motor))}
             situacao={motores}
+            catalogo={catalogo}
           />
-          {motorDoOrquestrador === "claude-code" && (
+          {orquestradorNoClaude && (
             <MenuDeModelo
               id={`${idDoCampo}-orquestrador`}
               rotulo="Modelo do orquestrador"
@@ -196,7 +239,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             />
           )}
         </div>
-        {motorDoOrquestrador === "claude-code" ? (
+        {orquestradorNoClaude ? (
           <>
             <AvisoDoEsforcoHerdado esforco={valor.esforcoDoOrquestrador} herdado={herdados?.orquestrador ?? null} />
             {valor.esforcoDoOrquestrador === "ultracode" && <span className="hint-warning">{AVISO_DO_ULTRACODE}</span>}
@@ -208,7 +251,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
           </>
         )}
         <AvisosDoMotorEscolhido motor={motorDoOrquestrador} situacao={motores} />
-        <MotoresIndisponiveis situacao={motores} />
+        <MotoresIndisponiveis situacao={motores} catalogo={catalogo} />
       </div>
 
       <Rotulo
@@ -226,8 +269,9 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             motor={motorDosSubagentes}
             aoEscolher={(motor) => aoMudar(comMotorDoPapel(valor, "subagentes", motor))}
             situacao={motores}
+            catalogo={catalogo}
           />
-          {motorDosSubagentes === "claude-code" && (
+          {subagentesNoClaude && (
             <MenuDeModelo
               id={`${idDoCampo}-subagentes`}
               rotulo="Modelo dos subagentes"
@@ -238,7 +282,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             />
           )}
         </div>
-        {motorDosSubagentes === "claude-code" ? (
+        {subagentesNoClaude ? (
           <AvisoDoEsforcoHerdado esforco={valor.esforcoDosSubagentes} herdado={herdados?.subagentes ?? null} />
         ) : (
           <>
@@ -252,10 +296,16 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
   );
 }
 
-/** Os outros motores, na ordem em que a tela mostra: os da reserva (na ordem dela) e depois os demais. */
-function motoresDaLista(motorDoOrquestrador: Motor, reserva: readonly Motor[]): { motor: Motor; marcado: boolean }[] {
+/** Os outros motores, na ordem em que a tela mostra: os da reserva (na ordem dela) e depois os demais do catálogo. */
+function motoresDaLista(
+  catalogo: readonly DescricaoDoMotor[],
+  motorDoOrquestrador: Motor,
+  reserva: readonly Motor[],
+): { motor: Motor; marcado: boolean }[] {
   const marcados = reserva.filter((motor) => motor !== motorDoOrquestrador);
-  const demais = MOTORES.filter((motor) => motor !== motorDoOrquestrador && !marcados.includes(motor));
+  const demais = catalogo
+    .map((item) => item.motor)
+    .filter((motor) => motor !== motorDoOrquestrador && !marcados.includes(motor));
   return [
     ...marcados.map((motor) => ({ motor, marcado: true })),
     ...demais.map((motor) => ({ motor, marcado: false })),
@@ -275,9 +325,10 @@ export function LinhaDaReserva({
   aoMudar: (configuracao: DadosDaConfiguracao) => void;
   motores: SituacaoDosMotores;
 }) {
+  const catalogo = useMotoresDoCatalogo();
   const motorDoOrquestrador = motorDoOrquestradorDe(valor);
   const reserva = ordemDeReservaDe(valor).filter((motor) => motor !== motorDoOrquestrador);
-  const itens = motoresDaLista(motorDoOrquestrador, reserva);
+  const itens = motoresDaLista(catalogo, motorDoOrquestrador, reserva);
 
   function definir(nova: readonly Motor[]): void {
     aoMudar({ ...valor, ordemDeReserva: [...nova] });

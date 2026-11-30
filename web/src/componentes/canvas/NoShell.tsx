@@ -15,6 +15,7 @@ import {
   LINHAS_PARA_O_ORQUESTRADOR,
   nomeCurtoDaPasta,
   textoParaOOrquestrador,
+  tirarComandoInicial,
   useAcoesDosShells,
 } from "../../shared/canvas/shells";
 import { IconeFechar, IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
@@ -229,6 +230,11 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
         jaConectou = true;
         setSituacao({ tipo: "conectado" });
         enviarTamanho();
+        // Aberto para rodar um comando (o Entrar dos Agentes de IA): digita e dá Enter, só na primeira conexão.
+        const comando = tirarComandoInicial(terminalId);
+        if (comando !== null) {
+          enviar({ tipo: "entrada", dados: `${comando}\r` });
+        }
       };
       conexao.onmessage = (evento: MessageEvent) => {
         const mensagem = lerMensagemDoShell(evento.data);

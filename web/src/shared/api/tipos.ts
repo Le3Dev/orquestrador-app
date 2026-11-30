@@ -7,22 +7,35 @@ import type { AcaoDePausaDoOrquestrador } from "./acaoDePausa";
 
 export type ModeloClaude = "fable" | "opus" | "sonnet" | "haiku";
 
-/** Quem executa um papel da orquestração: cada motor é um CLI com o próprio login e a própria sessão. */
-export type Motor = "claude-code" | "codex" | "copilot" | "gemini";
+/**
+ * Quem executa um papel da orquestração: cada motor é um CLI com o próprio login e a própria sessão. Os embutidos
+ * são "claude-code", "codex", "copilot" e "gemini"; um agente ACP cadastrado pelo usuário vira um motor com o id dele.
+ */
+export type Motor = string;
+
+/** Um motor que vem com o app ou um agente que o usuário cadastrou (qualquer CLI que fale ACP). */
+export type TipoDeMotor = "embutido" | "acp";
 
 /**
- * O modelo de um papel, válido para o motor dele: no `claude-code`, um `ModeloClaude`; no `codex` e no
- * `copilot` e `gemini`, "padrao" (o modelo que o próprio CLI já usa) ou o id de um modelo (`/^[A-Za-z0-9._:-]{1,64}$/`).
+ * O modelo de um papel, válido para o motor dele: no `claude-code`, um `ModeloClaude`; nos outros motores,
+ * "padrao" (o modelo que o próprio CLI já usa) ou o id de um modelo (`/^[A-Za-z0-9._:-]{1,64}$/`).
  */
 export type ModeloDoMotor = string;
 
 /** Por que o app passou o pedido para outro motor: só o que a reserva resolve, sem esperar. */
 export type CausaDaTrocaDeMotor = "limite_de_uso" | "sobrecarga";
 
-/** Um motor como `GET /api/motores` o descreve: se o CLI está instalado, a versão e se há login. */
-export interface EstadoDoMotor {
+/**
+ * Um motor como `GET /api/motores` (e `POST /api/motores/:motor/testar`) o descreve: quem é, se o CLI está
+ * instalado, a versão, se há login e o que fazer quando não está pronto.
+ */
+export interface SituacaoDoMotor {
   motor: Motor;
+  /** Ex.: "Gemini CLI"; num agente cadastrado, o nome dele. */
   rotulo: string;
+  /** Ex.: "Gemini", para as frases curtas ("limite do Gemini atingido"); num agente cadastrado, o nome dele. */
+  nomeCurto: string;
+  tipo: TipoDeMotor;
   instalado: boolean;
   versao: string | null;
   caminho: string | null;
@@ -30,6 +43,50 @@ export interface EstadoDoMotor {
   logado: boolean | null;
   /** O motivo, quando não está pronto (ex.: "Codex não encontrado no PATH."). */
   mensagem: string | null;
+  /** O que rodar num terminal para entrar ("codex login"); nulo quando o motor não tem login pelo terminal. */
+  comandoDeLogin: string | null;
+  /** Só o Claude Code fala os modelos do Claude (fable, opus, sonnet, haiku); os outros, "padrao" ou um id. */
+  aceitaModelosClaude: boolean;
+}
+
+/** Um agente ACP cadastrado pelo usuário (`GET /api/agentes`): vira um motor como os outros. */
+export interface AgenteAcp {
+  id: string;
+  nome: string;
+  comando: string;
+  argumentos: string[];
+  comoInstalar: string | null;
+  comoEntrar: string | null;
+  /** A chave do modelo pronto de que ele saiu; nulo num comando livre. */
+  modeloPronto: string | null;
+}
+
+/** Um agente conhecido, pronto para cadastrar com um clique (Qwen Code, OpenCode, Goose…). */
+export interface ModeloProntoDeAgente {
+  chave: string;
+  nome: string;
+  comando: string;
+  argumentos: string[];
+  comoInstalar: string;
+  comoEntrar: string | null;
+  /** A página do agente, para saber mais e instalar. */
+  site: string;
+}
+
+/** O que `GET /api/agentes` devolve: os cadastrados e os modelos prontos para cadastrar. */
+export interface ListagemDeAgentes {
+  agentes: AgenteAcp[];
+  modelosProntos: ModeloProntoDeAgente[];
+}
+
+/** O corpo de `POST /api/agentes` e de `PUT /api/agentes/:id`: o que fica de fora não vale. */
+export interface DadosDoAgenteAcp {
+  nome: string;
+  comando: string;
+  argumentos?: string[];
+  comoInstalar?: string;
+  comoEntrar?: string;
+  modeloPronto?: string;
 }
 
 export type NivelDePermissao = "leitura" | "edicao" | "edicao_e_comandos";

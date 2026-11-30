@@ -77,6 +77,8 @@ describe("ConfiguracoesDoApp", () => {
   beforeEach(() => {
     esquecerAutorrecuperacao();
     vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias());
+    vi.spyOn(api, "listarMotores").mockResolvedValue([]);
+    vi.spyOn(api, "listarAgentes").mockResolvedValue({ agentes: [], modelosProntos: [] });
   });
 
   afterEach(() => {
@@ -92,7 +94,7 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     });
 
-    it("aberto: painel posicionado à direita, abaixo da ilha, e cinco abas", async () => {
+    it("aberto: painel posicionado à direita, abaixo da ilha, e seis abas", async () => {
       renderizar();
       await esperar();
 
@@ -100,7 +102,14 @@ describe("ConfiguracoesDoApp", () => {
       expect(painel).toHaveClass("configuracoes-do-app");
       expect(painel).toHaveStyle({ top: "66px" });
       const abas = within(screen.getByRole("tablist", { name: "Seções de Configurações" })).getAllByRole("tab");
-      expect(abas.map((item) => item.textContent)).toEqual(["Padrões", "Sistema", "Conta", "Atualização", "Aparência"]);
+      expect(abas.map((item) => item.textContent)).toEqual([
+        "Padrões",
+        "Agentes de IA",
+        "Sistema",
+        "Conta",
+        "Atualização",
+        "Aparência",
+      ]);
       expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
       expect(aba("Padrões")).toHaveAttribute("tabindex", "0");
       expect(aba("Sistema")).toHaveAttribute("tabindex", "-1");
@@ -128,6 +137,29 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.getByRole("tabpanel", { name: "Conta" })).toBeInTheDocument();
     });
 
+    it("a aba Agentes de IA mostra os motores do servidor e o cadastro de agentes ACP", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        {
+          motor: "codex",
+          rotulo: "Codex",
+          nomeCurto: "Codex",
+          tipo: "embutido",
+          instalado: true,
+          versao: "0.6.0",
+          caminho: null,
+          logado: false,
+          mensagem: null,
+          comandoDeLogin: "codex login",
+          aceitaModelosClaude: false,
+        },
+      ]);
+      renderizar({ abaInicial: "agentes" });
+
+      const painel = screen.getByRole("tabpanel", { name: "Agentes de IA" });
+      expect(await within(painel).findByRole("article", { name: "Codex" })).toBeInTheDocument();
+      expect(within(painel).getByRole("button", { name: "Adicionar agente ACP" })).toBeInTheDocument();
+    });
+
     it("abaInicial desconhecida cai em Padrões", async () => {
       renderizar({ abaInicial: "nada" as AbaDasConfiguracoes });
       await esperar();
@@ -140,6 +172,9 @@ describe("ConfiguracoesDoApp", () => {
       expect(aba("Padrões")).toHaveFocus();
 
       fireEvent.keyDown(aba("Padrões"), { key: "ArrowRight" });
+      expect(aba("Agentes de IA")).toHaveAttribute("aria-selected", "true");
+      expect(aba("Agentes de IA")).toHaveFocus();
+      fireEvent.keyDown(aba("Agentes de IA"), { key: "ArrowRight" });
       expect(aba("Sistema")).toHaveAttribute("aria-selected", "true");
       expect(aba("Sistema")).toHaveFocus();
       fireEvent.keyDown(aba("Sistema"), { key: "ArrowRight" });

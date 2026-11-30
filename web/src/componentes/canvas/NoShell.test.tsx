@@ -6,7 +6,7 @@ import type { DadosDoShell } from "../../shared/api/tipos";
 import { type AcoesDoCanvas, ProvedorDoCanvas, type ValorDoCanvas } from "../../shared/canvas/contexto";
 import type { DadosDoNoDoShell, NoShell as TipoDoNo } from "../../shared/canvas/nos";
 import { limparPromptsDosTerminais, registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
-import { type AcoesDosShells, ProvedorDosShells } from "../../shared/canvas/shells";
+import { type AcoesDosShells, guardarComandoInicial, ProvedorDosShells } from "../../shared/canvas/shells";
 import { NoShell } from "./NoShell";
 
 // O xterm desenha com medidas de fonte e canvas que o jsdom não tem: aqui ele
@@ -251,6 +251,22 @@ describe("NoShell", () => {
     act(() => ultimoTerminal().aoRedimensionar?.({ cols: 100, rows: 30 }));
     expect(socket.enviadas).toContainEqual({ tipo: "entrada", dados: "ls\r" });
     expect(socket.enviadas).toContainEqual({ tipo: "tamanho", colunas: 100, linhas: 30 });
+  });
+
+  it("aberto para um comando (o Entrar dos Agentes de IA), digita e dá Enter só na primeira conexão", async () => {
+    const listar = vi.spyOn(api, "listarShells").mockResolvedValue([VIVO]);
+    guardarComandoInicial("t1", "codex login");
+    await renderizar();
+
+    act(() => ultimoSocket().abrir());
+    expect(ultimoSocket().enviadas).toContainEqual({ tipo: "entrada", dados: "codex login\r" });
+
+    // Religar não digita de novo.
+    act(() => ultimoSocket().cair());
+    await waitFor(() => expect(WebSocketFalso.instancias).toHaveLength(2));
+    expect(listar).toHaveBeenCalled();
+    act(() => ultimoSocket().abrir());
+    expect(ultimoSocket().enviadas.filter((mensagem) => (mensagem as { tipo: string }).tipo === "entrada")).toEqual([]);
   });
 
   it("a roda do mouse e o arraste dentro do terminal não mexem no canvas", async () => {

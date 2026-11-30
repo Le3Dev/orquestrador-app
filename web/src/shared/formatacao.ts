@@ -1,5 +1,6 @@
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, ModeloClaude, ModeloDoMotor, Motor, NivelDePermissao } from "./api/tipos";
 import {
+  aceitaModelosClaude,
   ehModeloClaude,
   MODELO_PADRAO_DO_CLI,
   motorDoOrquestradorDe,
@@ -80,11 +81,12 @@ function nomeDoModelo(modelo: ModeloDoMotor): string {
 }
 
 /**
- * Ex.: "Opus" ou, com um esforço escolhido, "Opus (esforço alto)". Nos outros motores, o motor e o modelo
- * ("Codex" com o modelo do CLI; "Codex gpt-5" com um escolhido), sem esforço: só o Claude Code o aplica.
+ * Ex.: "Opus" ou, com um esforço escolhido, "Opus (esforço alto)". Nos outros motores (embutidos ou agentes ACP),
+ * o motor e o modelo ("Codex" com o modelo do CLI; "Codex gpt-5" com um escolhido), sem esforço: só o Claude Code
+ * o aplica.
  */
 function descreverModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeRaciocinio): string {
-  if (motor !== "claude-code") {
+  if (!aceitaModelosClaude(motor)) {
     return modelo === MODELO_PADRAO_DO_CLI ? rotuloDoMotor(motor) : `${rotuloDoMotor(motor)} ${modelo}`;
   }
   const nome = nomeDoModelo(modelo);
