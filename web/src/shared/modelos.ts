@@ -54,6 +54,7 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
   esforcoDosSubagentes: "medio",
   ordemDeReserva: [],
   navegadorDoAgente: false,
+  compactarConversasLongas: false,
   quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
   nivelDePermissao: "leitura",
   permitirCommitEPush: false,

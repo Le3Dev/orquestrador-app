@@ -456,6 +456,43 @@ export function LinhaDaReserva({
   );
 }
 
+export const DICA_DA_COMPACTACAO =
+  "Resume o histórico ao passar de ~400 mil tokens; gasta menos cota em conversas longas, mas o agente perde detalhes antigos.";
+
+/** O liga e desliga de "Compactar conversas longas" (ADR-47): só o turno do Orquestrador no Claude Code. */
+export function LinhaDaCompactacao({
+  valor,
+  aoMudar,
+}: {
+  valor: DadosDaConfiguracao;
+  aoMudar: (configuracao: DadosDaConfiguracao) => void;
+}) {
+  const ligado = valor.compactarConversasLongas === true;
+  return (
+    <div className="linha-da-criacao">
+      <Rotulo
+        titulo="Contexto"
+        dica="Quando resumir conversas longas."
+        explicacao={`${DICA_DA_COMPACTACAO} Desligada, o Claude Code usa a janela inteira de 1 milhão de tokens.`}
+      />
+      <div className="flex min-w-0 flex-col gap-1">
+        <button
+          type="button"
+          role="switch"
+          className="interruptor self-start"
+          title={DICA_DA_COMPACTACAO}
+          aria-checked={ligado}
+          onClick={() => aoMudar({ ...valor, compactarConversasLongas: !ligado })}
+        >
+          <span className="interruptor-trilho" aria-hidden="true" />
+          Compactar conversas longas
+        </button>
+        <span className="hint">{DICA_DA_COMPACTACAO}</span>
+      </div>
+    </div>
+  );
+}
+
 /**
  * O liga e desliga do navegador do agente: um navegador próprio do orquestrador, que o agente controla sem pedir
  * aprovação a cada ação e que guarda os logins feitos nele. O aviso fica sempre à vista.

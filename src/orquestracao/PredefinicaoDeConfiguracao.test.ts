@@ -56,6 +56,8 @@ describe("PredefinicaoDeConfiguracao", () => {
       ordemDeReserva: [],
       // Nem o navegador do agente.
       navegadorDoAgente: false,
+      // Nem a compactação de conversas longas: a predefinição não a liga.
+      compactarConversasLongas: false,
     });
     // A configuração de origem não muda (objeto de valor).
     expect(configuracao.modeloDoOrquestrador).toBe("fable");

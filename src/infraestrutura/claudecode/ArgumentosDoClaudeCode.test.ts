@@ -515,6 +515,13 @@ describe("montarAmbiente", () => {
     expect(ambiente.BASH_MAX_OUTPUT_LENGTH).toBe("15000");
   });
 
+  it("com Compactar conversas longas ligada, grava a janela de 400 mil tokens", () => {
+    const base = pedido(false);
+    const ligada = { ...base, configuracao: base.configuracao.com({ compactarConversasLongas: true }) };
+
+    expect(montarAmbiente({ PATH: "x" }, ligada).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("400000");
+  });
+
   it("respeita BASH_MAX_OUTPUT_LENGTH herdado do ambiente", () => {
     expect(montarAmbiente({ PATH: "x", BASH_MAX_OUTPUT_LENGTH: "40000" }, pedido(false)).BASH_MAX_OUTPUT_LENGTH).toBe(
       "40000",
