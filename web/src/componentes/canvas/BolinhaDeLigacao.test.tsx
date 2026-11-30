@@ -216,12 +216,10 @@ describe("BolinhaDeLigacao · chegada de uma comunicação", () => {
 });
 
 describe("BolinhaDeLigacao · escala junto com a janela", () => {
-  it("a porta tem o elo dentro, escondido dos leitores de tela", () => {
+  it("a bolinha é oca: nenhum ícone dentro do círculo", () => {
     montar("nota", "nota:n1");
 
-    const elo = screen.getByRole("button").querySelector("svg.bolinha-de-ligacao-elo");
-    expect(elo).not.toBeNull();
-    expect(elo).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("button").querySelector("svg")).toBeNull();
   });
 
   it("mudar o zoom (perto ou afastado) não muda o estilo nem re-renderiza a bolinha: ela escala com o nó", () => {

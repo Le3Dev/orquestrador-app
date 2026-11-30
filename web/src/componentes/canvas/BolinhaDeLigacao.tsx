@@ -93,28 +93,18 @@ function useMudancaDoSelo(ligacoes: number): "subiu" | "desceu" | null {
   return mudanca;
 }
 
-/** O elo (dois aros de corrente) desenhado dentro da porta. */
-function IconeDoElo() {
-  return (
-    <svg className="bolinha-de-ligacao-elo" width={13} height={13} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
-      <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
-    </svg>
-  );
-}
-
 /**
- * A bolinha de ligação de toda janela do canvas: sempre à vista, uma porta (meia cápsula azul com o elo) colada
- * por fora no meio da borda direita (os quatro cantos ficam para redimensionar), com um selo do número de linhas
- * que tocam a janela. Arrastar dela até outra
- * janela liga (o `onConnect` do canvas decide). Pelo teclado, é um botão: Enter abre a escolha do destino, as
+ * A bolinha de ligação de toda janela do canvas: sempre à vista, um círculo oco (aro na cor da marca, miolo da cor
+ * do canvas) centrado sobre o meio da borda direita, metade para fora (os quatro cantos ficam para redimensionar),
+ * com um selo do número de linhas que tocam a janela. No hover, no arraste e na escolha pelo teclado o miolo enche
+ * e ela cresce. Arrastar dela até outra janela liga (o `onConnect` do canvas decide). Pelo teclado, é um botão: Enter abre a escolha do destino, as
  * setas percorrem, Enter confirma e Esc cancela; o destino atual é anunciado (`aria-live`).
  *
  * No terminal, os destinos são os outros orquestradores (vínculo) e as janelas ligáveis (`listarItensLigaveis`);
  * nas outras janelas, só orquestradores (`listarOrquestradoresLigaveis`), e confirmar chama
  * `ligarItem(orquestradorId, noId)`.
  *
- * A porta, o elo e o selo escalam junto com a janela (o zoom do canvas), como qualquer conteúdo do nó: sem
+ * A bolinha e o selo escalam junto com a janela (o zoom do canvas), como qualquer conteúdo do nó: sem
  * tamanho mínimo na tela, para não ficarem enormes perto das janelas com o canvas afastado.
  *
  * Memorizada e com props estáveis: o arraste do nó e o zoom não a re-renderizam; as linhas, só quando o número
@@ -293,7 +283,6 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
           }
         }}
       >
-        <IconeDoElo />
         {chegada !== undefined && <span key={chegada} className="bolinha-de-ligacao-anel" aria-hidden="true" />}
         {ligacoes > 0 && (
           <span
