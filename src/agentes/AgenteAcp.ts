@@ -1,4 +1,12 @@
-import { ehMotor, ehMotorEmbutido, rotuloDoMotor } from "../orquestracao/Motor";
+import {
+  ehMotor,
+  ehMotorEmbutido,
+  FORMATO_DO_ID_DO_MOTOR,
+  MOTORES_EMBUTIDOS,
+  MotorEmbutido,
+  nomeCurtoDoMotor,
+  rotuloDoMotor,
+} from "../orquestracao/Motor";
 import { ErroDeAgente } from "./ErroDeAgente";
 import { modeloProntoPelaChave } from "./ModelosProntosDeAgentes";
 
@@ -67,14 +75,49 @@ function nomeValido(valor: unknown): string {
   return nome;
 }
 
-/** O id que o nome dá: com a forma de um id de motor e nunca o de um motor embutido. */
+/** Um nome como o usuário o compara: sem diferença de caixa, de acento nem de espaços repetidos. */
+function nomeNormalizado(nome: string): string {
+  return nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** O embutido cujo rótulo ("GitHub Copilot CLI") ou nome curto ("Copilot") é este nome, ou nulo. */
+function embutidoDeMesmoNome(nome: string): MotorEmbutido | null {
+  const normalizado = nomeNormalizado(nome);
+  return (
+    MOTORES_EMBUTIDOS.find((motor) =>
+      [rotuloDoMotor(motor), nomeCurtoDoMotor(motor)].some((outro) => nomeNormalizado(outro) === normalizado),
+    ) ?? null
+  );
+}
+
+/**
+ * O id que o nome dá: com a forma de um id de motor e nunca o de um motor
+ * embutido. O nome também não pode ser o rótulo nem o nome curto de um
+ * embutido ("Claude", "GitHub Copilot CLI"), que duplicariam os seletores.
+ */
 function idValido(nome: string): string {
   const id = idDoNome(nome);
-  if (!ehMotor(id)) {
+  const embutido = ehMotorEmbutido(id) ? id : embutidoDeMesmoNome(nome);
+  if (embutido !== null) {
+    throw invalido(`"${nome}" é o nome de um motor que já vem com o app (${rotuloDoMotor(embutido)}). Escolha outro nome.`);
+  }
+  if (!FORMATO_DO_ID_DO_MOTOR.test(id)) {
     throw invalido("O nome do agente precisa de pelo menos duas letras ou números.");
   }
+  // Tem a forma, mas é uma propriedade de todo objeto (`constructor`): o domínio nunca a aceita como id (`ehMotor`).
+  if (!ehMotor(id)) {
+    throw invalido(`"${nome}" é uma palavra reservada do app e não pode ser o nome de um agente. Escolha outro nome.`);
+  }
+  return id;
+}
+
+/** O id de um agente removido que o Desfazer traz de volta: com a forma de um id de motor e nunca o de um embutido. */
+function idDeVoltaValido(id: string): string {
+  if (!ehMotor(id)) {
+    throw invalido("O id do agente deve ter de 2 a 32 letras minúsculas, números ou hífens, começando por letra ou número.");
+  }
   if (ehMotorEmbutido(id)) {
-    throw invalido(`"${nome}" é o nome de um motor que já vem com o app (${rotuloDoMotor(id)}). Escolha outro nome.`);
+    throw invalido(`O id ${id} é de um motor que já vem com o app (${rotuloDoMotor(id)}).`);
   }
   return id;
 }
@@ -168,11 +211,17 @@ export class AgenteAcp {
     public readonly modeloPronto: string | null,
   ) {}
 
-  /** Um agente novo: o id sai do nome. Se o id já é de outro agente, quem confere é o serviço. */
-  static cadastrar(pedido: PedidoDoAgenteAcp): AgenteAcp {
+  /**
+   * Um agente novo: o id sai do nome. `idDeVolta` é o id de um agente removido
+   * que o Desfazer cadastra de novo: ele volta com o mesmo id (os Orquestradores
+   * e o motor padrão apontam para ele), mesmo que o nome atual dê outro. Se o
+   * id já é de outro agente, quem confere é o serviço.
+   */
+  static cadastrar(pedido: PedidoDoAgenteAcp, idDeVolta: string | null = null): AgenteAcp {
     const nome = nomeValido(pedido.nome);
+    const doNome = idValido(nome);
     return new AgenteAcp(
-      idValido(nome),
+      idDeVolta === null ? doNome : idDeVoltaValido(idDeVolta),
       nome,
       comandoValido(pedido.comando),
       Object.freeze(argumentosValidos(pedido.argumentos)),

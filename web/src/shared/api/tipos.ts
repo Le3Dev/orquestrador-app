@@ -87,6 +87,8 @@ export interface DadosDoAgenteAcp {
   comoInstalar?: string;
   comoEntrar?: string;
   modeloPronto?: string;
+  /** Só no `POST` do Desfazer de uma remoção: o id que o agente tinha, para ele voltar igual. */
+  id?: string;
 }
 
 export type NivelDePermissao = "leitura" | "edicao" | "edicao_e_comandos";

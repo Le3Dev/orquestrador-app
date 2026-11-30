@@ -94,7 +94,22 @@ describe("cadastro do agente", () => {
       modeloPronto: null,
     };
     expect(rascunhoDoAgente(agente)).toMatchObject({ origem: "livre", argumentos: "acp", comoInstalar: "", comoEntrar: "goose configure" });
-    expect(dadosDoAgente(agente)).toEqual({ nome: "Goose", comando: "goose", argumentos: ["acp"], comoEntrar: "goose configure" });
+    // O Desfazer manda o id que o agente tinha, para ele voltar igual.
+    expect(dadosDoAgente(agente)).toEqual({ nome: "Goose", comando: "goose", argumentos: ["acp"], comoEntrar: "goose configure", id: "a1" });
+  });
+
+  it("recusa o rótulo ou o nome curto de um embutido, sem olhar caixa, acento e espaços, como o servidor", () => {
+    const base = { ...rascunhoVazio(), comando: "agente" };
+    expect(validarAgente({ ...base, nome: "GitHub Copilot CLI" }, []).nome).toBe(
+      '"GitHub Copilot CLI" é o nome de um motor que já vem com o app (GitHub Copilot CLI). Escolha outro nome.',
+    );
+    expect(validarAgente({ ...base, nome: "claude" }, []).nome).toBe(
+      '"claude" é o nome de um motor que já vem com o app (Claude Code). Escolha outro nome.',
+    );
+    expect(validarAgente({ ...base, nome: "gemini   cli" }, []).nome).toMatch(/já vem com o app \(Gemini CLI\)/);
+    expect(validarAgente({ ...base, nome: "Copilot Pessoal" }, []).nome).toBeUndefined();
+    // Espaços repetidos não escapam da comparação com os nomes em uso.
+    expect(validarAgente({ ...base, nome: "Qwen   Code" }, ["Qwen Code"]).nome).toBe('Já existe um motor chamado "Qwen   Code". Escolha outro nome.');
   });
 
   it("valida o nome (vazio, longo, repetido sem olhar acento e caixa), o comando e as aspas", () => {
@@ -109,7 +124,7 @@ describe("cadastro do agente", () => {
     expect(validarAgente({ ...base, argumentos: Array.from({ length: 31 }, () => "-v").join(" ") }, []).argumentos).toBe(
       "Use no máximo 30 argumentos.",
     );
-    expect(validarAgente({ ...base, nome: "códex" }, ["Codex"]).nome).toBe('Já existe um motor chamado "códex". Escolha outro nome.');
+    expect(validarAgente({ ...base, nome: "qwen códe" }, ["Qwen Code"]).nome).toBe('Já existe um motor chamado "qwen códe". Escolha outro nome.');
     expect(validarAgente({ ...base, comando: "qwen --acp" }, []).comando).toBe("Aqui vai só o programa; o resto vai em Argumentos.");
     // Um caminho com espaço é um programa só.
     expect(validarAgente({ ...base, comando: "C:\\Program Files\\Qwen\\qwen.exe" }, []).comando).toBeUndefined();
@@ -153,7 +168,20 @@ describe("situação do motor no cartão", () => {
     expect(textoDoTeste(situacao({ logado: false, versao: null }))).toBe(
       "Codex respondeu, mas falta entrar. Clique em Entrar para rodar codex login num terminal.",
     );
+    // Achado, mas não rodou: não respondeu.
     expect(textoDoTeste(situacao({ instalado: false, mensagem: "Não achei o codex." }))).toBe("Codex não respondeu. Não achei o codex.");
+    // Não achado (sem caminho): não está instalado, e como instalar.
+    expect(
+      textoDoTeste(
+        situacao({
+          instalado: false,
+          caminho: null,
+          versao: null,
+          logado: null,
+          mensagem: "Instale o Codex (npm install -g @openai/codex) e rode `codex login` para entrar.",
+        }),
+      ),
+    ).toBe("Codex não está instalado neste computador. Instale o Codex (npm install -g @openai/codex) e rode `codex login` para entrar.");
     expect(textoDaVersao("codex-cli 0.5")).toBe("codex-cli 0.5");
     expect(textoDaVersao("  ")).toBeNull();
   });

@@ -94,11 +94,28 @@ describe("rotas dos agentes ACP", () => {
     ["argumentos que não são lista", { ...QWEN, argumentos: "--acp" }, 400, "Os argumentos do agente devem ser uma lista de textos."],
     ["nome de um embutido", { ...QWEN, nome: "Gemini" }, 400, '"Gemini" é o nome de um motor que já vem com o app (Gemini CLI). Escolha outro nome.'],
     ["modelo pronto desconhecido", { ...QWEN, modeloPronto: "grok" }, 400, "Modelo pronto desconhecido: grok."],
+    ["o nome curto de um embutido", { ...QWEN, nome: "Claude" }, 400, '"Claude" é o nome de um motor que já vem com o app (Claude Code). Escolha outro nome.'],
+    ["id de volta que não é texto", { ...QWEN, id: 7 }, 400, "O id do agente deve ser um texto."],
+    ["id de volta de um embutido", { ...QWEN, id: "copilot" }, 400, "O id copilot é de um motor que já vem com o app (GitHub Copilot CLI)."],
   ])("POST /agentes recusa %s", async (_caso, corpo, status, mensagem) => {
     const resposta = await requisitar("POST", "/agentes", corpo);
 
     expect(resposta.status).toBe(status);
     expect(await resposta.json()).toEqual({ erro: mensagem });
+  });
+
+  it("POST /agentes com o id de volta (o Desfazer) recadastra com o mesmo id; um id já usado dá 409", async () => {
+    await requisitar("POST", "/agentes", QWEN);
+    await requisitar("PUT", "/agentes/qwen-code", { ...QWEN, nome: "Qwen Renomeado" });
+    await requisitar("DELETE", "/agentes/qwen-code");
+
+    const resposta = await requisitar("POST", "/agentes", { ...QWEN, nome: "Qwen Renomeado", id: "qwen-code" });
+
+    expect(resposta.status).toBe(201);
+    expect(await resposta.json()).toEqual({ ...QWEN, id: "qwen-code", nome: "Qwen Renomeado" });
+    const repetido = await requisitar("POST", "/agentes", { ...QWEN, nome: "Outro", id: "qwen-code" });
+    expect(repetido.status).toBe(409);
+    expect(await repetido.json()).toEqual({ erro: "O id qwen-code já é do agente Qwen Renomeado." });
   });
 
   it("POST /agentes recusa nome repetido com 409", async () => {

@@ -217,7 +217,17 @@ interface PropsDoCartao {
   editando: boolean;
   aoVerificar: (situacao: SituacaoDoMotor) => void;
   aoEditar: (agente: AgenteAcp) => void;
-  aoRemovido: (agente: AgenteAcp) => void;
+  /** `eraPadrao`: o agente era o motor padrão dos novos orquestradores (a preferência volta para Automático). */
+  aoRemovido: (agente: AgenteAcp, eraPadrao: boolean) => Promise<void>;
+}
+
+/** Se o motor é o padrão dos novos orquestradores (`motorPadrao` das preferências); sem como saber, não é. */
+async function ehOMotorPadrao(motor: string): Promise<boolean> {
+  try {
+    return (await api.lerPreferencias()).motorPadrao === motor;
+  } catch {
+    return false;
+  }
 }
 
 function CartaoDoMotor({
@@ -238,6 +248,8 @@ function CartaoDoMotor({
   const [testando, setTestando] = useState(false);
   const [entrando, setEntrando] = useState(false);
   const [removendo, setRemovendo] = useState(false);
+  /** O agente é o motor padrão: o primeiro Remover só avisa, e o segundo confirma. */
+  const [confirmandoRemocao, setConfirmandoRemocao] = useState(false);
   const [resultado, setResultado] = useState<Resultado | null>(null);
 
   const leitura = lerSituacaoDoMotor(situacao, rotulo, agente?.comoInstalar ?? null);
@@ -302,22 +314,32 @@ function CartaoDoMotor({
     }
     setRemovendo(true);
     setResultado(null);
+    const eraPadrao = await ehOMotorPadrao(agente.id);
+    if (eraPadrao && !confirmandoRemocao) {
+      setConfirmandoRemocao(true);
+      setResultado({
+        nivel: "aviso",
+        texto: `${agente.nome} é o motor padrão dos novos orquestradores. Se remover, o padrão volta para Automático. Clique em Confirmar remoção para seguir.`,
+      });
+      setRemovendo(false);
+      return;
+    }
     try {
       await api.removerAgente(agente.id);
-      aoRemovido(agente);
     } catch (falha) {
-      if (falha instanceof ErroDaApi && falha.status === 404) {
-        // Já não estava lá: para a tela, removido.
-        aoRemovido(agente);
+      // 404: já não estava lá; para a tela, removido.
+      if (!(falha instanceof ErroDaApi && falha.status === 404)) {
+        setResultado(
+          falha instanceof ErroDaApi && falha.status === 409
+            ? { nivel: "aviso", texto: mensagemDeErro(falha) }
+            : { nivel: "erro", texto: `Não deu para remover: ${mensagemDeErro(falha)}` },
+        );
+        setConfirmandoRemocao(false);
+        setRemovendo(false);
         return;
       }
-      setResultado(
-        falha instanceof ErroDaApi && falha.status === 409
-          ? { nivel: "aviso", texto: mensagemDeErro(falha) }
-          : { nivel: "erro", texto: `Não deu para remover: ${mensagemDeErro(falha)}` },
-      );
-      setRemovendo(false);
     }
+    await aoRemovido(agente, eraPadrao);
   };
 
   return (
@@ -387,12 +409,12 @@ function CartaoDoMotor({
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
-                aria-label={`Remover ${rotulo}`}
+                aria-label={confirmandoRemocao ? `Confirmar a remoção de ${rotulo}` : `Remover ${rotulo}`}
                 aria-busy={removendo}
                 disabled={removendo}
                 onClick={() => void remover()}
               >
-                {removendo ? "Removendo…" : "Remover"}
+                {removendo ? "Removendo…" : confirmandoRemocao ? "Confirmar remoção" : "Remover"}
               </button>
             </>
           )}
@@ -522,11 +544,20 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
   const [enviou, setEnviou] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erroDoServidor, setErroDoServidor] = useState<string | null>(null);
+  const alertaDoServidor = useRef<HTMLParagraphElement>(null);
 
   // Ao abrir, o foco vai ao primeiro campo (a escolha da origem, no cadastro).
   useEffect(() => {
     formulario.current?.querySelector<HTMLInputElement>("input")?.focus();
   }, []);
+
+  // A recusa do servidor fica embaixo do formulário: enviada com Enter num campo do topo, ficaria fora da vista.
+  useEffect(() => {
+    if (erroDoServidor !== null) {
+      alertaDoServidor.current?.scrollIntoView?.({ block: "nearest" });
+      alertaDoServidor.current?.focus({ preventScroll: true });
+    }
+  }, [erroDoServidor]);
 
   const erros = validarAgente(rascunho, nomesEmUso);
   const erroVisivel = (campo: CampoDoAgente) => (enviou || tocados.has(campo) ? erros[campo] : undefined);
@@ -740,7 +771,7 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
       <p className="alert alert-warning aviso-de-seguranca-do-agente">{AVISO_DE_SEGURANCA_DO_AGENTE}</p>
 
       {erroDoServidor !== null && (
-        <p className="alert alert-error" role="alert">
+        <p ref={alertaDoServidor} className="alert alert-error" role="alert" tabIndex={-1}>
           {erroDoServidor}
         </p>
       )}
@@ -766,6 +797,8 @@ interface Faixa {
   nivel: "ok" | "erro";
   texto: string;
   desfazer?: AgenteAcp;
+  /** O agente removido era o motor padrão: o Desfazer o devolve à preferência. */
+  eraPadrao?: boolean;
 }
 
 export function AbaDosAgentes() {
@@ -821,26 +854,51 @@ export function AbaDosAgentes() {
     recarregar();
   };
 
-  const aoRemovido = (agente: AgenteAcp) => {
+  const aoRemovido = async (agente: AgenteAcp, eraPadrao: boolean) => {
+    // Era o motor padrão: a preferência volta para o Automático, para não apontar para um motor que não existe.
+    let doPadrao = "";
+    if (eraPadrao) {
+      try {
+        await api.alterarPreferencias({ motorPadrao: null });
+        doPadrao = " O motor padrão dos novos orquestradores voltou para Automático.";
+      } catch (falha) {
+        doPadrao = ` Não deu para voltar o motor padrão para Automático: ${mensagemDeErro(falha)}`;
+      }
+    }
     tirarAgente(agente.id);
     if (edicao?.tipo === "editar" && edicao.agente.id === agente.id) {
       setEdicao(null);
     }
-    setFaixa({ nivel: "ok", texto: `${agente.nome} foi removido.`, desfazer: agente });
+    setFaixa({ nivel: "ok", texto: `${agente.nome} foi removido.${doPadrao}`, desfazer: agente, eraPadrao });
     setFocar(`${id}-desfazer`);
     recarregar();
   };
 
-  const desfazer = async (agente: AgenteAcp) => {
+  /** Cadastra de novo com o mesmo id e, se ele era o motor padrão, devolve a preferência. */
+  const desfazer = async (agente: AgenteAcp, eraPadrao: boolean) => {
     setDesfazendo(true);
     try {
       const devolvido = await api.cadastrarAgente(dadosDoAgente(agente));
       guardarAgente(devolvido);
-      setFaixa({ nivel: "ok", texto: `${devolvido.nome} voltou.` });
+      let doPadrao = "";
+      if (eraPadrao) {
+        try {
+          await api.alterarPreferencias({ motorPadrao: devolvido.id });
+          doPadrao = " Ele é de novo o motor padrão dos novos orquestradores.";
+        } catch (falha) {
+          doPadrao = ` Não deu para torná-lo o motor padrão de novo: ${mensagemDeErro(falha)}`;
+        }
+      }
+      setFaixa({ nivel: "ok", texto: `${devolvido.nome} voltou.${doPadrao}` });
       setFocar(idDoEditar(devolvido.id));
       recarregar();
     } catch (falha) {
-      setFaixa({ nivel: "erro", texto: `Não deu para trazer ${agente.nome} de volta: ${mensagemDeErro(falha)}`, desfazer: agente });
+      setFaixa({
+        nivel: "erro",
+        texto: `Não deu para trazer ${agente.nome} de volta: ${mensagemDeErro(falha)}`,
+        desfazer: agente,
+        eraPadrao,
+      });
     } finally {
       setDesfazendo(false);
     }
@@ -975,7 +1033,7 @@ export function AbaDosAgentes() {
               disabled={desfazendo}
               onClick={() => {
                 if (faixa.desfazer !== undefined) {
-                  void desfazer(faixa.desfazer);
+                  void desfazer(faixa.desfazer, faixa.eraPadrao === true);
                 }
               }}
             >

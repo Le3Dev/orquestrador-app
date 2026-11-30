@@ -30,6 +30,11 @@ const esquemaDoAgente = z.object(
   { error: "Envie os dados do agente." },
 );
 
+/** O cadastro aceita também o `id` de um agente removido, que o Desfazer traz de volta igual. */
+const esquemaDoCadastro = esquemaDoAgente.extend({
+  id: z.string({ error: "O id do agente deve ser um texto." }).optional(),
+});
+
 const STATUS_POR_MOTIVO: Readonly<Record<MotivoDoErroDeAgente, number>> = {
   dados_invalidos: 400,
   nao_encontrado: 404,
@@ -53,8 +58,9 @@ const rota = criarRota(responderErro);
  *
  * - `GET /agentes` → `{ agentes: AgenteAcp[], modelosProntos: ModeloProntoDeAgente[] }`
  *   (os agentes por nome).
- * - `POST /agentes` `{ nome, comando, argumentos?, comoInstalar?, comoEntrar?, modeloPronto? }`
- *   → 201 com o agente (o id é o slug do nome).
+ * - `POST /agentes` `{ nome, comando, argumentos?, comoInstalar?, comoEntrar?, modeloPronto?, id? }`
+ *   → 201 com o agente (o id é o slug do nome; com `id`, o Desfazer de uma
+ *   remoção traz o agente de volta com o id que ele tinha).
  * - `PUT /agentes/:id` (o mesmo corpo) → 200 com o agente; 404 se não existe. O id fica.
  * - `DELETE /agentes/:id` → 204; 404 se não existe; 409 se algum Orquestrador
  *   o usa (motor, subagentes ou reserva), com a lista na mensagem.
@@ -77,8 +83,8 @@ export function criarAgentesRoutes({ servico }: Dependencias): Router {
   rotas.post(
     "/agentes",
     rota(async (requisicao, resposta) => {
-      const pedido = esquemaDoAgente.parse(requisicao.body ?? {});
-      const agente = await servico.cadastrar(pedido);
+      const { id, ...pedido } = esquemaDoCadastro.parse(requisicao.body ?? {});
+      const agente = await servico.cadastrar(pedido, id ?? null);
       resposta.status(201).json(agente.paraDados());
     }),
   );

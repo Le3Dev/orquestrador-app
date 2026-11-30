@@ -61,6 +61,33 @@ describe("ServicoDeAgentes", () => {
     expect((await erroDe(servico.cadastrar({ ...QWEN, nome: "Qwen Code" }))).motivo).toBe("nome_repetido");
   });
 
+  it("um nome que gera o id de um agente renomeado: a mensagem fala do id", async () => {
+    const { servico } = montar();
+    await servico.cadastrar(QWEN);
+    await servico.editar("qwen-code", { ...QWEN, nome: "Qwen Renomeado" });
+
+    const erro = await erroDe(servico.cadastrar(QWEN));
+
+    expect(erro.motivo).toBe("nome_repetido");
+    expect(erro.message).toBe("Esse nome gera o id qwen-code, que já é do agente Qwen Renomeado. Escolha outro nome.");
+  });
+
+  it("o Desfazer da remoção traz o agente de volta com o mesmo id, mesmo renomeado", async () => {
+    const { servico } = montar();
+    await servico.cadastrar(QWEN);
+    const renomeado = await servico.editar("qwen-code", { ...QWEN, nome: "Qwen Renomeado" });
+    await servico.remover("qwen-code");
+
+    const devolvido = await servico.cadastrar({ ...QWEN, nome: renomeado.nome }, renomeado.id);
+
+    expect(devolvido).toMatchObject({ id: "qwen-code", nome: "Qwen Renomeado" });
+    expect(servico.buscar("qwen-code").nome).toBe("Qwen Renomeado");
+    // O id já é de outro agente: recusado.
+    const erro = await erroDe(servico.cadastrar({ ...QWEN, nome: "Outro Qwen" }, "qwen-code"));
+    expect(erro.motivo).toBe("nome_repetido");
+    expect(erro.message).toBe("O id qwen-code já é do agente Qwen Renomeado.");
+  });
+
   it("editar ou remover quem não existe dá 'nao_encontrado'", async () => {
     const { servico } = montar();
 

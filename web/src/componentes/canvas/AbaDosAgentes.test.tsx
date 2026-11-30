@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { api, ErroDaApi } from "../../shared/api/cliente";
-import type { AgenteAcp, ListagemDeAgentes, ModeloProntoDeAgente, SituacaoDoMotor } from "../../shared/api/tipos";
+import type { AgenteAcp, DadosDasPreferencias, ListagemDeAgentes, ModeloProntoDeAgente, SituacaoDoMotor } from "../../shared/api/tipos";
 import { type AcoesDosShells, ProvedorDosShells } from "../../shared/canvas/shells";
 import { restaurarCatalogoDosMotores, rotuloDoMotor } from "../../shared/catalogoDosMotores";
 import { AbaDosAgentes } from "./AbaDosAgentes";
@@ -66,10 +66,14 @@ function servidor({
   motores = EMBUTIDOS,
   agentes = [],
   modelosProntos = [MODELO_QWEN, MODELO_GOOSE],
-}: { motores?: SituacaoDoMotor[]; agentes?: AgenteAcp[]; modelosProntos?: ModeloProntoDeAgente[] } = {}) {
+  motorPadrao = null,
+}: { motores?: SituacaoDoMotor[]; agentes?: AgenteAcp[]; modelosProntos?: ModeloProntoDeAgente[]; motorPadrao?: string | null } = {}) {
   const listarMotores = vi.spyOn(api, "listarMotores").mockResolvedValue(motores);
   const listarAgentes = vi.spyOn(api, "listarAgentes").mockResolvedValue({ agentes, modelosProntos } satisfies ListagemDeAgentes);
-  return { listarMotores, listarAgentes };
+  const lerPreferencias = vi
+    .spyOn(api, "lerPreferencias")
+    .mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao } satisfies DadosDasPreferencias);
+  return { listarMotores, listarAgentes, lerPreferencias };
 }
 
 function shellsFalsos(): AcoesDosShells {
@@ -284,7 +288,7 @@ describe("AbaDosAgentes", () => {
 
       const nome = within(formulario).getByRole("textbox", { name: /^Nome/ });
       expect(nome).toHaveAttribute("aria-invalid", "true");
-      expect(nome).toHaveAccessibleDescription(/Já existe um motor chamado "codex"/);
+      expect(nome).toHaveAccessibleDescription(/"codex" é o nome de um motor que já vem com o app \(Codex\)/);
       expect(nome).toHaveFocus();
       expect(within(formulario).getByText("Aqui vai só o programa; o resto vai em Argumentos.")).toBeInTheDocument();
       expect(cadastrar).not.toHaveBeenCalled();
@@ -318,6 +322,31 @@ describe("AbaDosAgentes", () => {
 
       expect(await within(formulario).findByRole("alert")).toHaveTextContent('O comando "goose" não foi encontrado no PATH.');
       expect(within(formulario).getByRole("button", { name: "Adicionar agente" })).toBeEnabled();
+    });
+
+    it("enviada com Enter, a recusa do servidor vem à vista e recebe o foco", async () => {
+      servidor();
+      vi.spyOn(api, "cadastrarAgente").mockRejectedValue(
+        new ErroDaApi("Esse nome gera o id qwen-code, que já é do agente Qwen Renomeado. Escolha outro nome.", 409),
+      );
+      const rolagem = vi.fn();
+      // O jsdom não implementa scrollIntoView.
+      Element.prototype.scrollIntoView = rolagem;
+      try {
+        renderizar();
+
+        fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
+        const formulario = screen.getByRole("form", { name: "Adicionar agente ACP" });
+        fireEvent.click(within(formulario).getByRole("radio", { name: /Qwen Code/ }));
+        fireEvent.submit(within(formulario).getByRole("textbox", { name: /^Nome/ }));
+
+        const alerta = await within(formulario).findByRole("alert");
+        expect(alerta).toHaveTextContent("Esse nome gera o id qwen-code, que já é do agente Qwen Renomeado.");
+        await waitFor(() => expect(alerta).toHaveFocus());
+        expect(rolagem).toHaveBeenCalledWith({ block: "nearest" });
+      } finally {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
     });
 
     it("Esc fecha só o formulário e o foco volta ao Adicionar", async () => {
@@ -371,10 +400,11 @@ describe("AbaDosAgentes", () => {
       expect(screen.getByRole("button", { name: "Remover Qwen Code" })).toBeEnabled();
     });
 
-    it("remover tira o cartão já e oferece Desfazer, que cadastra de novo", async () => {
+    it("remover tira o cartão já e oferece Desfazer, que cadastra de novo com o mesmo id", async () => {
       const { listarMotores, listarAgentes } = servidor({ motores: [...EMBUTIDOS, SITUACAO_QWEN], agentes: [AGENTE_QWEN] });
       vi.spyOn(api, "removerAgente").mockResolvedValue(null);
-      const cadastrar = vi.spyOn(api, "cadastrarAgente").mockResolvedValue({ ...AGENTE_QWEN, id: "agente-qwen-2" });
+      const cadastrar = vi.spyOn(api, "cadastrarAgente").mockResolvedValue(AGENTE_QWEN);
+      const alterarPreferencias = vi.spyOn(api, "alterarPreferencias");
       renderizar();
 
       listarMotores.mockResolvedValue(EMBUTIDOS);
@@ -397,9 +427,46 @@ describe("AbaDosAgentes", () => {
           comoInstalar: "npm install -g @qwen-code/qwen-code",
           comoEntrar: "qwen",
           modeloPronto: "qwen-code",
+          id: "agente-qwen",
         }),
       );
       expect(await screen.findByText("Qwen Code voltou.")).toBeInTheDocument();
+      // Não era o motor padrão: a preferência não muda.
+      expect(alterarPreferencias).not.toHaveBeenCalled();
+    });
+
+    it("remover o motor padrão avisa antes, volta a preferência para Automático, e o Desfazer a devolve", async () => {
+      servidor({ motores: [...EMBUTIDOS, SITUACAO_QWEN], agentes: [AGENTE_QWEN], motorPadrao: "agente-qwen" });
+      const remover = vi.spyOn(api, "removerAgente").mockResolvedValue(null);
+      vi.spyOn(api, "cadastrarAgente").mockResolvedValue(AGENTE_QWEN);
+      const alterarPreferencias = vi
+        .spyOn(api, "alterarPreferencias")
+        .mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: null });
+      renderizar();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remover Qwen Code" }));
+
+      // Primeiro só avisa, sem remover.
+      await waitFor(() =>
+        expect(within(cartao("Qwen Code")).getByRole("status")).toHaveTextContent(
+          "Qwen Code é o motor padrão dos novos orquestradores. Se remover, o padrão volta para Automático.",
+        ),
+      );
+      expect(remover).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Confirmar a remoção de Qwen Code" }));
+
+      expect(
+        await screen.findByText("Qwen Code foi removido. O motor padrão dos novos orquestradores voltou para Automático."),
+      ).toBeInTheDocument();
+      expect(remover).toHaveBeenCalledWith("agente-qwen");
+      expect(alterarPreferencias).toHaveBeenCalledWith({ motorPadrao: null });
+      await esperar();
+
+      fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+
+      expect(await screen.findByText("Qwen Code voltou. Ele é de novo o motor padrão dos novos orquestradores.")).toBeInTheDocument();
+      expect(alterarPreferencias).toHaveBeenLastCalledWith({ motorPadrao: "agente-qwen" });
     });
   });
 });

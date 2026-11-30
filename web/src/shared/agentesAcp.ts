@@ -1,4 +1,5 @@
 import type { AgenteAcp, DadosDoAgenteAcp, ModeloProntoDeAgente, SituacaoDoMotor } from "./api/tipos";
+import { type DescricaoDoMotor, MOTORES_EMBUTIDOS } from "./catalogoDosMotores";
 
 /*
  * Os agentes de IA na tela: o cadastro de um agente ACP (qualquer CLI que fale o Agent Client Protocol vira um
@@ -115,8 +116,18 @@ export function juntarArgumentos(argumentos: readonly string[]): string {
     .join(" ");
 }
 
-function semAcento(texto: string): string {
-  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Um nome como o usu\u00e1rio o compara: sem diferen\u00e7a de caixa, de acento nem de espa\u00e7os repetidos. */
+function nomeNormalizado(texto: string): string {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** O embutido cujo r\u00f3tulo ("GitHub Copilot CLI") ou nome curto ("Copilot") \u00e9 este nome; a mesma regra do servidor. */
+function embutidoDeMesmoNome(nome: string): DescricaoDoMotor | null {
+  const normalizado = nomeNormalizado(nome);
+  return (
+    MOTORES_EMBUTIDOS.find((motor) => [motor.rotulo, motor.nomeCurto].some((outro) => nomeNormalizado(outro) === normalizado)) ??
+    null
+  );
 }
 
 /**
@@ -127,11 +138,14 @@ export function validarAgente(rascunho: RascunhoDoAgente, nomesEmUso: readonly s
   const erros: ErrosDoAgente = {};
   const nome = rascunho.nome.trim();
   const comando = rascunho.comando.trim();
+  const embutido = embutidoDeMesmoNome(nome);
   if (nome === "") {
     erros.nome = "Dê um nome ao agente (ex.: Qwen Code).";
   } else if (nome.length > LIMITE_DO_NOME_DO_AGENTE) {
     erros.nome = `Use até ${LIMITE_DO_NOME_DO_AGENTE} caracteres no nome.`;
-  } else if (nomesEmUso.some((emUso) => semAcento(emUso.trim()) === semAcento(nome))) {
+  } else if (embutido !== null) {
+    erros.nome = `"${nome}" é o nome de um motor que já vem com o app (${embutido.rotulo}). Escolha outro nome.`;
+  } else if (nomesEmUso.some((emUso) => nomeNormalizado(emUso) === nomeNormalizado(nome))) {
     erros.nome = `Já existe um motor chamado "${nome}". Escolha outro nome.`;
   }
   if (comando === "") {
@@ -176,9 +190,12 @@ export function dadosDoRascunho(rascunho: RascunhoDoAgente): DadosDoAgenteAcp {
   };
 }
 
-/** Um agente cadastrado como corpo de cadastro (o Desfazer da remoção o cadastra de novo). */
+/**
+ * Um agente cadastrado como corpo de cadastro: o Desfazer da remoção o cadastra de novo, com o `id` que ele tinha
+ * (os Orquestradores e o motor padrão apontam para ele, e o nome atual pode dar outro).
+ */
 export function dadosDoAgente(agente: AgenteAcp): DadosDoAgenteAcp {
-  return dadosDoRascunho(rascunhoDoAgente(agente));
+  return { ...dadosDoRascunho(rascunhoDoAgente(agente)), id: agente.id };
 }
 
 /** O comando inteiro, como roda no terminal: "qwen --experimental-acp". */
@@ -261,6 +278,11 @@ export function textoDoTeste(situacao: SituacaoDoMotor): string {
       return `${comVersao} respondeu, mas falta entrar. ${orientacao}`;
     case "instalado":
       return `${comVersao} respondeu. Não deu para confirmar o login.`;
+    case "nao-instalado":
+      // Sem caminho, o CLI não foi achado: não é que não respondeu. Com caminho, ele existe mas não rodou.
+      return situacao.caminho === null
+        ? `${rotulo} não está instalado neste computador. ${orientacao}`
+        : `${rotulo} não respondeu. ${orientacao}`;
     default:
       return `${rotulo} não respondeu. ${orientacao}`;
   }

@@ -57,8 +57,17 @@ export class ServicoDeAgentes {
     return this.agenteDoMotor(motor)?.nome ?? rotuloDoMotor(motor);
   }
 
-  async cadastrar(pedido: PedidoDoAgenteAcp): Promise<AgenteAcp> {
-    const agente = AgenteAcp.cadastrar(pedido);
+  /**
+   * `idDeVolta`: o Desfazer da remoção traz o agente de volta com o id que ele
+   * tinha (ver `AgenteAcp.cadastrar`); recusado (`nome_repetido`) se o id já é
+   * de outro agente.
+   */
+  async cadastrar(pedido: PedidoDoAgenteAcp, idDeVolta: string | null = null): Promise<AgenteAcp> {
+    const agente = AgenteAcp.cadastrar(pedido, idDeVolta);
+    const dono = idDeVolta === null ? null : this.dependencias.repositorio.buscar(agente.id);
+    if (dono !== null) {
+      throw new ErroDeAgente("nome_repetido", `O id ${agente.id} já é do agente ${dono.nome}.`);
+    }
     this.conferirNomeLivre(agente, null);
     await this.dependencias.repositorio.salvar(agente);
     return agente;
@@ -105,8 +114,16 @@ export class ServicoDeAgentes {
     const repetido = this.dependencias.repositorio
       .todos()
       .find((outro) => outro.id !== proprioId && (outro.id === id || outro.idDoNome === id));
-    if (repetido !== undefined) {
-      throw new ErroDeAgente("nome_repetido", `Já existe um agente com esse nome (${repetido.nome}).`);
+    if (repetido === undefined) {
+      return;
     }
+    // O outro tem outro nome, mas o id que este nome gera (o de um agente renomeado): o problema é o id.
+    if (repetido.id === id && repetido.idDoNome !== id) {
+      throw new ErroDeAgente(
+        "nome_repetido",
+        `Esse nome gera o id ${id}, que já é do agente ${repetido.nome}. Escolha outro nome.`,
+      );
+    }
+    throw new ErroDeAgente("nome_repetido", `Já existe um agente com esse nome (${repetido.nome}).`);
   }
 }

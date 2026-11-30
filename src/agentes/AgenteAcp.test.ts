@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { AgenteAcp, idDoNome, PedidoDoAgenteAcp } from "./AgenteAcp";
 import { ErroDeAgente } from "./ErroDeAgente";
-import { MODELOS_PRONTOS_DE_AGENTES, modeloProntoPelaChave } from "./ModelosProntosDeAgentes";
+import { comoInstalarOGoose, MODELOS_PRONTOS_DE_AGENTES, modeloProntoPelaChave } from "./ModelosProntosDeAgentes";
 
 const QWEN: PedidoDoAgenteAcp = {
   nome: "Qwen Code",
@@ -73,6 +73,11 @@ describe("AgenteAcp", () => {
     ["nome sem letras ou números suficientes", { nome: "!" }, /duas letras ou números/],
     ["nome de um motor embutido", { nome: "Codex" }, /já vem com o app \(Codex\)/],
     ["nome que vira o id de um embutido", { nome: "Claude Code" }, /já vem com o app/],
+    // O rótulo ou o nome curto de um embutido, com outra caixa ou espaços, também duplicariam os seletores.
+    ["o rótulo de um embutido", { nome: "GitHub Copilot CLI" }, /já vem com o app \(GitHub Copilot CLI\)/],
+    ["o nome curto de um embutido", { nome: "Claude" }, /já vem com o app \(Claude Code\)/],
+    ["o rótulo de um embutido em outra caixa e com espaços", { nome: "  gemini   CLI " }, /já vem com o app \(Gemini CLI\)/],
+    ["nome que é uma propriedade de todo objeto", { nome: "constructor" }, /"constructor" é uma palavra reservada do app/],
     ["comando vazio", { comando: " " }, /Informe o comando/],
     ["comando com quebra de linha", { comando: "qwen\nrm -rf /" }, /quebras de linha/],
     ["argumento vazio", { argumentos: [""] }, /não vazio/],
@@ -97,6 +102,18 @@ describe("AgenteAcp", () => {
     expect(editado.argumentos).toEqual(["--acp", "--experimental-skills"]);
     expect(agente.nome).toBe("Qwen Code");
     expect(erroDe(() => agente.editar({ ...QWEN, nome: "Gemini" })).message).toMatch(/já vem com o app/);
+  });
+
+  it("com o id de volta (o Desfazer), o agente volta com o id que tinha, conferido", () => {
+    expect(AgenteAcp.cadastrar({ ...QWEN, nome: "Qwen Renomeado" }, "qwen-code").paraDados()).toMatchObject({
+      id: "qwen-code",
+      nome: "Qwen Renomeado",
+    });
+    expect(erroDe(() => AgenteAcp.cadastrar(QWEN, "Qwen Code")).message).toMatch(/id do agente deve ter/);
+    expect(erroDe(() => AgenteAcp.cadastrar(QWEN, "constructor")).message).toMatch(/id do agente deve ter/);
+    expect(erroDe(() => AgenteAcp.cadastrar(QWEN, "codex")).message).toBe("O id codex é de um motor que já vem com o app (Codex).");
+    // O nome continua com as regras do cadastro.
+    expect(erroDe(() => AgenteAcp.cadastrar({ ...QWEN, nome: "Claude" }, "qwen-code")).message).toMatch(/já vem com o app/);
   });
 
   it("os argumentos são imutáveis", () => {
@@ -138,6 +155,15 @@ describe("modelos prontos", () => {
       expect(modelo.site).toMatch(/^https:\/\//);
       expect(modelo.comoInstalar).not.toBe("");
     }
+  });
+
+  it("o Goose se instala pelo script do sistema: no Windows, o do PowerShell", () => {
+    expect(comoInstalarOGoose("win32")).toBe(
+      'Invoke-WebRequest -Uri "https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1" -OutFile "download_cli.ps1"; .\\download_cli.ps1',
+    );
+    expect(comoInstalarOGoose("darwin")).toMatch(/download_cli\.sh \| bash$/);
+    expect(comoInstalarOGoose("linux")).toBe(comoInstalarOGoose("darwin"));
+    expect(modeloProntoPelaChave("goose")?.comoInstalar).toBe(comoInstalarOGoose(process.platform));
   });
 
   it("são imutáveis e achados pela chave", () => {
