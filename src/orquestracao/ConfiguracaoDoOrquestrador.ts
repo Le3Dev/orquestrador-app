@@ -41,6 +41,13 @@ export interface DadosDaConfiguracao {
    * (`permiteNavegador`).
    */
   navegadorDoAgente?: boolean | undefined;
+  /**
+   * Se o turno do Orquestrador compacta o histórico ao chegar a ~400 mil tokens
+   * (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`). Ausente nas configurações gravadas
+   * antes de a opção existir: vale `false` (janela de 1 milhão). `paraDados`
+   * sempre o preenche.
+   */
+  compactarConversasLongas?: boolean | undefined;
   quantidadeDeSubagentes: DadosDaQuantidade;
   nivelDePermissao: NivelDePermissao;
   /**
@@ -148,6 +155,7 @@ export class ConfiguracaoDoOrquestrador {
     public readonly motorDosSubagentes: Motor,
     public readonly ordemDeReserva: readonly Motor[],
     public readonly navegadorDoAgente: boolean,
+    public readonly compactarConversasLongas: boolean,
   ) {}
 
   static de(dados: DadosDaConfiguracao): ConfiguracaoDoOrquestrador {
@@ -180,6 +188,13 @@ export class ConfiguracaoDoOrquestrador {
         'A opção "Navegador do agente" deve ser verdadeira ou falsa.',
       );
     }
+    const compactarConversasLongas: unknown = dados.compactarConversasLongas ?? false;
+    if (typeof compactarConversasLongas !== "boolean") {
+      throw new ErroDeOrquestracao(
+        "dados_invalidos",
+        'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.',
+      );
+    }
     const esforcoDoOrquestrador: unknown = dados.esforcoDoOrquestrador ?? ESFORCO_PADRAO;
     if (!ehEsforcoDeRaciocinio(esforcoDoOrquestrador)) {
       throw new ErroDeOrquestracao("dados_invalidos", "Esforço do orquestrador inválido.");
@@ -210,6 +225,7 @@ export class ConfiguracaoDoOrquestrador {
       motorDosSubagentes,
       ordemDeReserva,
       navegadorDoAgente,
+      compactarConversasLongas,
     );
   }
 
@@ -252,6 +268,7 @@ export class ConfiguracaoDoOrquestrador {
       motor,
       [],
       this.navegadorDoAgente,
+      this.compactarConversasLongas,
     );
   }
 
@@ -321,6 +338,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirCommitEPush: alteracoes.permitirCommitEPush ?? atual.permitirCommitEPush,
       permitirArtefatosOnline: alteracoes.permitirArtefatosOnline ?? atual.permitirArtefatosOnline,
       navegadorDoAgente: alteracoes.navegadorDoAgente ?? atual.navegadorDoAgente,
+      compactarConversasLongas: alteracoes.compactarConversasLongas ?? atual.compactarConversasLongas,
       esforcoDoOrquestrador: alteracoes.esforcoDoOrquestrador ?? atual.esforcoDoOrquestrador,
       esforcoDosSubagentes: alteracoes.esforcoDosSubagentes ?? atual.esforcoDosSubagentes,
       // `""` limpa as instruções: só a ausência mantém as atuais.
@@ -341,6 +359,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirCommitEPush: this.permitirCommitEPush,
       permitirArtefatosOnline: this.permitirArtefatosOnline,
       navegadorDoAgente: this.navegadorDoAgente,
+      compactarConversasLongas: this.compactarConversasLongas,
       esforcoDoOrquestrador: this.esforcoDoOrquestrador,
       esforcoDosSubagentes: this.esforcoDosSubagentes,
       instrucoesPersonalizadas: this.instrucoesPersonalizadas,

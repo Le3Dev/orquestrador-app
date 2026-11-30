@@ -333,6 +333,40 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
       });
     });
 
+    it("reabre Compactar conversas longas como foi gravada; sem o campo vale desligada e a chave tetoDeContexto é ignorada", async () => {
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const orquestrador = Orquestrador.criar({
+        id: "compacta",
+        nome: "Compacta",
+        pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "compacta"),
+        sessaoId: "sessao-compacta",
+        configuracao: ConfiguracaoDoOrquestrador.de({
+          modeloDoOrquestrador: "opus",
+          modeloDosSubagentes: "sonnet",
+          quantidadeDeSubagentes: { modo: "fixa", limite: 1 },
+          nivelDePermissao: "leitura",
+          compactarConversasLongas: true,
+        }),
+        agora,
+      });
+      await repositorio.salvar(orquestrador);
+      await repositorio.aguardarGravacoes();
+      const antigo = arquivoAntigo();
+      await gravarArquivo(
+        "antigo-sem-compactar",
+        JSON.stringify({
+          ...antigo,
+          id: "antigo-sem-compactar",
+          configuracao: { ...(antigo.configuracao as object), tetoDeContexto: "estendido" },
+        }),
+      );
+
+      const reaberto = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(reaberto.buscarPorId("compacta")?.configuracao.compactarConversasLongas).toBe(true);
+      expect(reaberto.buscarPorId("antigo-sem-compactar")?.configuracao.compactarConversasLongas).toBe(false);
+    });
+
     it("reabre o navegador do agente como foi gravado; um arquivo antigo (sem o campo) vale desligado", async () => {
       const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
       const orquestrador = Orquestrador.criar({

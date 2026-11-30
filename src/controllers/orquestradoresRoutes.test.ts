@@ -2109,6 +2109,23 @@ describe("rotas de orquestradores — vários motores", () => {
     expect(await invalida.json()).toEqual({ erro: "Modelo do orquestrador inválido." });
   });
 
+  it("compactar conversas longas nasce desligada, é criada e alterada pela API e recusa valor inválido", async () => {
+    const criado = await criar();
+    expect(criado.configuracao).toMatchObject({ compactarConversasLongas: false });
+
+    const ligada = await alterar(criado.id, { compactarConversasLongas: true });
+    expect(ligada.status).toBe(200);
+    expect(((await ligada.json()) as { configuracao: unknown }).configuracao).toMatchObject({
+      compactarConversasLongas: true,
+    });
+    const comOpcao = await criar({ nome: "Compacta", compactarConversasLongas: true });
+    expect(comOpcao.configuracao).toMatchObject({ compactarConversasLongas: true });
+
+    const invalida = await alterar(criado.id, { compactarConversasLongas: "sim" });
+    expect(invalida.status).toBe(400);
+    expect(await invalida.json()).toEqual({ erro: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' });
+  });
+
   it("o navegador do agente nasce desligado, é criado e alterado pela API e vai ao pedido de turno", async () => {
     const criado = await criar();
     expect(criado.configuracao).toMatchObject({ navegadorDoAgente: false });

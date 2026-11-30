@@ -109,10 +109,10 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.queryByRole("combobox", { name: "Pasta de trabalho" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
     // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
-    // artefatos online e o navegador do agente.
+    // artefatos online, o navegador do agente e compactar conversas longas.
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
     expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(2);
-    expect(screen.getAllByRole("switch")).toHaveLength(3);
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
   });
 
   describe("permissão", () => {
@@ -667,6 +667,25 @@ describe("CamposDaConfiguracao", () => {
         renderizar({ ordemDeReserva: undefined });
         expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
       });
+    });
+  });
+
+  describe("compactar conversas longas", () => {
+    it("começa desligada e liga e desliga só o próprio campo", () => {
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Compactar conversas longas" });
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, compactarConversasLongas: true });
+
+      fireEvent.click(screen.getByRole("switch", { name: "Compactar conversas longas" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, compactarConversasLongas: false });
+    });
+
+    it("carrega já ligada", () => {
+      renderizar({ compactarConversasLongas: true });
+      expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "true");
     });
   });
 

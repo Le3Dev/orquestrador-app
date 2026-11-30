@@ -149,7 +149,8 @@ describe("NoRascunho", () => {
     expect(screen.getByRole("switch", { name: "Publicar artefatos no claude.ai" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("textbox", { name: "Instruções" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Navegador do agente" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getAllByRole("switch")).toHaveLength(3);
+    expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
     // Os dois motores, no Claude Code; as únicas caixas são as da reserva (os outros dois motores), desmarcadas.
     expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
     expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("claude-code");
@@ -328,6 +329,7 @@ describe("NoRascunho", () => {
       esforcoDosSubagentes: "medio",
       ordemDeReserva: [],
       navegadorDoAgente: false,
+      compactarConversasLongas: false,
       quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
       nivelDePermissao: "leitura",
       permitirCommitEPush: false,
