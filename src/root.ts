@@ -4,6 +4,8 @@ import path from "node:path";
 
 import express, { Express } from "express";
 
+import { MotorDeChat } from "./chat/MotorDeChat";
+import { motorDasChamadasCurtas } from "./chat/MotorDoChat";
 import { ProjetosDoChat } from "./chat/ProjetosDoChat";
 import { ServicoDeChat } from "./chat/ServicoDeChat";
 import { SubagentesDoChat } from "./chat/SubagentesDoChat";
@@ -28,8 +30,22 @@ import {
   criarTerminaisRoutes,
   origensPermitidas,
 } from "./controllers/terminaisRoutes";
+import { ClassificadorDePergunta } from "./escuta/ClassificadorDePergunta";
 import { ServicoDeEscuta } from "./escuta/ServicoDeEscuta";
+import { ChamadaCurtaAcp } from "./infraestrutura/acp/ChamadaCurtaAcp";
+import { MotorDeChatAcp } from "./infraestrutura/acp/MotorDeChatAcp";
+import { PerfilAcp } from "./infraestrutura/acp/PerfilAcp";
+import { criarPerfilAcpGenerico } from "./infraestrutura/acp/PerfilAcpGenerico";
+import { criarPerfilDoCopilot } from "./infraestrutura/acp/PerfilDoCopilot";
+import { criarPerfilDoGemini } from "./infraestrutura/acp/PerfilDoGemini";
 import { ArmazemDeAnexosEmArquivo } from "./infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
+import {
+  RoteadorDaMelhoriaDePrompt,
+  RoteadorDoClassificadorDePergunta,
+  RoteadorDoMotorDeChat,
+} from "./infraestrutura/chatNosMotores/RoteadoresDoChat";
+import { ChamadaCurtaDoCodex } from "./infraestrutura/codex/ChamadaCurtaDoCodex";
+import { MotorDeChatCodex } from "./infraestrutura/codex/MotorDeChatCodex";
 import { PastaDeEntradaDosArtefatos } from "./infraestrutura/arquivos/ColetorDeArtefatosEmPasta";
 import { ExploradorDePastas } from "./infraestrutura/arquivos/ExploradorDePastas";
 import { RepositorioDeAgentesEmArquivo } from "./infraestrutura/arquivos/RepositorioDeAgentesEmArquivo";
@@ -61,6 +77,7 @@ import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/Ferrame
 import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
+import { procurarExecutavel } from "./infraestrutura/motores/ExecutavelDoCli";
 import { caminhosDosMotoresDoAmbiente, montarMotores } from "./infraestrutura/motores/montarMotores";
 import { DiagnosticadorDoClaudeNoSistema } from "./infraestrutura/sistema/DiagnosticadorDoClaudeNoSistema";
 import { GerenciadorDeWorktreesGit } from "./infraestrutura/sistema/GerenciadorDeWorktreesGit";
@@ -73,14 +90,16 @@ import { RegistroDeProcessosDeixados } from "./infraestrutura/sistema/RegistroDe
 import { CanalDeEventos } from "./infraestrutura/sse/CanalDeEventos";
 import { ServicoDeNotas } from "./notas/ServicoDeNotas";
 import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "./orquestracao/InstrucoesDoOrquestrador";
+import { Motor, MotorEmbutido } from "./orquestracao/Motor";
 import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
-import { ServicoDoMotorPadrao } from "./orquestracao/ServicoDoMotorPadrao";
+import { ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
 import { agendadorDoRelogio } from "./orquestracao/VigiaDoTurno";
 import { CatalogoDePlugins, criarExecutorDoClaude } from "./plugins/CatalogoDePlugins";
 import { PendentesEmArquivo } from "./plugins/PendentesDePlugins";
 import { arquivoDeConfiguracaoDoClaude, criarLeitorDeNomesDoUsuario } from "./plugins/SemelhantesDoUsuario";
+import { MotorDeMelhoriaDePrompt } from "./prompts/MotorDeMelhoriaDePrompt";
 import { ServicoDeMelhoriaDePrompt } from "./prompts/ServicoDeMelhoriaDePrompt";
 import { LeitorDeSkills } from "./skills/LeitorDeSkills";
 import { ServicoDeTerminais } from "./terminais/ServicoDeTerminais";
@@ -283,6 +302,8 @@ async function iniciar(): Promise<void> {
   // do serviço. Os três compartilham o servidor MCP do app (o do navegador), onde o `montarMotores`
   // registra a delegação de subtarefas; o navegador entra pelo `ferramentasDoTurno`.
   const fachadaDoClaudeCode = new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador);
+  const caminhosDosMotores = caminhosDosMotoresDoAmbiente(process.env, configuracao.caminhoDoClaudeCode);
+  const ferramentasDoApp = [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR];
   const motores = montarMotores({
     motorClaudeCode: new MotorClaudeCodeCli(
       fachadaDoClaudeCode,
@@ -293,12 +314,12 @@ async function iniciar(): Promise<void> {
     ),
     servidorMcp: navegador.servidorMcp,
     fachadaClaudeCode: fachadaDoClaudeCode,
-    caminhos: caminhosDosMotoresDoAmbiente(process.env, configuracao.caminhoDoClaudeCode),
+    caminhos: caminhosDosMotores,
     registro,
     acompanhamento: rastreador,
     sondar: sondarEnderecoLocal,
     plataforma,
-    ferramentasDoApp: [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR],
+    ferramentasDoApp,
     ferramentasDoTurno: FERRAMENTAS_DO_APP_NO_TURNO,
     // Lidos do repositório a cada turno: cadastrar ou editar um agente não exige reiniciar.
     agentes: repositorioDeAgentes,
@@ -398,13 +419,83 @@ async function iniciar(): Promise<void> {
     listarSubagentesProntos: async () =>
       preferencias.atuais().subagentesProntos.map(({ nome, descricao, modelo }) => ({ nome, descricao, modelo })),
   };
+  // Chat rápido, melhoria de prompt e escuta em qualquer motor (ADR-56): um roteador por porta escolhe a
+  // implementação pelo motor a cada chamada. Os CLIs são procurados e os agentes cadastrados lidos a cada
+  // chamada: instalar um CLI ou cadastrar um agente não exige reiniciar.
+  const acharCli = (motor: MotorEmbutido) => () =>
+    procurarExecutavel(caminhosDosMotores[motor], { ambiente: process.env }) ?? caminhosDosMotores[motor];
+  const perfilAcpDo = (motor: Motor): PerfilAcp | null => {
+    if (motor === "copilot") {
+      return criarPerfilDoCopilot(acharCli("copilot"), { ferramentasDoApp });
+    }
+    if (motor === "gemini") {
+      return criarPerfilDoGemini(acharCli("gemini"), { ferramentasDoApp });
+    }
+    const agente = repositorioDeAgentes.buscar(motor);
+    return agente === null
+      ? null
+      : criarPerfilAcpGenerico(agente, {
+          executavel: () => procurarExecutavel(agente.comando, { ambiente: process.env }) ?? agente.comando,
+          ferramentasDoApp,
+        });
+  };
+  // Os processos dos outros motores entram no mesmo registro e no mesmo acompanhamento dos turnos.
+  const doCodex = { executavel: acharCli("codex"), registro, acompanhamento: rastreador, plataforma };
+  const doAcp = (perfil: PerfilAcp) => ({ perfil, registro, acompanhamento: rastreador, plataforma });
+  const motorDeChatClaude = new MotorDeChatClaudeCodeCli(
+    new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador),
+  );
+  const motorDeChatCodex = new MotorDeChatCodex(doCodex);
+  // O chat, a melhoria e a escuta consultam a situação dos motores a cada chamada: vale a da última consulta do
+  // catálogo, renovada em segundo plano, para uma pergunta não esperar os CLIs responderem (a primeira espera).
+  let ultimaSituacaoDosMotores: ProntidaoDoMotor[] | null = null;
+  const situacaoDosMotoresParaOChat: SituacaoDosMotores = {
+    listar: async () => {
+      const consulta = motores.catalogo.listar().then((lista) => {
+        ultimaSituacaoDosMotores = lista.map(({ motor, instalado, logado }) => ({ motor, instalado, logado }));
+        return ultimaSituacaoDosMotores;
+      });
+      if (ultimaSituacaoDosMotores === null) {
+        return consulta;
+      }
+      consulta.catch(() => undefined);
+      return ultimaSituacaoDosMotores;
+    },
+  };
+  const motorPadraoDoChat = new ServicoDoMotorPadrao({ preferencias, situacao: situacaoDosMotoresParaOChat });
+  // A melhoria e a escuta usam o motor do chat; com ele fora da máquina (ou no Automático), o motor padrão efetivo.
+  const motorInstalado = async (motor: Motor): Promise<boolean | null> =>
+    (await situacaoDosMotoresParaOChat.listar()).find((situacao) => situacao.motor === motor)?.instalado ?? null;
+  const escolherMotorDasChamadasCurtas = () =>
+    motorDasChamadasCurtas(repositorioDoChat.preferencias(), { instalado: motorInstalado, motorPadrao: () => motorPadraoDoChat.efetivo() });
+  /** A chamada curta num motor que não é o Claude Code: a mesma classe atende a melhoria e a escuta. */
+  const chamadaCurtaNo = (motor: Motor, modelo: string): (MotorDeMelhoriaDePrompt & ClassificadorDePergunta) | null => {
+    if (motor === "codex") {
+      return new ChamadaCurtaDoCodex({ ...doCodex, modelo });
+    }
+    const perfil = perfilAcpDo(motor);
+    return perfil === null ? null : new ChamadaCurtaAcp({ ...doAcp(perfil), modelo });
+  };
+
   const canalDoChat = new CanalDoChat();
   const servicoDeChat = new ServicoDeChat({
     repositorio: repositorioDoChat,
     // O chat roda comandos como os Orquestradores: o que ele deixar rodando também é acompanhado.
-    motor: new MotorDeChatClaudeCodeCli(
-      new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador),
-    ),
+    motor: new RoteadorDoMotorDeChat({
+      motorDe: (motor): MotorDeChat | null => {
+        if (motor === "claude-code") {
+          return motorDeChatClaude;
+        }
+        if (motor === "codex") {
+          return motorDeChatCodex;
+        }
+        const perfil = perfilAcpDo(motor);
+        return perfil === null ? null : new MotorDeChatAcp(doAcp(perfil));
+      },
+    }),
+    // O Automático do chat: o motor padrão efetivo, lido a cada pergunta (ADR-55).
+    motorPadrao: () => motorPadraoDoChat.efetivo(),
+    motorInstalado,
     projetos: projetosDoChat,
     subagentes: subagentesDoChat,
     // dados/anexos/chat/: o mesmo armazém dos Orquestradores, com a chave "chat".
@@ -422,23 +513,28 @@ async function iniciar(): Promise<void> {
     console.warn("[chat] A resposta em andamento foi marcada como interrompida pelo reinício.");
   }
 
-  // Melhorar prompt: chamada curta ao Claude Code (Haiku, sem ferramentas). O
+  // Melhorar prompt: chamada curta, sem ferramentas, no motor do chat (no Claude Code, o Haiku). O
   // mesmo controle dos turnos: ao desligar, a melhoria em andamento é cancelada.
-  // Sem ferramentas não deixa nada rodando: fica fora do rastreador.
+  const melhoriaNoClaude = new MotorDeMelhoriaDePromptClaudeCodeCli(new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro));
   const servicoDeMelhoria = new ServicoDeMelhoriaDePrompt({
-    motor: new MotorDeMelhoriaDePromptClaudeCodeCli(new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro)),
+    motor: new RoteadorDaMelhoriaDePrompt({
+      escolher: escolherMotorDasChamadasCurtas,
+      motorDe: (motor, modelo) => (motor === "claude-code" ? melhoriaNoClaude : chamadaCurtaNo(motor, modelo)),
+    }),
     execucoes,
     gerarId: randomUUID,
     agora: () => new Date(),
   });
 
-  // Escuta no modo invisível: confirma com uma chamada curta ao Claude Code
-  // (Haiku, sem ferramentas) se um trecho do áudio transcrito é uma pergunta.
+  // Escuta no modo invisível: confirma com uma chamada curta, sem ferramentas, no motor do chat (no Claude
+  // Code, o Haiku) se um trecho do áudio transcrito é uma pergunta.
   // O mesmo controle dos turnos: ao desligar, a classificação é cancelada.
+  const escutaNoClaude = new ClassificadorDePerguntaClaudeCodeCli(new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro));
   const servicoDeEscuta = new ServicoDeEscuta({
-    classificador: new ClassificadorDePerguntaClaudeCodeCli(
-      new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro),
-    ),
+    classificador: new RoteadorDoClassificadorDePergunta({
+      escolher: escolherMotorDasChamadasCurtas,
+      motorDe: (motor, modelo) => (motor === "claude-code" ? escutaNoClaude : chamadaCurtaNo(motor, modelo)),
+    }),
     execucoes,
     gerarId: randomUUID,
   });
@@ -490,7 +586,10 @@ async function iniciar(): Promise<void> {
         servico: new ServicoDeArquivos({ repositorio, sistema: new SistemaDeArquivosEmDisco() }),
       }),
     );
-    rotas.use("/api", criarChatRoutes({ servico: servicoDeChat, canal: canalDoChat, anexos }));
+    rotas.use(
+      "/api",
+      criarChatRoutes({ servico: servicoDeChat, canal: canalDoChat, anexos, motorExiste: (motor) => agentes.existe(motor) }),
+    );
     rotas.use(
       "/api",
       criarNotasRoutes({

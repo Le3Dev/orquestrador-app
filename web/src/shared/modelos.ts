@@ -35,6 +35,7 @@ export const ESFORCOS_DO_CHAT: readonly { esforco: EsforcoDeRaciocinio; rotulo: 
 ];
 
 export const PREFERENCIAS_PADRAO_DO_CHAT: PreferenciasDoChat = {
+  motor: null,
   modelo: "sonnet",
   esforco: "medio",
   permitirArtefatosOnline: false,
@@ -119,6 +120,31 @@ export function problemaDoModeloDoMotor(configuracao: DadosDaConfiguracao): stri
     }
   }
   return null;
+}
+
+/**
+ * O modelo com que o motor responde no chat (a mesma regra do servidor, `PreferenciasDoChat.modeloPara`): no Claude
+ * Code, o apelido escolhido (ou o Sonnet); nos outros, o escolhido só quando o motor é o das preferências, senão o do
+ * próprio CLI (o Automático guarda só o modelo do Claude).
+ */
+export function modeloDoChatNoMotor(preferencias: Pick<PreferenciasDoChat, "motor" | "modelo">, motor: Motor): ModeloDoMotor {
+  if (aceitaModelosClaude(motor)) {
+    return ehModeloClaude(preferencias.modelo) ? preferencias.modelo : "sonnet";
+  }
+  const doMotor = (preferencias.motor ?? null) === motor && !ehModeloClaude(preferencias.modelo);
+  return doMotor && PADRAO_DO_ID_DE_MODELO.test(preferencias.modelo) ? preferencias.modelo : MODELO_PADRAO_DO_CLI;
+}
+
+/**
+ * A configuração sem os motores (os dos dois papéis e a reserva): quem cria o orquestrador (o servidor) põe nos dois
+ * papéis o motor padrão efetivo, e um modelo do Claude num papel fora do Claude Code vira o do CLI (ADR-55).
+ */
+export function semMotores(configuracao: DadosDaConfiguracao): DadosDaConfiguracao {
+  const copia = { ...configuracao };
+  delete copia.motorDoOrquestrador;
+  delete copia.motorDosSubagentes;
+  delete copia.ordemDeReserva;
+  return copia;
 }
 
 /** O modelo como apelido do Claude (para as rotas que só falam Claude); outro modelo cai em `reserva`. */

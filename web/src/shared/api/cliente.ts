@@ -19,6 +19,7 @@ import type {
   ModeloClaude,
   ModoDaPausa,
   ModoDoTurno,
+  MotoresDoChat,
   NavegacaoDePastas,
   NomeDaPredefinicao,
   NovoShell,
@@ -446,6 +447,9 @@ export const api = {
   /** O chat inteiro; a resposta em andamento já vem com o texto acumulado. */
   lerChat: () => requisitar<EstadoDoChat>("/chat"),
 
+  /** Quem responde agora: o motor do Automático, o do chat e o da melhoria do pedido e da escuta. */
+  lerMotoresDoChat: () => requisitar<MotoresDoChat>("/chat/motores"),
+
   /**
    * Pergunta nova; a resposta chega pelos eventos. Recusada (409) durante outra resposta.
    * `origem`: só nas perguntas que não foram digitadas (ex.: "escuta"); a mensagem a guarda.
@@ -467,8 +471,8 @@ export const api = {
   /**
    * Diz se o trecho transcrito pela escuta é uma pergunta e, sendo, devolve a
    * pergunta pronta para o chat. Não envia nada ao chat. Recusado com 400
-   * (trecho inválido); 502 e 503 quando o Claude Code falha ou não está
-   * disponível. Abortar o `sinal` cancela.
+   * (trecho inválido); 502 e 503 quando o motor (o do chat, ou o padrão) falha
+   * ou não está disponível. Abortar o `sinal` cancela.
    */
   classificarNaEscuta: (pedido: PedidoDeClassificacaoDaEscuta, sinal?: AbortSignal) =>
     requisitar<ClassificacaoDaEscuta>("/escuta/classificar", {
@@ -480,7 +484,11 @@ export const api = {
       ...(sinal ? { signal: sinal } : {}),
     }),
 
-  /** Modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas. */
+  /**
+   * Motor (`null` = Automático), modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas.
+   * Trocar o motor sem o modelo leva o modelo para o do motor novo. 400 para motor desconhecido ou modelo que não
+   * serve ao motor.
+   */
   alterarPreferenciasDoChat: (alteracao: Partial<PreferenciasDoChat>) =>
     requisitar<PreferenciasDoChat>("/chat/preferencias", { method: "PATCH", body: JSON.stringify(alteracao) }),
 

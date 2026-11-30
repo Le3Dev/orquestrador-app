@@ -6,17 +6,20 @@ interface PropsDoBotao {
   melhoria: MelhoriaDoPrompt;
   /** Campo vazio, servidor fora ou um pedido rodando. Não vale para o "cancelar". */
   desabilitado: boolean;
+  /** O nome curto do motor que melhora o pedido (o do chat, ver ADR-56); sem ele, o texto não cita o motor. */
+  nomeDoMotor?: string;
 }
 
 /** O ✨ ao lado do campo; melhorando, vira "cancelar". */
-export function BotaoDeMelhorar({ melhoria, desabilitado }: PropsDoBotao) {
+export function BotaoDeMelhorar({ melhoria, desabilitado, nomeDoMotor }: PropsDoBotao) {
+  const comOMotor = nomeDoMotor === undefined ? "" : ` com o ${nomeDoMotor}`;
   if (melhoria.melhorando) {
     return (
       <button
         type="button"
         className="btn btn-sm btn-ghost"
         aria-label="Cancelar a melhoria do pedido"
-        title="Cancelar a melhoria (o texto fica como estava)"
+        title={`Cancelar a melhoria${comOMotor} (o texto fica como estava)`}
         onClick={melhoria.cancelar}
       >
         cancelar
@@ -28,7 +31,7 @@ export function BotaoDeMelhorar({ melhoria, desabilitado }: PropsDoBotao) {
       type="button"
       className="botao-icone botao-de-melhorar"
       aria-label="Melhorar o pedido"
-      title="Melhorar o pedido"
+      title={`Melhorar o pedido${comOMotor}`}
       disabled={desabilitado}
       onClick={melhoria.melhorar}
     >
@@ -40,15 +43,17 @@ export function BotaoDeMelhorar({ melhoria, desabilitado }: PropsDoBotao) {
 interface PropsDoAviso {
   melhoria: MelhoriaDoPrompt;
   className?: string;
+  /** O nome curto do motor que melhora o pedido; sem ele, o aviso não cita o motor. */
+  nomeDoMotor?: string;
 }
 
 /** A linha perto do campo: "melhorando…", "melhorado · ≈ índice X · desfazer" ou o erro. */
-export function AvisoDaMelhoria({ melhoria, className = "" }: PropsDoAviso) {
+export function AvisoDaMelhoria({ melhoria, className = "", nomeDoMotor }: PropsDoAviso) {
   const { estado } = melhoria;
   if (estado.fase === "melhorando") {
     return (
       <p className={`mono hint ${className}`} role="status">
-        melhorando o pedido…
+        melhorando o pedido{nomeDoMotor === undefined ? "" : ` com o ${nomeDoMotor}`}…
       </p>
     );
   }

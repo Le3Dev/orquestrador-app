@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { linhasDosDocumentosAnexados } from "../orquestracao/ArquivosAnexados";
+import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
 import {
   MAXIMO_DE_SUBAGENTES_PRONTOS,
   TAMANHO_MAXIMO_DA_DESCRICAO,
@@ -139,6 +140,8 @@ export interface ContextoDoApp {
   permitirArtefatosOnline?: boolean;
   /** Os endereços das prévias ao vivo abertas no canvas agora; vazio ou ausente: nenhuma linha no bloco. */
   previasAbertas?: readonly string[];
+  /** O motor que responde; ausente vale o Claude Code. Fora dele, nada de subagentes do Claude Code (ferramenta Agent). */
+  motor?: Motor;
 }
 
 /** Branches em que o chat pode commitar, pela política do time. */
@@ -207,13 +210,18 @@ export interface RespostaSeparada {
  * autorização para alterar) vai no bloco de contexto de cada mensagem
  * (`mensagemParaOChat`), que prevalece sobre estas regras.
  */
-export function instrucoesDoChat(): string {
+export function instrucoesDoChat(motor: Motor = MOTOR_PADRAO): string {
+  const noClaudeCode = motor === MOTOR_PADRAO;
   return [
-    'Você é o assistente do chat rápido do app "Orquestrador de agentes", que o usuário usa para conversar com Orquestradores do Claude em seus projetos.',
+    noClaudeCode
+      ? 'Você é o assistente do chat rápido do app "Orquestrador de agentes", que o usuário usa para conversar com Orquestradores do Claude em seus projetos.'
+      : 'Você é o assistente do chat rápido do app "Orquestrador de agentes", que o usuário usa para conversar com Orquestradores de agentes de IA em seus projetos.',
     "",
     "Regras:",
     "1. Responda sempre em português, de forma direta e curta; use Markdown quando ajudar.",
-    "2. Você pode pesquisar na web (WebSearch, WebFetch), ler (Read, Glob, Grep), editar arquivos (Edit, Write, NotebookEdit) e rodar comandos (PowerShell, Bash), mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9).",
+    noClaudeCode
+      ? "2. Você pode pesquisar na web (WebSearch, WebFetch), ler (Read, Glob, Grep), editar arquivos (Edit, Write, NotebookEdit) e rodar comandos (PowerShell, Bash), mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9)."
+      : "2. Você pode pesquisar na web, ler e editar arquivos e rodar comandos com as suas ferramentas, mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9). Cada edição e cada comando passa pela aprovação do app.",
     `3. Editar arquivos e rodar comandos exige uma autorização única do usuário, que vale até o próximo /clear. O bloco <${MARCA_DO_CONTEXTO}> diz se ela já foi dada. Sem ela, quando precisar editar ou rodar um comando, use a ferramenta mesmo assim: o app pede a autorização ao usuário. ${REGRA_DA_NEGACAO}`,
     `4. ${REGRA_DE_COMMIT_E_PUSH}`,
     `5. ${REGRA_DO_RELATORIO}`,
@@ -223,7 +231,11 @@ export function instrucoesDoChat(): string {
     `9. Artefatos: quando ${QUANDO_CRIAR_ARTEFATO}, grave UM arquivo autocontido (.html ou .md) na pasta de artefatos que o bloco <${MARCA_DO_CONTEXTO}> indica, seguindo as regras dele. Gravar artefatos não precisa da autorização e não conta como alterar projetos.`,
     `10. Quando precisar que o usuário escolha entre opções claras, siga a regra de perguntas do bloco <${MARCA_DO_CONTEXTO}>: inclua o bloco \`\`\`${MARCA_DA_PERGUNTA}, que vira botões clicáveis na tela, e espere a resposta.`,
     `11. Prévia ao vivo: o app abre uma prévia quando a sua resposta cita um endereço local completo. Siga a regra de prévia do bloco <${MARCA_DO_CONTEXTO}>: cite o endereço só quando o usuário deva ver a página, nunca para verificação técnica (use curl e diga só a porta), e feche as prévias desnecessárias com o bloco \`\`\`${MARCA_DA_PREVIA}.`,
-    `12. Subagentes do Claude Code: com as alterações autorizadas, você pode chamá-los pelo nome com a ferramenta Agent quando o usuário pedir; sem a autorização, diga que precisa dela. ${REGRA_DO_SUBAGENTE_INTERATIVO}`,
+    ...(noClaudeCode
+      ? [
+          `12. Subagentes do Claude Code: com as alterações autorizadas, você pode chamá-los pelo nome com a ferramenta Agent quando o usuário pedir; sem a autorização, diga que precisa dela. ${REGRA_DO_SUBAGENTE_INTERATIVO}`,
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -233,16 +245,18 @@ export function instrucoesDoChat(): string {
  * ("nunca altera nada"), e o Claude Code não as troca ao retomar a sessão.
  */
 function regrasDePermissao(contexto: ContextoDoApp): string[] {
+  // Os subagentes chamados pelo nome (ferramenta Agent) são do Claude Code.
+  const noClaudeCode = (contexto.motor ?? MOTOR_PADRAO) === MOTOR_PADRAO;
   const situacao = contexto.alteracoesAutorizadas
     ? [
         "- Alterações AUTORIZADAS pelo usuário até o próximo /clear: edite arquivos e rode comandos quando o pedido exigir, sem pedir confirmação.",
         "- Se mesmo assim uma ação for bloqueada, é uma regra fixa do app: avise em uma linha e não contorne.",
-        `- Subagentes: ${REGRA_DE_CHAMAR_SUBAGENTES_COM_AUTORIZACAO} ${REGRA_DO_SUBAGENTE_INTERATIVO}`,
+        ...(noClaudeCode ? [`- Subagentes: ${REGRA_DE_CHAMAR_SUBAGENTES_COM_AUTORIZACAO} ${REGRA_DO_SUBAGENTE_INTERATIVO}`] : []),
       ]
     : [
         "- Alterações NÃO autorizadas ainda (gravar artefatos não depende disso). Se precisar editar um arquivo de projeto ou rodar um comando, use a ferramenta mesmo assim: o app pede a autorização ao usuário.",
         `- ${REGRA_DA_NEGACAO}`,
-        `- Subagentes: ${REGRA_DE_CHAMAR_SUBAGENTES_SEM_AUTORIZACAO}`,
+        ...(noClaudeCode ? [`- Subagentes: ${REGRA_DE_CHAMAR_SUBAGENTES_SEM_AUTORIZACAO}`] : []),
       ];
   return [
     "Permissões (substituem qualquer regra anterior sobre o que você pode alterar, inclusive as das instruções iniciais):",

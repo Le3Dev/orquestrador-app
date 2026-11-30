@@ -38,6 +38,7 @@ import type {
   PreferenciasDoChat,
   ResumoDoOrquestrador,
 } from "../../shared/api/tipos";
+import { useRotuloDoMotor } from "../../shared/catalogoDosMotores";
 import { comandoDoPrompt, completarComando, dicaDeComando } from "../../shared/comandosDoPrompt";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { perguntaDaMensagemDaEscuta } from "../../shared/escuta/mensagemDaEscuta";
@@ -62,6 +63,7 @@ import {
 } from "../../shared/geometriaDoChat";
 import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { useModoInvisivel } from "../../shared/hooks/useModoInvisivel";
+import { useMotoresDoChat } from "../../shared/hooks/useMotoresDoChat";
 import { usePausaLonga } from "../../shared/hooks/usePausaLonga";
 import {
   ALTURA_DA_CONVERSA_DO_CHAT,
@@ -734,10 +736,11 @@ function AvisoDePausaLonga({ desde }: { desde: string }) {
 }
 
 /**
- * O chat rápido com o Claude, no centro de baixo do canvas: um composer
+ * O chat rápido com o motor escolhido (o Claude Code, o Codex, o Copilot, o Gemini ou um agente cadastrado; no
+ * Automático, o motor padrão dos novos orquestradores), no centro de baixo do canvas: um composer
  * (Enter envia, Shift+Enter quebra linha, Esc cancela ou oculta, "/clear"
  * limpa) e, acima dele, a conversa. Respostas em Markdown, com o cursor
- * enquanto chegam, cartões para as ações que o Claude sugere no app e
+ * enquanto chegam, cartões para as ações que o motor sugere no app e
  * cartões de pergunta com opções clicáveis (a escolha vai como a próxima pergunta).
  * O microfone dita a pergunta por voz (Esc, com ele focado, descarta a gravação).
  *
@@ -828,6 +831,10 @@ export function ChatRapido({
   const rolagem = useRef<HTMLDivElement>(null);
   const acompanhando = useRef(true);
 
+  // Quem responde (o escolhido ou o do Automático) e quem melhora o pedido e confirma as perguntas da escuta.
+  const motoresDoChat = useMotoresDoChat(chat.preferencias.motor ?? null, !desconectado);
+  const nomeDoMotor = useRotuloDoMotor(motoresDoChat.chat, true);
+  const nomeDasChamadasCurtas = useRotuloDoMotor(motoresDoChat.chamadasCurtas, true);
   const respondendo = chat.situacao === "respondendo";
   const cancelando = pedidoDeCancelar && respondendo;
   // A resposta segue "em andamento" pausada: enviar continua bloqueado e o Esc ainda cancela.
@@ -837,7 +844,7 @@ export function ChatRapido({
   // Fixo, a conversa nunca se oculta.
   const oculta = !fixo && ocultaEm !== null;
   const novidadeOculta = oculta && ocultaEm !== assinaturaDaUltima(chat);
-  // A captura do modo invisível segue para o Claude, mas nunca aparece entre os pendentes (só visual).
+  // A captura do modo invisível segue para o motor, mas nunca aparece entre os pendentes (só visual).
   const anexosVisiveis = anexos.filter((anexo) => !ehCapturaDeTela(anexo.nome));
   const temConteudo = texto.trim() !== "" || anexos.length > 0;
   const dica = dicaDeComando(texto, respondendo);
@@ -1497,7 +1504,7 @@ export function ChatRapido({
       ? "Pausado… esc cancela"
       : respondendo
         ? "Respondendo… esc cancela"
-        : "Pergunte ao Claude";
+        : `Pergunte ao ${nomeDoMotor}`;
   // O que o placeholder curto não diz: a dica no balão do campo.
   const dicaDoCampo = desconectado
     ? "Servidor desconectado: dá para escrever, o envio volta quando ele voltar"
@@ -1522,6 +1529,7 @@ export function ChatRapido({
       preferenciasDaTela={escuta.preferenciasDaTela}
       mudarIdioma={escuta.mudarIdioma}
       mudarPrioridadeDoMotor={escuta.mudarPrioridadeDoMotor}
+      nomeDoMotorDaEscuta={nomeDasChamadasCurtas}
     />
   );
 
@@ -1530,7 +1538,7 @@ export function ChatRapido({
     {
       id: "melhorar",
       rotulo: "Melhorar o pedido",
-      titulo: "Reescreve o texto do campo num pedido mais claro (dá para desfazer)",
+      titulo: `Reescreve o texto do campo num pedido mais claro, com o ${nomeDasChamadasCurtas} (dá para desfazer)`,
       desabilitado: texto.trim() === "" || desconectado || respondendo || enviando,
       aoEscolher: melhoria.melhorar,
     },
@@ -1687,7 +1695,7 @@ export function ChatRapido({
               : undefined
           }
           hidden={oculta}
-          aria-label="Conversa com o Claude"
+          aria-label={`Conversa com o ${nomeDoMotor}`}
         >
           {!fixo && !movel && (
             <div
@@ -1840,7 +1848,7 @@ export function ChatRapido({
           >
             {!temMensagens && (
               <p className="vazio-do-chat-lateral text-support">
-                Pergunte qualquer coisa ao Claude: a conversa aparece aqui, ao lado do canvas.
+                Pergunte qualquer coisa ao {nomeDoMotor}: a conversa aparece aqui, ao lado do canvas.
               </p>
             )}
             {primeiraVisivel > 0 && (
@@ -1918,7 +1926,7 @@ export function ChatRapido({
 
       {/* Escuta do áudio: dentro do .chat-rapido, a única área que recebe cliques no modo invisível. */}
       {comEscuta && escuta.precisaDoAviso && (
-        <AvisoDaEscuta aoConfirmar={escuta.confirmarAviso} aoRecusar={escuta.recusarAviso} />
+        <AvisoDaEscuta aoConfirmar={escuta.confirmarAviso} aoRecusar={escuta.recusarAviso} nomeDoMotor={nomeDasChamadasCurtas} />
       )}
       {/* A escuta não tem caixa à parte: só o erro, numa linha com "fechar", acima do campo. */}
       {comEscuta && escuta.erro !== null && (
@@ -2030,10 +2038,10 @@ export function ChatRapido({
               onPaste={aoColar}
               placeholder={placeholder}
               title={dicaDoCampo}
-              aria-label="Pergunta para o Claude"
+              aria-label={`Pergunta para o ${nomeDoMotor}`}
             />
             {/* Melhorando, o "cancelar" fica à vista; o "melhorar" mora no menu ⋯. */}
-            {melhoria.melhorando && <BotaoDeMelhorar melhoria={melhoria} desabilitado={false} />}
+            {melhoria.melhorando && <BotaoDeMelhorar melhoria={melhoria} desabilitado={false} nomeDoMotor={nomeDasChamadasCurtas} />}
             <BotaoDeDitado destino="a mensagem" className="ditado-a-direita" aoTranscrever={receberDitado} />
             {chat.alteracoesAutorizadas && (
               <span
@@ -2065,7 +2073,7 @@ export function ChatRapido({
                 title={
                   modoAtivo
                     ? "Tela sendo vista: clique para voltar ao modo normal (Ctrl+\\ oculta ou mostra o chat; Ctrl+Shift+I sai)"
-                    : "Modo invisível (fantasma): janela transparente, só o chat rápido; o Claude vê a tela a cada pergunta (Ctrl+\\ entra e alterna; Ctrl+Shift+I sai)"
+                    : `Modo invisível (fantasma): janela transparente, só o chat rápido; o ${nomeDoMotor} vê a tela a cada pergunta (Ctrl+\\ entra e alterna; Ctrl+Shift+I sai)`
                 }
                 onClick={() => void (modoAtivo ? sairDoModo() : entrarNoModo())}
               >
@@ -2110,6 +2118,7 @@ export function ChatRapido({
             <SeletorDeModelo
               preferencias={chat.preferencias}
               modeloUsado={ultimoModeloUsado(chat)}
+              motorDoAutomatico={motoresDoChat.automatico}
               desabilitado={desconectado}
               campo={campo}
               aoAlterar={aoMudarPreferencias}
@@ -2163,7 +2172,7 @@ export function ChatRapido({
               Pergunta da escuta: confira e aperte Enter
             </p>
           )}
-          <AvisoDaMelhoria melhoria={melhoria} className="px-3" />
+          <AvisoDaMelhoria melhoria={melhoria} className="px-3" nomeDoMotor={nomeDasChamadasCurtas} />
           {aviso !== null && (
             <p className="hint px-3" role="status" data-testid="aviso-curto-do-chat">
               {aviso}

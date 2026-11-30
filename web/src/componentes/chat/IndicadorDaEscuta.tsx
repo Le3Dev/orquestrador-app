@@ -11,7 +11,10 @@ import {
   tipoDoDispositivo,
 } from "./motorDaEscuta";
 
-type Props = Pick<
+/** `nomeDoMotorDaEscuta`: o nome curto do motor que confirma as perguntas (o do chat, ver ADR-56). */
+type Props = {
+  nomeDoMotorDaEscuta?: string;
+} & Pick<
   EscutaNaTela,
   | "situacao"
   | "progressoDoDownload"
@@ -97,10 +100,17 @@ function rotuloDa(situacao: SituacaoDaEscuta, download: DownloadDoModelo | null)
 }
 
 /** A explicação no balão (title) do indicador. */
-function explicacaoDa(situacao: SituacaoDaEscuta, erro: string | null, download: DownloadDoModelo | null): string {
+function explicacaoDa(
+  situacao: SituacaoDaEscuta,
+  erro: string | null,
+  download: DownloadDoModelo | null,
+  nomeDoMotor: string | undefined,
+): string {
   switch (situacao) {
     case "escutando":
-      return "Escutando o áudio do computador: a transcrição fica só neste computador";
+      return nomeDoMotor === undefined
+        ? "Escutando o áudio do computador: a transcrição fica só neste computador"
+        : `Escutando o áudio do computador: a transcrição fica só neste computador, e só os trechos com cara de pergunta vão ao ${nomeDoMotor} confirmar`;
     case "pausada":
       return "Escuta pausada: nada do áudio é transcrito até retomar";
     case "baixando-modelo": {
@@ -203,6 +213,7 @@ export function IndicadorDaEscuta({
   preferenciasDaTela,
   mudarIdioma,
   mudarPrioridadeDoMotor,
+  nomeDoMotorDaEscuta,
 }: Props) {
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLSpanElement>(null);
@@ -250,7 +261,7 @@ export function IndicadorDaEscuta({
         ref={botao}
         type="button"
         className="abrir-menu-da-escuta"
-        title={explicacaoDa(situacao, erro, baixando)}
+        title={explicacaoDa(situacao, erro, baixando, nomeDoMotorDaEscuta)}
         aria-label="Controles da escuta"
         aria-haspopup="true"
         aria-expanded={aberto}

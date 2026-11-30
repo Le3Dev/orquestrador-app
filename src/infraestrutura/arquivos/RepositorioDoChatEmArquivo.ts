@@ -208,8 +208,10 @@ export class RepositorioDoChatEmArquivo implements RepositorioDoChat {
     }
 
     const preferencias = await this.lerArquivo(ARQUIVO_DAS_PREFERENCIAS, (conteudo) => {
-      const dados = JSON.parse(conteudo) as { modelo?: unknown; esforco?: unknown; permitirArtefatosOnline?: unknown };
+      const dados = JSON.parse(conteudo) as { motor?: unknown; modelo?: unknown; esforco?: unknown; permitirArtefatosOnline?: unknown };
+      // Sem `motor` (gravadas antes dos outros motores no chat): o Automático, com o modelo delas no Claude.
       return PreferenciasDoChat.de({
+        motor: dados.motor,
         modelo: dados.modelo,
         esforco: dados.esforco,
         permitirArtefatosOnline: dados.permitirArtefatosOnline,

@@ -763,16 +763,37 @@ export type EventoDeOrquestracao =
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };
 
 /* --------------------------------------------------------------------------
-   Chat rápido (`/api/chat`): perguntas avulsas ao Claude, fora dos Orquestradores.
+   Chat rápido (`/api/chat`): perguntas avulsas a um motor (o Claude Code, o Codex, o
+   Copilot, o Gemini ou um agente cadastrado), fora dos Orquestradores.
    Mantenha em sincronia com as rotas e os eventos do chat no servidor.
    -------------------------------------------------------------------------- */
 
-/** Modelo e esforço do chat; a última escolha vira o padrão (opus/alto no começo). */
+/** Motor, modelo e esforço do chat; a última escolha vira o padrão (Automático, sonnet e médio no começo). */
 export interface PreferenciasDoChat {
-  modelo: ModeloClaude;
+  /**
+   * O motor que responde; `null` é o Automático (o motor padrão efetivo, ver ADR-55 e ADR-56). Ausente num
+   * servidor anterior aos motores no chat: vale o Automático.
+   */
+  motor?: Motor | null;
+  /**
+   * No Claude Code e no Automático, um apelido do Claude (no Automático, ele vale quando o motor é o Claude Code;
+   * os outros usam o modelo do próprio CLI). Nos outros motores, "padrao" ou o id de um modelo.
+   */
+  modelo: ModeloDoMotor;
+  /** Só vale no Claude Code. */
   esforco: EsforcoDeRaciocinio;
-  /** O chat pode publicar artefatos online no claude.ai. Desligado por padrão. */
+  /** O chat pode publicar artefatos online no claude.ai (só no Claude Code). Desligado por padrão. */
   permitirArtefatosOnline: boolean;
+}
+
+/** `GET /api/chat/motores`: quem responde agora. */
+export interface MotoresDoChat {
+  /** O motor padrão efetivo, que o Automático usa. */
+  automatico: Motor;
+  /** Quem responde a próxima pergunta: o escolhido ou o do Automático. */
+  chat: Motor;
+  /** Quem faz a melhoria do pedido e a escuta: o do chat, se instalado; senão o padrão efetivo. */
+  chamadasCurtas: Motor;
 }
 
 /**

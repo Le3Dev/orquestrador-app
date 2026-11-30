@@ -3,6 +3,7 @@ import type { ArmazemDeAnexos } from "../orquestracao/ArmazemDeAnexos";
 import type { ControleDeExecucoes } from "../orquestracao/ControleDeExecucoes";
 import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
 import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
+import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
 import { ConversaDoChat, SituacaoDaConversa } from "./ConversaDoChat";
@@ -11,6 +12,7 @@ import type { EventoDoChat, EventoDoChatRegistrado, PublicadorDoChat } from "./E
 import { instrucoesDoChat, mensagemParaOChat, separarAcoesDoApp } from "./InstrucoesDoChat";
 import type { DadosDaMensagemDoChat } from "./MensagemDoChat";
 import type { AnexoDaPergunta, EventoDoMotorDeChat, MotorDeChat, ResultadoDaResposta } from "./MotorDeChat";
+import { motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 import { AlteracoesDasPreferenciasDoChat, DadosDasPreferenciasDoChat, PreferenciasDoChat } from "./PreferenciasDoChat";
 import type { OrquestradorExistente, ProjetoDoChat, ProjetosDoChat } from "./ProjetosDoChat";
@@ -22,7 +24,15 @@ export const ID_DO_CHAT = "chat";
 
 export interface DependenciasDoServicoDeChat {
   repositorio: RepositorioDoChat;
+  /** Quem responde: um roteador que escolhe a implementação pelo `pergunta.motor`. */
   motor: MotorDeChat;
+  /**
+   * O motor padrão efetivo (`ServicoDoMotorPadrao.efetivo`), para o chat no
+   * Automático; lido a cada pergunta. Sem ele, o Automático é o Claude Code.
+   */
+  motorPadrao?: () => Promise<Motor>;
+  /** Se o CLI do motor está instalado (nulo sem como saber), para o motor das chamadas curtas em `motores`. */
+  motorInstalado?: (motor: Motor) => Promise<boolean | null>;
   projetos: ProjetosDoChat;
   subagentes: SubagentesDoChat;
   anexos: ArmazemDeAnexos;
@@ -70,6 +80,16 @@ export interface PerguntaEnviada {
   conclusao: Promise<void>;
 }
 
+/** Os motores do chat agora, para a tela dizer quem responde. */
+export interface MotoresDoChat {
+  /** O motor padrão efetivo: o que o Automático usa. */
+  automatico: Motor;
+  /** Quem responde a próxima pergunta: o escolhido ou o do Automático. */
+  chat: Motor;
+  /** Quem faz a melhoria de prompt e a escuta: o do chat, se instalado; senão o padrão efetivo. */
+  chamadasCurtas: Motor;
+}
+
 export interface EstadoDoChat {
   sessaoId: string;
   situacao: SituacaoDaConversa;
@@ -114,6 +134,18 @@ export class ServicoDeChat {
 
   private get podePausar(): boolean {
     return this.dependencias.podePausar ?? process.platform !== "win32";
+  }
+
+  /** Lê a preferência e a situação dos motores agora (a consulta do catálogo é guardada por um tempo). */
+  async motores(): Promise<MotoresDoChat> {
+    const { repositorio, motorPadrao, motorInstalado } = this.dependencias;
+    const preferencias = repositorio.preferencias();
+    const padrao = motorPadrao ?? (async () => MOTOR_PADRAO);
+    const [automatico, curtas] = await Promise.all([
+      motorDaPergunta(PreferenciasDoChat.padrao(), padrao),
+      motorDasChamadasCurtas(preferencias, { instalado: motorInstalado ?? (async () => null), motorPadrao: padrao }),
+    ]);
+    return { automatico: automatico.motor, chat: preferencias.motor ?? automatico.motor, chamadasCurtas: curtas.motor };
   }
 
   eventosDepoisDe(sequencia: number): readonly EventoDoChatRegistrado[] {
@@ -322,13 +354,19 @@ export class ServicoDeChat {
     let erro: unknown = null;
 
     try {
-      const contexto = await this.lerContexto();
+      const [{ motor: motorDaResposta, modelo }, contexto] = await Promise.all([this.motorDaPergunta(preferencias), this.lerContexto()]);
+      conversa.responderCom(motorDaResposta);
       projetos = contexto.projetos;
       orquestradores = contexto.orquestradores;
+      // Os artefatos online (a ferramenta `Artifact`) são do Claude Code.
+      const permitirArtefatosOnline = preferencias.permitirArtefatosOnline && motorDaResposta === MOTOR_PADRAO;
       resultado = await motor.responder(
         {
+          motor: motorDaResposta,
           sessaoId: conversa.sessaoId,
           sessaoIniciada: conversa.sessaoIniciada,
+          sessaoDoMotor: conversa.sessaoDoMotor(motorDaResposta),
+          historico: conversa.historicoPara(motorDaResposta),
           mensagem: mensagemParaOChat(
             textoDaPergunta,
             {
@@ -339,23 +377,24 @@ export class ServicoDeChat {
               subagentesProntos: contexto.subagentesProntos,
               alteracoesAutorizadas,
               pastaDeArtefatos,
-              permitirArtefatosOnline: preferencias.permitirArtefatosOnline,
+              permitirArtefatosOnline,
               previasAbertas,
+              motor: motorDaResposta,
             },
             anexosDoMotor,
           ),
-          instrucoes: instrucoesDoChat(),
+          instrucoes: instrucoesDoChat(motorDaResposta),
           anexos: anexosDoMotor,
           pastaDosAnexos: anexosDoMotor.length > 0 ? anexos.pastaDe(ID_DO_CHAT) : null,
           pastaDaSessao,
           pastaDosProjetos,
           pastaDeArtefatos,
-          modelo: preferencias.modelo,
+          modelo,
           esforco: preferencias.esforco,
-          permitirArtefatosOnline: preferencias.permitirArtefatosOnline,
+          permitirArtefatosOnline,
           alteracoesAutorizadas,
         },
-        (evento) => this.observar(conversa, mensagemId, evento),
+        (evento) => this.observar(conversa, mensagemId, motorDaResposta, evento),
         sinal,
       );
     } catch (falha) {
@@ -393,6 +432,12 @@ export class ServicoDeChat {
     }
   }
 
+  /** O motor e o modelo desta pergunta: o escolhido no chat ou, no Automático, o motor padrão efetivo. */
+  private motorDaPergunta(preferencias: PreferenciasDoChat): Promise<MotorEModelo> {
+    const { motorPadrao } = this.dependencias;
+    return motorDaPergunta(preferencias, motorPadrao ?? (async () => MOTOR_PADRAO));
+  }
+
   /** Sem a lista, o chat ainda responde — só não consegue validar ações. */
   private async lerContexto(): Promise<{
     projetos: ProjetoDoChat[];
@@ -417,10 +462,12 @@ export class ServicoDeChat {
     return { projetos: listaDeProjetos, orquestradores, subagentesProntos };
   }
 
-  private observar(conversa: ConversaDoChat, mensagemId: string, evento: EventoDoMotorDeChat): void {
+  private observar(conversa: ConversaDoChat, mensagemId: string, motor: Motor, evento: EventoDoMotorDeChat): void {
     const { publicador, repositorio } = this.dependencias;
     try {
-      if (conversa.registrarSessaoIniciada()) {
+      // A sessão aberta (no Claude Code, a `sessaoId`; nos outros, o id que o motor deu) e as trocas que ela já viu.
+      const sessaoAberta = evento.tipo === "sessao_aberta" && conversa.registrarSessaoDoMotor(motor, evento.sessaoDoMotor ?? conversa.sessaoId);
+      if (conversa.registrarSessaoIniciada() || sessaoAberta) {
         // Gravado já: se o servidor cair no meio, a próxima pergunta precisa
         // retomar a sessão, não criar outra com o mesmo id.
         repositorio

@@ -9,7 +9,7 @@ import { ID_DO_CHAT, ServicoDeChat } from "../chat/ServicoDeChat";
 import { ArmazemDeAnexosEmArquivo, ehNomeDeAnexoValido } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
 import { ESFORCOS_DE_RACIOCINIO } from "../orquestracao/EsforcoDeRaciocinio";
-import { MODELOS_CLAUDE } from "../orquestracao/ModeloClaude";
+import { ehMotor, ehMotorEmbutido, Motor } from "../orquestracao/Motor";
 import { esquemaDasPreviasAbertas } from "../previas/PreviaDoApp";
 import { enviarAnexo, esquemaDosAnexosDaMensagem } from "./anexosHttp";
 import { criarRota, responderErroGenerico } from "./respostasHttp";
@@ -55,6 +55,8 @@ interface Dependencias {
   servico: ServicoDeChat;
   canal: CanalDoChat;
   anexos: ArmazemDeAnexosEmArquivo;
+  /** Se o motor existe (embutido ou agente cadastrado); sem a função, só os embutidos. */
+  motorExiste?: (motor: Motor) => boolean;
 }
 
 const esquemaDaPergunta = z.object({
@@ -71,8 +73,18 @@ const esquemaDaPergunta = z.object({
   previasAbertas: esquemaDasPreviasAbertas,
 });
 
+/**
+ * O motor (id ou `null`, o Automático) e o modelo chegam como texto: quem
+ * confere se o modelo serve ao motor é o domínio (`PreferenciasDoChat`), e se o
+ * motor existe, a rota (`motorExiste`).
+ */
 const esquemaDasPreferencias = z.object({
-  modelo: z.enum(MODELOS_CLAUDE, { error: "Modelo inválido." }).optional(),
+  motor: z
+    .string({ error: "Motor inválido." })
+    .refine((valor) => ehMotor(valor), { error: "Motor inválido." })
+    .nullable()
+    .optional(),
+  modelo: z.string({ error: "Modelo inválido." }).trim().min(1, { error: "Modelo inválido." }).optional(),
   esforco: z.enum(ESFORCOS_DE_RACIOCINIO, { error: "Esforço inválido." }).optional(),
   permitirArtefatosOnline: z
     .boolean({ error: 'A opção "Publicar artefatos no claude.ai" deve ser verdadeira ou falsa.' })
@@ -109,13 +121,21 @@ function responderErro(resposta: Response, erro: unknown): void {
 
 const rota = criarRota<Record<string, string>>(responderErro);
 
-export function criarChatRoutes({ servico, canal, anexos }: Dependencias): Router {
+export function criarChatRoutes({ servico, canal, anexos, motorExiste = ehMotorEmbutido }: Dependencias): Router {
   const rotas = Router();
 
   rotas.get(
     "/chat",
     rota((_requisicao, resposta) => {
       resposta.json(servico.estado());
+    }),
+  );
+
+  /** Quem responde agora: o motor do Automático, o do chat e o da melhoria de prompt e da escuta. */
+  rotas.get(
+    "/chat/motores",
+    rota(async (_requisicao, resposta) => {
+      resposta.json(await servico.motores());
     }),
   );
 
@@ -143,8 +163,12 @@ export function criarChatRoutes({ servico, canal, anexos }: Dependencias): Route
   rotas.patch(
     "/chat/preferencias",
     rota(async (requisicao, resposta) => {
-      const { modelo, esforco, permitirArtefatosOnline } = esquemaDasPreferencias.parse(requisicao.body ?? {});
+      const { motor, modelo, esforco, permitirArtefatosOnline } = esquemaDasPreferencias.parse(requisicao.body ?? {});
+      if (typeof motor === "string" && !motorExiste(motor)) {
+        throw new ErroDoChat("dados_invalidos", `Motor desconhecido: ${motor}.`);
+      }
       const preferencias = await servico.alterarPreferencias({
+        ...(motor === undefined ? {} : { motor }),
         ...(modelo === undefined ? {} : { modelo }),
         ...(esforco === undefined ? {} : { esforco }),
         ...(permitirArtefatosOnline === undefined ? {} : { permitirArtefatosOnline }),
