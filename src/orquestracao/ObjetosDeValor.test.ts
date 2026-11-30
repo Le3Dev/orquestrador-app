@@ -635,7 +635,7 @@ describe("instrucoesDoOrquestrador", () => {
 
     expect(texto).not.toContain("não leia, edite nem execute nada diretamente");
     expect(texto).toContain("Faça você mesmo o trivial quando o bloco <configuracao-do-pedido> permitir");
-    expect(texto).toContain("Nunca edite arquivos você mesmo");
+    expect(texto).toContain("Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único");
     expect(texto).toContain("as regras de delegação, a quantidade de subagentes e as permissões");
     expect(texto).toContain("Responda sempre em português.");
   });
@@ -842,7 +842,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       expect(texto).toContain("Uma área ou feature por subagente: nunca várias features numa subtarefa só.");
       expect(texto).toContain("- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas");
 
-      expect(texto).toContain("Você não edita arquivos (exceto artefatos).");
+      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
     });
 
@@ -875,7 +875,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       const texto = blocoDe(antiga);
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.edicao_e_comandos}.`);
-      expect(texto).toContain("Você não edita arquivos (exceto artefatos).");
+      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
       expect(texto).toContain("Investigue só lendo e responda com um PLANO");
       expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);

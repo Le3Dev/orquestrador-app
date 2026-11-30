@@ -63,12 +63,27 @@ describe("artefatos no bloco <configuracao-do-pedido>", () => {
     expect(texto).toContain("Formato: .html com CSS e JS inline");
   });
 
-  it("mantém o \"Você não edita arquivos\" (ADR-14) com a exceção explícita dos artefatos", () => {
-    const texto = bloco("edicao_e_comandos");
+  it.each<NivelDePermissao>(["edicao", "edicao_e_comandos"])(
+    "em %s, o Orquestrador edita sozinho só se a alteração inteira afetar um único arquivo",
+    (nivel) => {
+      const texto = bloco(nivel);
 
-    expect(texto).toContain(
-      "Você não edita arquivos (exceto artefatos).",
-    );
+      expect(texto).toContain(
+        "Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto, faça-a você mesmo, sem subagente; com 2 ou mais arquivos, delegue",
+      );
+      expect(texto).not.toContain("Você não edita arquivos");
+    },
+  );
+
+  it("manda ler por trecho, nunca um arquivo grande inteiro", () => {
+    expect(bloco("edicao")).toContain("- Leia por trecho (Grep e Read com offset e limit), nunca um arquivo grande inteiro (ex.: README)");
+  });
+
+  it("em leitura, o \"Você não edita arquivos\" (ADR-14) vale, com a exceção explícita dos artefatos", () => {
+    const texto = bloco("leitura");
+
+    expect(texto).toContain("Você não edita arquivos (exceto artefatos).");
+    expect(texto).not.toContain("UM ÚNICO arquivo");
   });
 
   it.each<ModoDoTurno>(["execucao", "planejamento"])(
@@ -240,11 +255,11 @@ describe("perguntas com opções no bloco <configuracao-do-pedido>", () => {
 });
 
 describe("artefatos nas instruções fixas", () => {
-  it("o Orquestrador nunca edita arquivos do projeto, com a exceção dos artefatos", () => {
+  it("a alteração do projeto vai para subagente, salvo arquivo único permitido pelo bloco e os artefatos", () => {
     const texto = instrucoesDoOrquestrador(pasta);
 
-    expect(texto).toContain("Nunca edite arquivos você mesmo: toda alteração no projeto vai para um subagente.");
-    expect(texto).toContain("A exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica)");
+    expect(texto).toContain("Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único que o bloco permitir.");
+    expect(texto).toContain("Outra exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica)");
   });
 
   it("o Subagente recebe a pasta exata e o formato; sem a pasta, nada muda", () => {
@@ -349,7 +364,7 @@ describe("regras de rapidez no bloco <configuracao-do-pedido> (ADR-39)", () => {
     });
     const texto = mensagemParaOOrquestrador("x", configuracao, [], "execucao", "C:\\artefatos\\o1", null, false, [], "windows");
 
-    expect(texto.slice(0, texto.indexOf("</configuracao-do-pedido>")).length).toBeLessThan(5_300);
+    expect(texto.slice(0, texto.indexOf("</configuracao-do-pedido>")).length).toBeLessThan(5_500);
   });
 
   it("vem depois da linha dos subagentes e antes das permissões", () => {
