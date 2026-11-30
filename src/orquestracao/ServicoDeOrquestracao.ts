@@ -18,6 +18,7 @@ import { EsforcoHerdado } from "./EsforcoHerdado";
 import {
   CausaDaRecuperacao,
   CausaDaTrocaDeMotor,
+  ComunicacaoDoVinculo,
   EtapaDaRecuperacao,
   EventoDeOrquestracao,
   EventoDoMotor,
@@ -516,6 +517,22 @@ export class ServicoDeOrquestracao {
         `[orquestracao] Mensagem de vínculo mantida na fila do orquestrador ${id}:`,
         descreverErro(falha),
       );
+    }
+  }
+
+  /**
+   * Registra no histórico dos dois lados que o vínculo levou uma mensagem ou
+   * regravou as notas, para a tela acender a linha. Lado que já não existe
+   * fica de fora.
+   */
+  registrarComunicacaoDeVinculo(comunicacao: ComunicacaoDoVinculo): void {
+    const { vinculoId, deId, paraId, natureza, quando } = comunicacao;
+    const evento: EventoDeOrquestracao = { tipo: "comunicacao_do_vinculo", vinculoId, deId, paraId, natureza, quando };
+    for (const id of [deId, paraId]) {
+      const orquestrador = this.dependencias.repositorio.buscarPorId(id);
+      if (orquestrador !== null) {
+        this.publicar(orquestrador, evento);
+      }
     }
   }
 

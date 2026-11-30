@@ -289,6 +289,7 @@ async function iniciar(): Promise<void> {
     repositorio: repositorioDeVinculos,
     orquestradores: { nomeDe: (id) => repositorio.buscarPorId(id)?.nome ?? null },
     entregar: (destinoId, texto, origem) => servico.receberDeVinculado(destinoId, texto, origem),
+    avisarComunicacao: (comunicacao) => servico.registrarComunicacaoDeVinculo(comunicacao),
     gerarId: randomUUID,
     agora: () => new Date(),
   });

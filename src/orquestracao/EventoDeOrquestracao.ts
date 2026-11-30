@@ -207,6 +207,15 @@ export type EventoDeTurno =
       liberaEm?: string;
     };
 
+/** Uma entrega bem-sucedida entre dois Orquestradores vinculados (ver `comunicacao_do_vinculo`). */
+export interface ComunicacaoDoVinculo {
+  vinculoId: string;
+  deId: string;
+  paraId: string;
+  natureza: "mensagem" | "notas";
+  quando: string;
+}
+
 /**
  * Tudo o que acontece com um Orquestrador. É o que vai para o histórico
  * (`eventos.jsonl`) e, ao vivo, para a tela.
@@ -259,6 +268,14 @@ export type EventoDeOrquestracao =
    * do remetente. Não pertence a nenhum turno.
    */
   | { tipo: "aviso_de_vinculo"; mensagem: string }
+  /**
+   * Dois Orquestradores vinculados se comunicaram: `deId` entregou uma
+   * mensagem a `paraId` (pelo painel ou por bloco) ou regravou as notas do
+   * vínculo por bloco. Vai para o histórico dos dois lados, um por entrega,
+   * para a tela acender a linha do vínculo. `quando` em ISO 8601. Não
+   * pertence a nenhum turno.
+   */
+  | ({ tipo: "comunicacao_do_vinculo" } & ComunicacaoDoVinculo)
   /**
    * O usuário pausou o Orquestrador, ou a pausa mudou de modo (o processo
    * congelado morreu, ou o app fechou com ele congelado: vira `retomada`).
