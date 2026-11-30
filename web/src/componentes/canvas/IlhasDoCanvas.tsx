@@ -5,7 +5,7 @@ import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
-import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeGrade, IconeOrquestrador } from "../Icones";
+import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade, IconeOrquestrador } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { ControlesDaJanela } from "./ControlesDaJanela";
 import {
@@ -440,6 +440,65 @@ function Notificacao({ tom, icone, titulo, children, aoVerSistema, aoEntendi, ro
   );
 }
 
+/** Quanto o aviso da ligação recusada fica na tela antes de sumir sozinho. */
+export const DURACAO_DO_AVISO_DA_LIGACAO_MS = 4_000;
+/** A saída suave do aviso (com movimento reduzido, a animação é instantânea e só resta esta espera). */
+const DURACAO_DA_SAIDA_DO_AVISO_MS = 160;
+
+/** Um aviso passageiro da ligação recusada; `vez` distingue dois avisos de mesmo texto. */
+export interface AvisoDaLigacao {
+  texto: string;
+  vez: number;
+}
+
+interface PropsDoAvisoDaLigacao {
+  texto: string;
+  aoFechar: () => void;
+}
+
+/**
+ * O aviso de uma ligação que não foi feita, com a pele das notificações: entra com a
+ * mola, some sozinho depois de {@link DURACAO_DO_AVISO_DA_LIGACAO_MS} (ou pelo X) e
+ * sai esmaecendo antes de desmontar.
+ */
+function NotificacaoDaLigacao({ texto, aoFechar }: PropsDoAvisoDaLigacao) {
+  const [saindo, setSaindo] = useState(false);
+  useEffect(() => {
+    const sumir = setTimeout(() => setSaindo(true), DURACAO_DO_AVISO_DA_LIGACAO_MS);
+    return () => clearTimeout(sumir);
+  }, []);
+  useEffect(() => {
+    if (!saindo) {
+      return undefined;
+    }
+    const fechar = setTimeout(aoFechar, DURACAO_DA_SAIDA_DO_AVISO_MS);
+    return () => clearTimeout(fechar);
+  }, [saindo, aoFechar]);
+  return (
+    <div
+      className={`notificacao notificacao-aviso notificacao-passageira${saindo ? " notificacao-saindo" : ""}`}
+      role="status"
+    >
+      <span className="icone-da-notificacao" aria-hidden="true">
+        <IconeAlerta tamanho={18} />
+      </span>
+      <div className="corpo-da-notificacao">
+        <p className="titulo-da-notificacao">Ligação não feita</p>
+        <p>{texto}</p>
+      </div>
+      <button
+        type="button"
+        className="fechar-da-notificacao"
+        onClick={() => setSaindo(true)}
+        aria-label="Fechar aviso"
+        title="Fechar"
+      >
+        <IconeFechar tamanho={12} />
+      </button>
+    </div>
+  );
+}
+
 interface PropsDasNotificacoes {
   memoria: LeituraDeMemoria | null;
   cota: JanelaDaCota[] | null;
@@ -452,6 +511,9 @@ interface PropsDasNotificacoes {
    * painel de Configurações, que desce para baixo das notificações.
    */
   aoMedirTopoLivre?: (topo: number | null) => void;
+  /** O aviso da ligação recusada (soltar a linha numa janela que não a aceita), ou `null`. */
+  avisoDaLigacao?: AvisoDaLigacao | null;
+  aoFecharAvisoDaLigacao?: () => void;
 }
 
 /**
@@ -467,6 +529,8 @@ export function NotificacoesDoCanvas({
   aoVerSistema,
   pedidosEmAndamento,
   aoMedirTopoLivre,
+  avisoDaLigacao = null,
+  aoFecharAvisoDaLigacao,
 }: PropsDasNotificacoes) {
   const aoMedirRef = useRef(aoMedirTopoLivre);
   useEffect(() => {
@@ -509,11 +573,16 @@ export function NotificacoesDoCanvas({
     estado?.situacao === "aguardando" ||
     (estado?.situacao === "pronta" && !avisoDispensado);
 
-  if (avisoDaMemoria === null && avisosDaCota.length === 0 && !atualizacao) {
+  const avisoDaLigacaoVisivel = avisoDaLigacao !== null && aoFecharAvisoDaLigacao !== undefined;
+
+  if (avisoDaMemoria === null && avisosDaCota.length === 0 && !atualizacao && !avisoDaLigacaoVisivel) {
     return null;
   }
   return (
     <div ref={medirAPilha} className="notificacoes-do-canvas nodrag nopan nowheel" role="region" aria-label="Notificações">
+      {avisoDaLigacaoVisivel && (
+        <NotificacaoDaLigacao key={avisoDaLigacao.vez} texto={avisoDaLigacao.texto} aoFechar={aoFecharAvisoDaLigacao} />
+      )}
       {avisoDaMemoria !== null && (
         <Notificacao
           tom={avisoDaMemoria}

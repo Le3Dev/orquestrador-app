@@ -57,6 +57,7 @@ import { NoShell } from "../componentes/canvas/NoShell";
 import { NoTerminal } from "../componentes/canvas/NoTerminal";
 import { type AbaDasConfiguracoes, ConfiguracoesDoApp } from "../componentes/canvas/ConfiguracoesDoApp";
 import {
+  type AvisoDaLigacao,
   FaixaDeArrasto,
   IlhaDaDireita,
   IlhaDeFerramentas,
@@ -308,8 +309,6 @@ const TIPOS_DE_ARESTA = {
   flutuante: ArestaFlutuante,
   vinculo: ArestaDoVinculo,
 } satisfies EdgeTypes;
-/** Quanto o aviso de uma ligação recusada fica à vista. */
-const DURACAO_DO_AVISO_DA_LIGACAO_MS = 4_000;
 // Enquadrar nunca passa de 100% (o texto dos terminais só fica nítido em zoom
 // inteiro) nem desce de 60% (ver `escolherEnquadramento`).
 /** Folga do enquadramento ao abrir o canvas. */
@@ -802,7 +801,8 @@ function Canvas() {
     [fluxo, vinculos],
   );
   // Soltar a linha sobre uma janela que não a aceita avisa por quê (entre duas janelas, ou já ligadas).
-  const [avisoDaLigacao, setAvisoDaLigacao] = useState<{ texto: string; vez: number } | null>(null);
+  // Ele sai na pilha de notificações do canto superior direito, que o faz sumir sozinho.
+  const [avisoDaLigacao, setAvisoDaLigacao] = useState<AvisoDaLigacao | null>(null);
   const aoTerminarLigacao = useCallback(
     (_evento: MouseEvent | TouchEvent, estado: FinalConnectionState) => {
       if (estado.isValid === true || estado.fromNode === null || estado.toNode === null) {
@@ -816,14 +816,6 @@ function Canvas() {
     [fluxo, vinculos],
   );
   const fecharAvisoDaLigacao = useCallback(() => setAvisoDaLigacao(null), []);
-  // O aviso some sozinho, como um toast.
-  useEffect(() => {
-    if (avisoDaLigacao === null) {
-      return undefined;
-    }
-    const sumir = setTimeout(() => setAvisoDaLigacao(null), DURACAO_DO_AVISO_DA_LIGACAO_MS);
-    return () => clearTimeout(sumir);
-  }, [avisoDaLigacao]);
   // Só as linhas dos itens ligados se selecionam; a seleção fica aqui, porque as linhas são calculadas.
   const aoMudarArestas = useCallback((mudancas: EdgeChange<ArestaDoCanvas>[]) => {
     for (const mudanca of mudancas) {
@@ -2176,9 +2168,6 @@ function Canvas() {
         {erroDosShells !== null && (
           <ErroDoCanvas erro={erroDosShells.mensagem} aoFechar={descartarErroDosShells} nivel={erroDosShells.nivel} />
         )}
-        {avisoDaLigacao !== null && (
-          <ErroDoCanvas key={avisoDaLigacao.vez} erro={avisoDaLigacao.texto} aoFechar={fecharAvisoDaLigacao} nivel="aviso" />
-        )}
       </div>
     ),
     [
@@ -2217,8 +2206,6 @@ function Canvas() {
       descartarErroDosAjustes,
       erroDosShells,
       descartarErroDosShells,
-      avisoDaLigacao,
-      fecharAvisoDaLigacao,
     ],
   );
   // A ilha vertical do canto inferior esquerdo (zoom, ajustar, organizar e desenhar): as
@@ -2293,6 +2280,8 @@ function Canvas() {
           aoVerSistema={verSistema}
           pedidosEmAndamento={pedidosEmAndamento}
           aoMedirTopoLivre={setTopoDasConfiguracoes}
+          avisoDaLigacao={avisoDaLigacao}
+          aoFecharAvisoDaLigacao={fecharAvisoDaLigacao}
         />
       </>
     ),
@@ -2307,6 +2296,8 @@ function Canvas() {
       pedidosEmAndamento,
       desktop,
       mac,
+      avisoDaLigacao,
+      fecharAvisoDaLigacao,
     ],
   );
   // Todas as ilhas moram na área do canvas, dentro do <ReactFlow> mas fora do viewport.

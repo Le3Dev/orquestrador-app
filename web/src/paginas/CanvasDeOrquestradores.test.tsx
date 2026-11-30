@@ -2700,6 +2700,15 @@ describe("CanvasDeOrquestradores · bolinha de ligação do terminal", () => {
     expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument();
 
     act(() => terminar(new MouseEvent("mouseup"), { isValid: false, fromNode: { id: "nota:n1" }, toNode: { id: "nota:n2" } }));
-    expect(await screen.findByText("Janelas se ligam a um orquestrador, não entre si.")).toBeInTheDocument();
+    // Sai como notificação no canto superior direito, não na faixa de erro do canvas.
+    const regiao = await screen.findByRole("region", { name: "Notificações" });
+    const aviso = within(regiao).getByRole("status");
+    expect(aviso).toHaveTextContent("Ligação não feita");
+    expect(aviso).toHaveTextContent("Janelas se ligam a um orquestrador, não entre si.");
+
+    fireEvent.click(within(aviso).getByRole("button", { name: "Fechar aviso" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument(),
+    );
   });
 });
