@@ -5,6 +5,7 @@ import path from "node:path";
 
 import {
   FRASE_DAS_INSTRUCOES_DO_USUARIO,
+  FRASE_DAS_REGRAS_DO_APP,
   instrucoesDoUsuarioParaMotores,
   limparCacheDasInstrucoesDoUsuario,
 } from "./InstrucoesDoUsuarioParaMotores";
@@ -50,8 +51,9 @@ describe("instrucoesDoUsuarioParaMotores", () => {
     gravar(path.join(trabalho, "CLAUDE.local.md"), "Banco local na porta 5433.");
     const doUsuario = skill(path.join(claude, "skills"), "revisao", 'name: revisar\ndescription: "Revisa o diff"');
     const doProjeto = skill(path.join(trabalho, ".claude", "skills"), "deploy", "description: Publica a versão");
-    // Os buckets sincronizados e uma pasta sem SKILL.md ficam fora.
-    skill(path.join(claude, "skills", "synced"), "sincronizada", "name: sincronizada");
+    // As sincronizadas da conta entram (synced/<conta>/<skill>); um SKILL.md solto em synced e uma pasta sem SKILL.md, não.
+    const sincronizada = skill(path.join(claude, "skills", "synced", "conta-1"), "docx", "name: docx\ndescription: Documentos Word");
+    skill(path.join(claude, "skills", "synced"), "solta", "name: solta");
     mkdirSync(path.join(claude, "skills", "vazia"), { recursive: true });
 
     const bloco = instrucoesDoUsuarioParaMotores(trabalho, { pastaDoClaude: claude });
@@ -64,13 +66,43 @@ describe("instrucoesDoUsuarioParaMotores", () => {
     expect(bloco).toContain("Banco local na porta 5433.");
     expect(bloco).toContain(`- revisar (do usuário): Revisa o diff\n  ${doUsuario}`);
     expect(bloco).toContain(`- deploy (do projeto): Publica a versão\n  ${doProjeto}`);
-    expect(bloco).not.toContain("sincronizada");
+    expect(bloco).toContain(`- docx (sincronizada): Documentos Word\n  ${sincronizada}`);
+    expect(bloco).not.toContain("solta");
+    expect(bloco).not.toContain("- synced");
     expect(bloco).not.toContain("vazia");
     expect(bloco).not.toContain("Corpo da skill.");
     const ordem = ["Use DDD.", "Atualize o README.", "Commits em português.", "Banco local na porta 5433.", "<skills>"].map(
       (trecho) => bloco.indexOf(trecho),
     );
     expect([...ordem].sort((a, b) => a - b)).toEqual(ordem);
+  });
+
+  it("só com as skills sincronizadas, elas aparecem; sem nenhuma skill, a frase das skills não vai", () => {
+    const arquivo = skill(path.join(claude, "skills", "synced", "conta-1"), "pdf", "description: PDFs");
+
+    const comSkill = instrucoesDoUsuarioParaMotores(trabalho, { pastaDoClaude: claude });
+    expect(comSkill).toContain(`- pdf (sincronizada): PDFs\n  ${arquivo}`);
+    expect(comSkill.endsWith(`${FRASE_DAS_INSTRUCOES_DO_USUARIO}\n</instrucoes-do-usuario>`)).toBe(true);
+
+    limparCacheDasInstrucoesDoUsuario();
+    rmSync(path.join(claude, "skills"), { recursive: true, force: true });
+    gravar(path.join(claude, "CLAUDE.md"), "Só regras.");
+    const semSkill = instrucoesDoUsuarioParaMotores(trabalho, { pastaDoClaude: claude });
+    expect(semSkill).toContain("Só regras.");
+    expect(semSkill).not.toContain("Quando a tarefa combinar com uma skill");
+    expect(semSkill.endsWith(`${FRASE_DAS_REGRAS_DO_APP}\n</instrucoes-do-usuario>`)).toBe(true);
+  });
+
+  it("as sincronizadas respeitam o limite do bloco", () => {
+    for (let indice = 0; indice < 40; indice += 1) {
+      skill(path.join(claude, "skills", "synced", "conta-1"), `skill-${indice}`, `description: ${"Descrição longa. ".repeat(30)}`);
+    }
+
+    const bloco = instrucoesDoUsuarioParaMotores(trabalho, { pastaDoClaude: claude, limite: 5_000 });
+
+    expect(bloco.length).toBeLessThanOrEqual(5_000);
+    expect(bloco).toContain("(sincronizada)");
+    expect(bloco).toContain(path.join(claude, "skills", "synced", "<conta>", "<skill>", "SKILL.md"));
   });
 
   it("o mesmo arquivo por dois caminhos entra uma vez só", () => {

@@ -23,13 +23,21 @@ export const MARCA_DAS_INSTRUCOES_DO_USUARIO = "instrucoes-do-usuario";
 /** Teto do bloco inteiro, em caracteres: vai a cada turno, junto das regras. */
 export const LIMITE_DAS_INSTRUCOES_DO_USUARIO = 40_000;
 
-export const FRASE_DAS_INSTRUCOES_DO_USUARIO =
-  "Quando a tarefa combinar com uma skill, leia o SKILL.md dela antes de agir. As regras do app (bloco de configuração do pedido) prevalecem sobre estas instruções.";
+/** O fim do bloco sem skills listadas. */
+export const FRASE_DAS_REGRAS_DO_APP =
+  "As regras do app (bloco de configuração do pedido) prevalecem sobre estas instruções.";
+
+/** O fim do bloco com skills listadas. */
+export const FRASE_DAS_INSTRUCOES_DO_USUARIO = `Quando a tarefa combinar com uma skill, leia o SKILL.md dela antes de agir. ${FRASE_DAS_REGRAS_DO_APP}`;
 
 const INTRODUCAO =
   "Instruções que o usuário deixou para os agentes nos arquivos do Claude Code (CLAUDE.md e skills). Este motor não os lê sozinho, por isso elas vêm aqui: siga-as.";
 
-/** Pasta de skills que o Claude Code lê à parte (buckets da conta), fora da lista. */
+/**
+ * As skills sincronizadas da conta, que o Claude Code também lê:
+ * `<claude>/skills/synced/<conta>/<skill>/SKILL.md`. Listadas à parte, com a
+ * origem "sincronizada", e não como uma skill do usuário chamada `synced`.
+ */
 const PASTA_DAS_SKILLS_SINCRONIZADAS = "synced";
 
 /** Só o começo de um `SKILL.md` é lido: o frontmatter fica no topo. */
@@ -45,7 +53,13 @@ export interface OpcoesDasInstrucoesDoUsuario {
   limite?: number | undefined;
 }
 
-type OrigemDaSkill = "usuario" | "projeto";
+type OrigemDaSkill = "usuario" | "projeto" | "sincronizada";
+
+const ROTULO_DA_ORIGEM: Readonly<Record<OrigemDaSkill, string>> = {
+  usuario: "do usuário",
+  projeto: "do projeto",
+  sincronizada: "sincronizada",
+};
 
 interface SkillListada {
   nome: string;
@@ -199,10 +213,28 @@ function skillsDaPasta(raiz: string, origem: OrigemDaSkill): SkillListada[] {
   return skills;
 }
 
+/** As skills sincronizadas: cada pasta de `<skills>/synced` é uma conta, com as skills dentro. */
+function skillsSincronizadas(raizDasSkillsDoUsuario: string): SkillListada[] {
+  const pasta = path.join(raizDasSkillsDoUsuario, PASTA_DAS_SKILLS_SINCRONIZADAS);
+  let contas: string[];
+  try {
+    if (lstatSync(pasta, { throwIfNoEntry: false })?.isDirectory() !== true) {
+      return [];
+    }
+    contas = readdirSync(pasta, { withFileTypes: true })
+      .filter((entrada) => !entrada.name.startsWith(".") && entrada.isDirectory())
+      .map((entrada) => entrada.name)
+      .sort();
+  } catch (erro) {
+    avisar(pasta, erro);
+    return [];
+  }
+  return contas.flatMap((conta) => skillsDaPasta(path.join(pasta, conta), "sincronizada"));
+}
+
 function linhaDaSkill(skill: SkillListada): string {
-  const origem = skill.origem === "usuario" ? "do usuário" : "do projeto";
   const descricao = skill.descricao === "" ? "" : `: ${skill.descricao}`;
-  return `- ${skill.nome} (${origem})${descricao}\n  ${skill.arquivo}`;
+  return `- ${skill.nome} (${ROTULO_DA_ORIGEM[skill.origem]})${descricao}\n  ${skill.arquivo}`;
 }
 
 function renderizar(secao: Secao, conteudo: string): string {
@@ -243,17 +275,23 @@ function secoes(pastaDeTrabalho: string, pastaDaConfiguracao: string, limite: nu
     }
   }
 
+  const raizDasSkillsDoUsuario = path.join(pastaDaConfiguracao, "skills");
   const pastasDeSkills = [
-    { raiz: path.join(pastaDaConfiguracao, "skills"), origem: "usuario" as const },
+    { raiz: raizDasSkillsDoUsuario, origem: "usuario" as const },
     { raiz: path.join(pastaDeTrabalho, ".claude", "skills"), origem: "projeto" as const },
   ].filter((pasta, indice, todas) => todas.findIndex((outra) => identidade(outra.raiz) === identidade(pasta.raiz)) === indice);
-  const skills = pastasDeSkills.flatMap((pasta) => skillsDaPasta(pasta.raiz, pasta.origem));
+  const sincronizadas = skillsSincronizadas(raizDasSkillsDoUsuario);
+  const skills = [...pastasDeSkills.flatMap((pasta) => skillsDaPasta(pasta.raiz, pasta.origem)), ...sincronizadas];
   if (skills.length > 0) {
+    const ondeLer = pastasDeSkills.map((pasta) => path.join(path.resolve(pasta.raiz), "<skill>", ARQUIVO_DA_SKILL));
+    if (sincronizadas.length > 0) {
+      ondeLer.push(path.join(path.resolve(raizDasSkillsDoUsuario), PASTA_DAS_SKILLS_SINCRONIZADAS, "<conta>", "<skill>", ARQUIVO_DA_SKILL));
+    }
     lidas.push({
       marca: "skills",
       atributo: null,
       conteudo: skills.map(linhaDaSkill).join("\n"),
-      ondeLerORestante: pastasDeSkills.map((pasta) => path.join(path.resolve(pasta.raiz), "<skill>", ARQUIVO_DA_SKILL)).join(" e "),
+      ondeLerORestante: ondeLer.join(" e "),
     });
   }
   return lidas;
@@ -262,8 +300,9 @@ function secoes(pastaDeTrabalho: string, pastaDaConfiguracao: string, limite: nu
 /**
  * O bloco `<instrucoes-do-usuario>` com as regras globais (`<claude>/CLAUDE.md`),
  * as do projeto (`CLAUDE.md`, `.claude/CLAUDE.md` e `CLAUDE.local.md` da pasta
- * de trabalho) e a lista das skills do usuário e do projeto (nome, descrição e
- * caminho do `SKILL.md`). Leitura síncrona com cache por caminho e data de
+ * de trabalho) e a lista das skills do usuário, do projeto e das sincronizadas
+ * da conta (nome, descrição e caminho do `SKILL.md`); a frase das skills só vai
+ * quando há skills. Leitura síncrona com cache por caminho e data de
  * modificação; até `limite` caracteres, com aviso do que foi cortado. Sem nada
  * para mostrar, `""`. Nunca lança: um arquivo ilegível é ignorado com aviso.
  */
@@ -279,7 +318,9 @@ export function instrucoesDoUsuarioParaMotores(
     }
 
     const abertura = `<${MARCA_DAS_INSTRUCOES_DO_USUARIO}>\n${INTRODUCAO}`;
-    const fechamento = `${FRASE_DAS_INSTRUCOES_DO_USUARIO}\n</${MARCA_DAS_INSTRUCOES_DO_USUARIO}>`;
+    // A frase das skills só vai quando há skills listadas.
+    const comSkills = lidas.some((secao) => secao.marca === "skills");
+    const fechamento = `${comSkills ? FRASE_DAS_INSTRUCOES_DO_USUARIO : FRASE_DAS_REGRAS_DO_APP}\n</${MARCA_DAS_INSTRUCOES_DO_USUARIO}>`;
     const separador = "\n\n";
     // Espaço guardado para o aviso das seções omitidas, se alguma não couber.
     const reserva = Math.min(1_000, Math.floor(limite / 10));
