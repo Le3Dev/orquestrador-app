@@ -92,7 +92,7 @@ import {
   IconePasta,
   IconeShell,
 } from "../Icones";
-import { AlcaDoTerminal } from "./AlcaDoTerminal";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotaoDeAlteracoes } from "./BotaoDeAlteracoes";
 import { BotaoDeArquivos } from "./BotaoDeArquivos";
 import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
@@ -1102,8 +1102,7 @@ function TerminalEmTelaCheia({
  * `dragging`, `selected`). Por isso aqui fica só a moldura; o conteúdo está
  * em `JanelaDoTerminal`, memorizada, que não recebe nada disso.
  */
-export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
-  const { orquestradorId } = data;
+export function NoTerminal({ id, data, selected }: NodeProps<TipoDoNo>) {
   // Só o resumo deste Orquestrador: a lista nova traz o mesmo objeto quando ele não mudou.
   const orquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(data.orquestradorId));
 
@@ -1122,7 +1121,7 @@ export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
     <>
       <Redimensionador visivel={selected && !minimizada} />
       <AncorasDoTerminal />
-      <AlcaDoTerminal orquestradorId={orquestradorId} />
+      <BolinhaDeLigacao noId={id} tipoDoNo="terminal" />
       <JanelaDoTerminal
         orquestrador={orquestrador}
         escalaDaLetra={data.escalaDaLetra ?? ESCALA_DA_LETRA_PADRAO}

@@ -18,6 +18,7 @@ import {
   useAcoesDosShells,
 } from "../../shared/canvas/shells";
 import { IconeFechar, IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 
 /**
  * Quanto esperar antes de conferir se o terminal ainda existe e religar,
@@ -66,11 +67,12 @@ const AncorasDoShell = memo(function AncorasDoShell() {
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do
  * arraste); a janela é memorizada, e o terminal não reconecta ao mover.
  */
-export const NoShell = memo(function NoShell({ data, selected }: NodeProps<TipoDoNo>) {
+export const NoShell = memo(function NoShell({ id, data, selected }: NodeProps<TipoDoNo>) {
   return (
     <>
       <RedimensionadorDoShell visivel={selected} />
       <AncorasDoShell />
+      <BolinhaDeLigacao noId={id} tipoDoNo="shell" />
       <JanelaDoShell
         shellId={data.shellId}
         terminalId={data.terminalId}

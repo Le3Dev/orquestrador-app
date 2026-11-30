@@ -12,6 +12,7 @@ import {
   type LojaDosArtefatos,
   ProvedorDosArtefatos,
 } from "../../shared/canvas/artefatos";
+import { ProvedorDoCanvas } from "../../shared/canvas/contexto";
 import type { NoArtefato as TipoDoNo } from "../../shared/canvas/nos";
 import { ATRASO_DA_GRAVACAO_MS } from "../../shared/desenhoDoArtefato";
 import {
@@ -27,6 +28,7 @@ import {
   NoArtefato,
   POLITICA_DO_ARTEFATO,
 } from "./NoArtefato";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 
 /** A política de segurança, o script de voltar e avançar e o do desenho, que entram juntos no começo da página. */
 const META = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_DO_ARTEFATO}">${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}`;
@@ -96,11 +98,16 @@ function preparar(...artefatos: ResumoDoArtefato[]): {
     acoes,
     tela: (filhos) => (
       <ReactFlowProvider>
-        <ProvedorDosArtefatos valor={valor}>{filhos}</ProvedorDosArtefatos>
+        <ProvedorDoCanvas valor={CANVAS}>
+          <ProvedorDosArtefatos valor={valor}>{filhos}</ProvedorDosArtefatos>
+        </ProvedorDoCanvas>
       </ReactFlowProvider>
     ),
   };
 }
+
+/** O canvas em volta: a bolinha de ligação lê os orquestradores e as ações dele. */
+const CANVAS = { orquestradores: new Map(), acoes: {} } as never;
 
 const iframe = (titulo = "Relatório de vendas") => screen.findByTitle(`Conteúdo do artefato: ${titulo}`);
 
@@ -123,6 +130,19 @@ describe("NoArtefato", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("tem a bolinha de ligação no meio da borda direita, sem tomar o lugar das alças de redimensionar", () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela } = preparar(artefato("a1"));
+    render(tela(<NoArtefato {...propsDoNo("a1")} selected />));
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+    // As alças dos cantos seguem as do redimensionador, separadas da bolinha.
+    expect(document.querySelectorAll(".redimensionador-alca.top.right, .redimensionador-alca.bottom.right")).toHaveLength(2);
+    expect(bolinha).not.toHaveClass("redimensionador-alca");
   });
 
   it("HTML vai num iframe com sandbox só allow-scripts e a política de segurança no começo do <head>", async () => {
@@ -1084,9 +1104,11 @@ describe("NoArtefato", () => {
     const acoes: AcoesDosArtefatos = { renomear: vi.fn(), apagar: vi.fn(), fechar: vi.fn() };
     render(
       <ReactFlowProvider>
-        <ProvedorDosArtefatos valor={{ loja, acoes }}>
-          <NoArtefato {...propsDoNo("a9")} />
-        </ProvedorDosArtefatos>
+        <ProvedorDoCanvas valor={CANVAS}>
+          <ProvedorDosArtefatos valor={{ loja, acoes }}>
+            <NoArtefato {...propsDoNo("a9")} />
+          </ProvedorDosArtefatos>
+        </ProvedorDoCanvas>
       </ReactFlowProvider>,
     );
 

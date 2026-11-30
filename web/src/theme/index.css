@@ -2206,20 +2206,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
  * terminal liga o item), a chegada que cobre o terminal durante a ligação, a
  * linha (cheia, para não confundir com a tracejada da prévia que saiu do
  * terminal) e os chips logo acima do prompt. */
-.react-flow__handle.alca-de-ligacao {
-  width: 12px;
-  height: 12px;
-  background: var(--surface-2);
-  border: 1.5px solid color-mix(in srgb, var(--info) 80%, transparent);
-  opacity: 0;
-  transition: opacity .12s ease, background-color .12s ease;
-  z-index: 6;
-}
-.react-flow__node:hover .alca-de-ligacao,
-.react-flow__node.selected .alca-de-ligacao,
-.react-flow__handle.alca-de-ligacao.connectingfrom { opacity: 1; }
-.react-flow__handle.alca-de-ligacao:hover,
-.react-flow__handle.alca-de-ligacao.connectingfrom { background: var(--info); }
+/* A bolinha (`.alca-de-ligacao`), sempre à vista, fica em componentes/canvas/bolinhaDeLigacao.css. */
 .react-flow__handle.chegada-da-ligacao {
   inset: 0;
   width: auto;
