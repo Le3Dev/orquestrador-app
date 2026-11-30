@@ -428,12 +428,33 @@ describe("ConfiguracaoDoOrquestrador", () => {
       }
     });
 
-    it("recusa motor desconhecido, em qualquer papel e na reserva", () => {
-      const desconhecido = "gemini" as unknown as "codex";
+    it("recusa motor sem a forma de um id, em qualquer papel e na reserva", () => {
+      const invalido = "Grok CLI!";
 
-      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: desconhecido })).toThrow(/Motor/);
-      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDosSubagentes: desconhecido })).toThrow(/Motor/);
-      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: [desconhecido] })).toThrow(/reserva/);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: invalido })).toThrow(
+        "Motor do orquestrador inválido.",
+      );
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDosSubagentes: invalido })).toThrow(/Motor/);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: [invalido] })).toThrow(
+        "Motor de reserva inválido.",
+      );
+    });
+
+    it("aceita o id de um agente cadastrado em qualquer papel e na reserva, com 'padrao' ou um id de modelo", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        motorDoOrquestrador: "qwen-code",
+        modeloDoOrquestrador: "padrao",
+        motorDosSubagentes: "opencode",
+        modeloDosSubagentes: "qwen3-coder",
+        ordemDeReserva: ["claude-code", "goose"],
+      });
+
+      expect(configuracao.motoresEmOrdem).toEqual(["qwen-code", "claude-code", "goose"]);
+      expect(configuracao.paraMotor("goose").modeloDoOrquestrador).toBe("padrao");
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "gpt 5" })).toThrow(
+        /qwen-code/,
+      );
     });
 
     it("recusa reserva que repete motor, que traz o motor do orquestrador ou que não é uma lista", () => {
@@ -529,17 +550,19 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect([noClaude.modeloDoOrquestrador, noClaude.modeloDosSubagentes]).toEqual(["opus", "sonnet"]);
     });
 
-    it("o esforço só se aplica ao Claude Code: nos outros motores vale o padrão, e o valor guardado não se perde", () => {
+    it("o esforço vale no Claude Code e nos CLIs embutidos; num agente cadastrado vale o padrão, e o valor guardado não se perde", () => {
       const configuracao = ConfiguracaoDoOrquestrador.de({
         ...dados,
         esforcoDoOrquestrador: "alto",
         esforcoDosSubagentes: "medio",
       });
 
-      expect(configuracao.esforcoDoOrquestradorNo("claude-code")).toBe("alto");
-      expect(configuracao.esforcoDosSubagentesNo("claude-code")).toBe("medio");
-      expect(configuracao.esforcoDoOrquestradorNo("codex")).toBe("padrao");
-      expect(configuracao.esforcoDosSubagentesNo("copilot")).toBe("padrao");
+      for (const motor of ["claude-code", "codex", "copilot", "gemini"]) {
+        expect(configuracao.esforcoDoOrquestradorNo(motor)).toBe("alto");
+        expect(configuracao.esforcoDosSubagentesNo(motor)).toBe("medio");
+      }
+      expect(configuracao.esforcoDoOrquestradorNo("qwen-code")).toBe("padrao");
+      expect(configuracao.esforcoDosSubagentesNo("qwen-code")).toBe("padrao");
       expect(configuracao.paraMotor("codex").paraDados()).toMatchObject({
         esforcoDoOrquestrador: "alto",
         esforcoDosSubagentes: "medio",

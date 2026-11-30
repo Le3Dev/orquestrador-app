@@ -1,3 +1,4 @@
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { Motor } from "../../orquestracao/Motor";
 import { ContextoDePermissao } from "../motores/PoliticaDePermissao";
 import { ChamadaDeFerramentaAcp } from "./AdaptadorDeEventosAcp";
@@ -10,13 +11,16 @@ export interface PerfilAcp {
   /** O comando que inicia o servidor ACP e os argumentos fixos dele (`copilot` + `--acp --stdio`). */
   comando(): { executavel: string; argumentosIniciais: readonly string[] };
   /**
-   * Argumentos que dependem do turno: pastas liberadas, modelo e as negações
-   * que o CLI aplica por conta própria (a segunda barreira, depois da política do app).
+   * Argumentos que dependem do turno: pastas liberadas, modelo, esforço (no CLI
+   * que o aceita na linha de comando) e as negações que o CLI aplica por conta
+   * própria (a segunda barreira, depois da política do app).
    */
   argumentosDoTurno(turno: {
     contexto: ContextoDePermissao;
     /** O modelo do papel: `padrao` ou o id de um modelo. */
     modelo: string;
+    /** O esforço do papel que vale neste motor; ausente ou `padrao`: o do próprio CLI. */
+    esforco?: EsforcoDeRaciocinio;
   }): string[];
   /** O ambiente do processo: sem o que liberaria tudo por fora do app. */
   ambiente(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
@@ -33,6 +37,38 @@ export interface PerfilAcp {
     conteudo(servidor: { nome: string; url: string; token: string }): unknown;
     argumentos(caminhoDoArquivo: string): string[];
   };
+  /**
+   * Opcional, para o CLI que só lê a configuração (servidor MCP com tempo limite e
+   * negações de ferramentas) de um arquivo apontado por variável de ambiente, como o
+   * Gemini CLI. Vale em toda sessão (a do Orquestrador e a dos Subagentes): o app grava
+   * o arquivo só para o dono, aponta o CLI para ele e o apaga no fim. Quando existe, o
+   * servidor MCP do app vai só por aqui (`servidor`), e não pelo `session/new`, que
+   * sobrescreveria o do arquivo (sem o tempo limite).
+   */
+  configuracaoPorArquivo?: {
+    conteudo(entrada: {
+      contexto: ContextoDePermissao;
+      servidor: { nome: string; url: string; token: string } | null;
+      /** O esforço do papel, para o CLI que o lê da configuração; ausente ou `padrao`: o do próprio CLI. */
+      esforco?: EsforcoDeRaciocinio;
+    }): unknown;
+    ambiente(caminhoDoArquivo: string): Record<string, string>;
+  };
+  /**
+   * Opcional (agentes cadastrados): o servidor MCP do app só vai ao `session/new`
+   * (e ao `session/load`) se o agente anunciar `mcpCapabilities.http` no
+   * `initialize` — o ACP pede que o cliente não ofereça o transporte que o agente
+   * não anunciou. Sem o anúncio, a sessão segue sem as ferramentas do app
+   * (delegação e navegador), nenhuma chamada é tratada como do app e as regras
+   * ganham o aviso de que o agente faz as tarefas ele mesmo.
+   */
+  mcpSoComHttpAnunciado?: boolean;
+  /**
+   * Opcional (agentes cadastrados): guardar o nome do executável no registro de
+   * processos, para reconhecer o processo depois de uma queda do servidor
+   * quando a linha de comando não tem uma forma conhecida.
+   */
+  registrarExecutavel?: boolean;
   /** Se a falha do JSON-RPC é "não logado" (o CLI recusa abrir a sessão por falta de login). */
   ehFaltaDeLogin(mensagem: string, codigo: number): boolean;
   /** O que o usuário faz para entrar no CLI. */

@@ -2,7 +2,8 @@
 // como o `copilot --acp`. O que ele faz num `session/prompt` depende de marcadores
 // no texto do prompt; o que ele recebe vai para o arquivo de FALSO_LOG (uma linha JSON cada).
 //
-// Variáveis: FALSO_LOG, FALSO_SEM_LOAD=1 (sem loadSession), FALSO_SEM_LOGIN=1, FALSO_SEM_USO=1.
+// Variáveis: FALSO_LOG, FALSO_SEM_LOAD=1 (sem loadSession), FALSO_SEM_LOGIN=1, FALSO_SEM_USO=1,
+// FALSO_SEM_MCP_HTTP=1 (não anuncia `mcpCapabilities.http`).
 // Marcadores do prompt: [[ESCREVER=caminho]] [[COMANDO=comando]] [[MCP]] [[PLANO]] [[LIMITE]]
 // [[SOBRECARGA]] [[DEMORAR]] [[MORRER]] [[FALAR=texto]] [[IMAGEM]]
 const readline = require("node:readline");
@@ -19,6 +20,14 @@ registrar({ tipo: "argv", argv: process.argv.slice(2), cwd: process.cwd(), ambie
   if (indice !== -1) {
     const caminho = process.argv[indice + 1].replace(/^@/, "");
     registrar({ tipo: "mcp-por-arquivo", conteudo: JSON.parse(fs.readFileSync(caminho, "utf8")) });
+  }
+}
+
+{
+  // O arquivo de configurações do sistema (Gemini CLI) também some no fim do turno.
+  const caminho = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
+  if (caminho) {
+    registrar({ tipo: "configuracao-por-arquivo", conteudo: JSON.parse(fs.readFileSync(caminho, "utf8")) });
   }
 }
 
@@ -169,7 +178,7 @@ entrada.on("line", (linha) => {
           agentCapabilities: {
             loadSession: process.env.FALSO_SEM_LOAD !== "1",
             promptCapabilities: { image: true },
-            mcpCapabilities: { http: true },
+            mcpCapabilities: process.env.FALSO_SEM_MCP_HTTP === "1" ? {} : { http: true },
           },
           agentInfo: { name: "Falso", version: "0.0.1" },
           authMethods: [{ id: "falso-login", name: "Login do falso" }],

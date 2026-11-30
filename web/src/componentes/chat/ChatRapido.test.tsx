@@ -2953,3 +2953,23 @@ describe("ChatRapido · bolhas", () => {
     expect(screen.queryByText(/solte para anexar/)).not.toBeInTheDocument();
   });
 });
+
+describe("ChatRapido · motor do chat", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("os textos dizem o motor que responde (o do Automático, lido do servidor), e o seletor o mostra", async () => {
+    const ler = vi.spyOn(api, "lerMotoresDoChat").mockResolvedValue({ automatico: "codex", chat: "codex", chamadasCurtas: "codex" });
+    const { campo } = renderizar();
+
+    await waitFor(() => expect(campo).toHaveAttribute("placeholder", "Pergunte ao Codex"));
+    expect(campo).toHaveAccessibleName("Pergunta para o Codex");
+    expect(screen.getByRole("button", { name: /^Modelo:/ })).toHaveTextContent("Codex · Padrão do CLI");
+    expect(ler).toHaveBeenCalled();
+  });
+
+  it("sem a resposta do servidor, vale o Claude Code", () => {
+    vi.spyOn(api, "lerMotoresDoChat").mockRejectedValue(new Error("rota ausente"));
+    const { campo } = renderizar();
+    expect(campo).toHaveAttribute("placeholder", "Pergunte ao Claude");
+  });
+});

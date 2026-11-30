@@ -8,8 +8,9 @@ import type {
   DadosDasPreferencias,
   DadosDoSubagentePronto,
   EsforcosHerdados,
-  EstadoDoMotor,
+  SituacaoDoMotor,
 } from "../shared/api/tipos";
+import { restaurarCatalogoDosMotores } from "../shared/catalogoDosMotores";
 import { CamposDaConfiguracao } from "./CamposDaConfiguracao";
 
 const configuracao: DadosDaConfiguracao = {
@@ -89,7 +90,7 @@ describe("CamposDaConfiguracao", () => {
     // Idem as preferências: sem a biblioteca, a escolha dos subagentes prontos fica sem caixas.
     vi.spyOn(api, "lerPreferencias").mockReturnValue(new Promise<DadosDasPreferencias>(() => undefined));
     // Idem os motores: sem a lista, nenhum motor é desabilitado.
-    vi.spyOn(api, "listarMotores").mockReturnValue(new Promise<EstadoDoMotor[]>(() => undefined));
+    vi.spyOn(api, "listarMotores").mockReturnValue(new Promise<SituacaoDoMotor[]>(() => undefined));
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -110,8 +111,8 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
     // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
     // artefatos online, o navegador do agente e compactar conversas longas.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
-    expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(2);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
     expect(screen.getAllByRole("switch")).toHaveLength(4);
   });
 
@@ -314,13 +315,26 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenCalledWith({
         ...configuracao,
         ...ECONOMICO.configuracao,
-        // O que a predefinição não muda fica como estava.
+        // O que a predefinição não muda fica como estava, inclusive os motores (aqui, os de antes deles: o Claude Code).
         nivelDePermissao: "leitura",
-        // As predefinições falam em modelos do Claude: os dois papéis ficam no Claude Code.
-        motorDoOrquestrador: "claude-code",
-        motorDosSubagentes: "claude-code",
-        ordemDeReserva: [],
       });
+    });
+
+    it("sem aplicarPredefinicao, num papel fora do Claude Code mantém o motor e põe o modelo no padrão do CLI", async () => {
+      vi.spyOn(api, "listarPredefinicoes").mockResolvedValue([ECONOMICO]);
+      const { aoMudar } = renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "gpt-5", ordemDeReserva: ["claude-code"] });
+
+      fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));
+
+      expect(aoMudar).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          motorDoOrquestrador: "codex",
+          modeloDoOrquestrador: "padrao",
+          ordemDeReserva: ["claude-code"],
+          modeloDosSubagentes: ECONOMICO.configuracao.modeloDosSubagentes,
+          esforcoDoOrquestrador: "medio",
+        }),
+      );
     });
 
     it("no ⚙, aplica no servidor (\"Aplicando…\") e mostra a configuração devolvida", async () => {
@@ -436,38 +450,97 @@ describe("CamposDaConfiguracao", () => {
   describe("motores", () => {
     const motorDe = (dono: Dono) => screen.getByRole("combobox", { name: `Motor ${dono}` });
     const reserva = () => screen.getByRole("group", { name: "Ordem de reserva" });
-    const CODEX_FORA: EstadoDoMotor = {
+    const CODEX_FORA: SituacaoDoMotor = {
       motor: "codex",
       rotulo: "Codex",
+      nomeCurto: "Codex",
+      tipo: "embutido",
       instalado: false,
       versao: null,
       caminho: null,
       logado: null,
       mensagem: "Codex não encontrado no PATH.",
+      comandoDeLogin: "codex login",
+      aceitaModelosClaude: false,
     };
-    const MOTORES_DO_SERVIDOR: EstadoDoMotor[] = [
+    const MOTORES_DO_SERVIDOR: SituacaoDoMotor[] = [
       {
         motor: "claude-code",
         rotulo: "Claude Code",
+        nomeCurto: "Claude",
+        tipo: "embutido",
         instalado: true,
         versao: "2.1.0",
         caminho: "C:\\claude.exe",
         logado: true,
         mensagem: null,
+        comandoDeLogin: "claude",
+        aceitaModelosClaude: true,
       },
       CODEX_FORA,
       {
         motor: "copilot",
         rotulo: "GitHub Copilot CLI",
+        nomeCurto: "Copilot",
+        tipo: "embutido",
         instalado: true,
         versao: "1.0.0",
         caminho: "C:\\copilot.exe",
         logado: false,
         mensagem: "Entre no GitHub Copilot CLI antes de usar.",
+        comandoDeLogin: "copilot login",
+        aceitaModelosClaude: false,
       },
     ];
+    /** Um agente ACP cadastrado: vira um motor como os outros, depois dos embutidos. */
+    const QWEN: SituacaoDoMotor = {
+      motor: "agente-qwen",
+      rotulo: "Qwen Code",
+      nomeCurto: "Qwen Code",
+      tipo: "acp",
+      instalado: true,
+      versao: "0.4.0",
+      caminho: null,
+      logado: true,
+      mensagem: null,
+      comandoDeLogin: "qwen",
+      aceitaModelosClaude: false,
+    };
 
-    it("cada papel mostra o motor: no Claude Code por padrão (inclusive sem o campo), com os três para escolher", () => {
+    afterEach(() => {
+      restaurarCatalogoDosMotores();
+    });
+
+    it("um agente ACP cadastrado aparece nos Agentes ACP do seletor, usa o modelo do CLI e entra na reserva", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue([...MOTORES_DO_SERVIDOR, QWEN]);
+      const { aoMudar } = renderizar();
+
+      const qwen = await within(motorDe("do orquestrador")).findByRole("option", { name: "Qwen Code" });
+      expect(qwen.closest("optgroup")).toHaveAttribute("label", "Agentes ACP");
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "Claude Code" }).closest("optgroup")).toHaveAttribute(
+        "label",
+        "Embutidos",
+      );
+      expect(within(reserva()).getByRole("checkbox", { name: "Qwen Code" })).not.toBeChecked();
+
+      fireEvent.change(motorDe("do orquestrador"), { target: { value: "agente-qwen" } });
+
+      expect(aoMudar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ motorDoOrquestrador: "agente-qwen", modeloDoOrquestrador: "padrao" }),
+      );
+      // Não fala os modelos do Claude: no lugar do menu, o modelo do CLI e a dica do esforço.
+      expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
+      expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
+    });
+
+    it("um motor salvo que o catálogo não conhece (agente removido) continua na lista, pelo id", () => {
+      renderizar({ motorDoOrquestrador: "agente-antigo", modeloDoOrquestrador: "padrao" });
+
+      expect(motorDe("do orquestrador")).toHaveValue("agente-antigo");
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "agente-antigo" })).toBeEnabled();
+    });
+
+    it("cada papel mostra o motor: no Claude Code por padrão (inclusive sem o campo), com os quatro para escolher", () => {
       renderizar();
 
       for (const dono of ["do orquestrador", "dos subagentes"] as const) {
@@ -476,14 +549,16 @@ describe("CamposDaConfiguracao", () => {
           "Claude Code",
           "Codex",
           "GitHub Copilot CLI",
+          "Gemini CLI",
         ]);
         expect(menuDoModelo(dono)).toBeInTheDocument();
       }
-      // O esforço do Claude Code não precisa de dica: ela só aparece nos outros motores.
-      expect(screen.queryByText(/O esforço só vale para o Claude Code/)).not.toBeInTheDocument();
+      // O esforço do Claude Code vem no menu dele: nem o seletor dos CLIs nem a dica do agente cadastrado.
+      expect(screen.queryByRole("combobox", { name: "Esforço do orquestrador" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/não recebe o esforço do app/)).not.toBeInTheDocument();
     });
 
-    it("trocar o motor do orquestrador leva o modelo ao padrão do CLI, esconde o esforço e explica por quê", () => {
+    it("trocar o motor do orquestrador para o Codex leva o modelo ao padrão do CLI e mostra o esforço nos níveis dele", () => {
       const { aoMudar } = renderizar({ esforcoDoOrquestrador: "alto" });
 
       fireEvent.change(motorDe("do orquestrador"), { target: { value: "codex" } });
@@ -496,12 +571,36 @@ describe("CamposDaConfiguracao", () => {
         ordemDeReserva: [],
       });
       expect(motorDe("do orquestrador")).toHaveValue("codex");
-      // Sem o menu do Claude (e, com ele, o esforço): no lugar, o modelo do CLI e a dica.
+      // Sem o menu do Claude: no lugar, o modelo do CLI e o esforço do Codex (sem máximo nem ultracode).
       expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
       expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
-      expect(screen.getByText(/O esforço só vale para o Claude Code/)).toBeInTheDocument();
+      const esforco = screen.getByRole("combobox", { name: "Esforço do orquestrador" });
+      expect(esforco).toHaveValue("alto");
+      expect(within(esforco).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
+        "Esforço padrão do CLI",
+        "Esforço baixo",
+        "Esforço médio",
+        "Esforço alto",
+        "Esforço extra alto",
+      ]);
+      fireEvent.change(esforco, { target: { value: "baixo" } });
+      expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ motorDoOrquestrador: "codex", esforcoDoOrquestrador: "baixo" }));
       // O outro papel segue no Claude Code, com o menu dele.
       expect(menuDoModelo("dos subagentes")).toBeInTheDocument();
+    });
+
+    it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
+      renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+
+      expect(screen.getByRole("combobox", { name: "Esforço do orquestrador" })).toHaveValue("alto");
+      expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
+    });
+
+    it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
+      renderizar({ motorDoOrquestrador: "agente-antigo", modeloDoOrquestrador: "padrao" });
+
+      expect(screen.queryByRole("combobox", { name: "Esforço do orquestrador" })).not.toBeInTheDocument();
+      expect(screen.getByText(/Este agente não recebe o esforço do app/)).toBeInTheDocument();
     });
 
     it("os subagentes têm o motor deles, sem mexer no do orquestrador; voltar ao Claude Code põe o modelo de sempre", () => {
@@ -564,14 +663,16 @@ describe("CamposDaConfiguracao", () => {
         expect(opcao).toHaveAttribute("title", "Codex não encontrado no PATH.");
       }
       expect(screen.getAllByRole("option", { name: "GitHub Copilot CLI" }).every((opcao) => !(opcao as HTMLOptionElement).disabled)).toBe(true);
-      expect(screen.getByText("Codex: Codex não encontrado no PATH.")).toBeInTheDocument();
+      // O motivo de um motor não escolhido fica só no title da opção: a linha não lista todos os não instalados.
+      expect(screen.queryByText(/Codex não encontrado no PATH\./)).not.toBeInTheDocument();
     });
 
     it("o motor já escolhido nunca é desabilitado, e o aviso diz o que falta", async () => {
       vi.spyOn(api, "listarMotores").mockResolvedValue(MOTORES_DO_SERVIDOR);
       renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao", motorDosSubagentes: "copilot", modeloDosSubagentes: "padrao" });
 
-      expect(await screen.findAllByText("Codex não encontrado no PATH.")).not.toHaveLength(0);
+      // O aviso do motor escolhido aparece uma vez só, sem a lista dos outros não instalados.
+      expect(await screen.findAllByText(/Codex não encontrado no PATH\./)).toHaveLength(1);
       const escolhido = within(motorDe("do orquestrador")).getByRole("option", { name: "Codex (não instalado)" });
       expect(escolhido).toBeEnabled();
       // Instalado, mas sem login: avisa, sem bloquear.
@@ -595,6 +696,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "Codex",
           "GitHub Copilot CLI",
+          "Gemini CLI",
         ]);
         expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
         expect(
@@ -615,6 +717,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
+          "Gemini CLI",
         ]);
 
         fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
@@ -632,6 +735,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
+          "Gemini CLI",
         ]);
 
         fireEvent.click(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" }));
@@ -648,6 +752,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Claude Code",
+          "Gemini CLI",
         ]);
         expect(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" })).toBeChecked();
         expect(within(reserva()).getByRole("checkbox", { name: "Claude Code" })).not.toBeChecked();

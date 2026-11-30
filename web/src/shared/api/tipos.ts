@@ -7,22 +7,35 @@ import type { AcaoDePausaDoOrquestrador } from "./acaoDePausa";
 
 export type ModeloClaude = "fable" | "opus" | "sonnet" | "haiku";
 
-/** Quem executa um papel da orquestração: cada motor é um CLI com o próprio login e a própria sessão. */
-export type Motor = "claude-code" | "codex" | "copilot";
+/**
+ * Quem executa um papel da orquestração: cada motor é um CLI com o próprio login e a própria sessão. Os embutidos
+ * são "claude-code", "codex", "copilot" e "gemini"; um agente ACP cadastrado pelo usuário vira um motor com o id dele.
+ */
+export type Motor = string;
+
+/** Um motor que vem com o app ou um agente que o usuário cadastrou (qualquer CLI que fale ACP). */
+export type TipoDeMotor = "embutido" | "acp";
 
 /**
- * O modelo de um papel, válido para o motor dele: no `claude-code`, um `ModeloClaude`; no `codex` e no
- * `copilot`, "padrao" (o modelo que o próprio CLI já usa) ou o id de um modelo (`/^[A-Za-z0-9._:-]{1,64}$/`).
+ * O modelo de um papel, válido para o motor dele: no `claude-code`, um `ModeloClaude`; nos outros motores,
+ * "padrao" (o modelo que o próprio CLI já usa) ou o id de um modelo (`/^[A-Za-z0-9._:-]{1,64}$/`).
  */
 export type ModeloDoMotor = string;
 
 /** Por que o app passou o pedido para outro motor: só o que a reserva resolve, sem esperar. */
 export type CausaDaTrocaDeMotor = "limite_de_uso" | "sobrecarga";
 
-/** Um motor como `GET /api/motores` o descreve: se o CLI está instalado, a versão e se há login. */
-export interface EstadoDoMotor {
+/**
+ * Um motor como `GET /api/motores` (e `POST /api/motores/:motor/testar`) o descreve: quem é, se o CLI está
+ * instalado, a versão, se há login e o que fazer quando não está pronto.
+ */
+export interface SituacaoDoMotor {
   motor: Motor;
+  /** Ex.: "Gemini CLI"; num agente cadastrado, o nome dele. */
   rotulo: string;
+  /** Ex.: "Gemini", para as frases curtas ("limite do Gemini atingido"); num agente cadastrado, o nome dele. */
+  nomeCurto: string;
+  tipo: TipoDeMotor;
   instalado: boolean;
   versao: string | null;
   caminho: string | null;
@@ -30,6 +43,52 @@ export interface EstadoDoMotor {
   logado: boolean | null;
   /** O motivo, quando não está pronto (ex.: "Codex não encontrado no PATH."). */
   mensagem: string | null;
+  /** O que rodar num terminal para entrar ("codex login"); nulo quando o motor não tem login pelo terminal. */
+  comandoDeLogin: string | null;
+  /** Só o Claude Code fala os modelos do Claude (fable, opus, sonnet, haiku); os outros, "padrao" ou um id. */
+  aceitaModelosClaude: boolean;
+}
+
+/** Um agente ACP cadastrado pelo usuário (`GET /api/agentes`): vira um motor como os outros. */
+export interface AgenteAcp {
+  id: string;
+  nome: string;
+  comando: string;
+  argumentos: string[];
+  comoInstalar: string | null;
+  comoEntrar: string | null;
+  /** A chave do modelo pronto de que ele saiu; nulo num comando livre. */
+  modeloPronto: string | null;
+}
+
+/** Um agente conhecido, pronto para cadastrar com um clique (Qwen Code, OpenCode, Goose…). */
+export interface ModeloProntoDeAgente {
+  chave: string;
+  nome: string;
+  comando: string;
+  argumentos: string[];
+  comoInstalar: string;
+  comoEntrar: string | null;
+  /** A página do agente, para saber mais e instalar. */
+  site: string;
+}
+
+/** O que `GET /api/agentes` devolve: os cadastrados e os modelos prontos para cadastrar. */
+export interface ListagemDeAgentes {
+  agentes: AgenteAcp[];
+  modelosProntos: ModeloProntoDeAgente[];
+}
+
+/** O corpo de `POST /api/agentes` e de `PUT /api/agentes/:id`: o que fica de fora não vale. */
+export interface DadosDoAgenteAcp {
+  nome: string;
+  comando: string;
+  argumentos?: string[];
+  comoInstalar?: string;
+  comoEntrar?: string;
+  modeloPronto?: string;
+  /** Só no `POST` do Desfazer de uma remoção: o id que o agente tinha, para ele voltar igual. */
+  id?: string;
 }
 
 export type NivelDePermissao = "leitura" | "edicao" | "edicao_e_comandos";
@@ -149,6 +208,11 @@ export interface DadosDasPreferencias {
    * servidores anteriores a ela (vale `true`).
    */
   autorrecuperacao?: boolean;
+  /**
+   * O motor dos novos orquestradores; `null` é o Automático (o primeiro motor pronto, na ordem do catálogo). Falta
+   * em servidores anteriores a ele (vale `null`). Ver `motorPadrao.ts`.
+   */
+  motorPadrao?: Motor | null;
 }
 
 /** O que o orquestrador receberia num pedido com uma configuração (`POST /previa-do-prompt`). */
@@ -706,16 +770,37 @@ export type EventoDeOrquestracao =
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };
 
 /* --------------------------------------------------------------------------
-   Chat rápido (`/api/chat`): perguntas avulsas ao Claude, fora dos Orquestradores.
+   Chat rápido (`/api/chat`): perguntas avulsas a um motor (o Claude Code, o Codex, o
+   Copilot, o Gemini ou um agente cadastrado), fora dos Orquestradores.
    Mantenha em sincronia com as rotas e os eventos do chat no servidor.
    -------------------------------------------------------------------------- */
 
-/** Modelo e esforço do chat; a última escolha vira o padrão (opus/alto no começo). */
+/** Motor, modelo e esforço do chat; a última escolha vira o padrão (Automático, sonnet e médio no começo). */
 export interface PreferenciasDoChat {
-  modelo: ModeloClaude;
+  /**
+   * O motor que responde; `null` é o Automático (o motor padrão efetivo, ver ADR-55 e ADR-56). Ausente num
+   * servidor anterior aos motores no chat: vale o Automático.
+   */
+  motor?: Motor | null;
+  /**
+   * No Claude Code e no Automático, um apelido do Claude (no Automático, ele vale quando o motor é o Claude Code;
+   * os outros usam o modelo do próprio CLI). Nos outros motores, "padrao" ou o id de um modelo.
+   */
+  modelo: ModeloDoMotor;
+  /** Só vale no Claude Code. */
   esforco: EsforcoDeRaciocinio;
-  /** O chat pode publicar artefatos online no claude.ai. Desligado por padrão. */
+  /** O chat pode publicar artefatos online no claude.ai (só no Claude Code). Desligado por padrão. */
   permitirArtefatosOnline: boolean;
+}
+
+/** `GET /api/chat/motores`: quem responde agora. */
+export interface MotoresDoChat {
+  /** O motor padrão efetivo, que o Automático usa. */
+  automatico: Motor;
+  /** Quem responde a próxima pergunta: o escolhido ou o do Automático. */
+  chat: Motor;
+  /** Quem faz a melhoria do pedido e a escuta: o do chat, se instalado; senão o padrão efetivo. */
+  chamadasCurtas: Motor;
 }
 
 /**

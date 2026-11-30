@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api/cliente";
-import type { DadosDaPredefinicao, DadosDasPreferencias, EsforcosHerdados, EstadoDoMotor, Motor } from "../api/tipos";
+import type { DadosDaPredefinicao, DadosDasPreferencias, EsforcosHerdados, Motor, SituacaoDoMotor } from "../api/tipos";
+import { registrarMotores } from "../catalogoDosMotores";
 import { descreverAlteracoesDaConfiguracao } from "../formatacao";
 import { rotuloDoMotor } from "../modelos";
 
@@ -36,14 +37,15 @@ export function usePredefinicoes(): DadosDaPredefinicao[] {
 /** Os motores como a tela os conhece: a lista do servidor, ou nada quando não foi possível verificar. */
 export interface SituacaoDosMotores {
   /** Nulo enquanto carrega ou se a verificação falhou. */
-  motores: readonly EstadoDoMotor[] | null;
+  motores: readonly SituacaoDoMotor[] | null;
   /** A rota não existe (servidor antigo) ou deu erro: nenhum motor é desabilitado, e a tela avisa. */
   naoVerificou: boolean;
 }
 
 /**
  * Se os CLIs dos motores estão instalados (`GET /api/motores`), lido uma vez ao abrir. Com a rota ausente ou
- * falhando, a tela segue: nenhum motor é desabilitado e aparece "não foi possível verificar os motores".
+ * falhando, a tela segue: nenhum motor é desabilitado e aparece "não foi possível verificar os motores". A lista
+ * também atualiza o catálogo (os nomes e os agentes cadastrados) da tela toda.
  */
 export function useMotores(): SituacaoDosMotores {
   const [situacao, setSituacao] = useState<SituacaoDosMotores>({ motores: null, naoVerificou: false });
@@ -52,6 +54,9 @@ export function useMotores(): SituacaoDosMotores {
     api
       .listarMotores()
       .then((motores) => {
+        if (Array.isArray(motores)) {
+          registrarMotores(motores);
+        }
         if (ativo) {
           setSituacao({ motores: Array.isArray(motores) ? motores : null, naoVerificou: !Array.isArray(motores) });
         }
@@ -69,7 +74,7 @@ export function useMotores(): SituacaoDosMotores {
 }
 
 /** O estado de um motor na lista; nulo sem a lista (ainda não carregou ou não foi possível verificar). */
-export function estadoDoMotor(situacao: SituacaoDosMotores, motor: Motor): EstadoDoMotor | null {
+export function estadoDoMotor(situacao: SituacaoDosMotores, motor: Motor): SituacaoDoMotor | null {
   return situacao.motores?.find((candidato) => candidato.motor === motor) ?? null;
 }
 

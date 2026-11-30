@@ -132,7 +132,7 @@ describe("formatacao", () => {
     ).toBe("Opus (esforço máximo) → Sonnet (esforço extra alto) · 2 subagentes · Editar e rodar comandos");
   });
 
-  it("fora do Claude Code, mostra o motor (e o modelo, se escolhido) e ignora o esforço, que não vale lá", () => {
+  it("fora do Claude Code, mostra o motor (e o modelo, se escolhido) e o esforço no nível que vale no CLI", () => {
     expect(
       descreverConfiguracao({
         ...configuracao,
@@ -142,7 +142,11 @@ describe("formatacao", () => {
         motorDosSubagentes: "copilot",
         modeloDosSubagentes: "gpt-5",
       }),
-    ).toBe("Codex → GitHub Copilot CLI gpt-5 · 2 subagentes · Editar e rodar comandos");
+    ).toBe("Codex (esforço extra alto) → GitHub Copilot CLI gpt-5 · 2 subagentes · Editar e rodar comandos");
+    // Num agente cadastrado, o esforço não vale: fica de fora.
+    expect(
+      descreverConfiguracao({ ...configuracao, motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "alto" }),
+    ).toBe("qwen-code → Sonnet · 2 subagentes · Editar e rodar comandos");
   });
 
   it("a reserva e o navegador do agente entram no fim, na ordem", () => {

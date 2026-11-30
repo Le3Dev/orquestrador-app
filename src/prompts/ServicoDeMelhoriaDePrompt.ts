@@ -154,7 +154,7 @@ export class ServicoDeMelhoriaDePrompt {
       if (melhorado === "") {
         throw new ErroDeMelhoriaDePrompt(
           "falha_do_motor",
-          "O Claude devolveu uma resposta vazia. Tente melhorar o pedido de novo.",
+          "O motor devolveu uma resposta vazia. Tente melhorar o pedido de novo.",
         );
       }
       const uso = UsoDeTokens.criar(resultado.uso);

@@ -140,6 +140,63 @@ describe("DiagnosticadorDoClaudeNoSistema", () => {
     });
   });
 
+  describe("noutro motor", () => {
+    const ALVO_DO_CODEX = { ...ALVO, orquestradorId: "o4", sessaoId: "thread-7", motor: "codex" };
+    // O `codex` do npm é um lançador Node que abre o binário com os mesmos argumentos.
+    const DO_CODEX: ProcessoListado[] = [
+      { pid: 500, ppid: 50, cpu: 0.1, haMs: 600_000, comando: "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server" },
+      { pid: 501, ppid: 500, cpu: 12, haMs: 599_000, comando: "/usr/lib/node_modules/@openai/codex/vendor/codex app-server" },
+      { pid: 502, ppid: 501, cpu: 0.4, haMs: 90_000, comando: "/bin/bash -lc npm run build" },
+      // Uma subtarefa que o app delegou ao Gemini neste Orquestrador, e o comando dela.
+      { pid: 600, ppid: 50, cpu: 0.2, haMs: 200_000, comando: "node /usr/lib/node_modules/@google/gemini-cli/dist/index.js --acp" },
+      { pid: 601, ppid: 600, cpu: 70, haMs: 60_000, comando: "/bin/bash -c npx vitest run" },
+    ];
+
+    beforeEach(() => {
+      registro.registrar({ pid: 500, orquestradorId: "o4", sessaoId: "thread-7", iniciadoEm: "2026-11-08T10:00:00.000Z" });
+      registro.registrar({ pid: 600, orquestradorId: "o4", sessaoId: "subagente-1", iniciadoEm: "2026-11-08T10:05:00.000Z" });
+    });
+
+    it("acha o processo do motor pela sessão dele, soma a CPU do binário que o lançador abriu e lista os comandos e as subtarefas", async () => {
+      const diagnosticador = new DiagnosticadorDoClaudeNoSistema(registro, {
+        listarProcessos: async () => [...PROCESSOS, ...DO_CODEX],
+        pastaDoClaude,
+      });
+
+      const diagnostico = await diagnosticador.diagnosticar(ALVO_DO_CODEX);
+
+      expect(diagnostico.processoVivo).toBe(true);
+      // O mais recente do Orquestrador seria a subtarefa: vale o da sessão.
+      expect(diagnostico.cpuDoClaude).toBeCloseTo(12.1);
+      expect(diagnostico.filhos.map((filho) => filho.pid)).toEqual([601, 502, 600]);
+      expect(diagnostico.filhos[0]).toEqual({ pid: 601, comando: "bash -c npx vitest run", cpu: 70, haMs: 60_000 });
+    });
+
+    it("não lê transcrições do Claude, mesmo que existam para a sessão", async () => {
+      pastaDaSessao = path.join(pastaDoClaude, "projects", slugDaPasta(ALVO.pastaDoTurno));
+      await mkdir(pastaDaSessao, { recursive: true });
+      await writeFile(path.join(pastaDaSessao, "thread-7.jsonl"), '{"type":"user"}\n');
+      const diagnosticador = new DiagnosticadorDoClaudeNoSistema(registro, {
+        listarProcessos: async () => DO_CODEX,
+        pastaDoClaude,
+      });
+
+      expect(await diagnosticador.diagnosticar(ALVO_DO_CODEX)).toMatchObject({ transcricoesCrescendo: false, ultimaEscritaEm: null });
+      // No Claude Code, a mesma sessão seria lida.
+      expect((await diagnosticador.diagnosticar({ ...ALVO_DO_CODEX, motor: "claude-code" })).ultimaEscritaEm).not.toBeNull();
+    });
+
+    it("o processo do motor que morreu, com a subtarefa viva, não está vivo", async () => {
+      const diagnosticador = new DiagnosticadorDoClaudeNoSistema(registro, {
+        listarProcessos: async () => DO_CODEX.filter((processo) => processo.pid >= 600),
+        pastaDoClaude,
+        processoExiste: () => false,
+      });
+
+      expect(await diagnosticador.diagnosticar(ALVO_DO_CODEX)).toMatchObject({ processoVivo: false, cpuDoClaude: 0 });
+    });
+  });
+
   it("um Orquestrador sem processo registrado não está vivo", async () => {
     const diagnosticador = new DiagnosticadorDoClaudeNoSistema(registro, {
       listarProcessos: async () => PROCESSOS,

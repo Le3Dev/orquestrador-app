@@ -307,6 +307,40 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
       expect(reaberto?.contextoDaTroca("copilot")).toContain("no codex");
     });
 
+    it("reabre um agente ACP cadastrado como motor, na reserva, nas sessões e no turno", async () => {
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const orquestrador = Orquestrador.criar({
+        id: "agente",
+        nome: "Agente",
+        pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "agente"),
+        sessaoId: "sessao-claude",
+        configuracao: ConfiguracaoDoOrquestrador.de({
+          motorDoOrquestrador: "qwen-code",
+          modeloDoOrquestrador: "padrao",
+          motorDosSubagentes: "opencode",
+          modeloDosSubagentes: "padrao",
+          ordemDeReserva: ["claude-code", "goose"],
+          quantidadeDeSubagentes: { modo: "fixa", limite: 2 },
+          nivelDePermissao: "edicao",
+        }),
+        agora,
+      });
+      orquestrador.iniciarTurno("t1", "no qwen", agora, [], "execucao", "qwen-code");
+      orquestrador.concluirTurno("t1", "feito", { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 0 }, agora);
+      orquestrador.registrarSessaoDoMotor("qwen-code", "sessao-q");
+      orquestrador.registrarLimiteDoMotor("qwen-code", "2026-10-28T15:00:00.000Z");
+      await repositorio.salvar(orquestrador);
+      await repositorio.aguardarGravacoes();
+
+      const reaberto = (await RepositorioDeOrquestradoresEmArquivo.abrir(pasta)).buscarPorId("agente");
+
+      expect(reaberto?.paraDados()).toEqual(orquestrador.paraDados());
+      expect(reaberto?.configuracao.motoresEmOrdem).toEqual(["qwen-code", "claude-code", "goose"]);
+      expect(reaberto?.paraDados().turnos.map((turno) => turno.motor)).toEqual(["qwen-code"]);
+      expect(reaberto?.sessaoDoMotor("qwen-code")).toEqual({ id: "sessao-q", iniciada: true });
+      expect(reaberto?.liberaEmDoMotor("qwen-code")).toBe("2026-10-28T15:00:00.000Z");
+    });
+
     it("um arquivo gravado só com o motor de um papel completa o outro com o Claude Code", async () => {
       const antigo = arquivoAntigo();
       await gravarArquivo(
@@ -533,7 +567,7 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
 
       const comConfiguracao = (extra: Record<string, unknown>) =>
         JSON.stringify({ ...arquivoAntigo(), configuracao: { ...(arquivoAntigo().configuracao as object), ...extra } });
-      await gravarArquivo("motor-desconhecido", comConfiguracao({ motorDoOrquestrador: "gemini" }));
+      await gravarArquivo("motor-desconhecido", comConfiguracao({ motorDoOrquestrador: "Grok CLI!" }));
       await gravarArquivo("modelo-sem-motor", comConfiguracao({ modeloDoOrquestrador: "gpt-5" }));
       await gravarArquivo("modelo-invalido", comConfiguracao({ motorDosSubagentes: "codex", modeloDosSubagentes: "gpt 5" }));
       await gravarArquivo("reserva-repetida", comConfiguracao({ ordemDeReserva: ["codex", "codex"] }));
@@ -542,7 +576,7 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
         "turno-com-motor-errado",
         JSON.stringify({
           ...arquivoAntigo(),
-          turnos: [{ ...(arquivoAntigo().turnos as Record<string, unknown>[])[0], motor: "gemini" }],
+          turnos: [{ ...(arquivoAntigo().turnos as Record<string, unknown>[])[0], motor: "Grok CLI!" }],
         }),
       );
 

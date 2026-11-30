@@ -3,13 +3,14 @@ import {
   ehEsforcoDeRaciocinio,
   ESFORCO_PADRAO,
   EsforcoDeRaciocinio,
+  motorAplicaEsforco,
   serveParaSubagentes,
   ULTRACODE_NOS_SUBAGENTES,
 } from "./EsforcoDeRaciocinio";
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
 import { ModeloDoMotor, modeloDoMotorValido, modeloPadraoDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { ehMotor, Motor, MOTOR_PADRAO, MOTORES } from "./Motor";
+import { ehMotor, Motor, MOTOR_PADRAO } from "./Motor";
 import { ehNivelDePermissao, NivelDePermissao } from "./NivelDePermissao";
 import { DadosDaQuantidade, QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 import { SelecaoDeSubagentesProntos, selecaoDeSubagentesProntosValida } from "./SubagentesProntos";
@@ -66,8 +67,9 @@ export interface DadosDaConfiguracao {
   /**
    * Esforço de raciocínio de cada papel. Ausentes nas configurações gravadas
    * antes de a opção existir: vale `padrao`. `paraDados` sempre os preenche.
-   * Só o Claude Code o aplica: o valor fica guardado, mas os outros motores
-   * seguem o esforço do próprio CLI (`esforcoDoOrquestradorNo`).
+   * O Claude Code, o Codex, o Copilot e o Gemini o aplicam (cada um nos níveis
+   * dele); nos agentes ACP cadastrados o valor fica guardado, mas vale o
+   * esforço do próprio agente (`esforcoDoOrquestradorNo`).
    */
   esforcoDoOrquestrador?: EsforcoDeRaciocinio | undefined;
   esforcoDosSubagentes?: EsforcoDeRaciocinio | undefined;
@@ -95,11 +97,16 @@ export type AlteracoesDaConfiguracao = {
   [Campo in keyof DadosDaConfiguracao]?: DadosDaConfiguracao[Campo] | undefined;
 };
 
-/** O motor de um papel: o padrão (`claude-code`) na ausência, `dados_invalidos` se não existir. */
+/**
+ * O motor de um papel: o padrão (`claude-code`) na ausência, `dados_invalidos`
+ * se não tiver a forma de um id de motor. Se o motor existe (embutido ou
+ * agente cadastrado) não é daqui: quem recebe a configuração do usuário (a API)
+ * confere, e um motor que deixou de existir falha no turno, com o nome dele.
+ */
 function motorValido(valor: unknown, papel: string): Motor {
   const motor = valor ?? MOTOR_PADRAO;
   if (!ehMotor(motor)) {
-    throw new ErroDeOrquestracao("dados_invalidos", `Motor ${papel} inválido. Use ${MOTORES.join(", ")}.`);
+    throw new ErroDeOrquestracao("dados_invalidos", `Motor ${papel} inválido.`);
   }
   return motor;
 }
@@ -113,7 +120,7 @@ function ordemDeReservaValida(valor: unknown, motorDoOrquestrador: Motor): reado
   const motores: Motor[] = [];
   for (const item of itens as readonly unknown[]) {
     if (!ehMotor(item)) {
-      throw new ErroDeOrquestracao("dados_invalidos", `Motor de reserva inválido. Use ${MOTORES.join(", ")}.`);
+      throw new ErroDeOrquestracao("dados_invalidos", "Motor de reserva inválido.");
     }
     if (item === motorDoOrquestrador) {
       throw new ErroDeOrquestracao(
@@ -272,14 +279,17 @@ export class ConfiguracaoDoOrquestrador {
     );
   }
 
-  /** O esforço do Orquestrador que vale neste motor: só o Claude Code o aplica; os outros seguem o do próprio CLI. */
+  /**
+   * O esforço do Orquestrador que vale neste motor: o escolhido nos motores
+   * que o aplicam (`motorAplicaEsforco`); nos outros, `padrao` (o do próprio agente).
+   */
   esforcoDoOrquestradorNo(motor: Motor): EsforcoDeRaciocinio {
-    return motor === "claude-code" ? this.esforcoDoOrquestrador : ESFORCO_PADRAO;
+    return motorAplicaEsforco(motor) ? this.esforcoDoOrquestrador : ESFORCO_PADRAO;
   }
 
   /** O esforço dos Subagentes que vale neste motor (ver `esforcoDoOrquestradorNo`). */
   esforcoDosSubagentesNo(motor: Motor): EsforcoDeRaciocinio {
-    return motor === "claude-code" ? this.esforcoDosSubagentes : ESFORCO_PADRAO;
+    return motorAplicaEsforco(motor) ? this.esforcoDosSubagentes : ESFORCO_PADRAO;
   }
 
   /**

@@ -2,11 +2,15 @@ import { Router } from "express";
 
 import { criarMotoresRoutes } from "../../controllers/motoresRoutes";
 import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
-import { Motor } from "../../orquestracao/Motor";
+import { Motor, MotorEmbutido } from "../../orquestracao/Motor";
 import { MotorDeAgentes } from "../../orquestracao/MotorDeAgentes";
 import { MotorAcp } from "../acp/MotorAcp";
+import { AgenteParaOPerfil, criarPerfilAcpGenerico } from "../acp/PerfilAcpGenerico";
 import { criarPerfilDoCopilot } from "../acp/PerfilDoCopilot";
+import { criarPerfilDoGemini } from "../acp/PerfilDoGemini";
 import { verificarLoginDoCopilot as verificadorPadraoDoCopilot } from "../acp/VerificadorDeLoginDoCopilot";
+import { verificarLoginDoGemini as verificadorPadraoDoGemini } from "../acp/VerificadorDeLoginDoGemini";
+import { verificarAgenteAcp as verificadorPadraoDeAgenteAcp, VerificadorDeAgenteAcp } from "../acp/VerificadorDeAgenteAcp";
 import { FachadaClaudeCodeCli } from "../claudecode/FachadaClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "../claudecode/SondaDeEnderecoLocal";
 import { MotorCodex } from "../codex/MotorCodex";
@@ -26,17 +30,18 @@ import { ExecutorDeSubtarefa } from "./SubtarefaDoApp";
 
 /**
  * Onde cada CLI está: o nome (procurado no `PATH`) ou o caminho. O do Codex e o
- * do Copilot podem ser trocados por `CODEX_BIN` e `COPILOT_BIN`; o do Claude
+ * do Copilot e o do Gemini podem ser trocados por `CODEX_BIN`, `COPILOT_BIN` e `GEMINI_BIN`; o do Claude
  * Code vem da configuração do app (`CLAUDE_CODE_BIN`), por `caminhoDoClaudeCode`.
  */
 export function caminhosDosMotoresDoAmbiente(
   ambiente: NodeJS.ProcessEnv = process.env,
   caminhoDoClaudeCode = "claude",
-): Record<Motor, string> {
+): Record<MotorEmbutido, string> {
   return {
     "claude-code": caminhoDoClaudeCode,
     codex: ambiente["CODEX_BIN"] || "codex",
     copilot: ambiente["COPILOT_BIN"] || "copilot",
+    gemini: ambiente["GEMINI_BIN"] || "gemini",
   };
 }
 
@@ -52,7 +57,12 @@ export interface OpcoesDeMontarMotores {
    */
   fachadaClaudeCode?: FachadaClaudeCodeCli | undefined;
   /** Onde estão os CLIs; padrão `caminhosDosMotoresDoAmbiente(ambiente)`. */
-  caminhos?: Readonly<Record<Motor, string>> | undefined;
+  caminhos?: Readonly<Record<MotorEmbutido, string>> | undefined;
+  /**
+   * Os agentes ACP cadastrados pelo usuário, lidos a cada turno e a cada consulta do
+   * catálogo (cadastrar ou editar não exige reiniciar). Sem eles, só os embutidos.
+   */
+  agentes?: AgentesParaOsMotores | undefined;
   ambiente?: NodeJS.ProcessEnv | undefined;
   registro?: RegistroDeProcessos | null | undefined;
   acompanhamento?: AcompanhamentoDeProcessos | null | undefined;
@@ -71,6 +81,15 @@ export interface OpcoesDeMontarMotores {
   /** Para testes: como o catálogo consulta os CLIs. */
   executarComando?: ExecutorDeComandoCurto | undefined;
   verificarLoginDoCopilot?: VerificadorDeLogin | undefined;
+  verificarLoginDoGemini?: VerificadorDeLogin | undefined;
+  verificarAgenteAcp?: VerificadorDeAgenteAcp | undefined;
+}
+
+/** Onde os motores acham os agentes cadastrados (o repositório dos agentes serve). */
+export interface AgentesParaOsMotores {
+  buscar(id: string): AgenteParaOPerfil | null;
+  /** Na ordem da tela (por nome). */
+  todos(): readonly AgenteParaOPerfil[];
 }
 
 export interface MotoresMontados {
@@ -94,9 +113,11 @@ export interface MotoresMontados {
 
 /**
  * Monta todos os motores: o do Claude Code (recebido), o Codex (protocolo
- * `app-server`) e o GitHub Copilot CLI (ACP), o roteador que escolhe entre eles
- * pelo `pedido.motor`, a delegação de subtarefas (ferramenta MCP
- * `delegar_subtarefas`, registrada no servidor MCP recebido) e a rota `GET /motores`.
+ * `app-server`), o GitHub Copilot CLI e o Gemini CLI (ACP), os agentes ACP
+ * cadastrados (um `MotorAcp` com o `PerfilAcpGenerico` por agente, montado do
+ * cadastro a cada turno), o roteador que escolhe entre eles pelo `pedido.motor`,
+ * a delegação de subtarefas (ferramenta MCP `delegar_subtarefas`, registrada no
+ * servidor MCP recebido) e as rotas `GET /motores` e `POST /motores/:motor/testar`.
  */
 export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
   const ambiente = opcoes.ambiente ?? process.env;
@@ -105,7 +126,7 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
   const sondar = opcoes.sondar ?? sondarEnderecoLocal;
   const turnos = new RegistroDeTurnosDoApp();
   /** O CLI é procurado a cada turno: quem o instala com o app aberto não precisa reiniciá-lo. */
-  const acharCli = (motor: Motor) => () => procurarExecutavel(caminhos[motor], { ambiente }) ?? caminhos[motor];
+  const acharCli = (motor: MotorEmbutido) => () => procurarExecutavel(caminhos[motor], { ambiente }) ?? caminhos[motor];
 
   const comuns = {
     servidorMcp: opcoes.servidorMcp,
@@ -124,10 +145,36 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     }),
     ...comuns,
   });
+  const motorGemini = new MotorAcp({
+    perfil: criarPerfilDoGemini(acharCli("gemini"), {
+      ferramentasDoApp: opcoes.ferramentasDoApp ?? [FERRAMENTA_DE_DELEGACAO],
+    }),
+    ...comuns,
+  });
+
+  /**
+   * O motor de um agente cadastrado, montado do cadastro atual: editar o comando vale no turno
+   * seguinte, sem reiniciar. Montar é barato (o processo só nasce no turno).
+   */
+  const motorDoAgente = (motor: Motor): MotorAcp | null => {
+    const agente = opcoes.agentes?.buscar(motor) ?? null;
+    if (agente === null) {
+      return null;
+    }
+    return new MotorAcp({
+      perfil: criarPerfilAcpGenerico(agente, {
+        // Procurado a cada turno, como os embutidos.
+        executavel: () => procurarExecutavel(agente.comando, { ambiente }) ?? agente.comando,
+        ferramentasDoApp: opcoes.ferramentasDoApp ?? [FERRAMENTA_DE_DELEGACAO],
+      }),
+      ...comuns,
+    });
+  };
 
   const executores: Partial<Record<Motor, ExecutorDeSubtarefa>> = {
     codex: motorCodex,
     copilot: motorCopilot,
+    gemini: motorGemini,
     ...(opcoes.fachadaClaudeCode === undefined
       ? {}
       : { "claude-code": new SubtarefaNoClaudeCode(opcoes.fachadaClaudeCode, plataforma) }),
@@ -136,7 +183,7 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     NOME_DO_GRUPO_DE_DELEGACAO,
     criarGrupoDeFerramentasDeDelegacao({
       turnos,
-      executor: new ExecutorDeSubtarefas(executores),
+      executor: new ExecutorDeSubtarefas(executores, motorDoAgente),
       ...(opcoes.gerarId === undefined ? {} : { gerarId: opcoes.gerarId }),
     }),
   );
@@ -145,12 +192,16 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     caminhos,
     ambiente,
     verificarLoginDoCopilot: opcoes.verificarLoginDoCopilot ?? verificadorPadraoDoCopilot,
+    verificarLoginDoGemini: opcoes.verificarLoginDoGemini ?? verificadorPadraoDoGemini,
+    verificarAgenteAcp: opcoes.verificarAgenteAcp ?? verificadorPadraoDeAgenteAcp,
+    ...(opcoes.agentes === undefined ? {} : { agentesCadastrados: () => opcoes.agentes?.todos() ?? [] }),
     ...(opcoes.executarComando === undefined ? {} : { executar: opcoes.executarComando }),
   });
 
   return {
     motor: new RoteadorDeMotores({
-      motores: { "claude-code": opcoes.motorClaudeCode, codex: motorCodex, copilot: motorCopilot },
+      motores: { "claude-code": opcoes.motorClaudeCode, codex: motorCodex, copilot: motorCopilot, gemini: motorGemini },
+      agentesCadastrados: motorDoAgente,
       turnos,
     }),
     rotas: criarMotoresRoutes({ catalogo }),

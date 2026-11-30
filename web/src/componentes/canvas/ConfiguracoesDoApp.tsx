@@ -1,4 +1,4 @@
-import { type KeyboardEvent as EventoDeTeclado, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent as EventoDeTeclado, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
   avisoDosOrquestradoresTrabalhando,
@@ -19,6 +19,7 @@ import "../../theme/configuracoes-do-app.css";
 import { IconeFechar } from "../Icones";
 import { AbaDaConta } from "./AbaDaConta";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
+import { AbaDosAgentes } from "./AbaDosAgentes";
 import { AbaDoSistema } from "./AbaDoSistema";
 import { DetalhesDoErro, ErroCompacto } from "./AvisoDeAtualizacao";
 import {
@@ -28,11 +29,12 @@ import {
   SegmentadoDaConfiguracao,
 } from "./ControlesDasConfiguracoes";
 
-export type AbaDasConfiguracoes = "padroes" | "sistema" | "conta" | "atualizacao" | "aparencia";
+export type AbaDasConfiguracoes = "padroes" | "agentes" | "sistema" | "conta" | "atualizacao" | "aparencia";
 
-/** As abas, na ordem do protótipo. */
+/** As abas, na ordem do protótipo; os Agentes de IA logo depois dos Padrões (que escolhem o motor). */
 const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
   { aba: "padroes", rotulo: "Padrões" },
+  { aba: "agentes", rotulo: "Agentes de IA" },
   { aba: "sistema", rotulo: "Sistema" },
   { aba: "conta", rotulo: "Conta" },
   { aba: "atualizacao", rotulo: "Atualização" },
@@ -66,7 +68,7 @@ interface Props {
 }
 
 /**
- * Configurações do app como painel com abas (Padrões, Sistema, Conta,
+ * Configurações do app como painel com abas (Padrões, Agentes de IA, Sistema, Conta,
  * Atualização e Aparência), à direita da área do canvas: o contêiner é `relative` e o painel
  * se posiciona sozinho, com 540 px, abaixo da ilha da direita. Esc e o botão
  * fechar chamam `aoFechar`; o foco vai para a aba ao abrir e volta para quem
@@ -93,6 +95,7 @@ function PainelAberto({
   );
   const id = useId();
   const painel = useRef<HTMLElement>(null);
+  const corpo = useRef<HTMLDivElement>(null);
   const botoesDasAbas = useRef(new Map<AbaDasConfiguracoes, HTMLButtonElement>());
   const idDaAba = (item: AbaDasConfiguracoes) => `${id}-aba-${item}`;
   const idDoPainelDaAba = (item: AbaDasConfiguracoes) => `${id}-painel-${item}`;
@@ -109,6 +112,13 @@ function PainelAberto({
     // Só na abertura e no fechamento: trocar de aba não rouba o foco de volta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // O corpo rola junto para todas as abas: cada aba abre no topo, e não onde a anterior estava.
+  useLayoutEffect(() => {
+    if (corpo.current !== null) {
+      corpo.current.scrollTop = 0;
+    }
+  }, [aba]);
 
   // Esc fecha. Só o Esc dado no painel (ou sem nada focado): o painel não é
   // modal, e um Esc num terminal ou num menu aberto não pode fechá-lo.
@@ -194,7 +204,7 @@ function PainelAberto({
         ))}
       </div>
 
-      <div className="configuracoes-do-app-corpo custom-scrollbar">
+      <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
         {/* Padrões fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
         <div
           role="tabpanel"
@@ -205,6 +215,16 @@ function PainelAberto({
         >
           <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} />
         </div>
+        {aba === "agentes" && (
+          <div
+            role="tabpanel"
+            id={idDoPainelDaAba("agentes")}
+            aria-labelledby={idDaAba("agentes")}
+            className="configuracoes-do-app-aba"
+          >
+            <AbaDosAgentes />
+          </div>
+        )}
         {aba === "sistema" && (
           <div
             role="tabpanel"

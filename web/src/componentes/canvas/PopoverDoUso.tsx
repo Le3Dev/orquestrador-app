@@ -19,6 +19,11 @@ const EXPLICACAO_DO_CONSUMO =
   "entrada + 1,25 × criação de cache + 0,1 × leitura de cache + 5 × saída, em tokens de entrada equivalentes: " +
   "compara os orquestradores, não é preço nem porcentagem da cota.";
 
+/** O índice só mede o Claude Code: os pedidos nos outros motores não entram na soma (e não contam como zero). */
+export const NOTA_DOS_OUTROS_MOTORES =
+  "Só os pedidos no Claude Code entram no índice. No Codex, no Copilot, no Gemini e nos agentes ACP, cada pedido " +
+  "mostra só os tokens que o CLI informa, sem índice de custo.";
+
 /** "7 dias (Opus)" → janela de um modelo só. */
 const JANELA_DE_MODELO = /\([^)]+\)\s*$/;
 
@@ -213,6 +218,7 @@ export function PopoverDoUso({ id, cota, gatilho, aoFechar }: PropsDoPopoverDoUs
         <p className="nota-do-uso">
           Índice de custo em tokens de entrada equivalentes: compara os orquestradores, não é preço nem % da cota.
         </p>
+        <p className="nota-do-uso">{NOTA_DOS_OUTROS_MOTORES}</p>
       </section>
     </div>,
     document.body,

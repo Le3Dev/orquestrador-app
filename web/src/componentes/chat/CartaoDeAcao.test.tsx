@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { api, ErroDaApi } from "../../shared/api/cliente";
 import type { AcaoDeAbrirOrquestrador, ResumoDoOrquestrador } from "../../shared/api/tipos";
 import { AVISO_DO_LIMITE_DE_ORQUESTRADORES } from "../../shared/canvas/limiteDeTerminais";
-import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR } from "../../shared/modelos";
+import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR, semMotores } from "../../shared/modelos";
 import { CartaoDeAcao } from "./CartaoDeAcao";
 
 function orquestrador(id: string, pasta: string): ResumoDoOrquestrador {
@@ -86,8 +86,12 @@ describe("CartaoDeAcao", () => {
     expect(criar).toHaveBeenCalledWith({
       nome: "painel",
       pastaDeTrabalho: "C:\\Projetos\\Painel",
-      ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+      ...semMotores(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR),
     });
+    // Sem motores: quem escolhe é o servidor, com o motor padrão efetivo (ADR-55 e ADR-56).
+    for (const campo of ["motorDoOrquestrador", "motorDosSubagentes", "ordemDeReserva"]) {
+      expect(criar.mock.calls[0]?.[0]).not.toHaveProperty(campo);
+    }
     expect(aoAtualizarOrquestradores).toHaveBeenCalledWith(novo);
     expect(aoAbrirTerminal).toHaveBeenCalledWith("o2");
     expect(enviar).not.toHaveBeenCalled();
@@ -463,7 +467,7 @@ describe("CartaoDeAcao", () => {
       expect(criar).toHaveBeenCalledWith({
         nome: "painel 2",
         pastaDeTrabalho: "C:\\Projetos\\Painel",
-        ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+        ...semMotores(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR),
       });
       expect(aoAtualizarOrquestradores).toHaveBeenCalledWith(criado);
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o2");

@@ -174,6 +174,7 @@ describe("PreferenciasGlobais.subagentesProntos", () => {
       subagentesProntos: [],
       perfisDeInstrucoes: [],
       autorrecuperacao: true,
+      motorPadrao: null,
     });
   });
 });

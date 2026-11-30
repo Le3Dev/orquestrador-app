@@ -1,3 +1,4 @@
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { FERRAMENTA_DE_DELEGACAO } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { padroesDeNegacaoDeComandos, permiteComandos } from "../motores/PoliticaDePermissao";
 import { ehFerramentaComONome } from "./AdaptadorDeEventosAcp";
@@ -16,6 +17,32 @@ const VARIAVEIS_QUE_LIBERAM_TUDO = ["COPILOT_ALLOW_ALL", "COPILOT_ALLOW_ALL_TOOL
  * no 1.0.83), e `delegar_subtarefas` espera subagentes que levam mais que isso.
  */
 export const TEMPO_MAXIMO_DA_FERRAMENTA_DO_APP_MS = 3_600_000;
+
+/** Os níveis de raciocínio do Copilot CLI (`--reasoning-effort`). */
+export type NivelDeEsforcoDoCopilot = "low" | "medium" | "high" | "xhigh" | "max";
+
+/**
+ * Adaptador do Esforço de Raciocínio para o nível do Copilot CLI
+ * (`--effort=LEVEL`, `--reasoning-effort=LEVEL`: `low`, `medium`, `high`,
+ * `xhigh`, `max`; https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference,
+ * conferido no `copilot --help` do 1.0.83). `padrao` não manda a flag: vale a
+ * configuração do usuário. `ultracode` (os workflows são só do Claude Code)
+ * roda em `xhigh`. Os níveis aceitos dependem do modelo (`max` é o mais alto
+ * dos modelos da Anthropic); o app não valida por modelo.
+ */
+const NIVEL_DE_ESFORCO_DO_COPILOT: Readonly<Record<EsforcoDeRaciocinio, NivelDeEsforcoDoCopilot | null>> = {
+  padrao: null,
+  baixo: "low",
+  medio: "medium",
+  alto: "high",
+  extra_alto: "xhigh",
+  maximo: "max",
+  ultracode: "xhigh",
+};
+
+export function nivelDeEsforcoDoCopilot(esforco: EsforcoDeRaciocinio): NivelDeEsforcoDoCopilot | null {
+  return NIVEL_DE_ESFORCO_DO_COPILOT[esforco];
+}
 
 export interface OpcoesDoPerfilDoCopilot {
   /**
@@ -56,14 +83,18 @@ export function criarPerfilDoCopilot(executavel: string | (() => string), opcoes
       executavel: typeof executavel === "function" ? executavel() : executavel,
       argumentosIniciais: ["--acp", "--stdio", "--no-auto-update", "--no-ask-user", "--no-color"],
     }),
-    argumentosDoTurno: ({ contexto, modelo }) => [
-      "--add-dir",
-      contexto.pastaDeArtefatos,
-      ...(contexto.pastaDosAnexos === null ? [] : ["--add-dir", contexto.pastaDosAnexos]),
-      ...(modelo === "padrao" ? [] : ["--model", modelo]),
-      ...(permiteComandos(contexto) ? [] : ["--deny-tool=shell"]),
-      ...padroesDeNegacaoDeComandos(contexto).map((padrao) => `--deny-tool=${padrao}`),
-    ],
+    argumentosDoTurno: ({ contexto, modelo, esforco = "padrao" }) => {
+      const nivel = nivelDeEsforcoDoCopilot(esforco);
+      return [
+        "--add-dir",
+        contexto.pastaDeArtefatos,
+        ...(contexto.pastaDosAnexos === null ? [] : ["--add-dir", contexto.pastaDosAnexos]),
+        ...(modelo === "padrao" ? [] : ["--model", modelo]),
+        ...(nivel === null ? [] : [`--reasoning-effort=${nivel}`]),
+        ...(permiteComandos(contexto) ? [] : ["--deny-tool=shell"]),
+        ...padroesDeNegacaoDeComandos(contexto).map((padrao) => `--deny-tool=${padrao}`),
+      ];
+    },
     ambiente: (base) => {
       const ambiente: NodeJS.ProcessEnv = { ...base, NO_COLOR: "1" };
       for (const variavel of VARIAVEIS_QUE_LIBERAM_TUDO) {

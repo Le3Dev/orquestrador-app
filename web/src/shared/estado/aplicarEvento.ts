@@ -21,7 +21,7 @@ import type {
 import { CERCAS_DO_ORQUESTRADOR, semBlocosDoApp } from "../blocosDoApp";
 import { juntarEnderecos, normalizarEndereco } from "../enderecosLocais";
 import { formatarDuracao, formatarMomento, formatarTokens, idCurto } from "../formatacao";
-import { nomeCurtoDoMotor, rotuloDoMotor } from "../modelos";
+import { MOTOR_PADRAO, nomeCurtoDoMotor, rotuloDoMotor } from "../modelos";
 
 export interface SubagenteNaTela {
   id: string;
@@ -154,9 +154,9 @@ export interface TrocaDeMotorNaTela {
 /** O evento `recuperacao_do_turno` mais recente do turno, como a tela o mostra. */
 export type RecuperacaoNaTela = Omit<Extract<EventoRegistrado, { tipo: "recuperacao_do_turno" }>, "tipo" | "turnoId" | "sequencia">;
 
-/** A causa da recuperação, para as linhas do log e os cartões. */
+/** A causa da recuperação, para as linhas do log e os cartões. A vigia vale em qualquer motor: o silêncio é do agente. */
 export const CAUSAS_LEGIVEIS: Readonly<Record<CausaDaRecuperacao, string>> = {
-  silencio: "Claude em silêncio",
+  silencio: "agente em silêncio",
   limite_de_uso: "limite de uso",
   sobrecarga: "API sobrecarregada",
   rede: "falha de rede",
@@ -615,7 +615,7 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
       const retomada = evento.retomada === undefined ? "" : `retomada automática (tentativa ${evento.retomada.tentativa}) · `;
       // Fora do Claude Code, o motor vem junto: os modelos sozinhos ("padrao") não dizem quem executa.
       const motor =
-        evento.motor === undefined || evento.motor === "claude-code" ? "" : `${rotuloDoMotor(evento.motor)} · `;
+        evento.motor === undefined || evento.motor === MOTOR_PADRAO ? "" : `${rotuloDoMotor(evento.motor)} · `;
       return {
         origem: "orquestrador",
         tipo: "sistema",
@@ -628,7 +628,7 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
       return {
         origem: "orquestrador",
         tipo: "sistema",
-        texto: `sessão do ${rotuloDoMotor(turno.motor ?? "claude-code").toLowerCase()} conectada`,
+        texto: `sessão do ${rotuloDoMotor(turno.motor ?? MOTOR_PADRAO).toLowerCase()} conectada`,
       };
     case "texto_do_orquestrador": {
       // O bloco cru da pergunta não aparece no log: ela vira cartão no fim do turno.
@@ -677,7 +677,9 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
     case "endereco_local_detectado":
       return { origem: "orquestrador", tipo: "sistema", texto: `servidor no ar em ${evento.url}` };
     case "turno_concluido": {
-      const uso = `${formatarDuracao(evento.uso.duracaoMs)} · ${formatarTokens(evento.uso.tokensDeEntrada + evento.uso.tokensDeSaida)} tokens`;
+      // Sem tokens, o motor não informou o uso (alguns agentes ACP): "0 tokens" pareceria um turno de graça.
+      const tokens = evento.uso.tokensDeEntrada + evento.uso.tokensDeSaida;
+      const uso = `${formatarDuracao(evento.uso.duracaoMs)} · ${tokens > 0 ? `${formatarTokens(tokens)} tokens` : "uso de tokens não informado"}`;
       // Pedido de execução em que o Orquestrador preferiu propor um plano antes de alterar.
       const planoProposto = evento.planoPendente === true && turno.modo === "execucao";
       return {
@@ -806,7 +808,7 @@ function novoTurno(evento: Extract<EventoRegistrado, { tipo: "turno_iniciado" }>
     recuperacao: null,
     retomada: evento.retomada ?? null,
     // Os pedidos gravados antes dos outros motores rodaram no Claude Code.
-    motor: evento.motor ?? "claude-code",
+    motor: evento.motor ?? MOTOR_PADRAO,
     trocaDeMotor: null,
   };
 }

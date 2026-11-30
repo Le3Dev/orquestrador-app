@@ -28,6 +28,7 @@ describe("RepositorioDePreferenciasEmArquivo", () => {
       subagentesProntos: [],
       perfisDeInstrucoes: [],
       autorrecuperacao: true,
+      motorPadrao: null,
     });
     expect(existsSync(path.join(pasta, "preferencias.json"))).toBe(false);
   });
@@ -50,10 +51,11 @@ describe("RepositorioDePreferenciasEmArquivo", () => {
       subagentesProntos: [revisor],
       perfisDeInstrucoes: [],
       autorrecuperacao: true,
+      motorPadrao: null,
     });
   });
 
-  it("arquivo gravado antes dos perfis de instruções abre igual, com a lista vazia", async () => {
+  it("arquivo gravado antes dos perfis de instruções (e do motor padrão) abre igual, com a lista vazia e o Automático", async () => {
     await writeFile(
       path.join(pasta, "preferencias.json"),
       JSON.stringify({ instrucoesPadrao: "Curto.", subagentesProntos: [], autorrecuperacao: false }),
@@ -67,8 +69,34 @@ describe("RepositorioDePreferenciasEmArquivo", () => {
       subagentesProntos: [],
       perfisDeInstrucoes: [],
       autorrecuperacao: false,
+      motorPadrao: null,
     });
     expect(existsSync(path.join(pasta, "preferencias.ilegivel.json"))).toBe(false);
+  });
+
+  it("salva o motor padrão, reabre igual e volta ao Automático com null", async () => {
+    const repositorio = await RepositorioDePreferenciasEmArquivo.abrir(pasta);
+    await repositorio.salvar(repositorio.atuais().com({ instrucoesPadrao: "Curto.", motorPadrao: "codex" }));
+
+    const reaberto = await RepositorioDePreferenciasEmArquivo.abrir(pasta);
+    expect(reaberto.atuais().motorPadrao).toBe("codex");
+    // Mudar outro campo não mexe no motor padrão; `null` volta ao Automático.
+    expect(reaberto.atuais().com({ autorrecuperacao: false }).motorPadrao).toBe("codex");
+    await reaberto.salvar(reaberto.atuais().com({ motorPadrao: null }));
+    expect(JSON.parse(await readFile(path.join(pasta, "preferencias.json"), "utf8"))).toMatchObject({
+      instrucoesPadrao: "Curto.",
+      motorPadrao: null,
+    });
+  });
+
+  it("um motor padrão mal formado no arquivo o torna ilegível, como qualquer campo inválido", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await writeFile(path.join(pasta, "preferencias.json"), JSON.stringify({ motorPadrao: "Não É Id" }), "utf8");
+
+    const repositorio = await RepositorioDePreferenciasEmArquivo.abrir(pasta);
+
+    expect(repositorio.atuais().motorPadrao).toBeNull();
+    expect(existsSync(path.join(pasta, "preferencias.ilegivel.json"))).toBe(true);
   });
 
   it("salva os perfis de instruções e reabre igual", async () => {
