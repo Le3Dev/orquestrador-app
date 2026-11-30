@@ -1,9 +1,9 @@
-﻿/* A bolinha de ligação de toda janela do canvas: uma porta (meia cápsula azul
+﻿/* A bolinha de ligação de toda janela do canvas: uma porta (meia cápsula laranja
  * com o elo) sempre à vista, colada por fora no meio da borda direita (os
  * quatro cantos ficam livres para redimensionar). Parada mostra 18 × 35 px; no
  * hover, no arraste e na escolha pelo teclado se estende para 24 px e ganha
- * brilho azul. Escala junto com a janela (o zoom do canvas), sem tamanho
- * mínimo na tela. O selo laranja conta as linhas que tocam a janela. As transições são curtas, pausadas durante o
+ * brilho laranja. Escala junto com a janela (o zoom do canvas), sem tamanho
+ * mínimo na tela. O selo claro conta as linhas que tocam a janela. As transições são curtas, pausadas durante o
  * movimento do canvas e somem com o reduzir movimento.
  *
  * O `.alca-de-ligacao` sozinho também veste a alça antiga da nota, até ela
@@ -22,9 +22,9 @@
   transform: translate(0, -50%);
   border: 0;
   border-radius: 0 999px 999px 0;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--info) 77%, black), var(--info));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 77%, black), var(--brand));
   box-shadow: 0 3px 8px rgb(0 0 0 / 0.45);
-  color: color-mix(in srgb, var(--primary) 90%, var(--info));
+  color: color-mix(in srgb, var(--claude-claro) 92%, var(--brand));
   opacity: 1;
   cursor: crosshair;
   touch-action: none;
@@ -48,7 +48,7 @@
   width: 24px;
   box-shadow:
     0 3px 8px rgb(0 0 0 / 0.45),
-    0 0 16px color-mix(in srgb, var(--info) 60%, transparent);
+    0 0 16px color-mix(in srgb, var(--brand) 60%, transparent);
 }
 
 /* O contorno do foco segue a meia cápsula (o outline acompanha o border-radius). */
@@ -57,7 +57,7 @@
   outline-offset: 3px;
 }
 
-/* O elo, em cor clara sobre o azul, no meio da parte visível. */
+/* O elo, em cor clara sobre o laranja, no meio da parte visível. */
 .bolinha-de-ligacao-elo {
   stroke: currentColor;
   stroke-width: 2.6;
@@ -65,7 +65,8 @@
   pointer-events: none;
 }
 
-/* O selo: no canto superior direito da porta, cresce junto com ela. */
+/* O selo: no canto superior direito da porta, cresce junto com ela. Claro com
+ * número escuro, para destacar da porta laranja. */
 .bolinha-de-ligacao-selo {
   position: absolute;
   left: 62%;
@@ -78,7 +79,7 @@
   padding: 0 5px;
   border-radius: 10px;
   border: 2px solid var(--screen-bg);
-  background: var(--brand);
+  background: var(--claude-claro);
   color: var(--claude-escuro);
   font: 800 12px/1 var(--fonte-texto);
   pointer-events: none;
@@ -123,12 +124,12 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 45%, transparent);
 }
 
-/* Chegou uma comunicação do vínculo: um contorno laranja com o formato da porta se abre para fora, uma vez. */
+/* Chegou uma comunicação do vínculo: um contorno laranja claro com o formato da porta se abre para fora, uma vez. */
 .bolinha-de-ligacao-anel {
   position: absolute;
   inset: -4px -4px -4px 0;
   border-radius: 0 999px 999px 0;
-  border: 3px solid var(--brand);
+  border: 3px solid color-mix(in srgb, var(--brand) 55%, var(--claude-claro));
   border-left: 0;
   opacity: 0;
   pointer-events: none;
@@ -205,9 +206,9 @@
   color: var(--secondary);
 }
 .bolinha-de-ligacao-destino.ativo {
-  background: color-mix(in srgb, var(--info) 22%, var(--surface-3));
+  background: color-mix(in srgb, var(--brand) 22%, var(--surface-3));
   color: var(--primary);
-  box-shadow: inset 0 0 0 1.5px var(--info);
+  box-shadow: inset 0 0 0 1.5px var(--brand);
 }
 .bolinha-de-ligacao-tipo {
   flex-shrink: 0;
