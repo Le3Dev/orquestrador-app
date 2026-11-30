@@ -6,6 +6,8 @@ import { SAIDA_DA_LIGACAO_DO_TERMINAL } from "../../shared/canvas/nos";
 import { BolinhaDeLigacao, SAIDA_DA_BOLINHA, type TipoDoNoComBolinha } from "./BolinhaDeLigacao";
 
 const atualizarMedidas = vi.fn();
+/** O `onClick` do próprio Handle (o "ligar por clique" do React Flow), posto antes das props extras, como lá. */
+const ligarPorCliqueDoReactFlow = vi.fn();
 const propsDoHandle: Record<string, unknown>[] = [];
 
 interface ArestaFalsa {
@@ -49,7 +51,11 @@ vi.mock("@xyflow/react", () => ({
     ...props
   }: { children?: ReactNode } & Record<string, unknown>) => {
     propsDoHandle.push({ id: _id, type: _tipo, position: _posicao, isConnectableEnd: _fim, ...props });
-    return <div {...props}>{children}</div>;
+    return (
+      <div onClick={ligarPorCliqueDoReactFlow} {...props}>
+        {children}
+      </div>
+    );
   },
 }));
 
@@ -94,6 +100,15 @@ describe("BolinhaDeLigacao · começar a ligação com o mouse", () => {
 
     expect(propsDoHandle.at(-1)).toMatchObject({ id: SAIDA_DA_BOLINHA, type: "source", position: "right" });
     expect(screen.getByRole("button", { name: "Ligar a um orquestrador" })).toBeInTheDocument();
+  });
+
+  it("o clique simples não entra no ligar por clique do React Flow, que tirava o ponteiro de todas as bolinhas", () => {
+    ligarPorCliqueDoReactFlow.mockClear();
+    montar("nota", "nota:n1");
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(ligarPorCliqueDoReactFlow).not.toHaveBeenCalled();
   });
 
   it("pede a medida do nó ao nascer: a bolinha pode surgir depois da primeira medida e, sem isso, o arraste não começa", () => {

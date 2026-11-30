@@ -58,6 +58,14 @@ function saindo(aresta: { data?: Record<string, unknown> }): boolean {
   return aresta.data?.traco === "saindo";
 }
 
+/**
+ * O clique simples na bolinha não entra no "ligar por clique" do React Flow (`connectOnClick`). Nele, toda alça passa
+ * a valer só como ponta final, e as bolinhas (que não recebem linhas) perdem o ponteiro: o hover, o cursor e o
+ * arraste somem de todas até um clique numa chegada. Ligar é arrastando ou pelo teclado. Passado como `onClick`, este
+ * vence o do Handle (as props extras vêm depois do clique dele).
+ */
+const semLigarPorClique = (): void => undefined;
+
 /** O selo: quantas linhas tocam o nó, sem as dos bixinhos e sem as que se recolhem. Lido do store, só o número. */
 function useLigacoesDoNo(noId: string): number {
   return useStore((estado) => {
@@ -282,6 +290,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
         aria-expanded={aberto}
         aria-controls={aberto ? idDaLista : undefined}
         aria-activedescendant={aberto && atual !== undefined ? `${idDaLista}-${indice}` : undefined}
+        onClick={semLigarPorClique}
         onKeyDown={aoTeclar}
         onBlur={() => {
           if (aberto) {
