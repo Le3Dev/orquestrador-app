@@ -40,6 +40,11 @@ export interface SubagenteNaTela {
   resumo: string;
   resultado: string | null;
   textos: string[];
+  /**
+   * Quantas falas do Orquestrador já tinham chegado quando ele nasceu: ele pertence à fala de índice `passo - 1`.
+   * Zero (ou ausente, nos estados gravados antes do campo) é o passo inicial, anterior a qualquer fala.
+   */
+  passo?: number;
 }
 
 export interface AcaoRegistrada {
@@ -86,7 +91,10 @@ export interface TurnoNaTela {
    * usuário (a resposta vai como o próximo pedido). Vazias, ou ausentes, sem perguntas.
    */
   perguntas?: PerguntaDoApp[];
+  /** As falas do Orquestrador, com o texto completo (o log guarda só a primeira linha de cada uma). */
   textosDoOrquestrador: string[];
+  /** A hora de cada fala de `textosDoOrquestrador`, na mesma ordem. Ausente nos estados antigos. */
+  emDosTextos?: string[];
   resposta: string | null;
   motivoDaFalha: string | null;
   uso: UsoDoTurno | null;
@@ -370,6 +378,31 @@ function atividadeDoOrquestrador(ferramenta: string, detalhe: string): string {
   return alvo === "" ? verbo : `${verbo} ${alvo}`;
 }
 
+/**
+ * A resposta final também chega como último texto do orquestrador; sem tirá-la das falas ela apareceria duas vezes.
+ * Os Subagentes que nasceram depois da fala tirada passam para a fala anterior (o `passo` acompanha o índice).
+ */
+function semFalaDaResposta(turno: TurnoNaTela, resposta: string): TurnoNaTela {
+  const alvo = resposta.trim();
+  const tiradas = turno.textosDoOrquestrador.flatMap((texto, indice) => (texto.trim() === alvo ? [indice] : []));
+  if (tiradas.length === 0) {
+    return turno;
+  }
+  const alinhadas = turno.emDosTextos?.length === turno.textosDoOrquestrador.length;
+  return {
+    ...turno,
+    textosDoOrquestrador: turno.textosDoOrquestrador.filter((_, indice) => !tiradas.includes(indice)),
+    ...(alinhadas && turno.emDosTextos !== undefined
+      ? { emDosTextos: turno.emDosTextos.filter((_, indice) => !tiradas.includes(indice)) }
+      : {}),
+    subagentes: turno.subagentes.map((subagente) =>
+      subagente.passo === undefined
+        ? subagente
+        : { ...subagente, passo: subagente.passo - tiradas.filter((indice) => indice < (subagente.passo ?? 0)).length },
+    ),
+  };
+}
+
 /** O que cada evento muda no turno a que pertence. */
 function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
   switch (evento.tipo) {
@@ -377,7 +410,16 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
       const texto = semBlocosDoOrquestrador(evento.texto);
       return texto.trim() === ""
         ? null
-        : (turno) => ({ ...turno, textosDoOrquestrador: [...turno.textosDoOrquestrador, texto] });
+        : (turno) => ({
+            ...turno,
+            textosDoOrquestrador: [...turno.textosDoOrquestrador, texto],
+            // Estado antigo, sem as horas: não dá para alinhá-las às falas que já existem.
+            ...(turno.emDosTextos?.length === turno.textosDoOrquestrador.length
+              ? { emDosTextos: [...turno.emDosTextos, evento.em] }
+              : turno.textosDoOrquestrador.length === 0
+                ? { emDosTextos: [evento.em] }
+                : {}),
+          });
     }
 
     case "ferramenta_do_orquestrador":
@@ -428,6 +470,7 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
             resumo: "",
             resultado: null,
             textos: [],
+            passo: turno.textosDoOrquestrador.length,
           },
         ],
       });
@@ -467,16 +510,13 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
 
     case "turno_concluido":
       return (turno) => ({
-        ...encerrar(turno, "concluido", evento.em),
+        ...semFalaDaResposta(encerrar(turno, "concluido", evento.em), evento.resposta),
         resposta: evento.resposta,
         uso: evento.uso,
         // O plano entregue fica esperando o usuário aprovar ou descartar.
         decisaoDoPlano: ficouComPlanoPendente(turno, evento.planoPendente) ? "pendente" : turno.decisaoDoPlano,
         // As perguntas com opções esperam a escolha do usuário, como o plano espera a decisão.
         perguntas: evento.perguntas ?? [],
-        // A resposta final também chega como último texto do orquestrador;
-        // sem este filtro ela apareceria duas vezes.
-        textosDoOrquestrador: turno.textosDoOrquestrador.filter((texto) => texto.trim() !== evento.resposta.trim()),
       });
 
     case "plano_aprovado":

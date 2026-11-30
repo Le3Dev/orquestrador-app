@@ -1,0 +1,371 @@
+/* Fio de raciocínio: a transcrição como uma linha vertical ligando os passos (as falas do orquestrador).
+   Só transform e opacity animam; a tipografia e as cores finas ficam para o polimento. */
+
+.fio-de-raciocinio {
+  --fio-cor: color-mix(in srgb, var(--info, #58a6ff) 45%, transparent);
+  --fio-marca: 9px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fio-passo {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  padding: 0 0 12px 22px;
+}
+
+/* A entrada só vale para passo que chega ao vivo (`.fio-anima`, 1 vez); histórico e remontagem aparecem direto. */
+.fio-passo.fio-anima,
+.fio-passo.fio-sintese-monta {
+  animation: fio-passo-entra 240ms ease-out both;
+  animation-delay: calc(min(var(--i, 0), 6) * 40ms);
+}
+
+/* O fio: um trilho que desce de cada passo até o próximo. */
+.fio-passo::before {
+  content: "";
+  position: absolute;
+  left: calc((var(--fio-marca) - 1.5px) / 2);
+  top: calc(var(--fio-marca) + 2px);
+  bottom: -2px;
+  width: 1.5px;
+  background: var(--fio-cor);
+}
+
+.fio-passo:last-child::before {
+  display: none;
+}
+
+.fio-marca {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: var(--fio-marca);
+  height: var(--fio-marca);
+  border-radius: 50%;
+  background: var(--info, #58a6ff);
+}
+
+.fio-passo-inicial .fio-marca,
+.fio-passo-verificacoes .fio-marca {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--fio-cor);
+}
+
+.fio-conteudo {
+  min-width: 0;
+}
+
+/* A fala do orquestrador é para ler: fonte de texto do app, 13,5px e entrelinha folgada. O mono fica para ids, tempos e tokens. */
+.fio-fala.markdown-terminal {
+  margin: 0;
+  font-family: var(--fonte-texto);
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--primary);
+  text-wrap: pretty;
+}
+
+.fio-hora {
+  align-self: start;
+  font-size: 10.5px;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+.fio-passo:hover > .fio-hora,
+.fio-passo:focus-within > .fio-hora {
+  opacity: 0.7;
+}
+
+/* Grupos recolhidos (subagentes e verificações rápidas). */
+.fio-grupo {
+  margin-top: 4px;
+}
+
+.fio-grupo-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary, inherit);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.fio-grupo-botao:hover,
+.fio-grupo-botao:focus-visible {
+  color: var(--primary, inherit);
+}
+
+.fio-grupo-seta {
+  flex-shrink: 0;
+  display: inline-block;
+  transition: transform 150ms ease-out;
+}
+
+.fio-grupo-botao[aria-expanded="true"] .fio-grupo-seta {
+  transform: rotate(90deg);
+}
+
+.fio-verificacoes .fio-grupo-botao {
+  color: var(--muted, inherit);
+  font-size: 11px;
+}
+
+.fio-grupo-lista {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  animation: fio-passo-entra 200ms ease-out both;
+}
+
+/* Colunas comuns a todas as linhas do grupo (nome | tarefa | medida), para tarefa e "devolveu" alinharem. */
+.fio-subagentes .fio-grupo-lista {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  column-gap: 8px;
+  row-gap: 3px;
+}
+
+.fio-subagente {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+}
+
+.fio-subagente-nome {
+  font-family: var(--fonte-mono, monospace);
+  color: var(--secondary, inherit);
+}
+
+.fio-subagente-tarefa {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fio-subagente-medida {
+  color: var(--muted, inherit);
+  white-space: nowrap;
+}
+
+.fio-subagente-devolveu {
+  grid-column: 2 / -1;
+  color: var(--muted, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fio-subagente-devolveu-rotulo {
+  font-style: italic;
+}
+
+.fio-subagente-falhou .fio-subagente-nome,
+.fio-subagente-cancelado .fio-subagente-nome {
+  color: var(--error, inherit);
+}
+
+.fio-comando {
+  font-size: 11px;
+  color: var(--muted, inherit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Trabalhando: o último trecho do fio é tracejado e corre. */
+.fio-passo-vivo {
+  padding-bottom: 0;
+  min-height: 22px;
+  overflow: hidden;
+  animation: none;
+}
+
+.fio-passo-vivo::before {
+  display: block;
+  top: 0;
+  bottom: auto;
+  height: 150%;
+  background: repeating-linear-gradient(to bottom, var(--fio-cor) 0 4px, transparent 4px 8px);
+  animation: fio-corre 700ms linear infinite;
+}
+
+.fio-passo-vivo .fio-marca {
+  /* Mesma linha e mesmo centro dos marcadores dos passos (top: 4px, left: 0). */
+  animation: fio-pulsa 1200ms ease-in-out infinite;
+}
+
+/* Fim do fio: o marcador e o cartão com a resposta. */
+.fio-sintese {
+  padding-bottom: 6px;
+}
+
+.fio-sintese .fio-marca {
+  background: var(--success, var(--info, #58a6ff));
+}
+
+.fio-sintese-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--success, inherit);
+}
+
+/* O cartão de síntese: a resposta final em destaque, a fala em Lora, os totais em chips. */
+.cartao-de-sintese {
+  margin-top: 8px;
+  padding: 12px 16px 12px;
+  border: 1px solid color-mix(in srgb, var(--active) 28%, var(--border));
+  border-left: 3px solid var(--active);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--active) 6%, var(--surface));
+  /* A entrada (300 ms) vem do `.sintese-monta` que a envolve, só na 1ª aparição do pedido. */
+}
+
+.cartao-de-sintese .markdown-terminal {
+  font-family: var(--fonte-resposta);
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--primary);
+  text-wrap: pretty;
+}
+
+.sintese-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.sintese-rotulo {
+  font-family: var(--fonte-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--active);
+}
+
+.sintese-copiar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sintese-copiar:hover {
+  background: var(--surface-3);
+  color: var(--primary);
+}
+
+.sintese-copiar:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: 1px;
+}
+
+.sintese-copiar[data-estado="copiado"] {
+  color: var(--success);
+}
+
+.sintese-copiar[data-estado="falhou"] {
+  color: var(--error);
+}
+
+.sintese-totais {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sintese-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--fonte-mono);
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+/* O interruptor do log técnico. */
+.interruptor-do-log-tecnico {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  font-size: 11px;
+  color: var(--muted, inherit);
+  cursor: pointer;
+}
+
+@keyframes fio-passo-entra {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fio-corre {
+  to {
+    transform: translateY(8px);
+  }
+}
+
+@keyframes fio-pulsa {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+/* Só os loops decorativos pausam no movimento; as entradas (curtas) seguem rodando, para a escrita nunca ficar invisível. */
+.canvas-movendo .fio-passo-vivo::before,
+.canvas-movendo .fio-passo-vivo .fio-marca {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fio-passo.fio-anima,
+  .fio-passo.fio-sintese-monta,
+  .fio-grupo-lista,
+  .fio-passo-vivo::before,
+  .fio-passo-vivo .fio-marca {
+    animation: none;
+  }
+
+  .fio-grupo-seta,
+  .fio-hora {
+    transition: none;
+  }
+}

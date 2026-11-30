@@ -58,6 +58,61 @@ const historico = registrar([
   { tipo: "texto_do_orquestrador", turnoId: "t1", texto: "Síntese final" },
 ]);
 
+describe("aplicarEvento: fio de raciocínio", () => {
+  const iniciou = (id: string): EventoDeOrquestracao => ({
+    tipo: "subagente_iniciado",
+    turnoId: "t1",
+    subagenteId: id,
+    descricao: id,
+    tarefa: id,
+  });
+  const fala = (texto: string): EventoDeOrquestracao => ({ tipo: "texto_do_orquestrador", turnoId: "t1", texto });
+  const inicio: EventoDeOrquestracao = { tipo: "turno_iniciado", turnoId: "t1", texto: "x", configuracao };
+
+  it("guarda o texto completo de cada fala, com a hora", () => {
+    const estado = reproduzir(registrar([inicio, fala("Primeira linha\nsegunda linha\nterceira"), fala("Outra")]));
+    expect(estado.turnos[0]?.textosDoOrquestrador).toEqual(["Primeira linha\nsegunda linha\nterceira", "Outra"]);
+    expect(estado.turnos[0]?.emDosTextos).toEqual(["2026-10-28T12:00:01Z", "2026-10-28T12:00:02Z"]);
+    // O log segue com a primeira linha só.
+    expect(estado.turnos[0]?.log.filter((linha) => linha.tipo === "texto").map((linha) => linha.texto)).toEqual([
+      "Primeira linha",
+      "Outra",
+    ]);
+  });
+
+  it("associa cada subagente à fala em que nasceu; antes de qualquer fala é o passo inicial", () => {
+    const estado = reproduzir(registrar([inicio, iniciou("a"), fala("um"), iniciou("b"), iniciou("c"), fala("dois"), iniciou("d")]));
+    expect(estado.turnos[0]?.subagentes.map((subagente) => [subagente.id, subagente.passo])).toEqual([
+      ["a", 0],
+      ["b", 1],
+      ["c", 1],
+      ["d", 2],
+    ]);
+  });
+
+  it("ao concluir, a fala repetida pela resposta sai e os subagentes dela passam para a fala anterior", () => {
+    const estado = reproduzir(
+      registrar([
+        inicio,
+        fala("um"),
+        iniciou("a"),
+        fala("Resposta final"),
+        iniciou("b"),
+        {
+          tipo: "turno_concluido",
+          turnoId: "t1",
+          resposta: "Resposta final",
+          uso: { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 2 },
+        },
+      ]),
+    );
+    const [turno] = estado.turnos;
+    expect(turno?.textosDoOrquestrador).toEqual(["um"]);
+    expect(turno?.emDosTextos).toHaveLength(1);
+    expect(turno?.subagentes.map((subagente) => subagente.passo)).toEqual([1, 1]);
+  });
+});
+
 describe("aplicarEvento", () => {
   it("reconstrói um turno em andamento com os subagentes", () => {
     const estado = reproduzir(historico);

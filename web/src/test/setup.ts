@@ -8,6 +8,13 @@ if (typeof URL.createObjectURL !== "function") {
     return `blob:teste/${proxima}`;
   };
 }
+// O jsdom não tem DOMMatrixReadOnly; o React Flow o usa para medir o zoom ao medir os nós.
+if (typeof window.DOMMatrixReadOnly !== "function") {
+  class MatrizDeTeste {
+    m22 = 1;
+  }
+  Object.defineProperty(window, "DOMMatrixReadOnly", { value: MatrizDeTeste, configurable: true });
+}
 if (typeof URL.revokeObjectURL !== "function") {
   URL.revokeObjectURL = () => undefined;
 }
