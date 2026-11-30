@@ -285,6 +285,25 @@ describe("NoNavegadorDoAgente", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       });
 
+      it("abre como o modal das outras telas cheias: fundo na janela inteira e o corpo abaixo da faixa de arraste", async () => {
+        const faixa = document.createElement("div");
+        faixa.className = "faixa-de-arrasto";
+        faixa.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+        document.body.append(faixa);
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+
+        const modal = await screen.findByRole("dialog");
+        const fundo = screen.getByTestId("fundo-da-tela-cheia");
+        expect(fundo).toHaveClass("fixed", "inset-0");
+        expect(fundo).toHaveStyle({ paddingTop: "52px" });
+        // O corpo do navegador (com a foto e a vista nativa) passa para o corpo do painel.
+        expect(modal.querySelector(".corpo-da-tela-cheia")?.childElementCount).toBeGreaterThan(0);
+        faixa.remove();
+      });
+
       it("sem o navegador aberto, não há o que ampliar", () => {
         ligar([]);
         renderizar();

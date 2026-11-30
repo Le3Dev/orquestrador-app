@@ -533,7 +533,7 @@ describe("NoArtefato", () => {
     expect(await within(container).findByTitle("Conteúdo do artefato: Relatório de vendas")).toBeInTheDocument();
   });
 
-  it("o clique no fundo também fecha a tela cheia, que começa abaixo da faixa de arraste do app", async () => {
+  it("como um modal: o fundo cobre a janela inteira, o painel começa abaixo da faixa de arraste e o clique no fundo fecha", async () => {
     vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
     const faixa = document.createElement("div");
     faixa.className = "faixa-de-arrasto";
@@ -545,7 +545,11 @@ describe("NoArtefato", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ampliar o artefato" }));
     const fundo = screen.getByTestId("fundo-da-tela-cheia");
-    expect(fundo).toHaveStyle({ top: "36px" });
+    // O escurecido vai do topo da janela (por cima das ilhas) e não arrasta a janela; o painel, 36 + 16 abaixo.
+    expect(fundo).toHaveClass("fixed", "inset-0", "z-50", "no-drag");
+    expect(fundo).not.toHaveStyle({ top: "36px" });
+    expect(fundo).toHaveStyle({ paddingTop: "52px" });
+    expect(fundo.parentElement).toBe(document.body);
 
     // Clicar dentro da caixa não fecha; no fundo, sim.
     fireEvent.mouseDown(screen.getByRole("dialog", { name: "Relatório de vendas" }));
@@ -566,8 +570,8 @@ describe("NoArtefato", () => {
     const modal = screen.getByRole("dialog", { name: "Relatório de vendas" });
     expect(within(modal).queryByText("Esc fecha")).not.toBeInTheDocument();
     expect(within(modal).getByRole("button", { name: "Fechar a tela cheia" })).toHaveAttribute("title", "Fechar a tela cheia (Esc)");
-    // Sem faixa de arraste (navegador), a tela cheia começa no topo.
-    expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ top: "0px" });
+    // Sem faixa de arraste (navegador), o painel fica só com a margem de sempre.
+    expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ paddingTop: "16px" });
   });
 
   describe("desenho sobre a página", () => {
