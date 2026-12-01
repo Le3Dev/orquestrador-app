@@ -29,6 +29,8 @@ export interface AcoesDosShells {
   abrirShell: (origem: OrigemDoShell, opcoes?: OpcoesDoShell) => void;
   /** Encerra o shell no servidor e tira o bloco do canvas (e do layout). */
   fecharShell: (shellId: string) => void;
+  /** Minimiza o bloco à barra de título (o shell segue vivo) ou o restaura. Fica no layout do canvas. */
+  minimizarOuRestaurarShell: (shellId: string) => void;
   /** O shell encerrou: abre outro na mesma pasta, no mesmo bloco. */
   reabrirShell: (shellId: string) => void;
 }

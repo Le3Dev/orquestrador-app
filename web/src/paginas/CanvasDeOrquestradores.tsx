@@ -980,6 +980,13 @@ function Canvas() {
       },
       apagar: apagarArtefato,
       fechar: (artefatoId) => setNos((atuais) => semArtefato(atuais, artefatoId)),
+      // Como a prévia: a janela vira só a barra, ou volta ao tamanho de antes.
+      minimizarOuRestaurar: (artefatoId) =>
+        setNos((atuais) =>
+          reacomodarBixinhos(
+            atuais.map((no) => (ehArtefato(no) && no.data.artefatoId === artefatoId ? minimizarOuRestaurar(no) : no)),
+          ),
+        ),
     }),
     [renomearArtefato, apagarArtefato, setNos],
   );
@@ -1111,6 +1118,16 @@ function Canvas() {
     [setNos],
   );
 
+  const minimizarOuRestaurarNavegador = useCallback(
+    (orquestradorId: string) =>
+      setNos((atuais) =>
+        reacomodarBixinhos(
+          atuais.map((no) => (ehNavegador(no) && no.data.orquestradorId === orquestradorId ? minimizarOuRestaurar(no) : no)),
+        ),
+      ),
+    [setNos],
+  );
+
   const minimizarOuRestaurarPrevia = useCallback(
     (previaId: string) =>
       setNos((atuais) =>
@@ -1210,9 +1227,20 @@ function Canvas() {
     [mostrarFalhaDoShell, setNos],
   );
 
+  /** O bloco vira só a barra (o shell segue vivo no servidor) ou volta ao tamanho de antes, como a prévia. */
+  const minimizarOuRestaurarShell = useCallback(
+    (shellId: string) =>
+      setNos((atuais) =>
+        reacomodarBixinhos(
+          atuais.map((no) => (ehShell(no) && no.data.shellId === shellId ? minimizarOuRestaurar(no) : no)),
+        ),
+      ),
+    [setNos],
+  );
+
   const valorDosShells = useMemo<AcoesDosShells>(
-    () => ({ abrirShell, fecharShell, reabrirShell }),
-    [abrirShell, fecharShell, reabrirShell],
+    () => ({ abrirShell, fecharShell, minimizarOuRestaurarShell, reabrirShell }),
+    [abrirShell, fecharShell, minimizarOuRestaurarShell, reabrirShell],
   );
 
   const pedirPastaDoShell = useCallback(() => setEscolhendoPastaDoShell(true), []);
@@ -1719,6 +1747,7 @@ function Canvas() {
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
+      minimizarOuRestaurarNavegador,
     }),
     [
       abrirTerminal,
@@ -1743,6 +1772,7 @@ function Canvas() {
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
+      minimizarOuRestaurarNavegador,
     ],
   );
   // Os nós só leem do servidor a conexão e a memória por Orquestrador: a

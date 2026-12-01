@@ -83,6 +83,16 @@ export interface RetanguloDoShell extends Retangulo {
   terminalId: string;
   pasta: string;
   orquestradorId: string | null;
+  /** Só existe minimizado (layouts antigos não o têm): `altura` continua a do shell aberto. */
+  minimizada?: boolean;
+}
+
+/**
+ * Onde fica a janela de um artefato ou do navegador do agente. `minimizada` só existe com a janela minimizada
+ * (layouts antigos não a têm): `altura` continua a da janela aberta.
+ */
+export interface RetanguloDaJanela extends Retangulo {
+  minimizada?: boolean;
 }
 
 /** O que cada traço do desenho é: mão livre (caneta, marca-texto), forma de dois pontos ou texto solto. */
@@ -124,7 +134,7 @@ export interface LayoutDoCanvas {
    * daqui; layouts gravados antes dos artefatos não têm o campo: valem como
    * nenhum aberto.
    */
-  artefatos: Record<string, Retangulo>;
+  artefatos: Record<string, RetanguloDaJanela>;
   /** Prévias no canvas, pelo id criado na tela. Layouts gravados antes delas não têm o campo: valem como sem prévias. */
   previas: Record<string, RetanguloDaPrevia>;
   /** Terminais de shell no canvas, pelo id criado na tela. Layouts gravados antes deles não têm o campo: valem como nenhum. */
@@ -134,7 +144,7 @@ export interface LayoutDoCanvas {
    * a janela fica e o tamanho dela: a página vive no app desktop. Sem o campo ao ler, nenhum (layouts antigos); ao
    * gravar sem navegadores, o campo nem vai.
    */
-  navegadores?: Record<string, Retangulo>;
+  navegadores?: Record<string, RetanguloDaJanela>;
   viewport: Viewport | null;
   /**
    * Os traços do desenho, na ordem em que foram feitos. Sem o campo ao ler,
@@ -295,10 +305,11 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
       continue;
     }
     const { x, y, largura, altura } = retangulo;
-    const { terminalId, pasta, orquestradorId } = retangulo as {
+    const { terminalId, pasta, orquestradorId, minimizada } = retangulo as {
       terminalId?: unknown;
       pasta?: unknown;
       orquestradorId?: unknown;
+      minimizada?: unknown;
     };
     if (typeof terminalId === "string" && terminalId !== "" && typeof pasta === "string" && pasta !== "") {
       validos[id] = {
@@ -309,22 +320,27 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
         terminalId,
         pasta,
         orquestradorId: typeof orquestradorId === "string" ? orquestradorId : null,
+        ...(minimizada === true ? { minimizada: true } : {}),
       };
     }
   }
   return validos;
 }
 
-/** Os retângulos válidos de um grupo do layout salvo (os artefatos); só os campos do retângulo. */
-function interpretarRetangulos(grupo: unknown): Record<string, Retangulo> {
-  const validos: Record<string, Retangulo> = {};
+/**
+ * As janelas válidas de um grupo do layout salvo (os artefatos e os navegadores): só os campos do retângulo e,
+ * minimizada, `minimizada: true` (sem ele, aberta).
+ */
+function interpretarRetangulos(grupo: unknown): Record<string, RetanguloDaJanela> {
+  const validos: Record<string, RetanguloDaJanela> = {};
   if (typeof grupo !== "object" || grupo === null) {
     return validos;
   }
   for (const [id, retangulo] of Object.entries(grupo)) {
     if (ehRetangulo(retangulo)) {
       const { x, y, largura, altura } = retangulo;
-      validos[id] = { x, y, largura, altura };
+      const minimizada = (retangulo as { minimizada?: unknown }).minimizada === true;
+      validos[id] = { x, y, largura, altura, ...(minimizada ? { minimizada: true } : {}) };
     }
   }
   return validos;

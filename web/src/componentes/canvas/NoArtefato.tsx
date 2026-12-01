@@ -585,7 +585,8 @@ const RedimensionadorDoArtefato = memo(function RedimensionadorDoArtefato({
 
 /**
  * A janela de um artefato no canvas: arrasta pela barra, redimensiona pelas
- * bordas quando selecionada. Como no terminal e na nota, aqui fica só a
+ * bordas quando selecionada e se minimiza à barra (a página segue carregada,
+ * só escondida, como na prévia). Como no terminal e na nota, aqui fica só a
  * moldura (o React Flow re-renderiza o nó a cada quadro do arraste); o
  * conteúdo está na `JanelaDoArtefato`, memorizada, que lê o artefato da loja
  * — um evento de outro artefato não a re-renderiza (ADR-11).
@@ -597,21 +598,31 @@ export const NoArtefato = memo(function NoArtefato({ data, selected }: NodeProps
   const [redimensionando, setRedimensionando] = useState(false);
   const aoComecar = useCallback(() => setRedimensionando(true), []);
   const aoTerminar = useCallback(() => setRedimensionando(false), []);
+  const minimizada = data.minimizada === true;
   return (
     <div className={`moldura-do-artefato ${redimensionando ? "moldura-do-artefato-redimensionando" : ""}`}>
-      <RedimensionadorDoArtefato visivel={selected} aoComecar={aoComecar} aoTerminar={aoTerminar} />
-      <JanelaDoArtefato artefatoId={data.artefatoId} />
+      <RedimensionadorDoArtefato visivel={selected && !minimizada} aoComecar={aoComecar} aoTerminar={aoTerminar} />
+      <JanelaDoArtefato artefatoId={data.artefatoId} minimizada={minimizada} />
     </div>
   );
 });
 
 /** Espera o resumo do artefato chegar do servidor; se ele não existir mais, avisa. */
-const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId }: { artefatoId: string }) {
+const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId, minimizada }: { artefatoId: string; minimizada: boolean }) {
   const artefato = useArtefato(artefatoId);
   const carregada = useListaDeArtefatosCarregada();
   const erroAoCarregar = useErroAoCarregarArtefatos();
   const acoes = useAcoesDosArtefatos();
-  const aoFecharVazio = () => acoes.fechar(artefatoId);
+  // Sem conteúdo ainda, não há o que pôr em tela cheia: o controle aparece, desabilitado.
+  const controlesSemConteudo = {
+    objeto: "o artefato",
+    aoFechar: () => acoes.fechar(artefatoId),
+    dicaDoFechar: DICA_DE_FECHAR_O_ARTEFATO,
+    aoMinimizar: () => acoes.minimizarOuRestaurar(artefatoId),
+    minimizada,
+    aoAmpliar: () => undefined,
+    ampliarDesabilitado: true,
+  };
 
   if (artefato === undefined) {
     const mensagem =
@@ -621,22 +632,24 @@ const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId }: { artefa
           ? "Este artefato não existe mais."
           : "carregando artefato…";
     return (
-      <div className="janela-artefato">
+      <div className={`janela-artefato ${minimizada ? "janela-artefato-minimizada" : ""}`}>
         <div className={`barra-do-artefato ${ALCA_DO_ARTEFATO}`}>
-          <ControlesDoNo lado="inicio" objeto="o artefato" aoFechar={aoFecharVazio} dicaDoFechar={DICA_DE_FECHAR_O_ARTEFATO} />
+          <ControlesDoNo lado="inicio" {...controlesSemConteudo} />
           <span className="titulo-do-artefato text-muted">artefato</span>
           <span className="flex-1" />
-          <ControlesDoNo lado="fim" objeto="o artefato" aoFechar={aoFecharVazio} dicaDoFechar={DICA_DE_FECHAR_O_ARTEFATO} />
+          <ControlesDoNo lado="fim" {...controlesSemConteudo} />
         </div>
-        <p className={`estado-do-artefato ${erroAoCarregar === null ? "text-muted" : "text-error"}`}>{mensagem}</p>
+        <p className={`estado-do-artefato ${erroAoCarregar === null ? "text-muted" : "text-error"}`} hidden={minimizada}>
+          {mensagem}
+        </p>
       </div>
     );
   }
 
-  return <ConteudoDaJanela artefato={artefato} />;
+  return <ConteudoDaJanela artefato={artefato} minimizada={minimizada} />;
 });
 
-function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
+function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato; minimizada: boolean }) {
   const acoes = useAcoesDosArtefatos();
   // A versão vista: começa na atual e passa sozinha para cada versão nova.
   const [conhecida, setConhecida] = useState(artefato.versaoAtual);
@@ -802,6 +815,14 @@ function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
     objeto: "o artefato",
     aoFechar: () => acoes.fechar(artefato.id),
     dicaDoFechar: DICA_DE_FECHAR_O_ARTEFATO,
+    // Em tela cheia, sai dela antes de minimizar, como o terminal.
+    aoMinimizar: () => {
+      if (ampliado) {
+        fecharAmpliado();
+      }
+      acoes.minimizarOuRestaurar(artefato.id);
+    },
+    minimizada,
     aoAmpliar: () => setAmpliado(true),
     ampliarDesabilitado: !pronto,
   };
@@ -844,7 +865,7 @@ function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
   );
 
   return (
-    <div className="janela-artefato">
+    <div className={`janela-artefato ${minimizada ? "janela-artefato-minimizada" : ""}`}>
       <div className={`barra-do-artefato ${ALCA_DO_ARTEFATO}`}>
         <ControlesDoNo lado="inicio" {...controlesDaJanela} />
         <IconeDoFormato formato={artefato.formato} />
@@ -886,17 +907,18 @@ function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
         <ControlesDoNo lado="fim" {...controlesDaJanela} />
       </div>
 
-      {/* Em tela cheia, a página roda só no modal: duas cópias rodariam os scripts dela duas vezes. */}
-      <div className="corpo-do-artefato">
+      {/* Em tela cheia, a página roda só no modal: duas cópias rodariam os scripts dela duas vezes.
+          Minimizada, o corpo só fica escondido: restaurar não recarrega a página. */}
+      <div className="corpo-do-artefato" hidden={minimizada}>
         {ampliado ? <p className="estado-do-artefato text-muted">Aberto em tela cheia.</p> : corpo(true)}
       </div>
 
-      {problema !== null && (
+      {problema !== null && !minimizada && (
         <div className="rodape-do-artefato text-error" role="alert">
           {problema}
         </div>
       )}
-      {!ampliado && avisoDoDesenho}
+      {!ampliado && !minimizada && avisoDoDesenho}
 
       {ampliado && (
         <JanelaEmTelaCheia

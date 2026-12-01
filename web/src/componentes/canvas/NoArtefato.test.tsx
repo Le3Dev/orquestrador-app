@@ -51,11 +51,11 @@ function artefato(id: string, alteracoes: Partial<ResumoDoArtefato> = {}): Resum
 }
 
 /** As props que o React Flow passa ao nó. */
-function propsDoNo(artefatoId: string): NodeProps<TipoDoNo> {
+function propsDoNo(artefatoId: string, minimizada = false): NodeProps<TipoDoNo> {
   return {
     id: `artefato:${artefatoId}`,
     type: "artefato",
-    data: { artefatoId },
+    data: { artefatoId, ...(minimizada ? { minimizada } : {}) },
     selected: false,
     selectable: true,
     draggable: true,
@@ -89,6 +89,7 @@ function preparar(...artefatos: ResumoDoArtefato[]): {
       await apiDosArtefatos.apagar(artefatoId);
     }),
     fechar: vi.fn(),
+    minimizarOuRestaurar: vi.fn(),
   };
   const valor = { loja, acoes };
   return {
@@ -142,6 +143,52 @@ describe("NoArtefato", () => {
       `<!DOCTYPE html><html><head>${META}<title>x</title></head><body><script>alert(1)</script></body></html>`,
     );
     expect(screen.getByRole("img", { name: "Página HTML" })).toBeInTheDocument();
+  });
+
+  it("tem os três controles das outras janelas; minimizar pede ao canvas, e minimizada a página só fica escondida", async () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela, acoes } = preparar(artefato("a1"));
+    const { container, rerender } = render(tela(<NoArtefato {...propsDoNo("a1")} />));
+    const pagina = await iframe();
+
+    const controles = screen.getByRole("group", { name: "Controles da janela" });
+    expect(controles.querySelectorAll("button")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o artefato" }));
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("a1");
+
+    rerender(tela(<NoArtefato {...propsDoNo("a1", true)} />));
+    expect(container.querySelector(".corpo-do-artefato")).not.toBeVisible();
+    expect(container.querySelector(".janela-artefato")).toHaveClass("janela-artefato-minimizada");
+    expect(screen.getByRole("button", { name: "Restaurar o artefato" })).toBeInTheDocument();
+
+    // Restaurar não recria a página (não recarrega).
+    rerender(tela(<NoArtefato {...propsDoNo("a1")} />));
+    expect(container.querySelector(".corpo-do-artefato")).toBeVisible();
+    expect(await iframe()).toBe(pagina);
+  });
+
+  it("ainda carregando, a barra já tem os três controles, com a tela cheia desabilitada", () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela, acoes } = preparar();
+    render(tela(<NoArtefato {...propsDoNo("a1")} />));
+
+    expect(screen.getByRole("button", { name: "Ampliar o artefato" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o artefato" }));
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("a1");
+  });
+
+  it("minimizar em tela cheia sai dela antes", async () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela, acoes } = preparar(artefato("a1"));
+    render(tela(<NoArtefato {...propsDoNo("a1")} />));
+    await iframe();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o artefato" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o artefato" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("a1");
   });
 
   it("no canvas, a página fica atrás da camada de ativar: clique ou Enter ativa; pointerdown fora e Esc desativam", async () => {
@@ -533,7 +580,7 @@ describe("NoArtefato", () => {
     expect(await within(container).findByTitle("Conteúdo do artefato: Relatório de vendas")).toBeInTheDocument();
   });
 
-  it("o clique no fundo também fecha a tela cheia, que começa abaixo da faixa de arraste do app", async () => {
+  it("como um modal: o fundo cobre a janela inteira, o painel começa abaixo da faixa de arraste e o clique no fundo fecha", async () => {
     vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
     const faixa = document.createElement("div");
     faixa.className = "faixa-de-arrasto";
@@ -545,7 +592,11 @@ describe("NoArtefato", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ampliar o artefato" }));
     const fundo = screen.getByTestId("fundo-da-tela-cheia");
-    expect(fundo).toHaveStyle({ top: "36px" });
+    // O escurecido vai do topo da janela (por cima das ilhas) e não arrasta a janela; o painel, 36 + 16 abaixo.
+    expect(fundo).toHaveClass("fixed", "inset-0", "z-50", "no-drag");
+    expect(fundo).not.toHaveStyle({ top: "36px" });
+    expect(fundo).toHaveStyle({ paddingTop: "52px" });
+    expect(fundo.parentElement).toBe(document.body);
 
     // Clicar dentro da caixa não fecha; no fundo, sim.
     fireEvent.mouseDown(screen.getByRole("dialog", { name: "Relatório de vendas" }));
@@ -566,8 +617,8 @@ describe("NoArtefato", () => {
     const modal = screen.getByRole("dialog", { name: "Relatório de vendas" });
     expect(within(modal).queryByText("Esc fecha")).not.toBeInTheDocument();
     expect(within(modal).getByRole("button", { name: "Fechar a tela cheia" })).toHaveAttribute("title", "Fechar a tela cheia (Esc)");
-    // Sem faixa de arraste (navegador), a tela cheia começa no topo.
-    expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ top: "0px" });
+    // Sem faixa de arraste (navegador), o painel fica só com a margem de sempre.
+    expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ paddingTop: "16px" });
   });
 
   describe("desenho sobre a página", () => {
@@ -1081,7 +1132,7 @@ describe("NoArtefato", () => {
 
   it("enquanto o resumo não chega, avisa; se a lista falhar, mostra o motivo", () => {
     const loja = criarLojaDosArtefatos();
-    const acoes: AcoesDosArtefatos = { renomear: vi.fn(), apagar: vi.fn(), fechar: vi.fn() };
+    const acoes: AcoesDosArtefatos = { renomear: vi.fn(), apagar: vi.fn(), fechar: vi.fn(), minimizarOuRestaurar: vi.fn() };
     render(
       <ReactFlowProvider>
         <ProvedorDosArtefatos valor={{ loja, acoes }}>

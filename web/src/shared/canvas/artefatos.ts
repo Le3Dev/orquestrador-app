@@ -71,6 +71,8 @@ export interface AcoesDosArtefatos {
   apagar: (artefatoId: string) => Promise<void>;
   /** Só tira a janela do canvas (e do layout); o artefato continua no servidor. */
   fechar: (artefatoId: string) => void;
+  /** Minimiza a janela à barra de título (a página segue carregada) ou a restaura. Fica no layout do canvas. */
+  minimizarOuRestaurar: (artefatoId: string) => void;
 }
 
 /** O valor do contexto dos artefatos: estável, então ler o contexto nunca re-renderiza a janela. */
