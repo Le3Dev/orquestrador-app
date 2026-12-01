@@ -314,3 +314,23 @@ describe("criarServicoDeAtualizacao", () => {
     expect(agendados[0].cancelado).toBe(true);
   });
 });
+
+describe("atualizacaoAutomaticaDisponivel", () => {
+  const { atualizacaoAutomaticaDisponivel } = require("./atualizacao");
+  const base = { empacotado: true, buildDeTeste: false, plataforma: "win32", ambiente: {} };
+
+  it("Windows empacotado liga", () => {
+    expect(atualizacaoAutomaticaDisponivel(base)).toBe(true);
+  });
+  it("Mac nunca liga", () => {
+    expect(atualizacaoAutomaticaDisponivel({ ...base, plataforma: "darwin" })).toBe(false);
+  });
+  it("Linux liga só com APPIMAGE", () => {
+    expect(atualizacaoAutomaticaDisponivel({ ...base, plataforma: "linux", ambiente: { APPIMAGE: "/x/app.AppImage" } })).toBe(true);
+    expect(atualizacaoAutomaticaDisponivel({ ...base, plataforma: "linux", ambiente: {} })).toBe(false);
+  });
+  it("não empacotado ou build de teste não liga", () => {
+    expect(atualizacaoAutomaticaDisponivel({ ...base, empacotado: false })).toBe(false);
+    expect(atualizacaoAutomaticaDisponivel({ ...base, buildDeTeste: true })).toBe(false);
+  });
+});

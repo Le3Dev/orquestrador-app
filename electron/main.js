@@ -100,7 +100,11 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 
-const { criarServicoDeAtualizacao, estadoInicial: estadoInicialDaAtualizacao } = require("./atualizacao");
+const {
+  atualizacaoAutomaticaDisponivel,
+  criarServicoDeAtualizacao,
+  estadoInicial: estadoInicialDaAtualizacao,
+} = require("./atualizacao");
 const {
   completarEstado: completarEstadoDaAtualizacao,
   contarOrquestradoresTrabalhando,
@@ -180,8 +184,14 @@ const EXIGE_LICENCA = app.isPackaged && !BUILD_DE_TESTE && config.exigirLicenca 
 // Atualização automática só no app instalado normal: em desenvolvimento não há
 // app-update.yml, e o build de teste nunca deve trocar a si mesmo por uma
 // versão publicada. No Mac fica desligada: sem assinatura da Apple o
-// electron-updater não instala a versão nova.
-const ATUALIZACAO_ATIVA = app.isPackaged && !BUILD_DE_TESTE && !mac.ehMac;
+// electron-updater não instala a versão nova. No Linux só liga rodando como
+// AppImage (variável APPIMAGE); empacotado de outro jeito fica "indisponivel".
+const ATUALIZACAO_ATIVA = atualizacaoAutomaticaDisponivel({
+  empacotado: app.isPackaged,
+  buildDeTeste: BUILD_DE_TESTE,
+  plataforma: process.platform,
+  ambiente: process.env,
+});
 // No Mac, a atualização pelo botão: o app instalado normal gerado pelo
 // `npm run dist:mac`, com a pasta do código gravada (repositorioDoMac) e ainda
 // um repositório git. Sem isso, "indisponivel" como antes.

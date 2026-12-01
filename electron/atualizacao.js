@@ -343,7 +343,20 @@ function criarServicoDeAtualizacao({
   return { obter, verificar, iniciar, parar, instalarAgora };
 }
 
+// Regra de quando a atualização automática (electron-updater) pode ligar:
+// só no app instalado normal (não em desenvolvimento nem no build de teste);
+// fora do Mac (sem assinatura da Apple não instala); e no Linux só como
+// AppImage (o electron-updater só atualiza AppImage; a variável APPIMAGE
+// existe nesse caso).
+function atualizacaoAutomaticaDisponivel({ empacotado, buildDeTeste, plataforma, ambiente = {} }) {
+  if (!empacotado || buildDeTeste) return false;
+  if (plataforma === "darwin") return false;
+  if (plataforma === "linux") return Boolean(ambiente.APPIMAGE);
+  return true;
+}
+
 module.exports = {
+  atualizacaoAutomaticaDisponivel,
   ATRASO_DA_PRIMEIRA_VERIFICACAO_MS,
   INTERVALO_ENTRE_VERIFICACOES_MS,
   criarServicoDeAtualizacao,
