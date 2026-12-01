@@ -1210,9 +1210,20 @@ function Canvas() {
     [mostrarFalhaDoShell, setNos],
   );
 
+  /** O bloco vira só a barra (o shell segue vivo no servidor) ou volta ao tamanho de antes, como a prévia. */
+  const minimizarOuRestaurarShell = useCallback(
+    (shellId: string) =>
+      setNos((atuais) =>
+        reacomodarBixinhos(
+          atuais.map((no) => (ehShell(no) && no.data.shellId === shellId ? minimizarOuRestaurar(no) : no)),
+        ),
+      ),
+    [setNos],
+  );
+
   const valorDosShells = useMemo<AcoesDosShells>(
-    () => ({ abrirShell, fecharShell, reabrirShell }),
-    [abrirShell, fecharShell, reabrirShell],
+    () => ({ abrirShell, fecharShell, minimizarOuRestaurarShell, reabrirShell }),
+    [abrirShell, fecharShell, minimizarOuRestaurarShell, reabrirShell],
   );
 
   const pedirPastaDoShell = useCallback(() => setEscolhendoPastaDoShell(true), []);

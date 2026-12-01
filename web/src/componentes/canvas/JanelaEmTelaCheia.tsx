@@ -19,11 +19,12 @@ function naoPropagar(evento: SyntheticEvent): void {
 }
 
 /**
- * A janela em tela cheia de um artefato, de uma prévia ou do navegador do agente:
+ * A janela em tela cheia de um artefato, de uma prévia, do navegador do agente, de um shell ou de uma nota:
  * um modal no `document.body`, fora do viewport do React Flow (não escala com o
  * zoom). O fundo escurece a janela inteira, por cima das ilhas do topo, e o painel
  * começa abaixo da faixa de arraste. Esc, o fechar da barra e um clique no fundo
- * (inclusive no topo escurecido) fecham (o Esc antes passa por `aoApertarEsc`).
+ * (inclusive no topo escurecido) fecham (o Esc antes passa por `aoApertarEsc`; o de dentro de
+ * `escDoConteudo` fica com o conteúdo).
  *
  * A barra leva o ícone, o título, o selo (ex.: "v2"), a navegação (voltar e
  * avançar, quando existe) e, nos dois cantos, os controles de janela com só o
@@ -37,6 +38,7 @@ export function JanelaEmTelaCheia({
   navegacao,
   acoes,
   aoApertarEsc,
+  escDoConteudo,
   aoFechar,
   corpoRef,
   children,
@@ -53,6 +55,11 @@ export function JanelaEmTelaCheia({
    * a tela cheia então não fecha. Devolvendo `false`, o Esc fecha como sempre.
    */
   aoApertarEsc?: () => boolean;
+  /**
+   * Onde o Esc é do conteúdo (um seletor, ex.: o quadro do xterm do shell): apertado lá dentro, ele segue para
+   * quem tem o foco (o vim, o less) e a tela cheia não fecha.
+   */
+  escDoConteudo?: string;
   aoFechar: () => void;
   corpoRef?: Ref<HTMLDivElement>;
   children: ReactNode;
@@ -69,6 +76,9 @@ export function JanelaEmTelaCheia({
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
       if (evento.key === "Escape") {
+        if (escDoConteudo !== undefined && evento.target instanceof Element && evento.target.closest(escDoConteudo) !== null) {
+          return;
+        }
         evento.preventDefault();
         evento.stopPropagation();
         if (aoApertarEsc?.() !== true) {
@@ -78,7 +88,7 @@ export function JanelaEmTelaCheia({
     };
     window.addEventListener("keydown", aoTeclar, true);
     return () => window.removeEventListener("keydown", aoTeclar, true);
-  }, [aoFechar, aoApertarEsc]);
+  }, [aoFechar, aoApertarEsc, escDoConteudo]);
 
   const aoPressionarOFundo = (evento: EventoDeMouseDoReact<HTMLDivElement>) => {
     evento.stopPropagation();

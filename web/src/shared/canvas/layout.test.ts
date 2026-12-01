@@ -705,6 +705,22 @@ describe("shells no layout", () => {
     expect(s2).toMatchObject({ position: { x: 800, y: 0 }, width: TAMANHO_DO_SHELL.largura });
   });
 
+  it("minimizado: grava a altura do shell aberto e volta minimizado; aberto, sem o campo", () => {
+    const aberto = { ...novoShell("s1", { x: 0, y: 0 }, { terminalId: "t1", pasta: "/p", orquestradorId: null }, 640, 400), height: 410 };
+    const minimizado = minimizarOuRestaurar(aberto);
+    expect(minimizado).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 410 } });
+
+    salvarLayout(layoutDosNos([minimizado], null));
+    expect(lerLayout().shells.s1).toEqual({ x: 0, y: 0, largura: 640, altura: 410, terminalId: "t1", pasta: "/p", orquestradorId: null, minimizada: true });
+
+    const volta = nosDoLayout(lerLayout()).filter(ehShell)[0];
+    expect(volta).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 410 } });
+    expect(volta === undefined ? null : minimizarOuRestaurar(volta)).toMatchObject({ height: 410, data: { minimizada: false } });
+
+    salvarLayout(layoutDosNos([aberto], null));
+    expect(lerLayout().shells.s1).not.toHaveProperty("minimizada");
+  });
+
   it("um layout antigo, sem shells, vale como nenhum shell", () => {
     const antigo = JSON.stringify({ terminais: {}, previas: {} });
 

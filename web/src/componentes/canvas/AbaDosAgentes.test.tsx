@@ -77,7 +77,7 @@ function servidor({
 }
 
 function shellsFalsos(): AcoesDosShells {
-  return { abrirShell: vi.fn(), fecharShell: vi.fn(), reabrirShell: vi.fn() };
+  return { abrirShell: vi.fn(), fecharShell: vi.fn(), minimizarOuRestaurarShell: vi.fn(), reabrirShell: vi.fn() };
 }
 
 function renderizar(shells: AcoesDosShells | null = null) {

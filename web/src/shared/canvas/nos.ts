@@ -107,6 +107,9 @@ export type DadosDoNoDoShell = {
   pasta: string;
   /** O Orquestrador de que o shell saiu; nulo quando aberto pela barra do canvas. */
   orquestradorId: string | null;
+  /** Sem o campo, aberto; minimizado, o nó tem só a barra (o shell segue vivo), e restaurar volta a `alturaAberta`. */
+  minimizada?: boolean;
+  alturaAberta?: number;
 };
 
 /**
@@ -440,39 +443,45 @@ export function novaPrevia(
 export function novoShell(
   shellId: string,
   posicao: Ponto,
-  { terminalId, pasta, orquestradorId }: Omit<DadosDoNoDoShell, "shellId">,
+  { terminalId, pasta, orquestradorId }: Pick<DadosDoNoDoShell, "terminalId" | "pasta" | "orquestradorId">,
   largura: number = TAMANHO_DO_SHELL.largura,
   altura: number = TAMANHO_DO_SHELL.altura,
+  minimizada = false,
 ): NoShell {
   return {
     id: idDoNoDoShell(shellId),
     type: "shell",
     position: posicao,
     width: largura,
-    height: altura,
+    height: minimizada ? ALTURA_DA_NOTA_MINIMIZADA : altura,
     dragHandle: `.${ALCA_DO_SHELL}`,
-    data: { shellId, terminalId, pasta, orquestradorId },
+    // Aberto, sem o campo, como nos layouts antigos.
+    data: { shellId, terminalId, pasta, orquestradorId, ...(minimizada ? { minimizada: true, alturaAberta: altura } : {}) },
   };
 }
 
-/** As janelas que se minimizam à barra de título. */
-export type NoMinimizavel = NoNota | NoPrevia | NoTerminal;
+/** As janelas que se minimizam à barra de título (cada uma pelo controle dela). */
+export type NoMinimizavel = NoNota | NoPrevia | NoTerminal | NoShell;
+/** As que a barra do grupo minimiza junto. */
+type NoMinimizavelEmGrupo = NoNota | NoPrevia | NoTerminal;
 
-/** A altura da nota (ou prévia, ou terminal) aberta, esteja ela minimizada ou não. */
+/** A altura da janela aberta (nota, prévia, terminal ou shell), esteja ela minimizada ou não. */
 function alturaAbertaDaNota(no: NoMinimizavel): number {
   const padrao = ehNota(no)
     ? TAMANHO_DA_NOTA.altura
     : ehPrevia(no)
       ? TAMANHO_DA_PREVIA.altura
-      : TAMANHO_DO_TERMINAL.altura;
+      : ehShell(no)
+        ? TAMANHO_DO_SHELL.altura
+        : TAMANHO_DO_TERMINAL.altura;
   return no.data.minimizada === true
     ? (no.data.alturaAberta ?? padrao)
     : (no.height ?? no.measured?.height ?? padrao);
 }
 
 /**
- * Minimiza a nota, a prévia ou o terminal (fica só a barra de título, no mesmo
- * lugar) ou os restaura ao tamanho de antes.
+ * Minimiza a janela (fica só a barra de título, no mesmo lugar) ou a restaura
+ * ao tamanho de antes.
  */
 export function minimizarOuRestaurar<T extends NoMinimizavel>(no: T): T {
   const alturaAberta = Math.round(alturaAbertaDaNota(no));
@@ -556,6 +565,7 @@ export function nosDoLayout(layout: LayoutDoCanvas): NoDoCanvas[] {
       { terminalId: retangulo.terminalId, pasta: retangulo.pasta, orquestradorId: retangulo.orquestradorId },
       retangulo.largura,
       retangulo.altura,
+      retangulo.minimizada === true,
     ),
   );
   // O app desktop reabre o navegador de cada Orquestrador sozinho; o nó só guarda onde fica a janela.
@@ -623,10 +633,12 @@ export function layoutDosNos(nos: readonly NoDoCanvas[], viewport: LayoutDoCanva
       x: Math.round(no.position.x),
       y: Math.round(no.position.y),
       largura: Math.round(no.width ?? no.measured?.width ?? TAMANHO_DO_SHELL.largura),
-      altura: Math.round(no.height ?? no.measured?.height ?? TAMANHO_DO_SHELL.altura),
+      // Minimizado, vai a altura do shell aberto, como na nota; aberto, sem o campo.
+      altura: Math.round(alturaAbertaDaNota(no)),
       terminalId: no.data.terminalId,
       pasta: no.data.pasta,
       orquestradorId: no.data.orquestradorId,
+      ...(no.data.minimizada === true ? { minimizada: true } : {}),
     };
   }
   const navegadores: Record<string, Retangulo> = {};
@@ -743,8 +755,8 @@ export function ehTela(no: NoDoCanvas): boolean {
   return !ehBixinho(no);
 }
 
-/** As telas que se minimizam à barra de título (pela barra do grupo também). */
-export function ehMinimizavel(no: NoDoCanvas): no is NoMinimizavel {
+/** As telas que a barra do grupo minimiza (notas, prévias e terminais). */
+export function ehMinimizavel(no: NoDoCanvas): no is NoMinimizavelEmGrupo {
   return ehNota(no) || ehPrevia(no) || ehTerminal(no);
 }
 

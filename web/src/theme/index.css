@@ -2074,6 +2074,8 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 .barra-do-shell:active { cursor: grabbing; }
 .barra-do-shell .botao-icone { width: 28px; height: 28px; }
+/* A barra tem 38px, como a da nota: minimizado, o bloco é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+.janela-shell-minimizada .barra-do-shell { border-bottom: 0; border-radius: 11px; }
 
 .corpo-do-shell {
   position: relative;
@@ -2084,6 +2086,8 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: 0 0 11px 11px;
   background: var(--surface);
 }
+/* Na tela cheia, o corpo ocupa o painel inteiro, de cantos retos como ele. */
+.corpo-da-tela-cheia > .corpo-do-shell { border-radius: 0; }
 /* O xterm ocupa o corpo inteiro; o addon-fit calcula colunas e linhas por este tamanho. */
 .quadro-do-shell { width: 100%; height: 100%; }
 .quadro-do-shell .xterm { height: 100%; }

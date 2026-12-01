@@ -83,6 +83,8 @@ export interface RetanguloDoShell extends Retangulo {
   terminalId: string;
   pasta: string;
   orquestradorId: string | null;
+  /** Só existe minimizado (layouts antigos não o têm): `altura` continua a do shell aberto. */
+  minimizada?: boolean;
 }
 
 /** O que cada traço do desenho é: mão livre (caneta, marca-texto), forma de dois pontos ou texto solto. */
@@ -295,10 +297,11 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
       continue;
     }
     const { x, y, largura, altura } = retangulo;
-    const { terminalId, pasta, orquestradorId } = retangulo as {
+    const { terminalId, pasta, orquestradorId, minimizada } = retangulo as {
       terminalId?: unknown;
       pasta?: unknown;
       orquestradorId?: unknown;
+      minimizada?: unknown;
     };
     if (typeof terminalId === "string" && terminalId !== "" && typeof pasta === "string" && pasta !== "") {
       validos[id] = {
@@ -309,6 +312,7 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
         terminalId,
         pasta,
         orquestradorId: typeof orquestradorId === "string" ? orquestradorId : null,
+        ...(minimizada === true ? { minimizada: true } : {}),
       };
     }
   }
