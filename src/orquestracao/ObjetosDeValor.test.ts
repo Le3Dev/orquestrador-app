@@ -713,15 +713,15 @@ describe("mensagemParaOOrquestrador", () => {
     });
     const soLeitura = ConfiguracaoDoOrquestrador.de({ ...base, quantidadeDeSubagentes });
 
-    expect(mensagemParaOOrquestrador("suba o site", comComandos)).toContain(`- ${REGRA_DOS_SERVIDORES_UNIX}`);
-    expect(mensagemParaOOrquestrador("suba o site", comComandos, [], "planejamento")).not.toContain(
-      REGRA_DOS_SERVIDORES_UNIX,
-    );
-    expect(mensagemParaOOrquestrador("suba o site", soLeitura)).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
+    const REGRA_NO_BLOCO = "- Servidor no ar (npm run dev etc.): nunca com run_in_background; delegue a subida; confira com curl, sem abrir o navegador.";
+
+    expect(mensagemParaOOrquestrador("suba o site", comComandos)).toContain(REGRA_NO_BLOCO);
+    expect(mensagemParaOOrquestrador("suba o site", comComandos, [], "planejamento")).not.toContain(REGRA_NO_BLOCO);
+    expect(mensagemParaOOrquestrador("suba o site", soLeitura)).not.toContain(REGRA_NO_BLOCO);
     expect(REGRA_DOS_SERVIDORES_UNIX).toContain("Não abra o navegador");
   });
 
-  it("no Windows explica a subida pelo PowerShell, e não a do unix", () => {
+  it("no bloco do Orquestrador, a receita do servidor (unix ou Windows) não vai: fica nos subagentes", () => {
     const comComandos = ConfiguracaoDoOrquestrador.de({
       ...base,
       quantidadeDeSubagentes: { modo: "fixa", limite: 1 },
@@ -730,10 +730,11 @@ describe("mensagemParaOOrquestrador", () => {
     const noWindows = mensagemParaOOrquestrador("suba o site", comComandos, [], "execucao", null, null, false, [], "windows");
     const semPlataforma = mensagemParaOOrquestrador("suba o site", comComandos);
 
-    expect(noWindows).toContain(`- ${REGRA_DOS_SERVIDORES_WINDOWS}`);
-    expect(noWindows).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
-    expect(semPlataforma).toContain(`- ${REGRA_DOS_SERVIDORES_UNIX}`);
-    expect(semPlataforma).not.toContain(REGRA_DOS_SERVIDORES_WINDOWS);
+    expect(noWindows).toContain("- Servidor no ar (npm run dev etc.)");
+    expect(noWindows).not.toContain(REGRA_DOS_SERVIDORES_WINDOWS);
+    expect(noWindows).not.toContain("Start-Process");
+    expect(semPlataforma).toContain("- Servidor no ar (npm run dev etc.)");
+    expect(semPlataforma).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
   });
 
   it("no modo automático informa o máximo", () => {
@@ -753,7 +754,7 @@ describe("mensagemParaOOrquestrador", () => {
 
     expect(texto).toMatch(/^<configuracao-do-pedido>/);
     expect(texto).toContain(
-      "substitui as regras anteriores de delegação, quantidade de subagentes e permissão.",
+      "Configuração vigente (prevalece):",
     );
     expect(texto).toContain("só podem ler arquivos");
     expect(texto).toContain("a única exceção é gravar artefatos na pasta de artefatos do pedido");
@@ -795,7 +796,7 @@ describe("mensagemParaOOrquestrador", () => {
   describe("regra de commit e push", () => {
     const PROIBIDOS = "Commits e push são sempre proibidos.";
     const POR_FEATURE =
-      "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits, em português. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
+      "Commits e push: um commit por feature pronta (testada, lint e build ok), arquivos adicionados um a um (nunca git add -A nem git add .), push da branch (feature/, fix/, hotfix/ ou refactor/; nunca main). Nunca push forçado, Co-authored-by, PR nem merge sem pedido. Conventional Commits em português; em paralelo, só um commita.";
 
     function bloco(permitirCommitEPush: boolean, modo: "execucao" | "planejamento"): string {
       const configuracao = ConfiguracaoDoOrquestrador.de({
@@ -812,7 +813,7 @@ describe("mensagemParaOOrquestrador", () => {
       const texto = bloco(false, "execucao");
 
       expect(texto).toContain(`- Permissões: ${DESCRICAO_DO_NIVEL.edicao_e_comandos}. ${PROIBIDOS}`);
-      expect(texto).not.toContain("Commits e push: por feature");
+      expect(texto).not.toContain("Commits e push: um commit por feature");
     });
 
     it("com a opção ligada, manda commitar e dar push a cada feature pronta", () => {
@@ -826,32 +827,30 @@ describe("mensagemParaOOrquestrador", () => {
     it("com a opção ligada, um commit por feature, push em seguida e sem git add às cegas", () => {
       const texto = bloco(true, "execucao");
 
-      expect(texto).toContain("Ao fim de CADA feature ou correção (testada, com lint e build ok)");
-      expect(texto).toContain("um commit só dela");
-      expect(texto).toContain("e push da branch (git push -u no primeiro)");
+      expect(texto).toContain("um commit por feature pronta (testada, lint e build ok)");
+      expect(texto).toContain("push da branch (feature/");
       expect(texto).toContain("um a um (nunca git add -A nem git add .)");
     });
 
     it("com a opção ligada, só um commita com subagentes em paralelo", () => {
       const texto = bloco(true, "execucao");
 
-      expect(texto).toContain("Em paralelo, só um commita");
+      expect(texto).toContain("em paralelo, só um commita");
 
     });
 
     it("com a opção ligada, mantém branch, main, push forçado e Co-authored-by proibidos, e PR e merge só a pedido", () => {
       const texto = bloco(true, "execucao");
 
-      expect(texto).toContain("feature/, fix/, hotfix/ ou refactor/");
-      expect(texto).toContain("nunca main, push forçado nem Co-authored-by");
-      expect(texto).toContain("PR e merge: proibidos sem pedido explícito");
+      expect(texto).toContain("feature/, fix/, hotfix/ ou refactor/; nunca main");
+      expect(texto).toContain("Nunca push forçado, Co-authored-by, PR nem merge sem pedido");
     });
 
     it("com a opção ligada, no planejamento continua proibindo", () => {
       const texto = bloco(true, "planejamento");
 
       expect(texto).toContain(PROIBIDOS);
-      expect(texto).not.toContain("Commits e push: por feature");
+      expect(texto).not.toContain("Commits e push: um commit por feature");
     });
   });
 });
@@ -882,14 +881,12 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.edicao_e_comandos}.`);
       expect(texto).toContain("rodar um comando curto (ex.: git status, listar pasta)");
-      expect(texto).toContain("Cada subagente custa dezenas de milhares de tokens.");
       expect(texto).toContain(
-        '- Delegue a "executor" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho.',
+        '- Delegue a "executor" para alterar 2+ arquivos, ler muitos, comandos demorados ou partes paralelas (uma área por subagente).',
       );
-      expect(texto).toContain("Uma área ou feature por subagente: nunca várias features numa subtarefa só.");
-      expect(texto).toContain("- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas");
+      expect(texto).toContain("Confie nos relatórios");
 
-      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
+      expect(texto).toContain("- Se o pedido inteiro altera no máximo 1 arquivo do projeto e você já sabe onde mexer, faça você mesmo: NÃO lance subagente.");
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
     });
 
@@ -922,9 +919,9 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       const texto = blocoDe(antiga);
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.edicao_e_comandos}.`);
-      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
-      expect(texto).toContain("Investigue só lendo e responda com um PLANO");
-      expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
+      expect(texto).toContain("altera no máximo 1 arquivo do projeto");
+      expect(texto).toContain("investigue lendo e responda com um PLANO");
+      expect(texto).toContain(`terminando com ${MARCADOR_DE_PLANO}.`);
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
       expect(texto).toBe(bloco());
     });
@@ -940,26 +937,26 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       (nivel) => {
         const texto = bloco(nivel);
 
-        expect(texto).toContain("- Pedidos grandes (");
-        expect(texto).toContain("Investigue só lendo e responda com um PLANO");
-        expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
+        expect(texto).toContain("- Pedido grande (");
+        expect(texto).toContain("investigue lendo e responda com um PLANO");
+        expect(texto).toContain(`terminando com ${MARCADOR_DE_PLANO}.`);
       },
     );
 
     it("o texto da regra: limiar, investigação só lendo, marcador e pedido pequeno", () => {
       const texto = bloco();
 
-      expect(texto).toContain("- Pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade): NÃO execute.");
-      expect(texto).toContain("Investigue só lendo e responda com um PLANO");
-      expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
-      expect(texto).toContain("Pedido pequeno ou mensagem iniciada por");
+      expect(texto).toContain("- Pedido grande (mais de ~3 arquivos, contratos, dados, arquitetura ou dúvida): NÃO execute;");
+      expect(texto).toContain("investigue lendo e responda com um PLANO");
+      expect(texto).toContain(`terminando com ${MARCADOR_DE_PLANO}.`);
+      expect(texto).toContain("Pequeno ou iniciado por");
       expect(texto).toContain("execute direto, sem o marcador.");
     });
 
     it("deixa executar sem novo marcador a mensagem que aprova o plano", () => {
       const aprovacao = mensagemDeAprovacaoDoPlano("");
 
-      expect(bloco()).toContain(`mensagem iniciada por "${aprovacao.slice(0, aprovacao.indexOf(".") + 1)}"`);
+      expect(bloco()).toContain(`iniciado por "${aprovacao.slice(0, aprovacao.indexOf(".") + 1)}"`);
     });
 
     it("a investigação nunca fica só com subagentes", () => {
@@ -971,7 +968,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       (nivel) => {
         const texto = bloco(nivel, "planejamento");
 
-        expect(texto).not.toContain("Pedidos grandes");
+        expect(texto).not.toContain("Pedido grande");
         expect(texto).not.toContain(MARCADOR_DE_PLANO);
       },
     );

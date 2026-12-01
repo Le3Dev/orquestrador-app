@@ -190,7 +190,7 @@ export function linhasDosSubagentesProntos(
     return [];
   }
   return [
-    `- Subagentes prontos, definidos pelo usuário. Quando uma subtarefa combinar com a descrição de um deles, prefira-o ao "${nomeDoExecutor}" (chame-o pelo nome, como tipo do subagente); senão, use o "${nomeDoExecutor}". Valem as mesmas regras e permissões do "${nomeDoExecutor}", e a quantidade de subagentes acima conta todos juntos:`,
+    `- Subagentes prontos (do usuário): se a subtarefa combinar com a descrição, use-o (pelo nome, como tipo do subagente) em vez do "${nomeDoExecutor}"; contam na quantidade:`,
     ...subagentes.map(
       (subagente) =>
         `  - "${subagente.nome}": ${desarmarMarcas(subagente.descricao, [marcaDoBloco, MARCA_DAS_INSTRUCOES])}`,

@@ -1414,8 +1414,8 @@ describe("rotas de orquestradores — modo de planejamento", () => {
           body: JSON.stringify({ configuracao: comComandos }),
         });
         const previa = (await resposta.json()) as { mensagem: string };
-        expect(previa.mensagem).toContain(`- ${REGRA_DOS_SERVIDORES_WINDOWS}`);
-        expect(previa.mensagem).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
+        expect(previa.mensagem).toContain("- Servidor no ar (npm run dev etc.)");
+        expect(previa.mensagem).not.toContain(REGRA_DOS_SERVIDORES_WINDOWS);
       } finally {
         noWindows.close();
         await once(noWindows, "close");
@@ -1425,7 +1425,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       const padrao = (await (await postar("/previa-do-prompt", { configuracao: comComandos })).json()) as {
         mensagem: string;
       };
-      expect(padrao.mensagem).toContain(`- ${REGRA_DOS_SERVIDORES_UNIX}`);
+      expect(padrao.mensagem).toContain("- Servidor no ar (npm run dev etc.)");
     });
   });
 });

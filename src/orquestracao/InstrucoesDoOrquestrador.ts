@@ -1,5 +1,15 @@
-import { linhasDaRegraDasPerguntas } from "../perguntas/PerguntaDoApp";
-import { linhasDaRegraDaPrevia, linhasDasPreviasAbertas, REGRA_DA_PREVIA_NO_SUBAGENTE } from "../previas/PreviaDoApp";
+import {
+  MARCA_DA_PERGUNTA,
+  MAXIMO_DE_OPCOES,
+  MAXIMO_DE_PERGUNTAS,
+  MINIMO_DE_OPCOES,
+} from "../perguntas/PerguntaDoApp";
+import {
+  linhasDasPreviasAbertas,
+  MARCA_DA_PREVIA,
+  MAXIMO_DE_PREVIAS_PARA_FECHAR,
+  REGRA_DA_PREVIA_NO_SUBAGENTE,
+} from "../previas/PreviaDoApp";
 import { linhaDaMensagemRecebida, linhasDosVinculos, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
 import { linhasDosDocumentosAnexados } from "./ArquivosAnexados";
 import { ConfiguracaoDoOrquestrador } from "./ConfiguracaoDoOrquestrador";
@@ -87,7 +97,15 @@ const COMMIT_E_PUSH_PROIBIDOS = "Commits e push são sempre proibidos.";
 
 /** Regra de commit e push no bloco do pedido, com a opção ligada num turno de execução. */
 const COMMIT_E_PUSH_POR_FEATURE =
-  "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits, em português. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
+  "Commits e push: um commit por feature pronta (testada, lint e build ok), arquivos adicionados um a um (nunca git add -A nem git add .), push da branch (feature/, fix/, hotfix/ ou refactor/; nunca main). Nunca push forçado, Co-authored-by, PR nem merge sem pedido. Conventional Commits em português; em paralelo, só um commita.";
+
+/**
+ * Servidor que deve continuar no ar, como o bloco do pedido diz ao
+ * Orquestrador: a receita completa (`regraDosServidores`) vai só na definição
+ * dos subagentes, que são quem sobe o servidor.
+ */
+const REGRA_DOS_SERVIDORES_NO_BLOCO =
+  "Servidor no ar (npm run dev etc.): nunca com run_in_background; delegue a subida; confira com curl, sem abrir o navegador.";
 
 /**
  * A plataforma do computador onde os agentes rodam: decide a sintaxe dos
@@ -141,7 +159,7 @@ function regraDaQuantidade(quantidade: QuantidadeDeSubagentes): string {
     const plural = quantidade.limite === 1 ? "subagente" : "subagentes";
     return `quando delegar, use exatamente ${quantidade.limite} ${plural} "${NOME_DO_SUBAGENTE}", nem mais, nem menos.`;
   }
-  return `quando delegar, use "${NOME_DO_SUBAGENTE}" conforme o tamanho do pedido, no máximo ${quantidade.limite}; prefira poucos e bem definidos.`;
+  return `quando delegar, use "${NOME_DO_SUBAGENTE}" conforme o tamanho, no máximo ${quantidade.limite}.`;
 }
 
 /** Como delegar quando o app oferece a ferramenta `delegar_subtarefas` (ver `precisaDeDelegacaoPeloApp`). */
@@ -156,19 +174,17 @@ function linhaDaDelegacaoPeloApp(configuracao: ConfiguracaoDoOrquestrador): stri
  */
 function regrasDeDelegacao(nivel: NivelDePermissao): string[] {
   // Só os níveis com edição (e fora do planejamento, que chega aqui como `leitura`) deixam o Orquestrador editar.
-  const regraDeEdicao =
-    nivel === "leitura"
-      ? "Você não edita arquivos (exceto artefatos)."
-      : "Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto, faça-a você mesmo, sem subagente; com 2 ou mais arquivos, delegue (exceto artefatos, que você grava).";
+  const podeEditar = nivel !== "leitura";
   return [
-    `- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL[nivel]}. Cada subagente custa dezenas de milhares de tokens.`,
-    "- Leia por trecho (Grep e Read com offset e limit), nunca um arquivo grande inteiro (ex.: README): o que você lê fica no contexto e é relido em todos os pedidos seguintes.",
-    `- Delegue a "${NOME_DO_SUBAGENTE}" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho. Uma área ou feature por subagente: nunca várias features numa subtarefa só. ${regraDeEdicao}`,
-    "- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas; confira só com comandos curtos, como `git diff --stat`.",
+    `- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL[nivel]}.`,
+    podeEditar
+      ? "- Se o pedido inteiro altera no máximo 1 arquivo do projeto e você já sabe onde mexer, faça você mesmo: NÃO lance subagente."
+      : "- Você não edita arquivos (exceto artefatos).",
+    `- Delegue a "${NOME_DO_SUBAGENTE}" para ${podeEditar ? "alterar 2+ arquivos, " : ""}ler muitos, comandos demorados ou partes paralelas (uma área por subagente). Confie nos relatórios (\`git diff --stat\` basta). Leia por trecho (Read com offset e limit).`,
   ];
 }
 
-/** Modelos lentos o bastante para valer sugerir o Sonnet nas subtarefas mecânicas. */
+/** Modelos caros o bastante para valer sugerir Haiku e Sonnet nas subtarefas simples. */
 const MODELOS_LENTOS: readonly ModeloClaude[] = ["opus", "fable"];
 
 /**
@@ -189,18 +205,18 @@ function regrasDeRapidez(
   modeloDosSubagentes: ModeloClaude,
 ): string[] {
   const comandosDoGit = permiteCommitEPush
-    ? "git status, diff e log, commit e push de cada feature pronta e, só se o usuário pedir, abrir PR"
+    ? "git status, diff e log, commit e push"
     : "git status, diff e log";
   return [
     ...(nivel === "edicao_e_comandos"
       ? [
-          `- Comandos curtos são seus, sem subagente: ${comandosDoGit}, e reiniciar o app ou o servidor.`,
+          `- Comandos curtos são seus: ${comandosDoGit}, e reiniciar o app ou o servidor.`,
         ]
       : []),
-    "- Delegue numa leva só (subtarefas independentes na mesma mensagem), com caminhos e linhas já localizados; a documentação vai na subtarefa que mais mexe no assunto.",
+    "- Delegue numa leva só, com briefing curto: objetivo, arquivos e linhas, o que não tocar, formato da resposta; a documentação vai com a subtarefa que mais mexe nela.",
     ...(MODELOS_LENTOS.includes(modeloDosSubagentes)
       ? [
-          '- Em subtarefas mecânicas (README, renomear, build, testes), pode passar model: "sonnet" no Agent; nas demais, o modelo configurado.',
+          '- No Agent, model: "haiku" em subtarefas mecânicas (README, renomear, rodar build ou testes); "sonnet" nas demais simples; o configurado só nas complexas.',
         ]
       : []),
   ];
@@ -220,8 +236,8 @@ const FORMATO_DO_ARTEFATO = `.html com CSS e JS inline, sem CDN nem recursos ext
  */
 function regrasDeArtefatos(pastaDeArtefatos: string): string[] {
   return [
-    `- Artefatos: quando o usuário pedir visualização, relatório, diagrama, protótipo, dashboard ou página, entregue UM arquivo autocontido gravado na pasta ${pastaDeArtefatos}`,
-    `  Não é arquivo do projeto: grave você mesmo ou delegue com o caminho absoluto; vale em qualquer permissão, inclusive no planejamento. Formato: ${FORMATO_DO_ARTEFATO}. Nome curto e descritivo (vira o título); para atualizar, regrave o MESMO arquivo; cite-o pelo nome.`,
+    `- Artefatos (visualização, relatório ou página): UM arquivo autocontido na pasta ${pastaDeArtefatos}`,
+    `  Não é do projeto: grave você ou delegue com o caminho absoluto, em qualquer permissão. Formato: .html autocontido (CSS e JS inline, sem recursos externos) ou .md, até ${TAMANHO_MAXIMO_DO_ARTEFATO}. Nome curto (vira o título); para atualizar, regrave o MESMO.`,
   ];
 }
 
@@ -252,11 +268,8 @@ function regraDoNavegadorDoAgente(configuracao: ConfiguracaoDoOrquestrador): str
  * sessão. Só a resposta final do Orquestrador é lida, nunca a dos Subagentes.
  */
 function regrasDasPerguntas(): string[] {
-  const [primeira = "", ...resto] = linhasDaRegraDasPerguntas();
   return [
-    `- ${primeira}`,
-    ...resto.map((linha) => `  ${linha}`),
-    "  Subagentes não perguntam: pergunte você.",
+    `- Perguntas com opções: \`\`\`${MARCA_DA_PERGUNTA} no fim da resposta com {"perguntas":[{"pergunta":"…","opcoes":["A","B"],"multipla":false}]} (até ${MAXIMO_DE_PERGUNTAS} perguntas, ${MINIMO_DE_OPCOES} a ${MAXIMO_DE_OPCOES} opções, sem "Outro" nem repetir fora do bloco). Subagentes não perguntam.`,
   ];
 }
 
@@ -266,11 +279,8 @@ function regrasDasPerguntas(): string[] {
  * prévia é a resposta final do Orquestrador, nunca a dos Subagentes.
  */
 function regrasDaPrevia(): string[] {
-  const [primeira = "", ...resto] = linhasDaRegraDaPrevia();
   return [
-    `- ${primeira}`,
-    ...resto.map((linha) => `  ${linha}`),
-    "  Subagentes não abrem prévias: cite o endereço deles só se o usuário deva ver a página.",
+    `- Prévia ao vivo: citar na resposta final um endereço local completo (http://localhost:PORTA) abre a prévia; só se o usuário precisa ver a página (verificação técnica: curl, diga só a porta). Feche as desnecessárias com \`\`\`${MARCA_DA_PREVIA} no fim: {"fechar":["http://localhost:5173"]}. Subagentes não abrem prévias.`,
   ];
 }
 
@@ -281,7 +291,7 @@ function regrasDaPrevia(): string[] {
  */
 function regrasDePedidosGrandes(): string[] {
   return [
-    `- Pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade): NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, sem o marcador.`,
+    `- Pedido grande (mais de ~3 arquivos, contratos, dados, arquitetura ou dúvida): NÃO execute; investigue lendo e responda com um PLANO (objetivo, subtarefas e arquivos, ordem, riscos, perguntas) terminando com ${MARCADOR_DE_PLANO}. Pequeno ou iniciado por "${INICIO_DA_APROVACAO}": execute direto, sem o marcador.`,
   ];
 }
 
@@ -462,7 +472,7 @@ export function mensagemParaOOrquestrador(
   );
   return [
     `<${MARCA_DA_CONFIGURACAO}>`,
-    "Configuração vigente: substitui as regras anteriores de delegação, quantidade de subagentes e permissão.",
+    "Configuração vigente (prevalece):",
     ...regrasDeDelegacao(nivelDoPedido),
     `- Subagentes: ${regraDaQuantidade(configuracao.quantidadeDeSubagentes)}`,
     ...(delegacaoPeloApp ? [linhaDaDelegacaoPeloApp(configuracao)] : []),
@@ -476,7 +486,7 @@ export function mensagemParaOOrquestrador(
     `- Permissões: ${DESCRICAO_DO_NIVEL[nivelDoPedido]}. ${regraDeCommitEPush}`,
     ...regrasDoPlanejamento,
     ...regrasDoTamanho,
-    ...(nivelDoPedido === "edicao_e_comandos" ? [`- ${regraDosServidores(plataforma)}`] : []),
+    ...(nivelDoPedido === "edicao_e_comandos" ? [`- ${REGRA_DOS_SERVIDORES_NO_BLOCO}`] : []),
     ...(pastaDeArtefatos === null ? [] : regrasDeArtefatos(pastaDeArtefatos)),
     ...(configuracao.permitirArtefatosOnline && !planejamento ? [REGRA_DE_ARTEFATOS_ONLINE] : []),
     ...(configuracao.permiteNavegador(modo) ? [regraDoNavegadorDoAgente(configuracao)] : []),

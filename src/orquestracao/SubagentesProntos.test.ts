@@ -131,7 +131,7 @@ describe("subagentes prontos no bloco do pedido", () => {
     const bloco = mensagem.slice(0, mensagem.indexOf("</configuracao-do-pedido>"));
 
     expect(bloco).toContain('  - "revisor": Revisa código procurando bugs.');
-    expect(bloco).toContain("a quantidade de subagentes acima conta todos juntos");
+    expect(bloco).toContain("contam na quantidade:");
     expect(bloco.indexOf("- Subagentes:")).toBeLessThan(bloco.indexOf("Subagentes prontos"));
     // O prompt do subagente é dele: não vai para o Orquestrador.
     expect(mensagem).not.toContain("Aponte bugs");
