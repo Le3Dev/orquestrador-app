@@ -18,6 +18,8 @@
     "dist:win": "npm run build && electron-builder --win --publish never",
     "dist:win:teste": "npm run build && electron-builder --win --publish never -c.extraMetadata.buildDeTeste=true -c.directories.output=dist_electron_teste",
     "release:win": "npm run build && electron-builder --win --publish always",
+    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "release:linux": "npm run build && electron-builder --linux --publish always",
     "dist:mac": "node scripts/permissaoDoPty.cjs && npm run build && electron-builder --mac dir --arm64 --publish never -c.extraMetadata.repositorioDoMac=\"$PWD\" -c.extraMetadata.commitDoMac=\"$(git rev-parse HEAD)\" && codesign --force --deep --sign - \"dist_electron/mac-arm64/Orquestrador de Agentes.app\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -101,6 +103,21 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala."
       }
+    },
+    "linux": {
+      "icon": "electron/icones/icone.png",
+      "category": "Development",
+      "synopsis": "Central local para trabalhar com vários agentes do Claude",
+      "maintainer": "Le3Dev",
+      "artifactName": "Orquestrador-de-Agentes-${version}-${arch}.${ext}",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "publish": [
       {

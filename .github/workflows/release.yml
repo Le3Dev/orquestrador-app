@@ -12,13 +12,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publicar:
-    runs-on: windows-latest
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
     steps:
       - name: Checkout (com tags, para calcular a versão)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Calculada uma vez, para o Windows e o Linux publicarem a mesma versão.
+      - name: Calcular versão
+        id: versao
+        run: |
+          git fetch --tags --force
+          V=$(node scripts/proximaVersao.cjs)
+          echo "Versão a publicar: $V"
+          echo "versao=$V" >> "$GITHUB_OUTPUT"
+
+  publicar-windows:
+    needs: versao
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Node 22
         uses: actions/setup-node@v4
@@ -32,15 +55,9 @@ jobs:
         run: npm --prefix web ci
 
       # A versão é aplicada só no runner (sem commit de volta no repositório).
-      - name: Calcular versão
-        id: versao
+      - name: Aplicar versão
         shell: bash
-        run: |
-          git fetch --tags --force
-          V=$(node scripts/proximaVersao.cjs)
-          npm version "$V" --no-git-tag-version --allow-same-version
-          echo "Versão a publicar: $V"
-          echo "versao=$V" >> "$GITHUB_OUTPUT"
+        run: npm version "${{ needs.versao.outputs.versao }}" --no-git-tag-version --allow-same-version
 
       - name: Typecheck
         run: npm run typecheck
@@ -52,3 +69,37 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release:win
+
+  # Roda depois do Windows: a release v<versão> já existe e o electron-builder
+  # só anexa o AppImage e o latest-linux.yml, sem criar release duplicada.
+  # Os testes rodam só no job do Windows (a suíte é a mesma e o Linux só empacota).
+  publicar-linux:
+    needs: [versao, publicar-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # O node-pty não tem prebuild de Linux: o install dele compila (node-gyp,
+      # N-API) e o resultado em build/Release vale para o Electron.
+      - name: Instalar dependências (raiz)
+        run: npm ci
+
+      - name: Instalar dependências (web)
+        run: npm --prefix web ci
+
+      - name: Aplicar versão
+        run: npm version "${{ needs.versao.outputs.versao }}" --no-git-tag-version --allow-same-version
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Compilar e publicar no GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release:linux

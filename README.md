@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Central local para trabalhar com vários agentes do Claude ao mesmo tempo. É um **aplicativo desktop** (Electron, Windows; no Mac e no Linux, rodando pelo código): a tela só abre dentro da janela do aplicativo. Aberto no navegador, o servidor recusa (ver ADR-19).
+Central local para trabalhar com vários agentes do Claude ao mesmo tempo. É um **aplicativo desktop** (Electron, Windows e Linux com instalador; no Mac, rodando pelo código): a tela só abre dentro da janela do aplicativo. Aberto no navegador, o servidor recusa (ver ADR-19).
 
 Você cria **Orquestradores** — um por projeto, por exemplo — e conversa com cada um. A cada pedido, o Orquestrador **coordena**: o trivial (ler poucos arquivos, conferir um estado, um comando curto) ele resolve sozinho; o resto ele divide em subtarefas e entrega a **Subagentes** em paralelo, que leem, editam ou rodam comandos na pasta do projeto. Ele **nunca edita arquivos do projeto**: toda alteração vai para um Subagente (a única exceção são os artefatos, abaixo). A tela mostra cada Subagente ao vivo (atividade, ferramentas, tokens, resultado), o que o próprio Orquestrador está fazendo e, no final, a síntese.
 
@@ -56,7 +56,16 @@ npm run desktop
 - na primeira abertura, o `claude` do PATH no lugar do `claude.exe`;
 - sem atualização automática, mesmo empacotado: sem assinatura da Apple ela não instala. Ainda não há instalador para Mac.
 
-**No Linux, a partir do código-fonte:** no terminal, na pasta do projeto, rode **`./iniciar-desktop.sh`** (par do `iniciar-desktop.command`, em bash). Como no Mac, na primeira vez ele instala as dependências; depois refaz o build só do que mudou e roda `npm run desktop`. Pelo código não há licença nem atualização automática, e fechar o terminal fecha o app. A pasta do app fica em `~/.config/Orquestrador de Agentes` (ou em `$XDG_CONFIG_HOME/Orquestrador de Agentes`, se a variável estiver definida), com o mesmo `config.json`, `dados/` e `logs/`. Não há instalador, e dos ajustes do `electron/mac.js` só um vale no Linux: **na primeira abertura o campo do Claude Code já vem preenchido** com o primeiro `claude` do PATH ou, sem ele, com `~/.local/bin/claude` (onde o instalador do Claude Code o põe) ou `/usr/local/bin/claude`. Se não achar, escolha o arquivo na tela (`command -v claude` mostra onde ele está); a pasta `~/.local` é oculta, e no seletor de arquivos Ctrl+L deixa digitar o caminho.
+**No Linux, instalador AppImage (x64):** baixe o `Orquestrador-de-Agentes-<versão>-x64.AppImage` na [última Release](https://github.com/Le3Dev/orquestrador-app/releases), dê permissão e execute:
+
+```bash
+chmod +x Orquestrador-de-Agentes-*-x64.AppImage
+./Orquestrador-de-Agentes-*-x64.AppImage
+```
+
+O AppImage **se atualiza sozinho** (electron-updater, lendo o `latest-linux.yml` da Release). Em distros novas (Ubuntu 22.04+) ele precisa da `libfuse2`: `sudo apt install libfuse2` (no Ubuntu 24.04, `libfuse2t64`). Os dados ficam em `~/.config/Orquestrador de Agentes` (ver *Pasta de dados*). Ver ADR-53.
+
+**No Linux, a partir do código-fonte:** no terminal, na pasta do projeto, rode **`./iniciar-desktop.sh`** (par do `iniciar-desktop.command`, em bash). Como no Mac, na primeira vez ele instala as dependências; depois refaz o build só do que mudou e roda `npm run desktop`. Pelo código não há licença nem atualização automática, e fechar o terminal fecha o app. A pasta do app fica em `~/.config/Orquestrador de Agentes` (ou em `$XDG_CONFIG_HOME/Orquestrador de Agentes`, se a variável estiver definida), com o mesmo `config.json`, `dados/` e `logs/`. Dos ajustes do `electron/mac.js` só um vale no Linux: **na primeira abertura o campo do Claude Code já vem preenchido** com o primeiro `claude` do PATH ou, sem ele, com `~/.local/bin/claude` (onde o instalador do Claude Code o põe) ou `/usr/local/bin/claude`. Se não achar, escolha o arquivo na tela (`command -v claude` mostra onde ele está); a pasta `~/.local` é oculta, e no seletor de arquivos Ctrl+L deixa digitar o caminho.
 
 **Primeira abertura:** o aplicativo pede três coisas, guardadas na configuração local dele:
 1. a **pasta raiz dos projetos** (os Orquestradores só trabalham dentro dela);
@@ -131,7 +140,11 @@ npm run web:dev   # tela em http://localhost:5173 (repassa /api para a 3200)
 npm run dist:win         # instalador normal, em dist_electron/ (só gera; não publica)
 npm run dist:win:teste   # build de teste, em dist_electron_teste/: pula a licença e não se atualiza. NUNCA distribuir
 npm run release:win      # gera o instalador normal e PUBLICA a release no GitHub (precisa do GH_TOKEN)
+npm run dist:linux       # AppImage x64, em dist_electron/ (só gera; rode no Linux)
+npm run release:linux    # gera o AppImage e PUBLICA na release da mesma versão (precisa do GH_TOKEN)
 ```
+
+**Release automática (`.github/workflows/release.yml`):** a cada push na `main`, o job `versao` calcula a versão uma vez (`scripts/proximaVersao.cjs`); `publicar-windows` (windows-latest) roda typecheck, testes e `release:win`; depois `publicar-linux` (ubuntu-latest, `needs` no Windows) roda `release:linux`. Como o Linux só começa quando a release `v<versão>` já existe, o electron-builder apenas anexa o AppImage, o `.blockmap` e o `latest-linux.yml`, sem criar release duplicada. Os testes rodam só no job do Windows.
 
 O build de teste grava `"buildDeTeste": true` no `package.json` empacotado; serve para os testes de ponta a ponta do instalado.
 
@@ -1969,6 +1982,11 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
   - uma captura a cada 2 s com a vista por cima custa um pouco de CPU e de IPC;
   - se o zoom necessário sai dos limites do Chromium, ou o nó sai todo da janela, a vista fica escondida e a tela mostra a foto, em vez de mudar o layout;
   - o comportamento no app desktop de verdade (a vista acompanhando o canvas, o tempo de volta) só é exercitado pelos testes com a ponte falsa, não por teste automatizado no Electron.
+
+**ADR-53 — AppImage como formato Linux.**
+- *Contexto:* o Linux só rodava pelo código-fonte, sem licença nem atualização automática. O electron-updater só atualiza no Linux o formato AppImage (deb, rpm e snap não se atualizam sozinhos).
+- *Decisão:* publicar um AppImage x64 (`build.linux`, `artifactName` sem espaços) na mesma Release do instalador do Windows, com o `latest-linux.yml` que o electron-updater lê. O job Linux roda depois do Windows, para anexar à release já criada. O `node-pty` não tem prebuild de Linux, mas usa N-API: o `npm ci` do runner o compila (`build/Release`) e o `npmRebuild` continua `false`, sem afetar o Windows.
+- *Consequências:* um arquivo só, sem instalação, com auto-update; exige `libfuse2` em distros novas; só x64 (sem arm64); se o job do Windows falhar, o Linux não publica naquela rodada; o build do Linux depende de g++/python no runner (já presentes no ubuntu-latest).
 
 #### Nota: limites de desenho para poupar memória do renderer
 
