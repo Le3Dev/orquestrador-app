@@ -4,39 +4,77 @@
 //
 // A licença é emitida por um SERVIÇO DE LICENÇAS próprio (repositório privado
 // `Le3Dev/orquestrador-licencas`), que assina um token com Ed25519. O acesso é
-// por e-mail + código de 6 dígitos (teste grátis de 7 dias no primeiro login).
+// por e-mail + CÓDIGO DE ATIVAÇÃO (ORQ-XXXX-XXXX-XXXX, mostrado na tela de
+// sucesso da compra, ou entregue pelo dono em cortesias). O teste grátis de 7
+// dias (só e-mail) está desligado em `testeGratis`. (Sem domínio próprio o serviço não envia e-mail; o login por código de
+// 6 dígitos enviado ao e-mail está desligado em electron/licenca.js.)
 // O app só guarda a chave PÚBLICA: nada secreto fica neste arquivo (o
 // repositório é público); a privada fica só no serviço.
 
+//
+// ATIVAR A LICENÇA — siga esta ordem; a virada (passo 4) é SEMPRE a última.
+// A atualização automática leva a mudança a TODOS os apps instalados, e com os
+// campos abaixo vazios o app instalado BLOQUEIA ("app sem configuração de
+// licença"). Checklist completo: docs/ativar-licenca.md.
+//   1. Serviço de licenças NO AR (Cloudflare Workers, endereço *.workers.dev) e
+//      testado: ativação por código, webhook do Stripe e a
+//      landing na Vercel (*.vercel.app, sem domínio próprio) funcionando.
+//   2. Preencher os campos abaixo (urlDoServicoDeLicencas,
+//      chavePublicaDaLicenca, urlParaAssinar e, quando existir,
+//      urlDoPortalDoCliente) com exigirLicenca ainda em false. FEITO.
+//   3. Testar localmente com exigirLicenca: true num build NORMAL empacotado
+//      (`npm run dist:win`, que não publica) e rodar o .exe de
+//      dist_electron/win-unpacked. `npm run desktop`, `desktop:dev` e o build
+//      de teste (`dist:win:teste`) PULAM a licença: não servem para este teste.
+//   4. Só então deixar exigirLicenca: true no commit, subir a versão e publicar
+//      (merge na main ou `npm run release:win`), avisando os testadores antes.
+// Para reverter: exigirLicenca: false e publicar uma versão nova.
+
 module.exports = {
-  // Exigir licença no app instalado. false durante a fase de testes com os
-  // devs: o app instalado abre sem pedir login (a tela de entrada e o módulo
-  // de licença continuam no app, só não são usados). Para religar: mudar para
-  // true e publicar uma versão nova — a atualização automática a leva a todos
-  // os apps instalados, que passam a pedir o e-mail na abertura seguinte.
-  exigirLicenca: false,
+  // Exigir licença no app instalado. true: o app pede e-mail + código de
+  // ativação (compra, cortesia ou chave coringa) na abertura. Ligado em
+  // 30/11/2026 depois do teste real de compra, ativação e cancelamento. Para
+  // reverter: mudar para false e publicar uma versão nova — a atualização
+  // automática a leva a todos os apps instalados.
+  exigirLicenca: true,
 
-  // ⇩ PREENCHA antes de ligar `exigirLicenca`. Com qualquer um destes dois
-  // vazio (null) e a licença exigida, o app BLOQUEIA ("app sem configuração
-  // de licença").
+  // Teste grátis de 7 dias na tela de entrada. false = sem teste grátis: a aba
+  // "Teste grátis de 7 dias" some e o app recusa a ação sem chamar a rede,
+  // ficando só "Já sou cliente" (e-mail + código de ativação).
+  // Religar (true) só se o serviço também tiver TESTE_GRATIS_ATIVO=true.
+  testeGratis: false,
 
-  // Endereço do serviço de licenças, sem barra no final. É a URL que o deploy
-  // do serviço devolve (ex.: https://licencas.SEU-DOMINIO.workers.dev).
-  urlDoServicoDeLicencas: null,
+  // ⇩ Campos do passo 2, já preenchidos. Com
+  // urlDoServicoDeLicencas ou chavePublicaDaLicenca vazio (null) e a licença
+  // exigida, o app BLOQUEIA. Os outros dois só habilitam os botões "Assinar" e
+  // "Gerenciar assinatura": vazios, os botões não abrem nada.
+  // Nada aqui é segredo (o repositório é público): só URLs e a chave PÚBLICA.
 
-  // Chave PÚBLICA Ed25519 (formato SPKI PEM, "-----BEGIN PUBLIC KEY-----...").
-  // Gerada junto com a privada pelo script de chaves do repositório privado
-  // `Le3Dev/orquestrador-licencas`; cole aqui só a pública. A privada vai
-  // apenas como segredo do serviço.
-  chavePublicaDaLicenca: null,
+  // Endereço do serviço de licenças, sem barra no final (Cloudflare Workers,
+  // em workers.dev).
+  urlDoServicoDeLicencas: "https://servico-de-licencas.servico-de-licencas.workers.dev",
 
-  // Página de planos da landing, aberta pelo link "Assinar" da tela de entrada.
-  urlParaAssinar: null,
+  // Chave PÚBLICA Ed25519 em formato SPKI PEM, com as linhas
+  // "-----BEGIN PUBLIC KEY-----" e "-----END PUBLIC KEY-----" (use crase/template
+  // string com quebras de linha, ou "\n" dentro de aspas). Vem do script de
+  // chaves do repositório privado `Le3Dev/orquestrador-licencas`
+  // (`node scripts/gerarChaves.mjs`, bloco "CHAVE PUBLICA (SPKI PEM)"). Cole
+  // aqui SÓ a pública; a privada (PKCS8) vai apenas como segredo
+  // CHAVE_PRIVADA_DA_LICENCA do serviço e NUNCA entra neste repositório.
+  // Precisa ser o par da privada que o serviço usa, senão toda licença é
+  // rejeitada ("token-invalido"). Só a PÚBLICA está aqui.
+  chavePublicaDaLicenca: `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEA2bMOgo/zV0BtkwKyCwPOdEvghP4naXtcpEDjwTIa5tU=
+-----END PUBLIC KEY-----`,
+
+  // Seção de planos da landing (âncora #comprar), aberta pelo link "Assinar"
+  // da tela de entrada. A landing fica na Vercel, sem domínio próprio.
+  urlParaAssinar: "https://orquestrador-landing.vercel.app/#comprar",
 
   // Portal do cliente do Stripe (trocar cartão, cancelar, ver faturas), aberto
-  // por "Gerenciar assinatura". Link do portal em Stripe > Configurações >
-  // Billing > Portal do cliente.
-  urlDoPortalDoCliente: null,
+  // por "Gerenciar assinatura". Link de login do portal em Stripe >
+  // Configurações > Billing > Portal do cliente. (null esconderia o botão.)
+  urlDoPortalDoCliente: "https://billing.stripe.com/p/login/bJe14fgHV0H16j27RicbC00",
 
   // Tempo máximo (ms) de espera nas chamadas ao serviço de licenças.
   tempoLimiteDaChamadaMs: 15000,

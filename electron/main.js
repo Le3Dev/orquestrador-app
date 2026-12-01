@@ -165,8 +165,8 @@ function lerBuildDeTeste() {
 const BUILD_DE_TESTE = lerBuildDeTeste();
 
 // Licença exigida só no app empacotado normal E quando o config.js manda
-// (`exigirLicenca: true`). Hoje está false (fase de testes com os devs): o app
-// instalado abre sem chave. Mudar para true e publicar uma versão nova religa
+// (`exigirLicenca: true`). Hoje está true (ligado em 30/11/2026): o app
+// instalado pede login. Mudar para false e publicar uma versão nova desliga
 // a licença em todos os apps instalados (chega pela atualização automática).
 // Em desenvolvimento e no build de teste ela é sempre pulada para os testes de
 // ponta a ponta rodarem sem chave nem internet. RISCO: um build de teste abre
@@ -888,7 +888,7 @@ let mensagemDeBloqueioDaLicenca = null;
 function abrirJanelaAtivacao(mensagem = null) {
   mensagemDeBloqueioDaLicenca = mensagem;
   if (janelaAtivacao) return focar(janelaAtivacao);
-  janelaAtivacao = criarJanela({ width: 520, height: 560, resizable: false });
+  janelaAtivacao = criarJanela({ width: 520, height: 640, resizable: false });
   janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"));
   janelaAtivacao.on("closed", () => {
     janelaAtivacao = null;
@@ -1154,20 +1154,37 @@ const maximizacoes = new WeakMap();
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — licença. Após ativar com sucesso, segue para a configuração/tela.
 // ──────────────────────────────────────────────────────────────────────────
-ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
-ipcMain.handle("licenca:entrar", async (_e, dados) => {
-  const resultado = await licenca.entrar({
-    email: dados?.email,
-    codigo: dados?.codigo,
-    substituirOutraMaquina: dados?.substituirOutraMaquina === true,
-  });
+// Entrada atual: ativar (e-mail + código de ativação) e teste grátis (só e-mail).
+async function aoEntrarComSucesso(resultado) {
   if (resultado.ok) {
     ligarRevalidacaoDaLicenca();
     await seguirAposLicenca();
     if (janelaAtivacao) janelaAtivacao.close();
   }
   return resultado;
-});
+}
+ipcMain.handle("licenca:ativar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.ativar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
+ipcMain.handle("licenca:iniciar-teste", async (_e, email) => aoEntrarComSucesso(await licenca.iniciarTeste(email)));
+// Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em
+// licenca.js); estes canais respondem "entrada-por-email-desligada" até lá.
+ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
+ipcMain.handle("licenca:entrar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.entrar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
 ipcMain.handle("licenca:sair", async () => {
   licenca.pararRevalidacao();
   return licenca.sair();
@@ -1184,6 +1201,8 @@ ipcMain.handle("licenca:abrir-link", (_e, qual) => {
 ipcMain.handle("licenca:links", () => ({
   assinar: Boolean(config.urlParaAssinar),
   portal: Boolean(config.urlDoPortalDoCliente),
+  // A tela esconde a aba "Teste grátis" quando false (config.testeGratis).
+  testeGratis: config.testeGratis === true,
 }));
 
 // ──────────────────────────────────────────────────────────────────────────

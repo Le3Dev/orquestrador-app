@@ -32,12 +32,14 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        padding: 0 40px 40px;
+        padding: 0 40px 32px;
+        overflow-y: auto;
         -webkit-app-region: no-drag;
       }
       h1 { font-size: 20px; margin: 0 0 6px; }
-      p.sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; line-height: 1.5; }
-      label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+      p.sub { color: var(--muted); font-size: 13px; margin: 0 0 20px; line-height: 1.5; }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+      form > label:first-child { margin-top: 0; }
       input {
         width: 100%;
         padding: 12px 14px;
@@ -49,8 +51,9 @@
         color: var(--texto);
         outline: none;
       }
-      input.codigo { font-family: ui-monospace, "Cascadia Mono", monospace; letter-spacing: 0.3em; font-size: 18px; text-align: center; }
+      input.codigo { font-family: ui-monospace, "Cascadia Mono", monospace; letter-spacing: 0.12em; font-size: 16px; text-align: center; }
       input:focus { border-color: var(--laranja); }
+      .dica { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
       button {
         margin-top: 18px;
         width: 100%;
@@ -65,9 +68,22 @@
       }
       button.secundario { background: transparent; color: var(--texto); border: 1px solid var(--border); margin-top: 10px; }
       button:disabled { opacity: 0.6; cursor: default; }
-      button:focus-visible, a:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
-      .linha { display: flex; gap: 10px; }
-      .linha button { margin-top: 10px; }
+      button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
+      /* Duas opções de entrada, em abas. */
+      .titulo-da-entrada { font-size: 15px; font-weight: 600; margin: 0 0 14px; }
+      .assine { margin: 22px 0 0; font-size: 13px; color: var(--muted); }
+      .assine + .links { margin-top: 8px; }
+      .abas { display: flex; gap: 8px; margin-bottom: 16px; }
+      .abas button.aba {
+        flex: 1;
+        margin-top: 0;
+        padding: 10px 8px;
+        font-size: 13px;
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+      .abas button.aba[aria-selected="true"] { background: var(--surface); color: var(--texto); border-color: var(--laranja); }
       .msg { margin-top: 16px; font-size: 13px; line-height: 1.5; min-height: 20px; }
       .msg.erro { color: var(--erro); }
       .msg.ok { color: var(--ok); }
@@ -89,7 +105,7 @@
     <div class="barra"></div>
     <main class="conteudo">
       <h1>Orquestrador de Agentes</h1>
-      <p class="sub" id="sub">Sem conta? Entre com seu e-mail e ganhe 7 dias grátis, sem cartão.</p>
+      <p class="sub" id="sub">Entre com o e-mail e o código de ativação da sua compra. Ainda não é cliente? Assine para usar o app.</p>
       <div id="estado" class="estado" hidden></div>
 
       <!-- Conectado -->
@@ -98,50 +114,76 @@
         <button id="sair" class="secundario" type="button">Sair deste computador</button>
       </section>
 
-      <!-- Passo 1: e-mail -->
-      <form id="passo1" novalidate>
-        <label for="email">E-mail</label>
-        <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com" spellcheck="false" />
-        <button id="enviar" type="submit">Enviar código</button>
-      </form>
+      <!-- Entrada: "Já sou cliente"; a aba do teste grátis só aparece com config.testeGratis (hidden por padrão). -->
+      <section id="entrada">
+        <h2 id="tituloCliente" class="titulo-da-entrada">Já sou cliente</h2>
+        <div id="abas" class="abas" role="tablist" aria-label="Como você quer entrar" hidden>
+          <button id="abaCliente" class="aba" type="button" role="tab" aria-selected="true" aria-controls="painelCliente">Já sou cliente</button>
+          <button id="abaTeste" class="aba" type="button" role="tab" aria-selected="false" aria-controls="painelTeste" tabindex="-1">Teste grátis de 7 dias</button>
+        </div>
 
-      <!-- Passo 2: código -->
-      <form id="passo2" novalidate hidden>
-        <label for="codigo">Código de 6 dígitos enviado para <span id="emailEnviado"></span></label>
-        <input id="codigo" class="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" />
-        <button id="entrar" type="submit">Entrar</button>
-        <div class="linha">
-          <button id="reenviar" class="secundario" type="button" disabled>Reenviar código</button>
-          <button id="trocar" class="secundario" type="button">Trocar e-mail</button>
-        </div>
-        <div id="confirma" class="confirma" role="alertdialog" aria-labelledby="textoConfirma" hidden>
-          <div id="textoConfirma"></div>
-          <div class="acoes">
-            <button id="usarAqui" type="button">Usar aqui</button>
-            <button id="cancelar" class="secundario" type="button">Cancelar</button>
+        <!-- Já sou cliente: e-mail + código de ativação -->
+        <form id="painelCliente" role="tabpanel" aria-labelledby="abaCliente" novalidate>
+          <label for="emailCliente">E-mail da compra</label>
+          <input id="emailCliente" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com" spellcheck="false" />
+          <label for="codigo">Código de ativação</label>
+          <input id="codigo" class="codigo" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="19" placeholder="ORQ-XXXX-XXXX-XXXX" aria-describedby="dicaDoCodigo" />
+          <p id="dicaDoCodigo" class="dica">O código aparece na tela de confirmação logo depois do pagamento. Pode colar com ou sem hífens.</p>
+          <button id="ativar" type="submit">Ativar neste computador</button>
+          <div id="confirma" class="confirma" role="alertdialog" aria-labelledby="textoConfirma" hidden>
+            <div id="textoConfirma"></div>
+            <div class="acoes">
+              <button id="usarAqui" type="button">Usar aqui</button>
+              <button id="cancelar" class="secundario" type="button">Cancelar</button>
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+
+        <!-- Teste grátis: só o e-mail -->
+        <form id="painelTeste" role="tabpanel" aria-labelledby="abaTeste" novalidate hidden>
+          <label for="emailTeste">E-mail</label>
+          <input id="emailTeste" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com" spellcheck="false" aria-describedby="dicaDoTeste" />
+          <p id="dicaDoTeste" class="dica">7 dias com tudo liberado, sem cartão. Cada e-mail tem direito a um teste.</p>
+          <button id="comecarTeste" type="submit">Começar teste grátis</button>
+        </form>
+      </section>
 
       <div id="msg" class="msg" role="status" aria-live="polite"></div>
+      <p id="chamadaAssinar" class="assine" hidden>Ainda não é cliente? Assine para usar o app.</p>
       <div class="links">
         <a href="#" id="assinar" hidden>Assinar</a>
         <a href="#" id="portal" hidden>Gerenciar assinatura</a>
       </div>
-      <div class="rodape">O código vale por poucos minutos. Cada conta usa um computador por vez: ao entrar em outro, este é desconectado.</div>
+      <div class="rodape">Cada conta usa um computador por vez: ao entrar em outro, este é desconectado.</div>
     </main>
 
     <script>
       const $ = (id) => document.getElementById(id);
       const lic = window.electron.licenca;
       const UM_DIA = 24 * 60 * 60 * 1000;
-      const ESPERA_REENVIO_S = 30;
-      let emailAtual = "";
-      let contagem = null;
+
+      // Motivos em que vale destacar o botão "Assinar".
+      const MOTIVOS_DE_ASSINATURA = ["teste-ja-usado", "teste-expirado", "teste-desativado", "assinatura-inativa"];
+      // Teste grátis: desligado até o main dizer o contrário (licenca.links().testeGratis).
+      let testeLigado = false;
+      // Mensagens de reserva (a tela de ativação recebe a mensagem pronta do main).
+      const MENSAGENS = {
+        "codigo-invalido": "E-mail ou código de ativação incorretos. Confira os dois e tente de novo.",
+        "assinatura-inativa": "A assinatura desta conta não está ativa. Renove a assinatura para continuar usando o app.",
+        "teste-ja-usado": "O teste grátis deste e-mail já foi usado. Assine para continuar.",
+        "teste-desativado": "O teste grátis não está disponível. Assine para usar o app ou entre com seu código de ativação.",
+        "use-codigo-de-ativacao": "Este e-mail já é de um cliente. Entre com o código de ativação mostrado na tela de sucesso da compra.",
+        "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
+        "offline": "Sem conexão com o servidor de licenças. Verifique a internet e tente de novo.",
+      };
 
       function mostrar(texto, tipo) {
         $("msg").textContent = texto;
         $("msg").className = "msg" + (tipo ? " " + tipo : "");
+      }
+
+      function mensagemDe(r, padrao) {
+        return (r && (r.mensagem || MENSAGENS[r.motivo])) || padrao;
       }
 
       function dataLegivel(ms) {
@@ -153,73 +195,82 @@
         }
       }
 
-      function irParaPasso(n) {
-        $("passo1").hidden = n !== 1;
-        $("passo2").hidden = n !== 2;
+      // Código de ativação: maiúsculas, sem espaços/hífens colados, no formato
+      // ORQ-XXXX-XXXX-XXXX. Sem o prefixo ORQ, agrupa em 4 (o app completa o ORQ).
+      function formatarCodigo(texto) {
+        let limpo = String(texto).toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const comPrefixo = limpo.startsWith("ORQ");
+        limpo = limpo.slice(0, comPrefixo ? 15 : 12);
+        const partes = [];
+        let resto = limpo;
+        if (comPrefixo) {
+          partes.push("ORQ");
+          resto = limpo.slice(3);
+        }
+        for (let i = 0; i < resto.length; i += 4) partes.push(resto.slice(i, i + 4));
+        return partes.join("-");
+      }
+
+      // ── Abas ────────────────────────────────────────────────────────────
+      function escolherAba(qual, focar) {
+        const cliente = qual === "cliente" || !testeLigado;
+        $("abaCliente").setAttribute("aria-selected", String(cliente));
+        $("abaTeste").setAttribute("aria-selected", String(!cliente));
+        $("abaCliente").tabIndex = cliente ? 0 : -1;
+        $("abaTeste").tabIndex = cliente ? -1 : 0;
+        $("painelCliente").hidden = !cliente;
+        $("painelTeste").hidden = cliente;
         $("confirma").hidden = true;
-        if (n === 1) $("email").focus();
-        else $("codigo").focus();
+        if (focar) (cliente ? $("emailCliente") : $("emailTeste")).focus();
       }
 
-      function iniciarEsperaDoReenvio() {
-        clearInterval(contagem);
-        let restante = ESPERA_REENVIO_S;
-        const botao = $("reenviar");
-        botao.disabled = true;
-        botao.textContent = "Reenviar código (" + restante + "s)";
-        contagem = setInterval(() => {
-          restante -= 1;
-          if (restante <= 0) {
-            clearInterval(contagem);
-            botao.disabled = false;
-            botao.textContent = "Reenviar código";
-          } else {
-            botao.textContent = "Reenviar código (" + restante + "s)";
-          }
-        }, 1000);
+      $("abaCliente").addEventListener("click", () => escolherAba("cliente", true));
+      $("abaTeste").addEventListener("click", () => escolherAba("teste", true));
+      for (const aba of [$("abaCliente"), $("abaTeste")]) {
+        aba.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          const proxima = aba === $("abaCliente") ? "teste" : "cliente";
+          escolherAba(proxima, false);
+          (proxima === "cliente" ? $("abaCliente") : $("abaTeste")).focus();
+        });
       }
 
-      async function enviarCodigo(reenvio) {
-        const email = $("email").value.trim().toLowerCase();
+      // O e-mail digitado numa aba acompanha a outra.
+      $("emailCliente").addEventListener("input", () => { $("emailTeste").value = $("emailCliente").value; });
+      $("emailTeste").addEventListener("input", () => { $("emailCliente").value = $("emailTeste").value; });
+
+      function ocupar(ocupado) {
+        $("ativar").disabled = ocupado;
+        $("usarAqui").disabled = ocupado;
+        $("comecarTeste").disabled = ocupado;
+      }
+
+      function destacarAssinar(motivo) {
+        if (MOTIVOS_DE_ASSINATURA.includes(motivo) && $("assinar").dataset.ok === "1") {
+          $("assinar").hidden = false;
+          $("assinar").classList.add("botao");
+        }
+      }
+
+      // ── Já sou cliente: ativar ──────────────────────────────────────────
+      async function ativar(substituirOutraMaquina) {
+        const email = $("emailCliente").value.trim().toLowerCase();
+        const codigo = $("codigo").value.trim();
         if (!email) {
-          mostrar("Informe seu e-mail.", "erro");
+          mostrar("Informe o e-mail usado na compra.", "erro");
+          $("emailCliente").focus();
           return;
         }
-        $("enviar").disabled = true;
-        $("reenviar").disabled = true;
-        mostrar("Enviando o código…", "");
-        try {
-          const r = await lic.pedirCodigo(email);
-          if (r && r.ok) {
-            emailAtual = email;
-            $("emailEnviado").textContent = email;
-            $("codigo").value = "";
-            irParaPasso(2);
-            iniciarEsperaDoReenvio();
-            mostrar(reenvio ? "Enviamos um novo código." : "Código enviado. Confira seu e-mail (e o spam).", "ok");
-          } else {
-            mostrar((r && r.mensagem) || "Não foi possível enviar o código.", "erro");
-            if (reenvio) $("reenviar").disabled = false;
-          }
-        } catch (e) {
-          mostrar("Erro ao enviar o código: " + (e && e.message ? e.message : e), "erro");
-          if (reenvio) $("reenviar").disabled = false;
-        } finally {
-          $("enviar").disabled = false;
-        }
-      }
-
-      async function entrar(substituirOutraMaquina) {
-        const codigo = $("codigo").value.replace(/\D/g, "");
-        if (codigo.length !== 6) {
-          mostrar("Informe o código de 6 dígitos.", "erro");
+        if (!codigo) {
+          mostrar("Informe o código de ativação (ORQ-XXXX-XXXX-XXXX).", "erro");
+          $("codigo").focus();
           return;
         }
-        $("entrar").disabled = true;
-        $("usarAqui").disabled = true;
-        mostrar("Entrando…", "");
+        ocupar(true);
+        mostrar("Ativando…", "");
         try {
-          const r = await lic.entrar({ email: emailAtual, codigo, substituirOutraMaquina: substituirOutraMaquina === true });
+          const r = await lic.ativar({ email, codigo, substituirOutraMaquina: substituirOutraMaquina === true });
           if (r && r.ok) {
             mostrar("Pronto! Abrindo o app…", "ok");
             return; // o main troca para a janela principal e fecha esta
@@ -227,47 +278,76 @@
           if (r && r.motivo === "limite-de-maquinas") {
             const o = r.outraMaquina || {};
             $("textoConfirma").textContent =
-              "Este e-mail já está em uso em " + (o.nome || "outro computador") +
+              "Esta conta já está em uso em " + (o.nome || "outro computador") +
               " (último uso em " + dataLegivel(o.ultimoUsoEm) + "). Usar neste computador? O outro será desconectado.";
             $("confirma").hidden = false;
             $("usarAqui").focus();
             mostrar("", "");
           } else {
             $("confirma").hidden = true;
-            mostrar((r && r.mensagem) || "Não foi possível entrar.", "erro");
-            if (r && (r.motivo === "teste-ja-usado" || r.motivo === "assinatura-inativa")) $("assinar").hidden = $("assinar").dataset.ok !== "1";
+            mostrar(mensagemDe(r, "Não foi possível ativar."), "erro");
+            destacarAssinar(r && r.motivo);
+            if (r && (r.motivo === "codigo-invalido" || r.motivo === "codigo-formato")) $("codigo").focus();
           }
         } catch (e) {
-          mostrar("Erro ao entrar: " + (e && e.message ? e.message : e), "erro");
+          mostrar("Erro ao ativar: " + (e && e.message ? e.message : e), "erro");
         }
-        $("entrar").disabled = false;
-        $("usarAqui").disabled = false;
+        ocupar(false);
       }
 
-      $("passo1").addEventListener("submit", (e) => {
+      $("painelCliente").addEventListener("submit", (e) => {
         e.preventDefault();
-        enviarCodigo(false);
-      });
-      $("passo2").addEventListener("submit", (e) => {
-        e.preventDefault();
-        entrar(false);
+        ativar(false);
       });
       $("codigo").addEventListener("input", () => {
-        $("codigo").value = $("codigo").value.replace(/\D/g, "").slice(0, 6);
+        $("codigo").value = formatarCodigo($("codigo").value);
       });
-      $("reenviar").addEventListener("click", () => enviarCodigo(true));
-      $("trocar").addEventListener("click", () => {
-        clearInterval(contagem);
-        mostrar("", "");
-        irParaPasso(1);
-      });
-      $("usarAqui").addEventListener("click", () => entrar(true));
+      $("usarAqui").addEventListener("click", () => ativar(true));
       $("cancelar").addEventListener("click", () => {
         $("confirma").hidden = true;
-        mostrar("Entrada cancelada. Este computador não foi conectado.", "");
+        mostrar("Ativação cancelada. Este computador não foi conectado.", "");
         $("codigo").focus();
       });
 
+      // ── Teste grátis ────────────────────────────────────────────────────
+      async function comecarTeste() {
+        if (!testeLigado) {
+          mostrar(MENSAGENS["teste-desativado"], "erro");
+          destacarAssinar("teste-desativado");
+          return;
+        }
+        const email = $("emailTeste").value.trim().toLowerCase();
+        if (!email) {
+          mostrar("Informe seu e-mail.", "erro");
+          $("emailTeste").focus();
+          return;
+        }
+        ocupar(true);
+        mostrar("Iniciando o teste…", "");
+        try {
+          const r = await lic.iniciarTeste(email);
+          if (r && r.ok) {
+            mostrar("Pronto! Abrindo o app…", "ok");
+            return;
+          }
+          mostrar(mensagemDe(r, "Não foi possível iniciar o teste."), "erro");
+          destacarAssinar(r && r.motivo);
+          if (r && r.motivo === "use-codigo-de-ativacao") {
+            escolherAba("cliente", false);
+            $("codigo").focus();
+          }
+        } catch (e) {
+          mostrar("Erro ao iniciar o teste: " + (e && e.message ? e.message : e), "erro");
+        }
+        ocupar(false);
+      }
+
+      $("painelTeste").addEventListener("submit", (e) => {
+        e.preventDefault();
+        comecarTeste();
+      });
+
+      // ── Links e saída ───────────────────────────────────────────────────
       $("assinar").addEventListener("click", (e) => {
         e.preventDefault();
         lic.abrirLink("assinar");
@@ -281,8 +361,9 @@
           const r = await lic.sair();
           $("conectado").hidden = true;
           $("estado").hidden = true;
+          $("entrada").hidden = false;
           $("sub").hidden = false;
-          irParaPasso(1);
+          escolherAba("cliente", true);
           mostrar((r && r.mensagem) || "Você saiu deste computador.", "ok");
         } catch (e) {
           mostrar("Erro ao sair: " + (e && e.message ? e.message : e), "erro");
@@ -294,15 +375,22 @@
         try {
           const [bloqueio, links, st] = await Promise.all([lic.bloqueio(), lic.links(), lic.status()]);
           $("assinar").dataset.ok = links && links.assinar ? "1" : "";
-          $("assinar").hidden = !(links && links.assinar);
+          // Sem teste grátis: só "Já sou cliente" e o botão Assinar sempre à vista.
+          testeLigado = Boolean(links && links.testeGratis);
+          $("abas").hidden = !testeLigado;
+          $("tituloCliente").hidden = testeLigado;
+          const podeAssinar = Boolean(links && links.assinar);
+          $("assinar").hidden = !podeAssinar;
+          $("chamadaAssinar").hidden = !podeAssinar;
+          if (podeAssinar) $("assinar").classList.add("botao");
           $("portal").hidden = !(links && links.portal);
-          if (bloqueio) {
-            mostrar(bloqueio, "erro");
-            $("assinar").classList.add("botao");
+          if (bloqueio) mostrar(bloqueio, "erro");
+          if (st && st.email) {
+            $("emailCliente").value = st.email;
+            $("emailTeste").value = st.email;
           }
-          if (st && st.email) $("email").value = st.email;
           if (st && st.conectado) {
-            $("passo1").hidden = true;
+            $("entrada").hidden = true;
             $("conectado").hidden = false;
             $("sub").hidden = true;
             const partes = ["Conta: " + st.email];
@@ -321,10 +409,10 @@
               $("estado").textContent = "Sem conexão com o servidor de licenças e a licença guardada vence em breve. Conecte-se à internet para renová-la.";
             }
           } else {
-            $("email").focus();
+            (st && st.email ? $("codigo") : $("emailCliente")).focus();
           }
         } catch {
-          /* sem estado: a tela segue só com o campo do e-mail */
+          /* sem estado: a tela segue só com os campos de entrada */
         }
       }
 
