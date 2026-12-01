@@ -162,6 +162,34 @@ function lerMachineGuidDoWindows() {
   }
 }
 
+// Linux: id estável da instalação do sistema (/etc/machine-id; alguns sistemas
+// só têm /var/lib/dbus/machine-id). Leitor de arquivo injetável para testes.
+const ARQUIVOS_DE_MACHINE_ID_DO_LINUX = ["/etc/machine-id", "/var/lib/dbus/machine-id"];
+
+function lerMachineIdDoLinux(lerArquivo = (caminho) => fs.readFileSync(caminho, "utf8")) {
+  for (const caminho of ARQUIVOS_DE_MACHINE_ID_DO_LINUX) {
+    try {
+      const id = String(lerArquivo(caminho) || "").trim();
+      if (id) return id;
+    } catch {
+      // tenta o próximo arquivo
+    }
+  }
+  return "";
+}
+
+// Identidade padrão da máquina: Windows → MachineGuid (como sempre foi);
+// Linux → machine-id; Mac/outros → "" (cai em hostname::MAC, como antes).
+function lerIdentidadeDaMaquina({
+  plataforma = process.platform,
+  lerGuidDoWindows = lerMachineGuidDoWindows,
+  lerIdDoLinux = lerMachineIdDoLinux,
+} = {}) {
+  if (plataforma === "win32") return lerGuidDoWindows();
+  if (plataforma === "linux") return lerIdDoLinux();
+  return "";
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Serviço.
 // ──────────────────────────────────────────────────────────────────────────
@@ -173,7 +201,7 @@ function criarServicoDeLicenca({
   chavePublicaDaLicenca,
   cifrar = (texto) => texto,
   decifrar = (texto) => texto,
-  lerMachineGuid = lerMachineGuidDoWindows,
+  lerMachineGuid = lerIdentidadeDaMaquina,
   nomeDoComputador = () => os.hostname(),
   lerMacFisico = primeiroMacFisico,
   tempoLimiteDaChamadaMs = 15000,
@@ -198,7 +226,8 @@ function criarServicoDeLicenca({
     return { ok: false, motivo: "sem-configuracao", online: false, mensagem: MENSAGENS["sem-configuracao"] };
   }
 
-  // id = sha256 do MachineGuid; sem ele (Mac/erro), sha256 de hostname::MAC.
+  // id = sha256 do MachineGuid (Windows) ou machine-id (Linux); sem ele
+  // (Mac/erro), sha256 de hostname::MAC.
   function idDaMaquina() {
     if (idDaMaquinaEmCache) return idDaMaquinaEmCache;
     let guid = "";
@@ -622,6 +651,8 @@ function usar() {
 
 module.exports = {
   criarServicoDeLicenca,
+  lerMachineIdDoLinux,
+  lerIdentidadeDaMaquina,
   conferirAssinatura,
   mensagemDoMotivo,
   normalizarCodigoDeAtivacao,

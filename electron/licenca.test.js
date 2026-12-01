@@ -549,3 +549,28 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
     expect(bloqueios[0].motivo).toBe("maquina-substituida");
   });
 });
+
+describe("identidade da máquina por plataforma", () => {
+  const { lerMachineIdDoLinux, lerIdentidadeDaMaquina } = require("./licenca");
+
+  it("lê /etc/machine-id e ignora espaços", () => {
+    expect(lerMachineIdDoLinux((c) => (c === "/etc/machine-id" ? "abc123\n" : ""))).toBe("abc123");
+  });
+  it("cai para /var/lib/dbus/machine-id quando o primeiro falha ou está vazio", () => {
+    const leitor = (c) => {
+      if (c === "/etc/machine-id") throw new Error("ENOENT");
+      return "dbus-id\n";
+    };
+    expect(lerMachineIdDoLinux(leitor)).toBe("dbus-id");
+    expect(lerMachineIdDoLinux((c) => (c === "/etc/machine-id" ? "\n" : "outro"))).toBe("outro");
+  });
+  it("sem nenhum arquivo devolve vazio", () => {
+    expect(lerMachineIdDoLinux(() => { throw new Error("x"); })).toBe("");
+  });
+  it("Windows usa o MachineGuid; Linux usa o machine-id; Mac fica vazio", () => {
+    const leitores = { lerGuidDoWindows: () => "guid-win", lerIdDoLinux: () => "id-linux" };
+    expect(lerIdentidadeDaMaquina({ plataforma: "win32", ...leitores })).toBe("guid-win");
+    expect(lerIdentidadeDaMaquina({ plataforma: "linux", ...leitores })).toBe("id-linux");
+    expect(lerIdentidadeDaMaquina({ plataforma: "darwin", ...leitores })).toBe("");
+  });
+});
