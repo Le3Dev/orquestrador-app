@@ -11,6 +11,7 @@ import {
   ESPERA_APOS_MOVER_MS,
   ESPERA_DA_COBERTURA_LIVRE_MS,
   ESPERA_DA_FOTO_MS,
+  INTERVALO_DA_FOTO_ASSUMIDO_MS,
   INTERVALO_DA_FOTO_MS,
   MENSAGEM_SEM_NAVEGADOR_ABERTO,
   MENSAGEM_SEM_O_APP_DESKTOP,
@@ -272,6 +273,35 @@ describe("NoNavegadorDoAgente", () => {
         },
       };
     }
+
+    describe("tela cheia", () => {
+      it("o botão amplia (a foto vai para o modal), e o Esc ou o botão voltam ao canvas", async () => {
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+
+        const modal = await screen.findByRole("dialog");
+        expect(within(modal).getByText("Pedidos · Exemplo")).toBeInTheDocument();
+        expect(screen.getByText("Aberto em tela cheia.")).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.queryByText("Aberto em tela cheia.")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+        await screen.findByRole("dialog");
+        fireEvent.click(screen.getByRole("button", { name: "Fechar a tela cheia" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      });
+
+      it("sem o navegador aberto, não há o que ampliar", () => {
+        ligar([]);
+        renderizar();
+
+        expect(screen.getByRole("button", { name: "Ampliar o navegador do agente" })).toBeDisabled();
+      });
+    });
 
     describe("o que a janela mostra", () => {
       it("a barra traz o título e o endereço (só leitura), a faixa e a última ação, vindos do que o app já tinha aberto", async () => {
@@ -737,6 +767,20 @@ describe("NoNavegadorDoAgente", () => {
         expect(ponte.api.mostrar).toHaveBeenCalledTimes(1);
         expect(ponte.api.ocultar).not.toHaveBeenCalled();
       }, 15000);
+
+      it("com o controle assumido, a foto é renovada mais vezes que o intervalo normal (a página muda sem avisar)", async () => {
+        renderizar();
+        await esperarAVista();
+        await waitFor(() => expect(ponte.api.foto).toHaveBeenCalledTimes(1));
+        ponte.enviarMudanca({ pausado: true });
+        await waitFor(() => expect(ponte.api.foto).toHaveBeenCalledTimes(2));
+
+        // Sem nenhuma mudança de página, a foto sai de novo bem antes do intervalo normal.
+        await waitFor(() => expect(ponte.api.foto.mock.calls.length).toBeGreaterThanOrEqual(3), {
+          timeout: INTERVALO_DA_FOTO_ASSUMIDO_MS + 800,
+        });
+        expect(ponte.api.ocultar).not.toHaveBeenCalled();
+      }, 10000);
 
       it("no máximo uma captura em andamento: o pedido que chega no meio dela espera e é refeito quando ela termina", async () => {
         let terminar: (foto: string | null) => void = () => undefined;

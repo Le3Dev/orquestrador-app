@@ -66,7 +66,22 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  -webkit-app-region: drag;
+  /* NÃO arrasta a janela: o vão entre as ilhas deixa o canvas ser arrastado (pan). Só as ilhas arrastam. */
+  -webkit-app-region: no-drag;
+  pointer-events: none;
+}
+/* Maximizada ou em tela cheia, nem as ilhas arrastam a janela. */
+html.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
+/* Mac (`janela-no-mac`, ligada pela FaixaDeArrasto): o topo é de pegar e mover a janela, padrão do macOS.
+ * A faixa arrasta (sobreposta e fixa: nada desce) e fica atrás das ilhas, dos menus e das janelas, que
+ * vêm depois no DOM e a recortam com `no-drag`. Com zoom (maximizada) faixa e ilhas seguem arrastando. */
+html.janela-no-mac .faixa-de-arrasto { -webkit-app-region: drag; pointer-events: auto; }
+html.janela-no-mac.janela-maximizada .ilha-arrasta { -webkit-app-region: drag; }
+@media (display-mode: fullscreen) {
+  .ilha-arrasta { -webkit-app-region: no-drag; }
+  /* Tela cheia, nem no Mac: a faixa e as ilhas deixam de arrastar. */
+  html.janela-no-mac .faixa-de-arrasto { -webkit-app-region: no-drag; pointer-events: none; }
+  html.janela-no-mac.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
 }
 /* No modo invisível a janela deixa os cliques passarem para o que está atrás: a faixa não captura nada. */
 html.modo-invisivel .faixa-de-arrasto { display: none; }

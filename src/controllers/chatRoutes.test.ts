@@ -134,7 +134,7 @@ describe("rotas do chat", () => {
       sessaoId: "sessao-1",
       situacao: "ocioso",
       alteracoesAutorizadas: false,
-      preferencias: { modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: false },
+      preferencias: { motor: null, modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: false },
       mensagens: [],
       ultimaSequencia: 0,
       cota: null,
@@ -339,27 +339,69 @@ describe("rotas do chat", () => {
   it("PATCH /chat/preferencias altera e valida", async () => {
     const ok = await enviar("/chat/preferencias", "PATCH", { modelo: "fable" });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
+    expect(await ok.json()).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
 
     const modelo = await enviar("/chat/preferencias", "PATCH", { modelo: "gpt" });
     expect(modelo.status).toBe(400);
-    expect(await modelo.json()).toEqual({ erro: "Modelo inválido." });
+    expect(await modelo.json()).toEqual({ erro: "Modelo inválido. Use fable, opus, sonnet ou haiku." });
 
     const esforco = await enviar("/chat/preferencias", "PATCH", { esforco: "enorme" });
     expect(esforco.status).toBe(400);
     expect(await esforco.json()).toEqual({ erro: "Esforço inválido." });
   });
 
+  it("PATCH /chat/preferencias escolhe o motor: o modelo vai para o do CLI, e o Automático volta ao do Claude", async () => {
+    const codex = await enviar("/chat/preferencias", "PATCH", { motor: "codex" });
+    expect(codex.status).toBe(200);
+    expect(await codex.json()).toEqual({ motor: "codex", modelo: "padrao", esforco: "medio", permitirArtefatosOnline: false });
+
+    const comModelo = await enviar("/chat/preferencias", "PATCH", { modelo: "gpt-5-codex" });
+    expect(await comModelo.json()).toMatchObject({ motor: "codex", modelo: "gpt-5-codex" });
+
+    const automatico = await enviar("/chat/preferencias", "PATCH", { motor: null });
+    expect(await automatico.json()).toEqual({ motor: null, modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: false });
+    expect(((await (await fetch(`${base}/chat`)).json()) as { preferencias: unknown }).preferencias).toMatchObject({ motor: null });
+  });
+
+  it("GET /chat/motores diz quem responde: o Automático, o chat e as chamadas curtas", async () => {
+    const lerMotores = async () => (await fetch(`${base}/chat/motores`)).json();
+    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "claude-code", chamadasCurtas: "claude-code" });
+
+    await enviar("/chat/preferencias", "PATCH", { motor: "gemini" });
+    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "gemini", chamadasCurtas: "gemini" });
+  });
+
+  it("PATCH /chat/preferencias recusa com 400 o motor desconhecido e o modelo que não serve ao motor", async () => {
+    const desconhecido = await enviar("/chat/preferencias", "PATCH", { motor: "qwen-code" });
+    expect(desconhecido.status).toBe(400);
+    expect(await desconhecido.json()).toEqual({ erro: "Motor desconhecido: qwen-code." });
+
+    const malFormado = await enviar("/chat/preferencias", "PATCH", { motor: "Codex!" });
+    expect(malFormado.status).toBe(400);
+    expect(await malFormado.json()).toEqual({ erro: "Motor inválido." });
+
+    const claudeNoCodex = await enviar("/chat/preferencias", "PATCH", { motor: "codex", modelo: "opus" });
+    expect(claudeNoCodex.status).toBe(400);
+    expect(((await claudeNoCodex.json()) as { erro: string }).erro).toMatch(/^Modelo inválido para o Codex\. Use "padrao"/);
+
+    const idNoClaude = await enviar("/chat/preferencias", "PATCH", { motor: "claude-code", modelo: "gpt-5" });
+    expect(idNoClaude.status).toBe(400);
+    expect(await idNoClaude.json()).toEqual({ erro: "Modelo inválido. Use fable, opus, sonnet ou haiku." });
+
+    // Nada mudou com as recusas.
+    expect(((await (await fetch(`${base}/chat`)).json()) as { preferencias: unknown }).preferencias).toMatchObject({ motor: null, modelo: "sonnet" });
+  });
+
   it("PATCH /chat/preferencias liga e desliga os artefatos online, mantém o resto e recusa o que não é booleano", async () => {
     const ligar = await enviar("/chat/preferencias", "PATCH", { permitirArtefatosOnline: true });
     expect(ligar.status).toBe(200);
-    expect(await ligar.json()).toEqual({ modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: true });
+    expect(await ligar.json()).toEqual({ motor: null, modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: true });
 
     const outroCampo = await enviar("/chat/preferencias", "PATCH", { modelo: "fable" });
-    expect(await outroCampo.json()).toEqual({ modelo: "fable", esforco: "medio", permitirArtefatosOnline: true });
+    expect(await outroCampo.json()).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: true });
 
     const desligar = await enviar("/chat/preferencias", "PATCH", { permitirArtefatosOnline: false });
-    expect(await desligar.json()).toEqual({ modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
+    expect(await desligar.json()).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
 
     for (const valor of ["sim", 1, null]) {
       const invalido = await enviar("/chat/preferencias", "PATCH", { permitirArtefatosOnline: valor });

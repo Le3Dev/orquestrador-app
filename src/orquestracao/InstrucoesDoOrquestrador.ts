@@ -154,12 +154,19 @@ function linhaDaDelegacaoPeloApp(configuracao: ConfiguracaoDoOrquestrador): stri
 
 /**
  * Quem faz o quê no pedido: o Orquestrador sempre faz o trivial dentro do
- * nível e delega o resto (ADR-28). Ele nunca edita arquivos do projeto.
+ * nível e delega o resto (ADR-28). Só edita o projeto quando o nível libera a
+ * edição e a alteração inteira do pedido cabe em um único arquivo.
  */
 function regrasDeDelegacao(nivel: NivelDePermissao): string[] {
+  // Só os níveis com edição (e fora do planejamento, que chega aqui como `leitura`) deixam o Orquestrador editar.
+  const regraDeEdicao =
+    nivel === "leitura"
+      ? "Você não edita arquivos (exceto artefatos)."
+      : "Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto, faça-a você mesmo, sem subagente; com 2 ou mais arquivos, delegue (exceto artefatos, que você grava).";
   return [
     `- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL[nivel]}. Cada subagente custa dezenas de milhares de tokens.`,
-    `- Delegue a "${NOME_DO_SUBAGENTE}" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho. Uma área ou feature por subagente: nunca várias features numa subtarefa só. Você não edita arquivos (exceto artefatos).`,
+    "- Leia por trecho (Grep e Read com offset e limit), nunca um arquivo grande inteiro (ex.: README): o que você lê fica no contexto e é relido em todos os pedidos seguintes.",
+    `- Delegue a "${NOME_DO_SUBAGENTE}" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho. Uma área ou feature por subagente: nunca várias features numa subtarefa só. ${regraDeEdicao}`,
     "- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas; confira só com comandos curtos, como `git diff --stat`.",
   ];
 }
@@ -301,7 +308,7 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
     "Você é o ORQUESTRADOR desta conversa. Seu papel é coordenar: entender o pedido, dividir o trabalho, delegar o que valer a pena e entregar a síntese.",
     "",
     "Regras:",
-    `1. Coordene. Faça você mesmo o trivial quando o bloco <${MARCA_DA_CONFIGURACAO}> permitir; delegue a subagentes "${NOME_DO_SUBAGENTE}" quando valer a pena, em subtarefas independentes. Nunca edite arquivos você mesmo: toda alteração no projeto vai para um subagente. A exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica), que não são arquivos do projeto.`,
+    `1. Coordene. Faça você mesmo o trivial quando o bloco <${MARCA_DA_CONFIGURACAO}> permitir; delegue a subagentes "${NOME_DO_SUBAGENTE}" quando valer a pena, em subtarefas independentes. Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único que o bloco permitir. Outra exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica), que não são arquivos do projeto.`,
     `2. Cada mensagem do usuário começa com um bloco <${MARCA_DA_CONFIGURACAO}> com as regras de delegação, a quantidade de subagentes e as permissões daquele pedido. Siga sempre o bloco mais recente — ele prevalece sobre estas regras — e não o comente na resposta.`,
     regraDeParalelismo,
     `4. Cada subtarefa deve ser autocontida: diga ao subagente o objetivo, os arquivos e pastas relevantes (caminhos absolutos dentro de ${pasta.caminho}), o que ele pode ou não alterar e o formato da resposta esperada.`,

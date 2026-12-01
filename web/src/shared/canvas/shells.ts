@@ -11,6 +11,14 @@ import type { MensagemDoShell } from "../api/tipos";
 /** De onde o shell abre: uma pasta escolhida, ou a pasta (ou worktree) de um Orquestrador. */
 export type OrigemDoShell = { pasta: string } | { orquestradorId: string };
 
+export interface OpcoesDoShell {
+  /**
+   * Digitado no shell assim que ele conecta pela primeira vez, seguido de Enter (ex.: "codex login", o Entrar dos
+   * Agentes de IA). Não vai ao servidor nem fica no layout: reabrir o bloco não digita de novo.
+   */
+  comandoInicial?: string;
+}
+
 /**
  * O que o bloco (e o cartão do Orquestrador) pede ao canvas: só o canvas mexe
  * nos nós, e uma recusa do servidor (ex.: 409, o limite de terminais) aparece
@@ -18,7 +26,7 @@ export type OrigemDoShell = { pasta: string } | { orquestradorId: string };
  */
 export interface AcoesDosShells {
   /** Cria o shell no servidor e abre o bloco: no centro da tela ou, saindo de um Orquestrador, ao lado dele. */
-  abrirShell: (origem: OrigemDoShell) => void;
+  abrirShell: (origem: OrigemDoShell, opcoes?: OpcoesDoShell) => void;
   /** Encerra o shell no servidor e tira o bloco do canvas (e do layout). */
   fecharShell: (shellId: string) => void;
   /** O shell encerrou: abre outro na mesma pasta, no mesmo bloco. */
@@ -43,6 +51,24 @@ export function useAcoesDosShells(): AcoesDosShells {
 /** As ações dos shells, se houver quem as forneça (o cartão do Orquestrador também aparece fora do canvas, nos testes). */
 export function useAcoesDosShellsSeHouver(): AcoesDosShells | null {
   return useContext(ContextoDosShells);
+}
+
+/** Os comandos à espera da primeira conexão do terminal, pelo id dele no servidor. */
+const comandosIniciais = new Map<string, string>();
+
+/** Guarda o comando que o terminal recém-criado digita ao conectar (um comando vazio não é guardado). */
+export function guardarComandoInicial(terminalId: string, comando: string): void {
+  const limpo = comando.trim();
+  if (limpo !== "") {
+    comandosIniciais.set(terminalId, limpo);
+  }
+}
+
+/** O comando à espera deste terminal, uma vez só: quem o tira digita; depois, nulo. */
+export function tirarComandoInicial(terminalId: string): string | null {
+  const comando = comandosIniciais.get(terminalId) ?? null;
+  comandosIniciais.delete(terminalId);
+  return comando;
 }
 
 /** O tamanho, em caracteres, pedido na criação; o bloco manda o real assim que se ajusta. */

@@ -4,7 +4,7 @@
 // contextIsolation ligado, a página só enxerga o que for exposto aqui.
 // Exposto em window.electron:
 //   - janela: controles min/max/fechar (barra de título customizada).
-//   - licenca: pedirCodigo/entrar/sair/status e links (assinar/portal) da tela de entrada.
+//   - licenca: ativar/iniciarTeste/sair/status e links (assinar/portal) da tela de entrada.
 //   - configuracao: ler a configuração local e abrir a janela de ajustes.
 //   - atualizacao: estado da atualização automática (obter/verificar), instalar
 //     a versão já baixada (instalarAgora, só da janela principal e só na
@@ -52,6 +52,12 @@ contextBridge.exposeInMainWorld("electron", {
   },
 
   licenca: {
+    // { email, codigo (ORQ-XXXX-XXXX-XXXX), substituirOutraMaquina? }: cliente que pagou.
+    ativar: (dados) => ipcRenderer.invoke("licenca:ativar", dados),
+    // Teste grátis de 7 dias, só com o e-mail. Desligado por config.testeGratis
+    // (recusa com motivo "teste-desativado", sem chamar a rede).
+    iniciarTeste: (email) => ipcRenderer.invoke("licenca:iniciar-teste", email),
+    // Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em licenca.js).
     pedirCodigo: (email) => ipcRenderer.invoke("licenca:pedir-codigo", email),
     // { email, codigo, substituirOutraMaquina? }
     entrar: (dados) => ipcRenderer.invoke("licenca:entrar", dados),
@@ -265,6 +271,9 @@ contextBridge.exposeInMainWorld("electron", {
     carregar: () => ipcRenderer.invoke("primeira-abertura:carregar"),
     escolherPasta: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-pasta", atual),
     escolherClaudeCode: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-claude-code", atual),
+    escolherCodex: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-codex", atual),
+    escolherCopilot: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-copilot", atual),
+    escolherGemini: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-gemini", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
 });

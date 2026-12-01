@@ -1,6 +1,23 @@
+import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
+import { ehMotor, Motor } from "./Motor";
 import { DadosDoPerfilDeInstrucoes, perfisDeInstrucoesValidos } from "./PerfisDeInstrucoes";
 import { DadosDoSubagentePronto, subagentesProntosValidos } from "./SubagentesProntos";
+
+/**
+ * O motor preferido para os novos Orquestradores, ou `null` (Automático). Só a
+ * forma do id é conferida aqui: se o motor existe é da rota, que conhece o
+ * catálogo; se ele está pronto, do `ServicoDoMotorPadrao`, a cada uso.
+ */
+function motorPadraoValido(valor: unknown): Motor | null {
+  if (valor === undefined || valor === null) {
+    return null;
+  }
+  if (!ehMotor(valor)) {
+    throw new ErroDeOrquestracao("dados_invalidos", "Motor padrão inválido.");
+  }
+  return valor;
+}
 
 export interface DadosDasPreferencias {
   /**
@@ -24,18 +41,26 @@ export interface DadosDasPreferencias {
    * gravado antes de existir: vale `true`.
    */
   autorrecuperacao?: boolean | undefined;
+  /**
+   * O motor dos novos Orquestradores criados sem motor (ver ADR-55): um id, ou
+   * `null` para o Automático (o primeiro motor pronto, na ordem do catálogo).
+   * Ausente num arquivo gravado antes de existir: vale `null`.
+   */
+  motorPadrao?: Motor | null | undefined;
 }
 
 /**
  * Só os campos informados mudam; os ausentes mantêm o valor atual. As listas
  * de subagentes prontos e de perfis trocam inteiras e são validadas aqui
- * (`subagentesProntosValidos`, `perfisDeInstrucoesValidos`).
+ * (`subagentesProntosValidos`, `perfisDeInstrucoesValidos`). `motorPadrao`
+ * `null` volta ao Automático; só a ausência mantém o atual.
  */
 export interface AlteracoesDasPreferencias {
   instrucoesPadrao?: string | undefined;
   subagentesProntos?: readonly unknown[] | undefined;
   perfisDeInstrucoes?: readonly unknown[] | undefined;
   autorrecuperacao?: boolean | undefined;
+  motorPadrao?: Motor | null | undefined;
 }
 
 /**
@@ -48,10 +73,12 @@ export class PreferenciasGlobais {
     public readonly subagentesProntos: readonly DadosDoSubagentePronto[],
     public readonly perfisDeInstrucoes: readonly DadosDoPerfilDeInstrucoes[],
     public readonly autorrecuperacao: boolean,
+    /** `null`: Automático (ver `ServicoDoMotorPadrao`). */
+    public readonly motorPadrao: Motor | null,
   ) {}
 
   static vazias(): PreferenciasGlobais {
-    return new PreferenciasGlobais("", [], [], true);
+    return new PreferenciasGlobais("", [], [], true, null);
   }
 
   static de(dados: DadosDasPreferencias | AlteracoesDasPreferencias): PreferenciasGlobais {
@@ -61,6 +88,7 @@ export class PreferenciasGlobais {
       perfisDeInstrucoesValidos(dados.perfisDeInstrucoes),
       // Só `false` desliga: ausente (arquivo antigo) ou qualquer outra coisa liga.
       dados.autorrecuperacao !== false,
+      motorPadraoValido(dados.motorPadrao),
     );
   }
 
@@ -70,6 +98,8 @@ export class PreferenciasGlobais {
       subagentesProntos: alteracoes.subagentesProntos ?? this.subagentesProntos.map((subagente) => ({ ...subagente })),
       perfisDeInstrucoes: alteracoes.perfisDeInstrucoes ?? this.perfisDeInstrucoes.map((perfil) => ({ ...perfil })),
       autorrecuperacao: alteracoes.autorrecuperacao ?? this.autorrecuperacao,
+      // `null` (Automático) é um valor: só a ausência mantém o atual.
+      motorPadrao: alteracoes.motorPadrao === undefined ? this.motorPadrao : alteracoes.motorPadrao,
     });
   }
 
@@ -79,6 +109,7 @@ export class PreferenciasGlobais {
       subagentesProntos: this.subagentesProntos.map((subagente) => ({ ...subagente })),
       perfisDeInstrucoes: this.perfisDeInstrucoes.map((perfil) => ({ ...perfil })),
       autorrecuperacao: this.autorrecuperacao,
+      motorPadrao: this.motorPadrao,
     };
   }
 }

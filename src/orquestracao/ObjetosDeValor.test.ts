@@ -124,6 +124,8 @@ describe("ConfiguracaoDoOrquestrador", () => {
     ordemDeReserva: [],
     // E sem o navegador do agente.
     navegadorDoAgente: false,
+    // E sem compactar as conversas longas.
+    compactarConversasLongas: false,
   } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
@@ -189,6 +191,27 @@ describe("ConfiguracaoDoOrquestrador", () => {
 
     it("recusa valor que não é verdadeiro ou falso", () => {
       const invalido = { ...dados, permitirArtefatosOnline: "sim" as unknown as boolean };
+
+      expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
+    });
+  });
+
+  describe("compactar conversas longas", () => {
+    it("nasce desligada e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).compactarConversasLongas).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().compactarConversasLongas).toBe(false);
+    });
+
+    it("com() liga só ela e a ausência mantém o valor atual", () => {
+      const ligada = ConfiguracaoDoOrquestrador.de(dados).com({ compactarConversasLongas: true });
+
+      expect(ligada.compactarConversasLongas).toBe(true);
+      expect(ligada.com({ nivelDePermissao: "edicao" }).compactarConversasLongas).toBe(true);
+      expect(ligada.com({ compactarConversasLongas: false }).compactarConversasLongas).toBe(false);
+    });
+
+    it("recusa valor que não é verdadeiro ou falso", () => {
+      const invalido = { ...dados, compactarConversasLongas: "sim" as unknown as boolean };
 
       expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
     });
@@ -405,12 +428,33 @@ describe("ConfiguracaoDoOrquestrador", () => {
       }
     });
 
-    it("recusa motor desconhecido, em qualquer papel e na reserva", () => {
-      const desconhecido = "gemini" as unknown as "codex";
+    it("recusa motor sem a forma de um id, em qualquer papel e na reserva", () => {
+      const invalido = "Grok CLI!";
 
-      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: desconhecido })).toThrow(/Motor/);
-      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDosSubagentes: desconhecido })).toThrow(/Motor/);
-      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: [desconhecido] })).toThrow(/reserva/);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: invalido })).toThrow(
+        "Motor do orquestrador inválido.",
+      );
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDosSubagentes: invalido })).toThrow(/Motor/);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: [invalido] })).toThrow(
+        "Motor de reserva inválido.",
+      );
+    });
+
+    it("aceita o id de um agente cadastrado em qualquer papel e na reserva, com 'padrao' ou um id de modelo", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        motorDoOrquestrador: "qwen-code",
+        modeloDoOrquestrador: "padrao",
+        motorDosSubagentes: "opencode",
+        modeloDosSubagentes: "qwen3-coder",
+        ordemDeReserva: ["claude-code", "goose"],
+      });
+
+      expect(configuracao.motoresEmOrdem).toEqual(["qwen-code", "claude-code", "goose"]);
+      expect(configuracao.paraMotor("goose").modeloDoOrquestrador).toBe("padrao");
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "gpt 5" })).toThrow(
+        /qwen-code/,
+      );
     });
 
     it("recusa reserva que repete motor, que traz o motor do orquestrador ou que não é uma lista", () => {
@@ -506,17 +550,19 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect([noClaude.modeloDoOrquestrador, noClaude.modeloDosSubagentes]).toEqual(["opus", "sonnet"]);
     });
 
-    it("o esforço só se aplica ao Claude Code: nos outros motores vale o padrão, e o valor guardado não se perde", () => {
+    it("o esforço vale no Claude Code e nos CLIs embutidos; num agente cadastrado vale o padrão, e o valor guardado não se perde", () => {
       const configuracao = ConfiguracaoDoOrquestrador.de({
         ...dados,
         esforcoDoOrquestrador: "alto",
         esforcoDosSubagentes: "medio",
       });
 
-      expect(configuracao.esforcoDoOrquestradorNo("claude-code")).toBe("alto");
-      expect(configuracao.esforcoDosSubagentesNo("claude-code")).toBe("medio");
-      expect(configuracao.esforcoDoOrquestradorNo("codex")).toBe("padrao");
-      expect(configuracao.esforcoDosSubagentesNo("copilot")).toBe("padrao");
+      for (const motor of ["claude-code", "codex", "copilot", "gemini"]) {
+        expect(configuracao.esforcoDoOrquestradorNo(motor)).toBe("alto");
+        expect(configuracao.esforcoDosSubagentesNo(motor)).toBe("medio");
+      }
+      expect(configuracao.esforcoDoOrquestradorNo("qwen-code")).toBe("padrao");
+      expect(configuracao.esforcoDosSubagentesNo("qwen-code")).toBe("padrao");
       expect(configuracao.paraMotor("codex").paraDados()).toMatchObject({
         esforcoDoOrquestrador: "alto",
         esforcoDosSubagentes: "medio",
@@ -557,6 +603,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "permitirCommitEPush",
           "quantidadeDeSubagentes",
           "subagentesProntos",
+          "compactarConversasLongas",
         ].sort(),
       );
     });
@@ -635,7 +682,7 @@ describe("instrucoesDoOrquestrador", () => {
 
     expect(texto).not.toContain("não leia, edite nem execute nada diretamente");
     expect(texto).toContain("Faça você mesmo o trivial quando o bloco <configuracao-do-pedido> permitir");
-    expect(texto).toContain("Nunca edite arquivos você mesmo");
+    expect(texto).toContain("Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único");
     expect(texto).toContain("as regras de delegação, a quantidade de subagentes e as permissões");
     expect(texto).toContain("Responda sempre em português.");
   });
@@ -842,7 +889,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       expect(texto).toContain("Uma área ou feature por subagente: nunca várias features numa subtarefa só.");
       expect(texto).toContain("- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas");
 
-      expect(texto).toContain("Você não edita arquivos (exceto artefatos).");
+      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
     });
 
@@ -875,7 +922,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       const texto = blocoDe(antiga);
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.edicao_e_comandos}.`);
-      expect(texto).toContain("Você não edita arquivos (exceto artefatos).");
+      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
       expect(texto).toContain("Investigue só lendo e responda com um PLANO");
       expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);

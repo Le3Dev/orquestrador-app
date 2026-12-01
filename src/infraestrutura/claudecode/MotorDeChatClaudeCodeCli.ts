@@ -3,12 +3,14 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { mensagemComHistorico } from "../../chat/HistoricoDoChat";
 import type {
   EventoDoMotorDeChat,
   MotorDeChat,
   PerguntaAoMotorDeChat,
   ResultadoDaResposta,
 } from "../../chat/MotorDeChat";
+import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { AdaptadorDeEventosDoChat } from "./AdaptadorDeEventosDoChat";
 import { configuracoesDaSessaoDoChat, montarAmbienteDoChat, montarArgumentosDoChat } from "./ArgumentosDoChat";
 import { linhaDeEntrada } from "./ArgumentosDoClaudeCode";
@@ -80,10 +82,12 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
       const inicio = Date.now();
       const saida = await this.fachada.executar(
         {
-          argumentos: montarArgumentosDoChat({ ...pergunta, pastaDeArtefatos }, arquivos),
+          // Nunca um id estranho no `--model`: um modelo que não é do Claude cai no Sonnet.
+          argumentos: montarArgumentosDoChat({ ...pergunta, modelo: comoModeloClaude(pergunta.modelo), pastaDeArtefatos }, arquivos),
           pasta: pergunta.pastaDaSessao,
           ambiente: montarAmbienteDoChat(this.ambienteBase, pergunta.esforco, pergunta.permitirArtefatosOnline),
-          entrada: linhaDeEntrada(pergunta.mensagem, imagens),
+          // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem.
+          entrada: linhaDeEntrada(mensagemComHistorico(pergunta.mensagem, pergunta.historico, pergunta.sessaoIniciada), imagens),
           dono: { orquestradorId: DONO_DOS_PROCESSOS_DO_CHAT, sessaoId: pergunta.sessaoId },
         },
         (mensagem) => {

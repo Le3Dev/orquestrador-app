@@ -34,11 +34,12 @@ import {
   CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
   problemaDoModeloDoMotor,
 } from "../../shared/modelos";
+import { comMotorInicial, configuracaoInicialNoMotor, mesmosMotores, motorPadraoEfetivo } from "../../shared/motorPadrao";
 import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
 import { IconeAlerta, IconeFechar } from "../Icones";
 import { PreviaDoPromptFinal } from "../PreviaDoPromptFinal";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
-import { LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
 import { NavegadorDePastas } from "./NavegadorDePastas";
 import { QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 
@@ -76,8 +77,29 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   const [criando, setCriando] = useState(false);
   const predefinicoes = usePredefinicoes();
   const economico = predefinicoes.find((predefinicao) => predefinicao.nome === "economico");
+  const preferencias = usePreferencias();
   // Os perfis de instruções, para o "Aplicar perfil…"; sem eles (ou sem resposta), o select não aparece.
-  const perfis = usePreferencias()?.perfisDeInstrucoes ?? [];
+  const perfis = preferencias?.perfisDeInstrucoes ?? [];
+  // Quais motores estão instalados; sem a resposta, nenhum é desabilitado.
+  const motores = useMotores();
+
+  // O orquestrador nasce no motor padrão (ADR-55), conhecido quando chegam as preferências e a verificação dos
+  // motores; até lá, e se o usuário já tiver mexido nos motores, vale o que está na tela.
+  const [inicial, setInicial] = useState<DadosDaConfiguracao>(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR);
+  const motoresVerificados = motores.motores !== null || motores.naoVerificou;
+  const motorPadrao =
+    preferencias === null || !motoresVerificados ? null : motorPadraoEfetivo(preferencias.motorPadrao ?? null, motores.motores);
+  useEffect(() => {
+    if (motorPadrao === null) {
+      return;
+    }
+    const nova = configuracaoInicialNoMotor(motorPadrao);
+    if (mesmosMotores(nova, inicial)) {
+      return;
+    }
+    setConfiguracao((atual) => comMotorInicial(atual, inicial, nova));
+    setInicial(nova);
+  }, [motorPadrao, inicial]);
 
   // Tenta de novo quando o servidor volta: aberto com ele fora, o terminal
   // ficaria preso em "carregando pastas…".
@@ -108,8 +130,6 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
     [modeloDoOrquestrador, modeloDosSubagentes, pasta],
   );
   const herdados = useEsforcosHerdados(buscarEsforcoHerdado);
-  // Quais motores estão instalados; sem a resposta, nenhum é desabilitado.
-  const motores = useMotores();
 
   function mudar<Campo extends keyof DadosDaConfiguracao>(campo: Campo, novo: DadosDaConfiguracao[Campo]): void {
     setConfiguracao((atual) => ({ ...atual, [campo]: novo }));
@@ -176,8 +196,9 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
    * um projeto da lista, e o nome que vem dele, se refaz num clique e não conta.
    */
   const nomeDigitado = nome.trim() !== "" && nome !== nomeDoCaminho(pasta).slice(0, TAMANHO_MAXIMO_DO_NOME);
-  const configuracaoAlterada = (Object.keys(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR) as (keyof DadosDaConfiguracao)[]).some(
-    (campo) => JSON.stringify(configuracao[campo]) !== JSON.stringify(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR[campo]),
+  // Comparada com a inicial (já no motor padrão): o motor que veio sozinho não conta como preenchido.
+  const configuracaoAlterada = (Object.keys(inicial) as (keyof DadosDaConfiguracao)[]).some(
+    (campo) => JSON.stringify(configuracao[campo]) !== JSON.stringify(inicial[campo]),
   );
   const preenchido = nomeDigitado || configuracaoAlterada || pastaExterna !== null;
 
@@ -367,7 +388,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
               <Rotulo
                 titulo="Opções"
                 dica="Commit e push por feature; publicar artefatos online."
-                explicacao={`Commit e push por feature: ligado, cada feature ou correção pronta (testada, com lint e build ok) vira um commit próprio com push da branch em seguida, numa branch feature/, fix/, hotfix/ ou refactor/. PR e merge só quando você pedir. Precisa da permissão de rodar comandos. ${ROTULO_DOS_ARTEFATOS_ONLINE}: ${AJUDA_DOS_ARTEFATOS_ONLINE} O Modo econômico troca modelos e esforço por outros que gastam menos cota; os campos continuam editáveis. Ele vale só para o Claude Code: com outro motor, os dois papéis voltam ao Claude Code.`}
+                explicacao={`Commit e push por feature: ligado, cada feature ou correção pronta (testada, com lint e build ok) vira um commit próprio com push da branch em seguida, numa branch feature/, fix/, hotfix/ ou refactor/. PR e merge só quando você pedir. Precisa da permissão de rodar comandos. ${ROTULO_DOS_ARTEFATOS_ONLINE}: ${AJUDA_DOS_ARTEFATOS_ONLINE} O Modo econômico troca modelos e esforço por outros que gastam menos cota; os campos continuam editáveis. O motor de cada papel não muda: fora do Claude Code, o modelo fica no padrão do CLI.`}
                 alinharAoTopo
               />
               <div className="flex min-w-0 flex-col gap-1">
@@ -414,6 +435,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             </div>
 
             <LinhaDoNavegador valor={configuracao} aoMudar={setConfiguracao} />
+            <LinhaDaCompactacao valor={configuracao} aoMudar={setConfiguracao} />
 
             <div className="linha-da-criacao">
               <Rotulo

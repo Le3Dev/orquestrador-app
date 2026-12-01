@@ -56,31 +56,63 @@ describe("PredefinicaoDeConfiguracao", () => {
       ordemDeReserva: [],
       // Nem o navegador do agente.
       navegadorDoAgente: false,
+      // Nem a compactação de conversas longas: a predefinição não a liga.
+      compactarConversasLongas: false,
     });
     // A configuração de origem não muda (objeto de valor).
     expect(configuracao.modeloDoOrquestrador).toBe("fable");
   });
 
-  it("os modelos dela são do Claude: aplicada sobre outro motor, traz os dois papéis de volta ao Claude Code", () => {
+  it("aplicada sobre outros motores, mantém o motor de cada papel e o modelo vira o padrão do CLI", () => {
     const noCodex = configuracao.com({
       motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "gpt-5.1-codex",
       motorDosSubagentes: "copilot",
+      modeloDosSubagentes: "gpt-5",
       ordemDeReserva: ["claude-code", "copilot"],
     });
 
     const aplicada = economico().aplicarEm(noCodex);
 
     expect(aplicada.paraDados()).toMatchObject({
-      motorDoOrquestrador: "claude-code",
-      motorDosSubagentes: "claude-code",
-      modeloDoOrquestrador: "opus",
-      modeloDosSubagentes: "sonnet",
-      // O Claude Code saiu da reserva por ser agora o motor principal.
-      ordemDeReserva: ["copilot"],
+      motorDoOrquestrador: "codex",
+      motorDosSubagentes: "copilot",
+      // Os modelos do Claude não servem lá: o padrão do próprio CLI.
+      modeloDoOrquestrador: "padrao",
+      modeloDosSubagentes: "padrao",
+      // O resto da predefinição vale em qualquer motor.
+      esforcoDoOrquestrador: "medio",
+      esforcoDosSubagentes: "medio",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+      // A reserva fica como estava.
+      ordemDeReserva: ["claude-code", "copilot"],
     });
   });
 
-  it("uma configuração com os papéis em outro motor não corresponde a ela, mesmo com os mesmos campos", () => {
+  it("com um papel só fora do Claude Code, só ele vai para o padrão do CLI", () => {
+    const misto = configuracao.com({ motorDosSubagentes: "gemini" });
+
+    expect(economico().aplicarEm(misto).paraDados()).toMatchObject({
+      motorDoOrquestrador: "claude-code",
+      modeloDoOrquestrador: "opus",
+      motorDosSubagentes: "gemini",
+      modeloDosSubagentes: "padrao",
+    });
+  });
+
+  it("é reconhecida também nos outros motores, inclusive num agente cadastrado", () => {
+    for (const motor of ["codex", "copilot", "gemini", "qwen-code"]) {
+      const noMotor = configuracao.com({ motorDoOrquestrador: motor, motorDosSubagentes: motor });
+      const aplicada = economico().aplicarEm(noMotor);
+
+      expect(economico().correspondeA(aplicada)).toBe(true);
+      expect(predefinicaoCorrespondente(aplicada)).toBe("economico");
+      // Um id de modelo escolhido depois deixa de corresponder.
+      expect(economico().correspondeA(aplicada.com({ modeloDoOrquestrador: "gpt-5" }))).toBe(false);
+    }
+  });
+
+  it("um modelo do Claude guardado num papel fora do Claude Code não corresponde a ela", () => {
     const aplicada = economico().aplicarEm(configuracao);
 
     expect(economico().correspondeA(aplicada.com({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "opus" }))).toBe(false);

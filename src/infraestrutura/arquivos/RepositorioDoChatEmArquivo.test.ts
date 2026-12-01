@@ -42,6 +42,7 @@ describe("RepositorioDoChatEmArquivo", () => {
     expect(repositorio.conversa().sessaoId).toBe("sessao-1");
     expect(repositorio.conversa().totalDeMensagens).toBe(0);
     expect(repositorio.preferencias().paraDados()).toEqual({
+      motor: null,
       modelo: "sonnet",
       esforco: "medio",
       permitirArtefatosOnline: false,
@@ -88,7 +89,7 @@ describe("RepositorioDoChatEmArquivo", () => {
     await writeFile(path.join(pasta, "chat", "preferencias.json"), '{"modelo":"sonnet","esforco":"baixo"}', "utf8");
     const antigas = (await RepositorioDoChatEmArquivo.abrir(pasta, gerarSessao)).preferencias();
 
-    expect(antigas.paraDados()).toEqual({ modelo: "sonnet", esforco: "baixo", permitirArtefatosOnline: false });
+    expect(antigas.paraDados()).toEqual({ motor: null, modelo: "sonnet", esforco: "baixo", permitirArtefatosOnline: false });
   });
 
   it("/clear arquiva a conversa em historico/conversa-<N>, continua a sequência e mantém as preferências", async () => {

@@ -1,3 +1,5 @@
+import { Motor } from "./Motor";
+
 /**
  * Quanto um agente raciocina antes de responder: níveis mais baixos são mais
  * rápidos e baratos; os mais altos pensam mais a fundo nos problemas difíceis.
@@ -33,4 +35,17 @@ export const ULTRACODE_NOS_SUBAGENTES =
 /** Se o esforço pode ser o dos Subagentes: todos, menos o `ultracode`. */
 export function serveParaSubagentes(esforco: EsforcoDeRaciocinio): boolean {
   return esforco !== ESFORCO_ULTRACODE;
+}
+
+/**
+ * Os motores que recebem o esforço escolhido: o Claude Code e os CLIs
+ * embutidos que aceitam um nível de raciocínio (Codex, GitHub Copilot CLI e
+ * Gemini CLI). Cada um o traduz para os níveis dele, rodando o mais alto
+ * disponível até o escolhido. Os agentes ACP cadastrados seguem o esforço
+ * que tiverem configurado: o ACP não padroniza os níveis.
+ */
+export const MOTORES_QUE_APLICAM_ESFORCO: readonly Motor[] = ["claude-code", "codex", "copilot", "gemini"];
+
+export function motorAplicaEsforco(motor: Motor): boolean {
+  return MOTORES_QUE_APLICAM_ESFORCO.includes(motor);
 }

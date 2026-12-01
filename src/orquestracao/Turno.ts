@@ -29,7 +29,10 @@ export interface DadosDoTurno {
   decisaoDoPlano?: DecisaoDoPlano | null;
   /** Perguntas com opções da resposta final. Ausente em turnos gravados antes do campo: vale []. */
   perguntas?: PerguntaDoApp[];
-  /** O motor que executou o turno. Ausente em turnos gravados antes dos outros motores: valem `claude-code`. */
+  /**
+   * O id do motor que executou o turno (embutido ou agente cadastrado). Ausente
+   * em turnos gravados antes dos outros motores: valem `claude-code`.
+   */
   motor?: Motor;
   /**
    * Se o motor anunciou a sessão neste turno (`sessao_iniciada`), ou seja, se

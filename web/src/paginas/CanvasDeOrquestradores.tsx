@@ -196,8 +196,10 @@ import { ProvedorDasNotas } from "../shared/canvas/notas";
 import { apiDoNavegadorDoAgente, fecharNavegadorDoAgente } from "../shared/canvas/ponteDoNavegador";
 import {
   type AcoesDosShells,
+  guardarComandoInicial,
   lerSaidaDoShell,
   nomeCurtoDaPasta,
+  type OpcoesDoShell,
   type OrigemDoShell,
   ProvedorDosShells,
   TAMANHO_INICIAL_DO_SHELL,
@@ -1196,11 +1198,15 @@ function Canvas() {
 
   /** Cria o shell no servidor e abre o bloco: ao lado do terminal do Orquestrador, ou no centro da tela. */
   const abrirShell = useCallback(
-    (origem: OrigemDoShell) => {
+    (origem: OrigemDoShell, opcoes: OpcoesDoShell = {}) => {
       setErroDosShells(null);
       api
         .criarShell({ ...origem, ...TAMANHO_INICIAL_DO_SHELL })
         .then((criado) => {
+          // O comando (ex.: o login de um motor) é digitado pelo bloco quando o terminal conecta.
+          if (opcoes.comandoInicial !== undefined) {
+            guardarComandoInicial(criado.id, opcoes.comandoInicial);
+          }
           const shellId = crypto.randomUUID();
           const ligadoA = criado.orquestradorId;
           setNos((atuais) => {

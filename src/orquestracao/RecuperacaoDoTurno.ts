@@ -1,4 +1,5 @@
 import { CausaDaRecuperacao } from "./EventoDeOrquestracao";
+import { Motor, MOTOR_PADRAO, nomeCurtoDoMotor } from "./Motor";
 import { CausaDaFalha } from "./MotorDeAgentes";
 
 /**
@@ -57,15 +58,18 @@ export function esperaAntesDaTentativa(
   return esperas[Math.min(tentativa, esperas.length) - 1] ?? esperas[0] ?? 0;
 }
 
-/** A causa como entra numa frase do log: "o Claude ficou sem dar notícias", "limite de uso"… */
-export function descreverCausa(causa: CausaDaRecuperacao): string {
+/**
+ * A causa como entra numa frase do log: "o Claude ficou sem dar notícias", "limite de uso"…
+ * O silêncio e a sobrecarga levam o nome curto do motor do turno (padrão: o Claude Code).
+ */
+export function descreverCausa(causa: CausaDaRecuperacao, motor: Motor = MOTOR_PADRAO): string {
   switch (causa) {
     case "silencio":
-      return "o Claude ficou sem dar notícias";
+      return `o ${nomeCurtoDoMotor(motor)} ficou sem dar notícias`;
     case "limite_de_uso":
       return "limite de uso da assinatura";
     case "sobrecarga":
-      return "API do Claude sobrecarregada";
+      return `API do ${nomeCurtoDoMotor(motor)} sobrecarregada`;
     case "rede":
       return "falha de rede";
   }
@@ -92,10 +96,15 @@ export function formatarDuracao(ms: number): string {
 }
 
 /** O resumo da etapa "aguardando", ex.: "limite de uso, libera às 14:30". */
-export function resumoDaEspera(causa: CausaDaRecuperacao, liberaEm: string | null, retomaEm: Date): string {
+export function resumoDaEspera(
+  causa: CausaDaRecuperacao,
+  liberaEm: string | null,
+  retomaEm: Date,
+  motor: Motor = MOTOR_PADRAO,
+): string {
   switch (causa) {
     case "silencio":
-      return `o Claude ficou sem dar notícias; retoma às ${formatarHora(retomaEm)}`;
+      return `o ${nomeCurtoDoMotor(motor)} ficou sem dar notícias; retoma às ${formatarHora(retomaEm)}`;
     case "limite_de_uso": {
       const libera = liberaEm === null ? Number.NaN : Date.parse(liberaEm);
       return Number.isNaN(libera)
@@ -103,7 +112,7 @@ export function resumoDaEspera(causa: CausaDaRecuperacao, liberaEm: string | nul
         : `limite de uso, libera às ${formatarHora(new Date(libera))}`;
     }
     case "sobrecarga":
-      return `API do Claude sobrecarregada; tenta de novo às ${formatarHora(retomaEm)}`;
+      return `API do ${nomeCurtoDoMotor(motor)} sobrecarregada; tenta de novo às ${formatarHora(retomaEm)}`;
     case "rede":
       return `falha de rede; tenta de novo às ${formatarHora(retomaEm)}`;
   }

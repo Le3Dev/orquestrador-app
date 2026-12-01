@@ -639,6 +639,14 @@ export const VARIAVEL_DO_LIMITE_DA_SAIDA_DO_BASH = "BASH_MAX_OUTPUT_LENGTH";
 export const LIMITE_DA_SAIDA_DO_BASH = "15000";
 
 /**
+ * Com "Compactar conversas longas" ligada, o Claude Code resume o histórico ao
+ * chegar a ~400 mil tokens, em vez de esperar o milhão (ADR-47). Desligada, a
+ * variável não é gravada.
+ */
+export const VARIAVEL_DA_JANELA_DE_COMPACTACAO = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+export const JANELA_DE_COMPACTACAO = "400000";
+
+/**
  * Limita a saída do Bash a 15 mil caracteres, salvo se o ambiente já define o
  * limite (ADR-44). Os subagentes rodam no mesmo processo e herdam o ambiente.
  */
@@ -665,5 +673,8 @@ export function montarAmbiente(base: NodeJS.ProcessEnv, pedido: PedidoDeTurno): 
     pedido.configuracao.quantidadeDeSubagentes.limite,
   );
   limitarSaidaDoBash(ambiente);
+  if (pedido.configuracao.compactarConversasLongas) {
+    ambiente[VARIAVEL_DA_JANELA_DE_COMPACTACAO] = JANELA_DE_COMPACTACAO;
+  }
   return comVariaveisDeArtefatoOnline(ambiente, publicaOnlineNoTurno(pedido));
 }

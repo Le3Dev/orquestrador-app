@@ -147,6 +147,45 @@ describe("VigiaDoTurno", () => {
     expect(travamentos).toHaveLength(1);
   });
 
+  it("noutro motor, as mensagens levam o nome dele e o travamento não fala de transcrições", async () => {
+    const leiturasDoCodex: LeituraDaVigia[] = [];
+    const travamentosDoCodex: string[] = [];
+    const vigiaDoCodex = new VigiaDoTurno({
+      alvo: { orquestradorId: "o1", sessaoId: "thread-1", pastaDoTurno: "/w", motor: "codex" },
+      diagnosticador,
+      agendador: relogio,
+      agora: relogio.agora,
+      podeAgir: () => true,
+      aoDiagnosticar: (leitura) => leiturasDoCodex.push(leitura),
+      aoTravar: (resumo) => travamentosDoCodex.push(resumo),
+    });
+    diagnosticador.diagnostico = { ...parado, cpuDoClaude: 40 };
+    vigiaDoCodex.ligar();
+    await relogio.avancar(90 * SEGUNDO);
+    expect(leiturasDoCodex.at(-1)).toEqual({ situacao: "trabalhando", resumo: "Codex processando" });
+    expect(diagnosticador.alvos.at(-1)).toMatchObject({ motor: "codex", sessaoId: "thread-1" });
+
+    diagnosticador.diagnostico = { ...parado, processoVivo: false };
+    await relogio.avancar(30 * SEGUNDO);
+    expect(leiturasDoCodex.at(-1)).toEqual({ situacao: "suspeito", resumo: "sem saída há 2 min, processo do Codex não encontrado" });
+    await relogio.avancar(30 * SEGUNDO);
+    expect(travamentosDoCodex).toEqual(["sem saída há 2 min; o processo do Codex terminou sem fechar o turno"]);
+
+    const outra = new VigiaDoTurno({
+      alvo: { orquestradorId: "o2", sessaoId: "s2", pastaDoTurno: "/w", motor: "gemini" },
+      diagnosticador,
+      agendador: relogio,
+      agora: relogio.agora,
+      podeAgir: () => true,
+      aoDiagnosticar: () => undefined,
+      aoTravar: (resumo) => travamentosDoCodex.push(resumo),
+    });
+    diagnosticador.diagnostico = parado;
+    outra.ligar();
+    await relogio.avancar(5 * MINUTO);
+    expect(travamentosDoCodex.at(-1)).toBe("sem saída há 5 min, sem CPU");
+  });
+
   it("um sinal de trabalho no meio zera a contagem dos diagnósticos parados", async () => {
     vigia.ligar();
     await relogio.avancar(4 * MINUTO + 30 * SEGUNDO);

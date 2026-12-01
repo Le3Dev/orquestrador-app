@@ -41,9 +41,13 @@
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
+  /* Seis abas: numa janela estreita, rolam de lado em vez de espremer os nomes. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.configuracoes-do-app-abas::-webkit-scrollbar { display: none; }
 .configuracoes-do-app-abas button {
-  flex: 1;
+  flex: 1 0 auto;
   height: 32px;
   padding: 0 8px;
   border: 0;

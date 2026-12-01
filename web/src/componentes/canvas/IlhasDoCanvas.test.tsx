@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import {
   DURACAO_DO_AVISO_DA_LIGACAO_MS,
+  FaixaDeArrasto,
   IlhaDaDireita,
   IlhaDeFerramentas,
   IlhaDoNome,
@@ -30,6 +31,44 @@ function memoria(livreGb: number, totalGb = 16): LeituraDeMemoria {
     lidaEm: "2026-11-10T12:00:00Z",
   };
 }
+
+describe("FaixaDeArrasto", () => {
+  afterEach(() => {
+    delete janelaComPonte.electron;
+  });
+
+  function ponte(plataforma: string) {
+    janelaComPonte.electron = {
+      desktop: true,
+      plataforma,
+      janela: {
+        minimizar: vi.fn(),
+        maximizar: vi.fn(),
+        fechar: vi.fn(),
+        estaMaximizada: vi.fn().mockResolvedValue(false),
+        aoMudarMaximizada: vi.fn(() => () => undefined),
+      },
+    };
+  }
+
+  it("no Mac liga a classe janela-no-mac no <html> (a faixa arrasta) e a tira ao desmontar", () => {
+    ponte("darwin");
+    const { unmount } = render(<FaixaDeArrasto />);
+
+    expect(screen.getByTestId("faixa-de-arrasto")).toHaveClass("faixa-de-arrasto");
+    expect(document.documentElement).toHaveClass("janela-no-mac");
+    unmount();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+  });
+
+  it("no Windows o <html> não ganha a classe: a faixa segue sem arrastar", () => {
+    ponte("win32");
+    render(<FaixaDeArrasto />);
+
+    expect(screen.getByTestId("faixa-de-arrasto")).toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+  });
+});
 
 describe("IlhaDoNome", () => {
   it("tem o ícone e o nome do app, um divisor e o botão Novo com o menu", () => {

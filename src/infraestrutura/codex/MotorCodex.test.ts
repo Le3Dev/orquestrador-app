@@ -290,6 +290,36 @@ describe("MotorCodex com um app-server falso", () => {
     });
   });
 
+  describe("esforço de raciocínio", () => {
+    const comEsforco = (esforcoDoOrquestrador: "alto" | "maximo", esforcoDosSubagentes: "baixo" | "padrao") =>
+      configuracaoDeTeste({ motorDoOrquestrador: "codex", motorDosSubagentes: "codex", esforcoDoOrquestrador, esforcoDosSubagentes });
+
+    it("o do Orquestrador vai na thread como model_reasoning_effort, no nível do Codex", async () => {
+      await executar(pedidoCom("Oi.", { configuracao: comEsforco("maximo", "padrao") }));
+
+      // O Codex não tem acima de xhigh.
+      expect(recebidos("thread/start")[0]?.params).toMatchObject({ config: { model_reasoning_effort: "xhigh" } });
+    });
+
+    it("o dos Subagentes vale na subtarefa; no padrão, nada é enviado", async () => {
+      const subtarefa = (configuracao: ReturnType<typeof comEsforco>) =>
+        criarMotor().executarSubtarefa({
+          pedido: pedidoCom("Pedido.", { configuracao }),
+          subtarefa: { descricao: "Ler", prompt: "Leia.", subagente: null },
+          especialidade: null,
+          subagenteId: "sub-1",
+          aoProgredir: () => undefined,
+          sinal: new AbortController().signal,
+        });
+
+      await subtarefa(comEsforco("alto", "baixo"));
+      expect(recebidos("thread/start")[0]?.params).toMatchObject({ config: { model_reasoning_effort: "low" } });
+
+      await subtarefa(comEsforco("alto", "padrao"));
+      expect(recebidos("thread/start")[1]?.params).not.toHaveProperty("config");
+    });
+  });
+
   describe("falhas", () => {
     it("classifica o limite de uso pelo codexErrorInfo, com o horário de reposição da janela", async () => {
       const antes = Date.now();

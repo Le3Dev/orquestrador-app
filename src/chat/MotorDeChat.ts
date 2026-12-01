@@ -1,7 +1,9 @@
 import type { CategoriaDoAnexo } from "../orquestracao/Anexo";
 import type { EsforcoDeRaciocinio } from "../orquestracao/EsforcoDeRaciocinio";
 import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
-import type { ModeloClaude } from "../orquestracao/ModeloClaude";
+import type { ModeloDoMotor } from "../orquestracao/ModeloDoMotor";
+import type { Motor } from "../orquestracao/Motor";
+import type { HistoricoDaConversa } from "./HistoricoDoChat";
 import type { AutorizacaoPendente } from "./MensagemDoChat";
 
 /** Arquivo (imagem ou documento) anexado à pergunta, já guardado em disco. */
@@ -22,10 +24,23 @@ export interface AnexoDaPergunta {
 
 /** Tudo o que o motor precisa para responder uma pergunta do chat rápido. */
 export interface PerguntaAoMotorDeChat {
-  /** Identificador da conversa no motor; o mesmo em todas as perguntas da conversa. */
+  /** O motor que responde (o escolhido no chat ou, no Automático, o motor padrão efetivo). */
+  motor: Motor;
+  /** Identificador da conversa; no Claude Code, o da sessão; o mesmo em todas as perguntas da conversa. */
   sessaoId: string;
-  /** Falso na primeira pergunta (cria a sessão com `--session-id`); verdadeiro nas seguintes (`--resume`). */
+  /** Claude Code: falso na primeira pergunta (cria a sessão com `--session-id`); verdadeiro nas seguintes (`--resume`). */
   sessaoIniciada: boolean;
+  /**
+   * Nos outros motores, a sessão que este motor já abriu nesta conversa (a
+   * thread do Codex, a sessão ACP), para retomar; nula: abrir uma nova. O
+   * motor informa a sessão aberta no evento `sessao_aberta`.
+   */
+  sessaoDoMotor: string | null;
+  /**
+   * As trocas anteriores da conversa: o motor que abre sessão nova (ou retoma
+   * uma que não viu tudo) as leva, resumidas, no início da mensagem.
+   */
+  historico: HistoricoDaConversa;
   /** Texto final enviado pelo stdin, já com o bloco `<contexto-do-app>`. */
   mensagem: string;
   /** Instruções fixas do chat, acrescentadas ao prompt de sistema (`--append-system-prompt-file`). */
@@ -47,7 +62,9 @@ export interface PerguntaAoMotorDeChat {
    * autorização. O motor a cria se não existir.
    */
   pastaDeArtefatos: string;
-  modelo: ModeloClaude;
+  /** No Claude Code, um apelido do Claude; nos outros motores, `padrao` ou o id de um modelo. */
+  modelo: ModeloDoMotor;
+  /** Só vale no Claude Code. */
   esforco: EsforcoDeRaciocinio;
   /** Se o chat pode publicar artefatos online no claude.ai (ferramenta `Artifact`). */
   permitirArtefatosOnline: boolean;
@@ -56,12 +73,28 @@ export interface PerguntaAoMotorDeChat {
    * Sem autorização, a tentativa é negada e volta como `autorizacaoPendente`.
    */
   alteracoesAutorizadas: boolean;
+  /**
+   * A pasta do projeto de que a pergunta fala (dentro da raiz), para achar o
+   * `CLAUDE.md` e as skills dele; nula ou ausente: só as instruções globais.
+   */
+  pastaDoProjeto?: string | null;
+  /**
+   * Fora do Claude Code (que lê os próprios arquivos), o bloco
+   * `<instrucoes-do-usuario>` com o `CLAUDE.md` e as skills; vazio ou ausente:
+   * nada a levar. Preenchido pelo roteador do chat, e o motor o leva ao abrir
+   * a sessão.
+   */
+  instrucoesDoUsuario?: string;
 }
 
 /** O que acontece enquanto o motor responde, para a tela acompanhar ao vivo. */
 export type EventoDoMotorDeChat =
-  /** A sessão foi aberta (já existe em disco), mesmo antes de qualquer texto. */
-  | { tipo: "sessao_aberta" }
+  /**
+   * A sessão foi aberta (já existe em disco), mesmo antes de qualquer texto.
+   * `sessaoDoMotor`: o id que o motor deu a ela (thread do Codex, sessão ACP);
+   * ausente no Claude Code, cuja sessão é a `sessaoId` da conversa.
+   */
+  | { tipo: "sessao_aberta"; sessaoDoMotor?: string }
   /** Pedaço de texto da resposta, na ordem em que é gerado. */
   | { tipo: "trecho_da_resposta"; texto: string }
   /** O motor usou uma ferramenta (pesquisa na web, leitura, edição, comando…); `detalhe` é um resumo curto da entrada. */

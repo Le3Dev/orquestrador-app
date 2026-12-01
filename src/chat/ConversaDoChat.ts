@@ -1,8 +1,10 @@
 import { problemaDosAnexosDaMensagem } from "../orquestracao/Anexo";
+import { ehMotor, Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import type { AcaoDoApp } from "./AcaoDoApp";
 import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat } from "./EventoDoChat";
+import type { HistoricoDaConversa, TrocaDoChat } from "./HistoricoDoChat";
 import { AnexoDaMensagem, AutorizacaoPendente, DadosDaMensagemDoChat, MensagemDoChat } from "./MensagemDoChat";
 import type { UsoDaResposta } from "./MotorDeChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
@@ -20,6 +22,45 @@ export interface DadosDaConversaDoChat {
   /** Conversas gravadas antes do campo não o têm: valem `false`. */
   alteracoesAutorizadas: boolean;
   mensagens: DadosDaMensagemDoChat[];
+  /**
+   * A sessão que cada motor abriu nesta conversa e quantas trocas ela já viu.
+   * Conversas gravadas antes dos outros motores não o têm: a sessão iniciada é
+   * a do Claude Code, que viu todas as trocas.
+   */
+  sessoesDosMotores?: Record<Motor, SessaoDoMotorNoChat>;
+}
+
+/** A sessão de um motor numa conversa do chat. Objeto de valor. */
+export interface SessaoDoMotorNoChat {
+  readonly sessao: string;
+  /** Quantas trocas (pergunta e resposta) da conversa a sessão já viu. */
+  readonly trocasVistas: number;
+}
+
+function ehSessaoDoMotor(valor: unknown): valor is SessaoDoMotorNoChat {
+  if (typeof valor !== "object" || valor === null) {
+    return false;
+  }
+  const { sessao, trocasVistas } = valor as { sessao?: unknown; trocasVistas?: unknown };
+  return typeof sessao === "string" && sessao !== "" && typeof trocasVistas === "number" && Number.isInteger(trocasVistas) && trocasVistas >= 0;
+}
+
+/**
+ * As sessões gravadas, só as de forma válida. Sem o registro do Claude Code
+ * (conversas de antes dos outros motores), a sessão iniciada dele viu todas
+ * as trocas (`historicoPara`).
+ */
+function lerSessoesDosMotores(dados: DadosDaConversaDoChat): Map<Motor, SessaoDoMotorNoChat> {
+  const sessoes = new Map<Motor, SessaoDoMotorNoChat>();
+  const gravadas: unknown = dados.sessoesDosMotores;
+  if (typeof gravadas === "object" && gravadas !== null) {
+    for (const [motor, sessao] of Object.entries(gravadas)) {
+      if (ehMotor(motor) && ehSessaoDoMotor(sessao)) {
+        sessoes.set(motor, Object.freeze({ sessao: sessao.sessao, trocasVistas: sessao.trocasVistas }));
+      }
+    }
+  }
+  return sessoes;
 }
 
 export interface NovaPergunta {
@@ -45,11 +86,18 @@ export interface NovaPergunta {
  * seguintes até ser revogada ou até a conversa ser limpa ("/clear").
  */
 export class ConversaDoChat {
+  /**
+   * O motor que responde a pergunta em andamento (`responderCom`). Não é
+   * gravado: uma resposta não sobrevive a um reinício do servidor.
+   */
+  private motorDaResposta: Motor = MOTOR_PADRAO;
+
   private constructor(
     private sessaoAtual: string,
     private sessaoJaIniciada: boolean,
     private alteracoesJaAutorizadas: boolean,
     private mensagensAtuais: MensagemDoChat[],
+    private sessoesDosMotores: Map<Motor, SessaoDoMotorNoChat> = new Map(),
   ) {}
 
   static nova(sessaoId: string): ConversaDoChat {
@@ -65,17 +113,70 @@ export class ConversaDoChat {
       dados.sessaoIniciada === true,
       dados.alteracoesAutorizadas === true,
       dados.mensagens.map((mensagem) => MensagemDoChat.reconstituir(mensagem)),
+      lerSessoesDosMotores(dados),
     );
   }
 
-  /** A sessão do Claude Code desta conversa; muda quando a conversa é limpa. */
+  /** A sessão do Claude Code desta conversa (e o id da conversa); muda quando a conversa é limpa. */
   get sessaoId(): string {
     return this.sessaoAtual;
   }
 
-  /** Se a sessão já existe: a próxima pergunta a retoma em vez de criar outra. */
+  /** Se a sessão do Claude Code já existe: a próxima pergunta a retoma em vez de criar outra. */
   get sessaoIniciada(): boolean {
     return this.sessaoJaIniciada;
+  }
+
+  /**
+   * Marca o motor da resposta que começa. Só a do Claude Code inicia a sessão
+   * `sessaoId`: a dos outros motores tem o id que eles dão (`registrarSessaoDoMotor`).
+   */
+  responderCom(motor: Motor): void {
+    this.motorDaResposta = motor;
+  }
+
+  /** A sessão que o motor já abriu nesta conversa; nula: a próxima pergunta nele abre uma nova. */
+  sessaoDoMotor(motor: Motor): string | null {
+    if (motor === MOTOR_PADRAO) {
+      return this.sessaoJaIniciada ? this.sessaoAtual : null;
+    }
+    return this.sessoesDosMotores.get(motor)?.sessao ?? null;
+  }
+
+  /** As trocas anteriores à pergunta em andamento (ou todas, sem ela) e quantas a sessão do motor já viu. */
+  historicoPara(motor: Motor): HistoricoDaConversa {
+    const fim = this.respostaEmAndamento === null ? this.mensagensAtuais.length : this.mensagensAtuais.length - 2;
+    const trocas: TrocaDoChat[] = [];
+    for (let indice = 0; indice + 1 < fim; indice += 2) {
+      const pergunta = this.mensagensAtuais[indice];
+      const resposta = this.mensagensAtuais[indice + 1];
+      if (pergunta !== undefined && resposta !== undefined) {
+        trocas.push(Object.freeze({ pergunta: pergunta.texto, resposta: resposta.texto }));
+      }
+    }
+    const vistas = this.sessaoDoMotor(motor) === null ? 0 : (this.sessoesDosMotores.get(motor)?.trocasVistas ?? trocas.length);
+    return { trocas, vistasPelaSessao: Math.min(vistas, trocas.length) };
+  }
+
+  /**
+   * O motor abriu (ou retomou) a sessão dele para a pergunta em andamento: a
+   * partir daqui ela viu todas as trocas até esta. Uma sessão de id novo
+   * substitui a anterior. No Claude Code, a sessão é a `sessaoId`. Devolve se
+   * algo mudou (para gravar).
+   */
+  registrarSessaoDoMotor(motor: Motor, sessao: string): boolean {
+    const trocasVistas = Math.ceil(this.mensagensAtuais.length / 2);
+    const anterior = this.sessoesDosMotores.get(motor);
+    let mudou = false;
+    if (motor === MOTOR_PADRAO && !this.sessaoJaIniciada) {
+      this.sessaoJaIniciada = true;
+      mudou = true;
+    }
+    if (anterior === undefined || anterior.sessao !== sessao || anterior.trocasVistas !== trocasVistas) {
+      this.sessoesDosMotores.set(motor, Object.freeze({ sessao, trocasVistas }));
+      mudou = true;
+    }
+    return mudou;
   }
 
   get situacao(): SituacaoDaConversa {
@@ -147,7 +248,8 @@ export class ConversaDoChat {
    * Orquestrador. Devolve verdadeiro só na primeira vez.
    */
   registrarSessaoIniciada(): boolean {
-    if (this.sessaoJaIniciada) {
+    // A sessão dos outros motores não é a `sessaoId`: ela chega por `registrarSessaoDoMotor`.
+    if (this.sessaoJaIniciada || this.motorDaResposta !== MOTOR_PADRAO) {
       return false;
     }
     this.sessaoJaIniciada = true;
@@ -174,8 +276,10 @@ export class ConversaDoChat {
     previasParaFechar: readonly string[] = [],
   ): EventoDoChat {
     const resposta = this.respostaAtiva();
-    // Uma resposta concluída prova que a sessão foi criada.
-    this.sessaoJaIniciada = true;
+    // Uma resposta concluída no Claude Code prova que a sessão dele foi criada.
+    if (this.motorDaResposta === MOTOR_PADRAO) {
+      this.sessaoJaIniciada = true;
+    }
     resposta.concluir(texto, acoes, avisos, uso, autorizacaoPendente, perguntas);
     return {
       tipo: "resposta_concluida",
@@ -215,7 +319,7 @@ export class ConversaDoChat {
 
   falhar(motivo: string, uso: UsoDaResposta | null): EventoDoChat {
     const resposta = this.respostaAtiva();
-    if (uso !== null) {
+    if (uso !== null && this.motorDaResposta === MOTOR_PADRAO) {
       // Com consumo informado, o Claude Code chegou a rodar a sessão.
       this.sessaoJaIniciada = true;
     }
@@ -277,6 +381,7 @@ export class ConversaDoChat {
     this.mensagensAtuais = [];
     this.sessaoAtual = novaSessaoId;
     this.sessaoJaIniciada = false;
+    this.sessoesDosMotores = new Map();
     this.alteracoesJaAutorizadas = false;
     return { tipo: "conversa_limpa" };
   }
@@ -298,6 +403,14 @@ export class ConversaDoChat {
       sessaoIniciada: this.sessaoJaIniciada,
       alteracoesAutorizadas: this.alteracoesJaAutorizadas,
       mensagens: this.mensagens,
+      // Sem nenhuma sessão registrada, o campo fica de fora: a conversa gravada é a de sempre.
+      ...(this.sessoesDosMotores.size === 0
+        ? {}
+        : {
+            sessoesDosMotores: Object.fromEntries(
+              [...this.sessoesDosMotores].map(([motor, sessao]) => [motor, { sessao: sessao.sessao, trocasVistas: sessao.trocasVistas }]),
+            ),
+          }),
     };
   }
 

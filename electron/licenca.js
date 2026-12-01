@@ -1,7 +1,15 @@
 "use strict";
 
-// Licença por assinatura (Stripe) via SERVIÇO DE LICENÇAS próprio, com login
-// por e-mail + código de 6 dígitos (teste grátis de 7 dias no primeiro login).
+// Licença por assinatura (Stripe) via SERVIÇO DE LICENÇAS próprio. Como ainda
+// não há domínio próprio para enviar e-mail, a entrada é por duas ações:
+//   - ativar(email, codigo): cliente que pagou, com o CÓDIGO DE ATIVAÇÃO
+//     (ORQ-XXXX-XXXX-XXXX) mostrado na tela de sucesso da compra;
+//   - iniciarTeste(email): teste grátis de 7 dias, só com o e-mail. DESLIGADO
+//     por config.testeGratis = false (padrão): recusa com `teste-desativado`
+//     sem chamar a rede.
+// O fluxo antigo (código de 6 dígitos enviado por e-mail: pedirCodigo/entrar)
+// continua no arquivo, mas DESLIGADO por ENTRADA_POR_EMAIL = false; religue
+// quando houver domínio para o envio de e-mail.
 // Roda no processo MAIN do Electron; o preload expõe estas funções à tela de
 // entrada via IPC.
 //
@@ -34,14 +42,28 @@ const AVISO_DE_VENCIMENTO_MS = 48 * 60 * 60 * 1000;
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
 
+// Entrada por código de 6 dígitos enviado por e-mail (pedirCodigo/entrar).
+// DESLIGADA: o serviço não envia e-mail sem domínio próprio. Para religar,
+// mude para true (ou passe `entradaPorEmail: true` ao criar o serviço) e leve
+// a tela (ativacao.html) de volta aos dois passos e-mail → código.
+const ENTRADA_POR_EMAIL = false;
+
+// Teste grátis de 7 dias: segue config.testeGratis (false = desligado). Só
+// religue se o serviço também tiver TESTE_GRATIS_ATIVO=true.
+const TESTE_GRATIS = config.testeGratis === true;
+
 const MENSAGENS = {
-  "sem-licenca": "Entre com seu e-mail para usar o app neste computador.",
+  "sem-licenca": "Entre com seu e-mail e código de ativação. Ainda não é cliente? Assine para usar o app.",
+  "teste-desativado": "O teste grátis não está disponível. Assine para usar o app ou entre com seu código de ativação.",
   "sem-configuracao": "App sem configuração de licença. Reinstale o aplicativo ou fale com o suporte.",
   "email-invalido": "Informe um e-mail válido.",
-  "codigo-vazio": "Informe o código de 6 dígitos enviado ao seu e-mail.",
+  "codigo-vazio": "Informe o código de ativação (ORQ-XXXX-XXXX-XXXX).",
+  "codigo-formato": "O código de ativação tem o formato ORQ-XXXX-XXXX-XXXX. Confira o código mostrado na tela de sucesso da compra.",
+  "entrada-por-email-desligada": "A entrada por código enviado ao e-mail não está disponível. Use o código de ativação.",
   "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
-  "codigo-invalido": "Código incorreto. Confira e tente de novo.",
+  "codigo-invalido": "E-mail ou código de ativação incorretos. Confira os dois e tente de novo.",
   "codigo-expirado": "O código expirou. Peça um novo código.",
+  "use-codigo-de-ativacao": "Este e-mail já é de um cliente. Entre com o código de ativação mostrado na tela de sucesso da compra.",
   "teste-ja-usado": "O teste grátis deste e-mail já foi usado. Assine para continuar.",
   "teste-expirado": "Seu teste grátis terminou. Assine com o mesmo e-mail para continuar.",
   "maquina-substituida": "Sua conta foi usada em outro computador. Entre de novo para usar aqui.",
@@ -56,9 +78,28 @@ const MENSAGENS = {
   "relogio-alterado": "O relógio do computador foi alterado. Acerte a data e a hora e abra o app de novo.",
 };
 
+// A mensagem local (pt-BR, escrita para a tela) vale para todo motivo
+// conhecido; o texto do servidor só entra em `pedido-invalido` (detalhe do que
+// faltou) e em motivos que o app ainda não conhece.
 function mensagemDoMotivo(motivo, mensagemDoServidor) {
-  return mensagemDoServidor || MENSAGENS[motivo] || "Não foi possível validar a licença.";
+  if (motivo === "pedido-invalido") return mensagemDoServidor || MENSAGENS[motivo];
+  return MENSAGENS[motivo] || mensagemDoServidor || "Não foi possível validar a licença.";
 }
+
+// Código de ativação: ORQ-XXXX-XXXX-XXXX. Aceita colado em minúsculas, com ou
+// sem hífens/espaços e sem o prefixo ORQ. Devolve o código no formato
+// canônico, ou o que sobrou da limpeza (maiúsculas, sem separadores) quando
+// não tem o tamanho esperado, para o chamador decidir a mensagem.
+const FORMATO_DO_CODIGO = /^ORQ-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+function normalizarCodigoDeAtivacao(texto) {
+  let limpo = String(texto || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (limpo.length === 12) limpo = `ORQ${limpo}`;
+  if (limpo.length !== 15 || !limpo.startsWith("ORQ")) return limpo;
+  return `ORQ-${limpo.slice(3, 7)}-${limpo.slice(7, 11)}-${limpo.slice(11, 15)}`;
+}
+
+const FORMATO_DE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // ──────────────────────────────────────────────────────────────────────────
 // Token: JWS compacto, header {"alg":"EdDSA"}, assinatura Ed25519.
@@ -139,6 +180,8 @@ function criarServicoDeLicenca({
   intervaloDeRevalidacaoMs = 24 * 60 * 60 * 1000,
   agendar = (fn, ms) => setInterval(fn, ms),
   cancelarAgendamento = (h) => clearInterval(h),
+  entradaPorEmail = ENTRADA_POR_EMAIL,
+  testeGratis = TESTE_GRATIS,
   log = () => {},
 } = {}) {
   const arquivoDeLicenca = pastaDoUsuario ? path.join(pastaDoUsuario, "licenca.json") : null;
@@ -274,8 +317,86 @@ function criarServicoDeLicenca({
     return { ok: false, motivo, mensagem: mensagemDoMotivo(motivo, mensagemDoServidor), ...extra };
   }
 
-  // ── pedirCodigo ────────────────────────────────────────────────────────
+  function semConfiguracao() {
+    const r = resultadoSemConfiguracao();
+    return { ok: false, motivo: r.motivo, mensagem: r.mensagem };
+  }
+
+  // Envia o pedido de entrada (ativar, teste ou, desligado, o código por
+  // e-mail), confere o token recebido e grava o arquivo da sessão. Em
+  // `limite-de-maquinas` nada é gasto nem gravado: a tela pergunta e reenvia
+  // com substituirOutraMaquina: true.
+  async function receberEntrada(rota, corpo, email, rotulo) {
+    let resposta;
+    try {
+      resposta = await postar(rota, corpo);
+    } catch (erro) {
+      log("licenca", `Falha de rede ao ${rotulo}: ${erro.message || erro}`);
+      return falha("offline");
+    }
+
+    const json = resposta.json;
+    if (resposta.status !== 200 || typeof json.token !== "string" || typeof json.sessao !== "string") {
+      const motivo = json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
+      if (motivo === "limite-de-maquinas") {
+        return falha(motivo, json.erro, { outraMaquina: json.outraMaquina || null });
+      }
+      return falha(motivo, json.erro);
+    }
+
+    const conferido = conferirToken(json.token);
+    if (!conferido.payload) {
+      log("licenca", `Token recebido ao ${rotulo} foi rejeitado (${conferido.motivo}).`);
+      return { ok: false, motivo: conferido.motivo, mensagem: "O servidor devolveu uma licença inválida. Tente de novo ou fale com o suporte." };
+    }
+
+    gravarArquivo({
+      email: normalizarEmail(json.email) || email,
+      sessao: json.sessao,
+      token: json.token,
+      ultimaHoraVista: agora(),
+    });
+    return { ok: true, mensagem: "Pronto! Você entrou.", status: status() };
+  }
+
+  function dadosDaMaquina() {
+    return { id: idDaMaquina(), nome: nomeDaMaquina() };
+  }
+
+  // ── ativar (cliente que pagou) ─────────────────────────────────────────
+  // POST /v1/entrar/ativar. Em `limite-de-maquinas` devolve `outraMaquina`.
+  async function ativar({ email: emailDigitado, codigo: codigoDigitado, substituirOutraMaquina } = {}) {
+    const email = normalizarEmail(emailDigitado);
+    if (!FORMATO_DE_EMAIL.test(email)) return falha("email-invalido");
+    const codigo = normalizarCodigoDeAtivacao(codigoDigitado);
+    if (!codigo) return falha("codigo-vazio");
+    if (!FORMATO_DO_CODIGO.test(codigo)) return falha("codigo-formato");
+    if (!configurado()) return semConfiguracao();
+
+    const corpo = { email, codigo, maquina: dadosDaMaquina() };
+    if (substituirOutraMaquina === true) corpo.substituirOutraMaquina = true;
+    return receberEntrada("/v1/entrar/ativar", corpo, email, "ativar");
+  }
+
+  // ── iniciarTeste (teste grátis de 7 dias, só com o e-mail) ─────────────
+  // POST /v1/entrar/teste. Recusas: teste-desativado (local, sem rede, com
+  // testeGratis false), teste-ja-usado, use-codigo-de-ativacao e, do serviço,
+  // teste-desativado quando o TESTE_GRATIS_ATIVO dele está desligado.
+  async function iniciarTeste(emailDigitado) {
+    if (!testeGratis) return falha("teste-desativado");
+    const email = normalizarEmail(emailDigitado);
+    if (!FORMATO_DE_EMAIL.test(email)) return falha("email-invalido");
+    if (!configurado()) return semConfiguracao();
+    return receberEntrada("/v1/entrar/teste", { email, maquina: dadosDaMaquina() }, email, "iniciar o teste");
+  }
+
+  // ── Entrada por código enviado ao e-mail (DESLIGADA: ENTRADA_POR_EMAIL) ─
+  function porEmailDesligada() {
+    return falha("entrada-por-email-desligada");
+  }
+
   async function pedirCodigo(emailDigitado) {
+    if (!entradaPorEmail) return porEmailDesligada();
     const email = normalizarEmail(emailDigitado);
     if (!email) return falha("email-invalido");
     if (!configurado()) {
@@ -296,52 +417,19 @@ function criarServicoDeLicenca({
     return falha(motivo, resposta.json.erro);
   }
 
-  // ── entrar ─────────────────────────────────────────────────────────────
   // Em `limite-de-maquinas` o código NÃO é gasto: a tela pergunta e reenvia com
   // substituirOutraMaquina: true.
   async function entrar({ email: emailDigitado, codigo: codigoDigitado, substituirOutraMaquina } = {}) {
+    if (!entradaPorEmail) return porEmailDesligada();
     const email = normalizarEmail(emailDigitado);
     const codigo = String(codigoDigitado || "").replace(/\s+/g, "");
     if (!email) return falha("email-invalido");
     if (!codigo) return falha("codigo-vazio");
-    if (!configurado()) {
-      const r = resultadoSemConfiguracao();
-      return { ok: false, motivo: r.motivo, mensagem: r.mensagem };
-    }
+    if (!configurado()) return semConfiguracao();
 
-    const corpo = { email, codigo, maquina: { id: idDaMaquina(), nome: nomeDaMaquina() } };
+    const corpo = { email, codigo, maquina: dadosDaMaquina() };
     if (substituirOutraMaquina === true) corpo.substituirOutraMaquina = true;
-
-    let resposta;
-    try {
-      resposta = await postar("/v1/entrar/confirmar", corpo);
-    } catch (erro) {
-      log("licenca", `Falha de rede ao entrar: ${erro.message || erro}`);
-      return falha("offline");
-    }
-
-    const json = resposta.json;
-    if (resposta.status !== 200 || typeof json.token !== "string" || typeof json.sessao !== "string") {
-      const motivo = json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
-      if (motivo === "limite-de-maquinas") {
-        return falha(motivo, json.erro, { outraMaquina: json.outraMaquina || null });
-      }
-      return falha(motivo, json.erro);
-    }
-
-    const conferido = conferirToken(json.token);
-    if (!conferido.payload) {
-      log("licenca", `Token recebido ao entrar foi rejeitado (${conferido.motivo}).`);
-      return { ok: false, motivo: conferido.motivo, mensagem: "O servidor devolveu uma licença inválida. Tente de novo ou fale com o suporte." };
-    }
-
-    gravarArquivo({
-      email: normalizarEmail(json.email) || email,
-      sessao: json.sessao,
-      token: json.token,
-      ultimaHoraVista: agora(),
-    });
-    return { ok: true, mensagem: "Pronto! Você entrou.", status: status() };
+    return receberEntrada("/v1/entrar/confirmar", corpo, email, "entrar");
   }
 
   // ── validar ────────────────────────────────────────────────────────────
@@ -486,6 +574,8 @@ function criarServicoDeLicenca({
   }
 
   return {
+    ativar,
+    iniciarTeste,
     pedirCodigo,
     entrar,
     validar,
@@ -534,8 +624,13 @@ module.exports = {
   criarServicoDeLicenca,
   conferirAssinatura,
   mensagemDoMotivo,
+  normalizarCodigoDeAtivacao,
+  ENTRADA_POR_EMAIL,
+  TESTE_GRATIS,
   TOLERANCIA_DO_RELOGIO_MS,
   iniciar,
+  ativar: (dados) => usar().ativar(dados),
+  iniciarTeste: (email) => usar().iniciarTeste(email),
   pedirCodigo: (email) => usar().pedirCodigo(email),
   entrar: (dados) => usar().entrar(dados),
   validar: () => usar().validar(),

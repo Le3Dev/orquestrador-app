@@ -1158,6 +1158,23 @@ describe("criarNavegadorDoAgente: IPC da tela", () => {
     expect(vista.raio).toBe(0);
   });
 
+  it("reaplica o zoom do canvas quando a página navega (o Chromium zera o zoom ao trocar de host)", async () => {
+    const { navegador, executar, principal, views } = montar();
+    await executar({ tipo: "ler_pagina" });
+    navegador.aoMostrar(principal, {
+      orquestradorId: "orq-1",
+      retangulo: { x: 100, y: 120, largura: 600, altura: 400, zoom: 0.5 },
+    });
+    const [vista] = views;
+    // Outro host: a página nova nasce com o zoom padrão.
+    vista.zoom = 1;
+    vista.webContents.emitir("did-navigate");
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+    vista.zoom = 1;
+    vista.webContents.emitir("dom-ready");
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+  });
+
   it("posicionar acompanha o nó enquanto está mostrada; oculta, só atualiza o tamanho da vista escondida (nunca a traz para a tela)", async () => {
     const { navegador, executar, principal, views, janela } = montar();
     await executar({ tipo: "ler_pagina" });

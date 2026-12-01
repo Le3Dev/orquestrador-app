@@ -116,8 +116,10 @@ const {
 const config = require("./config");
 const licenca = require("./licenca");
 const {
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   detectarClaudeCode,
+  detectarCliDoWindows,
   escolherPortaDaInstalacao,
   gravarConfiguracaoLocal,
   lerConfiguracaoLocal,
@@ -136,6 +138,7 @@ const {
 } = require("./transcricaoNativa");
 // Ajustes só do macOS; fora dele cada função devolve o comportamento de antes.
 const mac = require("./mac");
+const { criarTelaDeCarregamento } = require("./telaDeCarregamento");
 
 // Cores do tema escuro (web/src/theme/index.css): fundo e texto claro.
 // COR_BARRA é o token --barra-de-titulo. O overlay (só nas janelas de ativação
@@ -165,8 +168,8 @@ function lerBuildDeTeste() {
 const BUILD_DE_TESTE = lerBuildDeTeste();
 
 // Licença exigida só no app empacotado normal E quando o config.js manda
-// (`exigirLicenca: true`). Hoje está false (fase de testes com os devs): o app
-// instalado abre sem chave. Mudar para true e publicar uma versão nova religa
+// (`exigirLicenca: true`). Hoje está true (ligado em 30/11/2026): o app
+// instalado pede login. Mudar para false e publicar uma versão nova desliga
 // a licença em todos os apps instalados (chega pela atualização automática).
 // Em desenvolvimento e no build de teste ela é sempre pulada para os testes de
 // ponta a ponta rodarem sem chave nem internet. RISCO: um build de teste abre
@@ -274,7 +277,14 @@ function lerConfiguracaoSegura() {
 }
 
 function configuracaoCompleta(configuracao) {
-  return Boolean(configuracao && configuracao.pastaRaizDosProjetos && configuracao.caminhoDoClaudeCode);
+  return Boolean(
+    configuracao &&
+      configuracao.pastaRaizDosProjetos &&
+      (configuracao.caminhoDoClaudeCode ||
+        configuracao.caminhoDoCodex ||
+        configuracao.caminhoDoCopilot ||
+        configuracao.caminhoDoGemini),
+  );
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -416,10 +426,19 @@ function ambienteDoServidor(configuracao) {
     PORTA: String(PORTA),
     PASTA_DADOS: pastaDeDados(),
     PASTA_RAIZ_PROJETOS: configuracao.pastaRaizDosProjetos,
-    CLAUDE_CODE_BIN: configuracao.caminhoDoClaudeCode,
     PASTA_DA_TELA: path.join(app.getAppPath(), "web", "dist"),
     ORQUESTRADOR_CHAVE_DE_ACESSO: CHAVE_DE_ACESSO,
   });
+  // Só os motores configurados; um caminho herdado do ambiente não vale sem o campo.
+  for (const [variavel, caminho] of [
+    ["CLAUDE_CODE_BIN", configuracao.caminhoDoClaudeCode],
+    ["CODEX_BIN", configuracao.caminhoDoCodex],
+    ["COPILOT_BIN", configuracao.caminhoDoCopilot],
+    ["GEMINI_BIN", configuracao.caminhoDoGemini],
+  ]) {
+    if (caminho) ambiente[variavel] = caminho;
+    else delete ambiente[variavel];
+  }
   // Só a URL do config.js vale; uma herdada do ambiente não é repassada.
   if (config.urlDeDownload) ambiente.ORQUESTRADOR_URL_DE_DOWNLOAD = config.urlDeDownload;
   else delete ambiente.ORQUESTRADOR_URL_DE_DOWNLOAD;
@@ -687,6 +706,7 @@ async function mostrarErro(janela, titulo, detalhe) {
     /* janela fechada no meio */
   }
   if (!janela.isDestroyed() && !janela.isVisible()) janela.show();
+  telaDeCarregamento.fechar();
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -866,6 +886,8 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   }, !botoesNativos));
   // Cópia de teste: o <title> da página não tira o nome da cópia do título da janela.
   if (TITULO_DA_COPIA_DE_TESTE) janela.on("page-title-updated", (evento) => evento.preventDefault());
+  // A primeira janela real visível (principal, ativação, configuração) encerra a tela de carregamento.
+  janela.once("show", () => telaDeCarregamento.fechar());
   // Links externos abrem no navegador do sistema, não dentro do app.
   janela.webContents.setWindowOpenHandler(({ url }) => {
     abrirNoNavegador(url);
@@ -873,6 +895,32 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   });
   return janela;
 }
+
+// Tela de carregamento (electron/telaDeCarregamento.js): da abertura do app até a primeira janela real aparecer.
+const telaDeCarregamento = criarTelaDeCarregamento({
+  iniciadoNaBandeja: () => bandeja.iniciadoNaBandeja(),
+  criarJanela: () => {
+    const janela = new BrowserWindow({
+      width: 360,
+      height: 240,
+      frame: false,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      center: true,
+      skipTaskbar: false,
+      title: TITULO_DA_COPIA_DE_TESTE || config.productName,
+      backgroundColor: COR_BARRA,
+      icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    });
+    janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
+    janela.loadFile(path.join(__dirname, "carregando.html"));
+    return janela;
+  },
+});
 
 function focar(janela) {
   if (!janela || janela.isDestroyed()) return;
@@ -888,7 +936,7 @@ let mensagemDeBloqueioDaLicenca = null;
 function abrirJanelaAtivacao(mensagem = null) {
   mensagemDeBloqueioDaLicenca = mensagem;
   if (janelaAtivacao) return focar(janelaAtivacao);
-  janelaAtivacao = criarJanela({ width: 520, height: 560, resizable: false });
+  janelaAtivacao = criarJanela({ width: 520, height: 640, resizable: false });
   janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"));
   janelaAtivacao.on("closed", () => {
     janelaAtivacao = null;
@@ -1002,6 +1050,7 @@ async function abrirJanelaPrincipal() {
   // Aberto no login ("Iniciar com o Windows"): só o ícone da bandeja aparece, e a
   // janela abre pelo menu dele. A primeira verificação de atualização não espera o "show".
   if (abrirNaBandeja) {
+    telaDeCarregamento.fechar();
     if (servicoDeAtualizacao) servicoDeAtualizacao.iniciar();
     return;
   }
@@ -1154,20 +1203,37 @@ const maximizacoes = new WeakMap();
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — licença. Após ativar com sucesso, segue para a configuração/tela.
 // ──────────────────────────────────────────────────────────────────────────
-ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
-ipcMain.handle("licenca:entrar", async (_e, dados) => {
-  const resultado = await licenca.entrar({
-    email: dados?.email,
-    codigo: dados?.codigo,
-    substituirOutraMaquina: dados?.substituirOutraMaquina === true,
-  });
+// Entrada atual: ativar (e-mail + código de ativação) e teste grátis (só e-mail).
+async function aoEntrarComSucesso(resultado) {
   if (resultado.ok) {
     ligarRevalidacaoDaLicenca();
     await seguirAposLicenca();
     if (janelaAtivacao) janelaAtivacao.close();
   }
   return resultado;
-});
+}
+ipcMain.handle("licenca:ativar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.ativar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
+ipcMain.handle("licenca:iniciar-teste", async (_e, email) => aoEntrarComSucesso(await licenca.iniciarTeste(email)));
+// Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em
+// licenca.js); estes canais respondem "entrada-por-email-desligada" até lá.
+ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
+ipcMain.handle("licenca:entrar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.entrar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
 ipcMain.handle("licenca:sair", async () => {
   licenca.pararRevalidacao();
   return licenca.sair();
@@ -1184,6 +1250,8 @@ ipcMain.handle("licenca:abrir-link", (_e, qual) => {
 ipcMain.handle("licenca:links", () => ({
   assinar: Boolean(config.urlParaAssinar),
   portal: Boolean(config.urlDoPortalDoCliente),
+  // A tela esconde a aba "Teste grátis" quando false (config.testeGratis).
+  testeGratis: config.testeGratis === true,
 }));
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1527,6 +1595,8 @@ ipcMain.handle("modo-invisivel:capturar-agora", (evento) => {
   return capturarQuadroAtual();
 });
 app.on("will-quit", () => {
+  // Segunda instância (sem o lock) sai antes do ready: globalShortcut e o resto ainda não podem ser usados.
+  if (!app.isReady()) return;
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
   globalShortcut.unregisterAll();
@@ -1604,6 +1674,9 @@ ipcMain.handle("configuracao:obter", () => {
   return {
     pastaRaizDosProjetos: atual ? atual.pastaRaizDosProjetos : "",
     caminhoDoClaudeCode: atual ? atual.caminhoDoClaudeCode : "",
+    caminhoDoCodex: atual ? atual.caminhoDoCodex : "",
+    caminhoDoCopilot: atual ? atual.caminhoDoCopilot : "",
+    caminhoDoGemini: atual ? atual.caminhoDoGemini : "",
   };
 });
 ipcMain.handle("configuracao:abrir-ajustes", () => {
@@ -1631,6 +1704,15 @@ function historicoParaImportar(atual) {
   return encontrado || (app.isPackaged ? mac.historicoDoRepositorio(lerPacoteDoApp(), ehPasta) : null);
 }
 
+// Caminho gravado; vazio, o CLI achado no PATH (o servidor também o acha assim).
+function caminhoDoMotor(atual, campo, executavel) {
+  return caminhoDoMotorNaTela(
+    atual,
+    campo,
+    () => detectarCliDoWindows(executavel, process.env, ehArquivo) || mac.executavelDoPath(executavel, ehArquivo),
+  );
+}
+
 ipcMain.handle("primeira-abertura:carregar", (e) => {
   exigirJanelaDeConfiguracao(e);
   const atual = lerConfiguracaoSegura();
@@ -1640,6 +1722,10 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
     pastaRaizDosProjetos:
       (atual && atual.pastaRaizDosProjetos) || sugerirPastaDosProjetos(process.env, ehPasta) || "",
     caminhoDoClaudeCode: (atual && atual.caminhoDoClaudeCode) || detectarClaudeCode(process.env, ehArquivo) || mac.claudeCodeDoPath(ehArquivo) || "",
+    // Campo gravado vazio (config.json de antes do motor) também detecta: o servidor usa o CLI do PATH de qualquer jeito.
+    caminhoDoCodex: caminhoDoMotor(atual, "caminhoDoCodex", "codex"),
+    caminhoDoCopilot: caminhoDoMotor(atual, "caminhoDoCopilot", "copilot"),
+    caminhoDoGemini: caminhoDoMotor(atual, "caminhoDoGemini", "gemini"),
     historicoAntigo: historicoParaImportar(atual),
   };
 });
@@ -1654,23 +1740,44 @@ ipcMain.handle("primeira-abertura:escolher-pasta", async (e, atual) => {
   return resultado.canceled ? null : resultado.filePaths[0] || null;
 });
 
-ipcMain.handle("primeira-abertura:escolher-claude-code", async (e, atual) => {
-  exigirJanelaDeConfiguracao(e);
-  const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
-    title: "Onde está o Claude Code (claude.exe)",
-    // No Mac o ~/.local/bin, onde o instalador põe o `claude`, é oculto.
-    properties: mac.ehMac ? ["openFile", "showHiddenFiles"] : ["openFile"],
-    defaultPath: typeof atual === "string" && ehArquivo(atual) ? atual : undefined,
-    filters:
-      process.platform === "win32"
-        ? [
-            { name: "Claude Code", extensions: ["exe"] },
-            { name: "Todos os arquivos", extensions: ["*"] },
-          ]
-        : [],
+function registrarEscolhaDeMotor(canal, titulo, nomeDoFiltro, extensoesDoWindows) {
+  ipcMain.handle(canal, async (e, atual) => {
+    exigirJanelaDeConfiguracao(e);
+    const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
+      title: titulo,
+      // No Mac o ~/.local/bin, onde ficam os CLIs, é oculto.
+      properties: mac.ehMac ? ["openFile", "showHiddenFiles"] : ["openFile"],
+      defaultPath: typeof atual === "string" && ehArquivo(atual) ? atual : undefined,
+      filters:
+        process.platform === "win32"
+          ? [
+              { name: nomeDoFiltro, extensions: extensoesDoWindows },
+              { name: "Todos os arquivos", extensions: ["*"] },
+            ]
+          : [],
+    });
+    return resultado.canceled ? null : resultado.filePaths[0] || null;
   });
-  return resultado.canceled ? null : resultado.filePaths[0] || null;
-});
+}
+
+registrarEscolhaDeMotor(
+  "primeira-abertura:escolher-claude-code",
+  "Onde está o Claude Code (claude.exe)",
+  "Claude Code",
+  ["exe"],
+);
+registrarEscolhaDeMotor("primeira-abertura:escolher-codex", "Onde está o Codex", "Codex", ["exe", "cmd", "bat"]);
+registrarEscolhaDeMotor(
+  "primeira-abertura:escolher-copilot",
+  "Onde está o GitHub Copilot CLI",
+  "GitHub Copilot CLI",
+  ["exe", "cmd", "bat"],
+);
+registrarEscolhaDeMotor("primeira-abertura:escolher-gemini", "Onde está o Gemini CLI", "Gemini CLI", [
+  "exe",
+  "cmd",
+  "bat",
+]);
 
 ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
   exigirJanelaDeConfiguracao(e);
@@ -1706,6 +1813,9 @@ ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
     gravarConfiguracaoLocal(pastaDoUsuario(), {
       pastaRaizDosProjetos: entrada.pastaRaizDosProjetos,
       caminhoDoClaudeCode: entrada.caminhoDoClaudeCode,
+      caminhoDoCodex: entrada.caminhoDoCodex,
+      caminhoDoCopilot: entrada.caminhoDoCopilot,
+      caminhoDoGemini: entrada.caminhoDoGemini,
       historicoImportadoDe,
       porta: (anterior && anterior.porta) || portaDaInstalacao,
     });
@@ -1762,12 +1872,13 @@ function trazerDadosDaPastaAntiga() {
 
 const conseguiuLock = app.requestSingleInstanceLock();
 if (!conseguiuLock) {
-  app.quit();
+  // Sem passar pelos handlers de saída (will-quit etc.), que só valem com o app pronto.
+  app.exit(0);
 } else {
   trazerDadosDaPastaAntiga();
 
   app.on("second-instance", () => {
-    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao);
+    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao || telaDeCarregamento.janela());
   });
 
   app.whenReady().then(async () => {
@@ -1776,6 +1887,8 @@ if (!conseguiuLock) {
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V
     // funcionarem: volta só com o essencial (fora dele menuDoApp devolve null).
     Menu.setApplicationMenu(mac.menuDoApp(Menu, config.productName));
+    // Logo de cara: a licença (rede), o servidor local e a página demoram e o usuário acharia que não abriu.
+    telaDeCarregamento.abrir();
     // Antes de subir o servidor e da primeira abertura (que procura o `claude`).
     mac.carregarPathDoShell();
     // No Mac o ícone da janela não vale: o do Dock vem daqui fora do app empacotado.
@@ -1814,6 +1927,7 @@ if (!conseguiuLock) {
     try {
       PORTA = await escolherPorta();
     } catch (erro) {
+      telaDeCarregamento.fechar();
       dialog.showErrorBox(config.productName, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
       app.quit();
       return;
@@ -1822,10 +1936,13 @@ if (!conseguiuLock) {
       await abrirConformeEstado();
     } catch (erro) {
       registrarNoLog("app", `Falha ao abrir o app: ${erro.message || erro}`);
+      telaDeCarregamento.fechar();
       dialog.showErrorBox(config.productName, `Não foi possível abrir o app: ${erro.message || erro}`);
       app.quit();
       return;
     }
+    // Garantia: a tela de carregamento nunca fica presa depois da abertura.
+    telaDeCarregamento.fechar();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) abrirConformeEstado();

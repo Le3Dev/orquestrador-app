@@ -15,7 +15,7 @@ import {
   listarProcessos,
   tempoDoPsEmMs,
 } from "./Processos";
-import { ehAgenteDeixadoPorNos, RegistroDeProcessos } from "./RegistroDeProcessos";
+import { ehAgenteDeixadoPorNos, nomeDoExecutavel, RegistroDeProcessos } from "./RegistroDeProcessos";
 
 describe("lerTasklistCsv", () => {
   it("lê a memória no formato do Windows em português e em inglês", () => {
@@ -103,6 +103,33 @@ describe("ehAgenteDeixadoPorNos", () => {
     it("a conferência do Claude Code não mudou: a sessão e o stream-json valem sem a hora de criação", () => {
       expect(ehAgenteDeixadoPorNos(doCodex, "claude.exe -p --input-format stream-json --resume sessao-abc", null)).toBe(true);
       expect(ehAgenteDeixadoPorNos(doCodex, "claude.exe -p --resume outra-sessao --input-format stream-json", aoRegistrar)).toBe(false);
+    });
+
+    it("um agente ACP cadastrado: o executável guardado no registro e a hora de criação", () => {
+      const doQwen = { ...doCodex, executavel: "qwen" };
+
+      expect(ehAgenteDeixadoPorNos(doQwen, "qwen --acp", aoRegistrar)).toBe(true);
+      expect(ehAgenteDeixadoPorNos(doQwen, '"C:\\Users\\ana\\AppData\\Roaming\\npm\\qwen.cmd" --acp', aoRegistrar)).toBe(true);
+      expect(ehAgenteDeixadoPorNos(doQwen, "node /usr/lib/node_modules/@qwen-code/qwen-code/bin/qwen.js --acp", aoRegistrar)).toBe(true);
+      // Sem a hora de criação perto da do registro, ou outro programa, não é nosso.
+      expect(ehAgenteDeixadoPorNos(doQwen, "qwen --acp", null)).toBe(false);
+      expect(ehAgenteDeixadoPorNos(doQwen, "qwen --acp", new Date("2026-11-17T15:01:00.000Z"))).toBe(false);
+      expect(ehAgenteDeixadoPorNos(doQwen, "notepad.exe", aoRegistrar)).toBe(false);
+      expect(ehAgenteDeixadoPorNos(doQwen, "qwenzinho --acp", aoRegistrar)).toBe(false);
+      // Sem o executável no registro (os embutidos), a linha de um agente cadastrado não vale.
+      expect(ehAgenteDeixadoPorNos(doCodex, "qwen --acp", aoRegistrar)).toBe(false);
+    });
+  });
+
+  describe("nomeDoExecutavel", () => {
+    it.each([
+      ["qwen", "qwen"],
+      ["C:\\Program Files\\nodejs\\node.exe", "node"],
+      ["C:\\Users\\ana\\AppData\\Roaming\\npm\\OpenCode.cmd", "opencode"],
+      ["/usr/local/bin/goose", "goose"],
+      ['"/opt/kimi/kimi"', "kimi"],
+    ])("%s vira %s", (caminho, nome) => {
+      expect(nomeDoExecutavel(caminho)).toBe(nome);
     });
   });
 });

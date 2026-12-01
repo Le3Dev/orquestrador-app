@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
-import type { DadosDoConsumoDoTurno, DadosDoUso } from "../../shared/api/tipos";
+import type { DadosDoConsumoDoTurno, DadosDoUso, Motor, UsoDoTurno } from "../../shared/api/tipos";
+import { useRotuloDoMotor } from "../../shared/catalogoDosMotores";
 import { formatarTokens } from "../../shared/formatacao";
 
 /** Pesos do índice de custo, em tokens de entrada equivalentes (os mesmos do servidor). */
@@ -42,6 +43,31 @@ function LinhaDoUso({ rotulo, uso, indice }: { rotulo: string; uso: DadosDoUso; 
       <td>{formatarTokens(uso.saida)}</td>
       <td>{formatarTokens(indice)}</td>
     </tr>
+  );
+}
+
+/** Por que um pedido fora do Claude Code não tem índice de custo. */
+export const EXPLICACAO_SEM_INDICE_DE_CUSTO =
+  "O índice de custo só existe no Claude Code: o app o mede pelas transcrições dele. Nos outros motores aparecem só " +
+  "os tokens que o CLI informa, sem cache nem índice; eles gastam a cota da assinatura de cada um.";
+
+/**
+ * A linha do fim de um pedido feito noutro motor (Codex, Copilot, Gemini ou agente ACP), no lugar do custo: os
+ * tokens de entrada e de saída que o CLI informou (com os dos subagentes delegados), ou que ele não informou, e
+ * sempre que não há índice de custo. Nunca um zero que pareça custo.
+ */
+export function UsoForaDoClaude({ uso, motor }: { uso: UsoDoTurno; motor: Motor }) {
+  const nome = useRotuloDoMotor(motor, true);
+  const informado = uso.tokensDeEntrada + uso.tokensDeSaida > 0;
+  return (
+    <div className="custo-do-turno">
+      <p className="mono text-secondary" title={EXPLICACAO_SEM_INDICE_DE_CUSTO}>
+        {informado
+          ? `tokens do turno · entrada ${formatarTokens(uso.tokensDeEntrada)} · saída ${formatarTokens(uso.tokensDeSaida)}`
+          : `uso de tokens não informado pelo ${nome}`}
+        {" · sem índice de custo (só no Claude Code)"}
+      </p>
+    </div>
   );
 }
 

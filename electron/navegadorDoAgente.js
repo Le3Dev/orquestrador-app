@@ -792,6 +792,26 @@ function criarNavegadorDoAgente({
     return { largura, altura };
   }
 
+  /** Os limites da vista sobre o nó, ou nulo se ela deve ficar escondida (sem retângulo, bloqueada, janela invisível...). */
+  function limitesDaVista(vista, janela) {
+    if (!vista.mostrando || !vista.retangulo || bloqueada() || !janela.isVisible() || janela.isMinimized()) return null;
+    return calcularLimitesSemCorte(vista.retangulo, janela.webContents.getZoomFactor(), areaDaJanela(janela));
+  }
+
+  /**
+   * O Chromium guarda o zoom por host: ao navegar para outro host (link, redirecionamento, o próprio usuário com o
+   * controle assumido) a página nova nasce com o zoom padrão (1) e deixa de caber no corpo do nó. Reaplica o zoom
+   * que a vista deve ter (o do canvas, ou 1 escondida) quando a página muda.
+   */
+  function reaplicarZoom(vista) {
+    const janela = janelaValida();
+    const conteudo = vista.view.webContents;
+    if (!janela || conteudo.isDestroyed()) return;
+    const limites = limitesDaVista(vista, janela);
+    const zoom = limites ? limites.zoomDaPagina : 1;
+    if (Math.abs(conteudo.getZoomFactor() - zoom) > 1e-6) conteudo.setZoomFactor(zoom);
+  }
+
   /**
    * Visível de verdade (sobre o nó do canvas, no retângulo inteiro, sem cortar pela janela) ou "escondida": fora
    * da área da janela (`limitesOcultos`, sem desenhar pixel algum da tela) e ainda pintando. Nos dois estados a
@@ -802,11 +822,8 @@ function criarNavegadorDoAgente({
     const conteudo = vista.view.webContents;
     if (!janela || conteudo.isDestroyed()) return;
     const { view } = vista;
-    const limites =
-      vista.mostrando && vista.retangulo && !bloqueada()
-        ? calcularLimitesSemCorte(vista.retangulo, janela.webContents.getZoomFactor(), areaDaJanela(janela))
-        : null;
-    if (limites && janela.isVisible() && !janela.isMinimized()) {
+    const limites = limitesDaVista(vista, janela);
+    if (limites) {
       view.setBorderRadius(0);
       view.setBounds(limites.bounds);
       conteudo.setZoomFactor(limites.zoomDaPagina);
@@ -896,6 +913,9 @@ function criarNavegadorDoAgente({
     const mudou = () => avisarMudanca(vista);
     for (const evento of ["did-start-loading", "did-stop-loading", "did-navigate", "did-navigate-in-page", "page-title-updated"]) {
       conteudo.on(evento, mudou);
+    }
+    for (const evento of ["did-navigate", "dom-ready", "did-finish-load"]) {
+      conteudo.on(evento, () => reaplicarZoom(vista));
     }
     conteudo.on("render-process-gone", () => {
       registrar(`O processo da página caiu (orquestrador ${curto(id)}).`);

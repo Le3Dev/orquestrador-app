@@ -7,6 +7,7 @@ import {
   DiagnosticoDoClaude,
   ProcessoFilho,
 } from "../../orquestracao/DiagnosticoDoClaude";
+import { MOTOR_PADRAO } from "../../orquestracao/Motor";
 import { localizarTranscricoes, pastaDoClaude } from "../claudecode/TranscricoesDoClaudeCode";
 import { listarProcessos, ProcessoListado } from "./Processos";
 import { RegistroDeProcessos } from "./RegistroDeProcessos";
@@ -55,6 +56,27 @@ export function encurtarComando(comando: string): string {
   return curto.length <= TAMANHO_DO_COMANDO ? curto : `${curto.slice(0, TAMANHO_DO_COMANDO - 1)}…`;
 }
 
+/** Os argumentos de uma linha de comando, sem o programa. */
+function argumentosDe(comando: string): string[] {
+  return comando.trim().split(/\s+/).slice(1);
+}
+
+/**
+ * Se o descendente é o próprio CLI do motor, e não um comando dele: o
+ * lançador de alguns CLIs (o `codex` do npm, um script Node) abre o binário de
+ * verdade repassando os mesmos argumentos (`node …/codex.js app-server` →
+ * `…/codex app-server`). Os argumentos do descendente são o fim dos da raiz.
+ */
+function ehOProprioMotor(raiz: ProcessoListado, descendente: ProcessoListado): boolean {
+  const deles = argumentosDe(descendente.comando);
+  const daRaiz = argumentosDe(raiz.comando);
+  if (deles.length === 0 || deles.length > daRaiz.length) {
+    return false;
+  }
+  const inicio = daRaiz.length - deles.length;
+  return deles.every((argumento, indice) => argumento === daRaiz[inicio + indice]);
+}
+
 /** Descendentes de `pid` (filhos, netos…), na ordem em que aparecem. */
 function descendentes(pid: number, processos: readonly ProcessoListado[]): ProcessoListado[] {
   const porPai = new Map<number, ProcessoListado[]>();
@@ -83,10 +105,21 @@ interface RetratoDasTranscricoes {
 }
 
 /**
- * `DiagnosticadorDoClaude` sobre o sistema operacional: acha o processo do
- * Claude do Orquestrador no registro, lê a árvore e a CPU com um único `ps` e
- * compara o tamanho e a data das transcrições com o diagnóstico anterior.
- * Nunca lança: o que falhar vira valor neutro.
+ * `DiagnosticadorDoClaude` sobre o sistema operacional, para o motor de
+ * qualquer turno (Claude Code, Codex, Copilot, Gemini ou agente ACP
+ * cadastrado): acha o processo dele no registro pela sessão do motor, lê a
+ * árvore e a CPU com um único `ps` e, só no Claude Code, compara o tamanho e a
+ * data das transcrições com o diagnóstico anterior.
+ *
+ * - CPU do motor: a do processo registrado e a do binário que o lançador dele
+ *   abriu com os mesmos argumentos (`ehOProprioMotor`);
+ * - comandos: os outros descendentes e as subtarefas que o app delegou a outro
+ *   motor neste Orquestrador (outros processos dele no registro, com os
+ *   descendentes de cada uma): não são filhos do motor, mas são trabalho do turno.
+ *
+ * Nunca lança: o que falhar vira valor neutro. O nome vem de quando só o
+ * Claude Code era vigiado; o construtor segue o mesmo (`new
+ * DiagnosticadorDoClaudeNoSistema(registro)`).
  */
 export class DiagnosticadorDoClaudeNoSistema implements DiagnosticadorDoClaude {
   private readonly anteriores = new Map<string, Map<string, string>>();
@@ -126,8 +159,11 @@ export class DiagnosticadorDoClaudeNoSistema implements DiagnosticadorDoClaude {
     this.anteriores.delete(orquestradorId);
   }
 
-  /** O pid do Claude do alvo: o da mesma sessão ou, sem ele, o mais recente do Orquestrador. */
-  private pidDoClaude(alvo: AlvoDoDiagnostico): number | null {
+  /**
+   * O pid do motor do alvo: o da mesma sessão (a do motor, com que o processo
+   * entrou no registro) ou, sem ele, o mais recente do Orquestrador.
+   */
+  private pidDoMotor(alvo: AlvoDoDiagnostico): number | null {
     const doOrquestrador = this.registro.emExecucao().filter((processo) => processo.orquestradorId === alvo.orquestradorId);
     const daSessao = doOrquestrador.filter((processo) => processo.sessaoId === alvo.sessaoId);
     const candidatos = daSessao.length > 0 ? daSessao : doOrquestrador;
@@ -135,10 +171,18 @@ export class DiagnosticadorDoClaudeNoSistema implements DiagnosticadorDoClaude {
     return maisRecente?.pid ?? null;
   }
 
+  /** Os outros processos do Orquestrador no registro: as subtarefas que o app delegou a outro motor. */
+  private delegados(alvo: AlvoDoDiagnostico, pid: number): number[] {
+    return this.registro
+      .emExecucao()
+      .filter((processo) => processo.orquestradorId === alvo.orquestradorId && processo.pid !== pid)
+      .map((processo) => processo.pid);
+  }
+
   private async examinarProcesso(
     alvo: AlvoDoDiagnostico,
   ): Promise<Pick<DiagnosticoDoClaude, "processoVivo" | "processosConhecidos" | "cpuDoClaude" | "filhos">> {
-    const pid = this.pidDoClaude(alvo);
+    const pid = this.pidDoMotor(alvo);
     if (pid === null) {
       return { processoVivo: false, processosConhecidos: true, cpuDoClaude: 0, filhos: [] };
     }
@@ -151,8 +195,8 @@ export class DiagnosticadorDoClaudeNoSistema implements DiagnosticadorDoClaude {
     } catch (erro) {
       console.warn("[diagnostico] Não foi possível listar os processos:", erro instanceof Error ? erro.message : erro);
     }
-    const doClaude = processos.find((processo) => processo.pid === pid);
-    let processoVivo = doClaude !== undefined;
+    const doMotor = processos.find((processo) => processo.pid === pid);
+    let processoVivo = doMotor !== undefined;
     if (!processoVivo) {
       try {
         processoVivo = this.processoExiste(pid);
@@ -160,15 +204,40 @@ export class DiagnosticadorDoClaudeNoSistema implements DiagnosticadorDoClaude {
         processoVivo = false;
       }
     }
-    const filhos: ProcessoFilho[] = descendentes(pid, processos)
+    const daArvore = doMotor === undefined ? [] : descendentes(pid, processos);
+    const proprios = daArvore.filter((processo) => doMotor !== undefined && ehOProprioMotor(doMotor, processo));
+    const cpuDoMotor = (doMotor?.cpu ?? 0) + proprios.reduce((soma, processo) => soma + processo.cpu, 0);
+
+    const comandos = new Map<number, ProcessoListado>();
+    for (const processo of daArvore) {
+      if (!proprios.includes(processo)) {
+        comandos.set(processo.pid, processo);
+      }
+    }
+    for (const delegado of this.delegados(alvo, pid)) {
+      const raiz = processos.find((processo) => processo.pid === delegado);
+      if (raiz === undefined) {
+        continue;
+      }
+      for (const processo of [raiz, ...descendentes(delegado, processos)]) {
+        if (processo.pid !== pid && !proprios.includes(processo)) {
+          comandos.set(processo.pid, processo);
+        }
+      }
+    }
+    const filhos: ProcessoFilho[] = [...comandos.values()]
       .sort((a, b) => b.cpu - a.cpu)
       .map((filho) => ({ pid: filho.pid, comando: encurtarComando(filho.comando), cpu: filho.cpu, haMs: filho.haMs }));
-    return { processoVivo, processosConhecidos, cpuDoClaude: doClaude?.cpu ?? 0, filhos };
+    return { processoVivo, processosConhecidos, cpuDoClaude: cpuDoMotor, filhos };
   }
 
   private async examinarTranscricoes(
     alvo: AlvoDoDiagnostico,
   ): Promise<Pick<DiagnosticoDoClaude, "transcricoesCrescendo" | "ultimaEscritaEm">> {
+    // Só o Claude Code tem transcrições lidas pelo app: nos outros motores, valores neutros.
+    if ((alvo.motor ?? MOTOR_PADRAO) !== MOTOR_PADRAO) {
+      return { transcricoesCrescendo: false, ultimaEscritaEm: null };
+    }
     const retrato = await this.retratar(alvo);
     const anterior = this.anteriores.get(alvo.orquestradorId);
     this.anteriores.set(alvo.orquestradorId, retrato.marcas);

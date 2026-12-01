@@ -6,12 +6,25 @@ import {
 import {
   blocoParaOOrquestrador,
   enderecoDoWebSocket,
+  guardarComandoInicial,
   lerMensagemDoShell,
   LINHAS_PARA_O_ORQUESTRADOR,
   nomeCurtoDaPasta,
   textoParaOOrquestrador,
+  tirarComandoInicial,
   ultimasLinhas,
 } from "./shells";
+
+describe("comando inicial do shell", () => {
+  it("guarda o comando de um terminal e o entrega uma vez só; vazio não é guardado", () => {
+    guardarComandoInicial("t1", "  codex login  ");
+    guardarComandoInicial("t2", "   ");
+
+    expect(tirarComandoInicial("t1")).toBe("codex login");
+    expect(tirarComandoInicial("t1")).toBeNull();
+    expect(tirarComandoInicial("t2")).toBeNull();
+  });
+});
 
 describe("conexão do shell", () => {
   it("o WebSocket é da mesma origem, seguro numa página https", () => {

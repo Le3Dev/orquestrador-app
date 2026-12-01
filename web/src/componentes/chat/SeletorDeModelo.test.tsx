@@ -166,6 +166,102 @@ describe("SeletorDeModelo", () => {
     expect(botao()).toHaveTextContent("Opus 5.6Padrão");
   });
 
+  describe("motor do chat", () => {
+    function renderizarNoMotor(preferencias: PreferenciasDoChat, motorDoAutomatico?: string) {
+      const aoAlterar = vi.fn();
+      const campo = createRef<HTMLTextAreaElement>();
+      render(
+        <>
+          <textarea ref={campo} aria-label="campo" />
+          <SeletorDeModelo
+            preferencias={preferencias}
+            modeloUsado={null}
+            {...(motorDoAutomatico === undefined ? {} : { motorDoAutomatico })}
+            desabilitado={false}
+            campo={campo}
+            aoAlterar={aoAlterar}
+            aoFalhar={vi.fn()}
+          />
+        </>,
+      );
+      return { aoAlterar };
+    }
+
+    it("o submenu lista o Automático (com o motor de agora) e os motores do catálogo; escolher chama o PATCH", async () => {
+      const alterar = vi
+        .spyOn(api, "alterarPreferenciasDoChat")
+        .mockResolvedValue({ motor: "codex", modelo: "padrao", esforco: "alto", permitirArtefatosOnline: false });
+      const { aoAlterar } = renderizarNoMotor({ motor: null, modelo: "opus", esforco: "alto", permitirArtefatosOnline: false });
+
+      fireEvent.click(botao());
+      const item = screen.getByRole("menuitem", { name: /Motor/ });
+      expect(item).toHaveTextContent("Automático (Claude)");
+      fireEvent.click(item);
+      const submenu = screen.getByRole("menu", { name: "Motor do chat" });
+      const opcoes = within(submenu).getAllByRole("menuitemradio");
+      expect(opcoes.map((opcao) => opcao.textContent?.replace("✓", ""))).toEqual([
+        "AutomáticoO padrão dos novos orquestradores: agora, Claude Code",
+        "Claude Code",
+        "Codex",
+        "GitHub Copilot CLI",
+        "Gemini CLI",
+      ]);
+      expect(opcoes[0]).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(submenu).getByRole("menuitemradio", { name: "Codex" }));
+      expect(alterar).toHaveBeenCalledWith({ motor: "codex" });
+      await waitFor(() => expect(aoAlterar).toHaveBeenCalledWith(expect.objectContaining({ motor: "codex" })));
+    });
+
+    it("no Automático com outro motor, mostra o modelo do CLI, sem esforço nem artefatos online", () => {
+      renderizarNoMotor({ motor: null, modelo: "opus", esforco: "alto", permitirArtefatosOnline: true }, "codex");
+
+      expect(botao()).toHaveTextContent("Codex · Padrão do CLI");
+      expect(botao()).toHaveAccessibleName("Modelo: Codex · Padrão do CLI");
+      fireEvent.click(botao());
+      const menu = screen.getByRole("menu", { name: "Modelo do chat" });
+      expect(within(menu).getByRole("menuitem", { name: /Motor/ })).toHaveTextContent("Automático (Codex)");
+      expect(within(menu).getByRole("menuitemradio", { name: /Padrão do CLI/ })).toBeDisabled();
+      expect(within(menu).getByText(/Escolha o motor para trocar o modelo/)).toBeInTheDocument();
+      expect(within(menu).queryByRole("menuitem", { name: /Esforço/ })).not.toBeInTheDocument();
+      expect(within(menu).queryByRole("menuitemcheckbox")).not.toBeInTheDocument();
+      expect(within(menu).queryByText(/Opus/)).not.toBeInTheDocument();
+    });
+
+    it("num motor escolhido fora do Claude Code, dá para usar o id de um modelo; um do Claude não vale", async () => {
+      const alterar = vi
+        .spyOn(api, "alterarPreferenciasDoChat")
+        .mockResolvedValue({ motor: "codex", modelo: "gpt-5-codex", esforco: "alto", permitirArtefatosOnline: false });
+      renderizarNoMotor({ motor: "codex", modelo: "padrao", esforco: "alto", permitirArtefatosOnline: false });
+
+      fireEvent.click(botao());
+      expect(screen.getByRole("menuitemradio", { name: /Padrão do CLI/ })).toHaveAttribute("aria-checked", "true");
+      const campoDoModelo = screen.getByRole("textbox", { name: "Outro modelo do Codex" });
+      const usar = screen.getByRole("button", { name: "Usar" });
+      fireEvent.change(campoDoModelo, { target: { value: "opus" } });
+      expect(usar).toBeDisabled();
+      expect(campoDoModelo).toHaveAttribute("aria-invalid", "true");
+
+      fireEvent.change(campoDoModelo, { target: { value: "gpt-5-codex" } });
+      fireEvent.click(usar);
+      expect(alterar).toHaveBeenCalledWith({ modelo: "gpt-5-codex" });
+      await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    });
+
+    it("com um id escolhido, o botão mostra o id e voltar ao Automático chama o PATCH com null", () => {
+      const alterar = vi
+        .spyOn(api, "alterarPreferenciasDoChat")
+        .mockResolvedValue({ motor: null, modelo: "sonnet", esforco: "alto", permitirArtefatosOnline: false });
+      renderizarNoMotor({ motor: "gemini", modelo: "gemini-2.5-pro", esforco: "alto", permitirArtefatosOnline: false });
+
+      expect(botao()).toHaveTextContent("Gemini · gemini-2.5-pro");
+      fireEvent.click(botao());
+      fireEvent.click(screen.getByRole("menuitem", { name: /Motor/ }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: /Automático/ }));
+      expect(alterar).toHaveBeenCalledWith({ motor: null });
+    });
+  });
+
   it("falha ao gravar avisa com a mensagem", async () => {
     vi.spyOn(api, "alterarPreferenciasDoChat").mockRejectedValue(new Error("fora do ar"));
     const { aoFalhar } = renderizar();

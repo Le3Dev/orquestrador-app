@@ -30,6 +30,64 @@ describe("api", () => {
     expect(buscar).toHaveBeenCalledWith("/api/motores", expect.anything());
   });
 
+  it("testarMotor faz POST na rota do motor (com o id codificado) e devolve a situação dele", async () => {
+    const qwen = {
+      motor: "agente qwen",
+      rotulo: "Qwen Code",
+      nomeCurto: "Qwen Code",
+      tipo: "acp",
+      instalado: true,
+      versao: "0.4.0",
+      caminho: null,
+      logado: true,
+      mensagem: null,
+      comandoDeLogin: "qwen",
+      aceitaModelosClaude: false,
+    };
+    const buscar = vi.fn<Buscar>(async () => respostaJson(qwen));
+    vi.stubGlobal("fetch", buscar);
+
+    await expect(api.testarMotor("agente qwen")).resolves.toEqual(qwen);
+
+    expect(buscar).toHaveBeenCalledWith("/api/motores/agente%20qwen/testar", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("os agentes ACP: listar, cadastrar (POST), alterar (PUT) e remover (DELETE, 204)", async () => {
+    const agente = { id: "a 1", nome: "Goose", comando: "goose", argumentos: ["acp"], comoInstalar: null, comoEntrar: null, modeloPronto: null };
+    const buscar = vi.fn<Buscar>(async (_url, opcoes) =>
+      opcoes?.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : respostaJson(opcoes?.method === undefined ? { agentes: [agente], modelosProntos: [] } : agente, opcoes?.method === "POST" ? 201 : 200),
+    );
+    vi.stubGlobal("fetch", buscar);
+    const corpo = { nome: "Goose", comando: "goose", argumentos: ["acp"] };
+
+    await expect(api.listarAgentes()).resolves.toEqual({ agentes: [agente], modelosProntos: [] });
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes", expect.anything());
+
+    await expect(api.cadastrarAgente(corpo)).resolves.toEqual(agente);
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes", expect.objectContaining({ method: "POST" }));
+    expect(corpoEnviado(buscar)).toEqual(corpo);
+
+    await expect(api.alterarAgente("a 1", corpo)).resolves.toEqual(agente);
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes/a%201", expect.objectContaining({ method: "PUT" }));
+
+    await expect(api.removerAgente("a 1")).resolves.toBeNull();
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes/a%201", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("remover um agente em uso (409) lança a mensagem do servidor", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<Buscar>(async () => respostaJson({ erro: "O agente Goose é usado pelos Orquestradores: Loja." }, 409)),
+    );
+
+    await expect(api.removerAgente("a1")).rejects.toMatchObject({
+      status: 409,
+      message: "O agente Goose é usado pelos Orquestradores: Loja.",
+    });
+  });
+
   it("pausar e continuar fazem POST nas rotas do orquestrador e devolvem a pausa e o modo", async () => {
     const pausa = { desde: "2026-11-18T10:00:00.000Z", modo: "congelado" };
     const buscar = vi.fn<Buscar>(async (url) =>
