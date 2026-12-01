@@ -11,6 +11,7 @@ import {
   ESPERA_APOS_MOVER_MS,
   ESPERA_DA_COBERTURA_LIVRE_MS,
   ESPERA_DA_FOTO_MS,
+  INTERVALO_DA_FOTO_ASSUMIDO_MS,
   INTERVALO_DA_FOTO_MS,
   MENSAGEM_SEM_NAVEGADOR_ABERTO,
   MENSAGEM_SEM_O_APP_DESKTOP,
@@ -757,6 +758,20 @@ describe("NoNavegadorDoAgente", () => {
         expect(ponte.api.mostrar).toHaveBeenCalledTimes(1);
         expect(ponte.api.ocultar).not.toHaveBeenCalled();
       }, 15000);
+
+      it("com o controle assumido, a foto é renovada mais vezes que o intervalo normal (a página muda sem avisar)", async () => {
+        renderizar();
+        await esperarAVista();
+        await waitFor(() => expect(ponte.api.foto).toHaveBeenCalledTimes(1));
+        ponte.enviarMudanca({ pausado: true });
+        await waitFor(() => expect(ponte.api.foto).toHaveBeenCalledTimes(2));
+
+        // Sem nenhuma mudança de página, a foto sai de novo bem antes do intervalo normal.
+        await waitFor(() => expect(ponte.api.foto.mock.calls.length).toBeGreaterThanOrEqual(3), {
+          timeout: INTERVALO_DA_FOTO_ASSUMIDO_MS + 800,
+        });
+        expect(ponte.api.ocultar).not.toHaveBeenCalled();
+      }, 10000);
 
       it("no máximo uma captura em andamento: o pedido que chega no meio dela espera e é refeito quando ela termina", async () => {
         let terminar: (foto: string | null) => void = () => undefined;
