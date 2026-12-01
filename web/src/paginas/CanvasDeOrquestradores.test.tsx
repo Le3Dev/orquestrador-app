@@ -1570,12 +1570,62 @@ describe("CanvasDeOrquestradores · zoom e barra de título", () => {
     expect(regra).toMatch(/background:\s*transparent/);
     expect(regra).toMatch(/border:\s*0/);
     expect(regra).toMatch(/box-shadow:\s*none/);
+    // Fora do Mac (sem plataforma ou Windows) o <html> não ganha a classe que liga o arrasto da faixa.
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
     unmount();
 
     delete janelaComPonte.electron;
     render(<CanvasDeOrquestradores />);
     await screen.findByTestId("ilha-do-nome");
     expect(screen.queryByTestId("faixa-de-arrasto")).not.toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+  });
+
+  it("no Mac a faixa do topo volta a arrastar a janela, também com zoom, atrás das ilhas e sem deslocar nada", async () => {
+    janelaComPonte.electron = {
+      desktop: true,
+      plataforma: "darwin",
+      janela: {
+        minimizar: vi.fn(),
+        maximizar: vi.fn(),
+        fechar: vi.fn(),
+        estaMaximizada: vi.fn().mockResolvedValue(true),
+        aoMudarMaximizada: vi.fn(() => () => undefined),
+      },
+    };
+    const { unmount } = render(<CanvasDeOrquestradores />);
+    await screen.findByTestId("ilha-do-nome");
+    const faixa = screen.getByTestId("faixa-de-arrasto");
+    expect(document.documentElement).toHaveClass("janela-no-mac");
+    await waitFor(() => expect(document.documentElement).toHaveClass("janela-maximizada"));
+    // Atrás de tudo: vem antes no DOM, e as ilhas (z-index 6) e os menus a recortam com no-drag.
+    expect(faixa.compareDocumentPosition(screen.getByTestId("ilha-do-nome")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const css = readFileSync(resolve(__dirname, "../theme/ilhas.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const [fora = "", telaCheia = ""] = css.split(/@media \(display-mode: fullscreen\)/);
+    expect(fora).toMatch(/html\.janela-no-mac \.faixa-de-arrasto\s*\{\s*-webkit-app-region:\s*drag;\s*pointer-events:\s*auto;\s*\}/);
+    // Maximizada (zoom) no Mac, as ilhas seguem arrastando; a regra do Windows fica como estava.
+    expect(fora).toMatch(/html\.janela-no-mac\.janela-maximizada \.ilha-arrasta\s*\{\s*-webkit-app-region:\s*drag;\s*\}/);
+    expect(fora).toMatch(/html\.janela-maximizada \.ilha-arrasta\s*\{\s*-webkit-app-region:\s*no-drag;\s*\}/);
+    // Em tela cheia, nem no Mac.
+    expect(telaCheia).toMatch(/html\.janela-no-mac \.faixa-de-arrasto\s*\{\s*-webkit-app-region:\s*no-drag;\s*pointer-events:\s*none;\s*\}/);
+    expect(telaCheia).toMatch(/html\.janela-no-mac\.janela-maximizada \.ilha-arrasta\s*\{\s*-webkit-app-region:\s*no-drag;\s*\}/);
+    // Nada desloca: a faixa é fixa e sobreposta, e as regras do Mac só mexem no arrasto e no clique.
+    const regra = /\.faixa-de-arrasto\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(regra).toMatch(/position:\s*fixed/);
+    expect(regra).not.toMatch(/(?:padding|margin)\s*:/);
+    const doMac = [...css.matchAll(/[^{}]*janela-no-mac[^{}]*\{([^}]*)\}/g)].map(([, corpo = ""]) => corpo);
+    expect(doMac.length).toBe(4);
+    for (const corpo of doMac) {
+      const propriedades = [...corpo.matchAll(/([\w-]+)\s*:/g)].map(([, nome]) => nome);
+      expect(propriedades.every((nome) => nome === "-webkit-app-region" || nome === "pointer-events")).toBe(true);
+    }
+    // O modo invisível continua escondendo a faixa.
+    expect(css).toMatch(/html\.modo-invisivel \.faixa-de-arrasto\s*\{\s*display:\s*none;\s*\}/);
+
+    unmount();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+    expect(document.documentElement).not.toHaveClass("janela-maximizada");
   });
 
   it("o fundo opaco da tela fica no #root, nunca no html nem no body (no macOS ele prende na janela)", () => {
