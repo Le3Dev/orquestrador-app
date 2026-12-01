@@ -1766,6 +1766,17 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   min-height: 0;
 }
 .corpo-da-tela-cheia > .vista-nativa-da-previa { flex: 1; }
+/* A nota em tela cheia: o mesmo editor do canvas (campo ou lista e o rodapé), com a cor da nota. */
+.corpo-da-tela-cheia > .nota-em-tela-cheia {
+  --cor-da-nota: var(--warning);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: color-mix(in srgb, var(--cor-da-nota) 6%, var(--surface));
+}
+.nota-em-tela-cheia .texto-da-nota,
+.nota-em-tela-cheia .lista-da-nota { font-size: 14px; padding-left: 20px; padding-right: 20px; }
 /* O desenho sobre a página do artefato em tela cheia mora dentro da própria página (desenhoNaPagina.ts):
  * aqui fica só a barrinha, no alto, centrada; o wrapper leva o transform, para a animação da barra
  * não o sobrescrever. */
