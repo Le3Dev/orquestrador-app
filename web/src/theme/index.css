@@ -1537,6 +1537,8 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   cursor: grab;
 }
 .barra-do-artefato:active { cursor: grabbing; }
+/* A barra tem 38px, como a da nota: minimizada, a janela é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+.janela-artefato-minimizada .barra-do-artefato { border-bottom: 0; }
 
 /* "</>" (HTML) ou "M↓" (Markdown), na barra e na paleta. */
 .icone-do-artefato {

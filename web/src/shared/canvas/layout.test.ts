@@ -51,6 +51,7 @@ import {
   novaNota,
   novaPrevia,
   novoNavegador,
+  novoNoDeArtefato,
   novoShell,
   novoTerminal,
   sincronizarNotas,
@@ -742,6 +743,37 @@ describe("shells no layout", () => {
       bom: { x: 0, y: 0, largura: 640, altura: 400, terminalId: "t1", pasta: "/p", orquestradorId: null },
     });
     expect(interpretarLayout(JSON.stringify({ shells: 5 })).shells).toEqual({});
+  });
+});
+
+describe("artefato e navegador do agente minimizados no layout", () => {
+  afterEach(() => localStorage.clear());
+
+  it("gravam a altura da janela aberta e voltam minimizados; abertos, sem o campo, como nos layouts antigos", () => {
+    const artefato = minimizarOuRestaurar({ ...novoNoDeArtefato("a1", { x: 0, y: 0 }, 640, 480), height: 470 });
+    const navegador = minimizarOuRestaurar(novoNavegador("o1", { x: 700, y: 0 }, 800, 600));
+    expect(artefato).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { artefatoId: "a1", minimizada: true, alturaAberta: 470 } });
+
+    salvarLayout(layoutDosNos([artefato, navegador], null));
+    const lido = lerLayout();
+    expect(lido.artefatos).toEqual({ a1: { x: 0, y: 0, largura: 640, altura: 470, minimizada: true } });
+    expect(lido.navegadores).toEqual({ o1: { x: 700, y: 0, largura: 800, altura: 600, minimizada: true } });
+
+    const volta = nosDoLayout(lido);
+    expect(volta.find((no) => no.id === "artefato:a1")).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 470 } });
+    const navegadorDeVolta = volta.filter(ehNavegador)[0];
+    expect(navegadorDeVolta).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 600 } });
+    expect(navegadorDeVolta === undefined ? null : minimizarOuRestaurar(navegadorDeVolta)).toMatchObject({ height: 600, data: { minimizada: false } });
+
+    salvarLayout(layoutDosNos([novoNoDeArtefato("a1", { x: 0, y: 0 }), novoNavegador("o1", { x: 700, y: 0 })], null));
+    expect(lerLayout().artefatos.a1).not.toHaveProperty("minimizada");
+    expect(lerLayout().navegadores?.o1).not.toHaveProperty("minimizada");
+  });
+
+  it("um valor que não é true em `minimizada` vale como aberta", () => {
+    const texto = JSON.stringify({ artefatos: { a1: { x: 0, y: 0, largura: 640, altura: 480, minimizada: "sim" } } });
+
+    expect(interpretarLayout(texto).artefatos).toEqual({ a1: { x: 0, y: 0, largura: 640, altura: 480 } });
   });
 });
 

@@ -980,6 +980,13 @@ function Canvas() {
       },
       apagar: apagarArtefato,
       fechar: (artefatoId) => setNos((atuais) => semArtefato(atuais, artefatoId)),
+      // Como a prévia: a janela vira só a barra, ou volta ao tamanho de antes.
+      minimizarOuRestaurar: (artefatoId) =>
+        setNos((atuais) =>
+          reacomodarBixinhos(
+            atuais.map((no) => (ehArtefato(no) && no.data.artefatoId === artefatoId ? minimizarOuRestaurar(no) : no)),
+          ),
+        ),
     }),
     [renomearArtefato, apagarArtefato, setNos],
   );
@@ -1108,6 +1115,16 @@ function Canvas() {
   const fecharPreviasDoAgente = useCallback(
     (orquestradorId: string, regra: RegraDeFechamentoDePrevias) =>
       setNos((atuais) => fecharPreviasDoAgenteNos(atuais, orquestradorId, regra)),
+    [setNos],
+  );
+
+  const minimizarOuRestaurarNavegador = useCallback(
+    (orquestradorId: string) =>
+      setNos((atuais) =>
+        reacomodarBixinhos(
+          atuais.map((no) => (ehNavegador(no) && no.data.orquestradorId === orquestradorId ? minimizarOuRestaurar(no) : no)),
+        ),
+      ),
     [setNos],
   );
 
@@ -1730,6 +1747,7 @@ function Canvas() {
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
+      minimizarOuRestaurarNavegador,
     }),
     [
       abrirTerminal,
@@ -1754,6 +1772,7 @@ function Canvas() {
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
+      minimizarOuRestaurarNavegador,
     ],
   );
   // Os nós só leem do servidor a conexão e a memória por Orquestrador: a

@@ -16,6 +16,7 @@ import {
   posicaoLivrePerto,
   posicoesLivresDosBixinhos,
   type Retangulo,
+  type RetanguloDaJanela,
   sobrepoe,
   TAMANHO_DA_NOTA,
   TAMANHO_DA_PREVIA,
@@ -116,13 +117,23 @@ export type DadosDoNoDoShell = {
  * A janela de um artefato guarda só o id: título, formato e versões ficam na
  * loja dos artefatos, para um evento de um artefato não mexer nos nós.
  */
-export type DadosDoNoDoArtefato = { artefatoId: string };
+export type DadosDoNoDoArtefato = {
+  artefatoId: string;
+  /** Sem o campo, aberta; minimizada, o nó tem só a barra (a página segue carregada), como na prévia. */
+  minimizada?: boolean;
+  alturaAberta?: number;
+};
 
 /**
  * O navegador do agente (um Chromium por Orquestrador, no app desktop): o nó guarda só o id do Orquestrador, que
  * também identifica o navegador na ponte do app. Título, endereço e controle ficam no estado que o app avisa.
  */
-export type DadosDoNoDoNavegador = { orquestradorId: string };
+export type DadosDoNoDoNavegador = {
+  orquestradorId: string;
+  /** Sem o campo, aberta; minimizada, o nó tem só a barra e a vista nativa desce (o agente segue usando). */
+  minimizada?: boolean;
+  alturaAberta?: number;
+};
 
 export type NoTerminal = Node<DadosDoTerminal, "terminal">;
 export type NoRascunho = Node<DadosDoRascunho, "rascunho">;
@@ -248,15 +259,17 @@ export function novoNavegador(
   posicao: Ponto,
   largura: number = TAMANHO_DO_NAVEGADOR.largura,
   altura: number = TAMANHO_DO_NAVEGADOR.altura,
+  minimizada = false,
 ): NoNavegadorDoAgente {
   return {
     id: idDoNoDoNavegador(orquestradorId),
     type: "navegador",
     position: posicao,
     width: largura,
-    height: altura,
+    height: minimizada ? ALTURA_DA_NOTA_MINIMIZADA : altura,
     dragHandle: `.${ALCA_DO_NAVEGADOR}`,
-    data: { orquestradorId },
+    // Aberta, sem o campo, como nos layouts antigos.
+    data: { orquestradorId, ...(minimizada ? { minimizada: true, alturaAberta: altura } : {}) },
   };
 }
 
@@ -324,15 +337,17 @@ export function novoNoDeArtefato(
   posicao: Ponto,
   largura: number = TAMANHO_DO_ARTEFATO.largura,
   altura: number = TAMANHO_DO_ARTEFATO.altura,
+  minimizada = false,
 ): NoArtefato {
   return {
     id: idDoNoDoArtefato(artefatoId),
     type: "artefato",
     position: posicao,
     width: largura,
-    height: altura,
+    height: minimizada ? ALTURA_DA_NOTA_MINIMIZADA : altura,
     dragHandle: `.${ALCA_DO_ARTEFATO}`,
-    data: { artefatoId },
+    // Aberta, sem o campo, como nos layouts antigos.
+    data: { artefatoId, ...(minimizada ? { minimizada: true, alturaAberta: altura } : {}) },
   };
 }
 
@@ -461,11 +476,11 @@ export function novoShell(
 }
 
 /** As janelas que se minimizam à barra de título (cada uma pelo controle dela). */
-export type NoMinimizavel = NoNota | NoPrevia | NoTerminal | NoShell;
+export type NoMinimizavel = NoNota | NoPrevia | NoTerminal | NoShell | NoArtefato | NoNavegadorDoAgente;
 /** As que a barra do grupo minimiza junto. */
 type NoMinimizavelEmGrupo = NoNota | NoPrevia | NoTerminal;
 
-/** A altura da janela aberta (nota, prévia, terminal ou shell), esteja ela minimizada ou não. */
+/** A altura da janela aberta (nota, prévia, terminal, shell, artefato ou navegador), esteja ela minimizada ou não. */
 function alturaAbertaDaNota(no: NoMinimizavel): number {
   const padrao = ehNota(no)
     ? TAMANHO_DA_NOTA.altura
@@ -473,7 +488,11 @@ function alturaAbertaDaNota(no: NoMinimizavel): number {
       ? TAMANHO_DA_PREVIA.altura
       : ehShell(no)
         ? TAMANHO_DO_SHELL.altura
-        : TAMANHO_DO_TERMINAL.altura;
+        : ehArtefato(no)
+          ? TAMANHO_DO_ARTEFATO.altura
+          : ehNavegador(no)
+            ? TAMANHO_DO_NAVEGADOR.altura
+            : TAMANHO_DO_TERMINAL.altura;
   return no.data.minimizada === true
     ? (no.data.alturaAberta ?? padrao)
     : (no.height ?? no.measured?.height ?? padrao);
@@ -555,7 +574,7 @@ export function nosDoLayout(layout: LayoutDoCanvas): NoDoCanvas[] {
   );
   // Idem para os artefatos: o conteúdo chega do servidor depois.
   const artefatos = Object.entries(layout.artefatos).map(([artefatoId, retangulo]) =>
-    novoNoDeArtefato(artefatoId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura),
+    novoNoDeArtefato(artefatoId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura, retangulo.minimizada === true),
   );
   // Os shells religam ao terminal do servidor quando o bloco monta (ou mostram "encerrado").
   const shells = Object.entries(layout.shells).map(([shellId, retangulo]) =>
@@ -570,7 +589,7 @@ export function nosDoLayout(layout: LayoutDoCanvas): NoDoCanvas[] {
   );
   // O app desktop reabre o navegador de cada Orquestrador sozinho; o nó só guarda onde fica a janela.
   const navegadores = Object.entries(layout.navegadores ?? {}).map(([orquestradorId, retangulo]) =>
-    novoNavegador(orquestradorId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura),
+    novoNavegador(orquestradorId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura, retangulo.minimizada === true),
   );
   return [...terminais, ...notas, ...artefatos, ...previas, ...shells, ...navegadores];
 }
@@ -610,7 +629,9 @@ export function layoutDosNos(nos: readonly NoDoCanvas[], viewport: LayoutDoCanva
       x: Math.round(no.position.x),
       y: Math.round(no.position.y),
       largura: Math.round(no.width ?? no.measured?.width ?? TAMANHO_DO_ARTEFATO.largura),
-      altura: Math.round(no.height ?? no.measured?.height ?? TAMANHO_DO_ARTEFATO.altura),
+      // Minimizada, vai a altura da janela aberta, como na nota; aberta, sem o campo.
+      altura: Math.round(alturaAbertaDaNota(no)),
+      ...(no.data.minimizada === true ? { minimizada: true } : {}),
     };
   }
   const previas: LayoutDoCanvas["previas"] = {};
@@ -641,13 +662,14 @@ export function layoutDosNos(nos: readonly NoDoCanvas[], viewport: LayoutDoCanva
       ...(no.data.minimizada === true ? { minimizada: true } : {}),
     };
   }
-  const navegadores: Record<string, Retangulo> = {};
+  const navegadores: Record<string, RetanguloDaJanela> = {};
   for (const no of nos.filter(ehNavegador)) {
     navegadores[no.data.orquestradorId] = {
       x: Math.round(no.position.x),
       y: Math.round(no.position.y),
       largura: Math.round(no.width ?? no.measured?.width ?? TAMANHO_DO_NAVEGADOR.largura),
-      altura: Math.round(no.height ?? no.measured?.height ?? TAMANHO_DO_NAVEGADOR.altura),
+      altura: Math.round(alturaAbertaDaNota(no)),
+      ...(no.data.minimizada === true ? { minimizada: true } : {}),
     };
   }
   // Sem navegadores, sem o campo, como nos layouts antigos.
