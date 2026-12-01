@@ -1564,6 +1564,8 @@ ipcMain.handle("modo-invisivel:capturar-agora", (evento) => {
   return capturarQuadroAtual();
 });
 app.on("will-quit", () => {
+  // Segunda instância (sem o lock) sai antes do ready: globalShortcut e o resto ainda não podem ser usados.
+  if (!app.isReady()) return;
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
   globalShortcut.unregisterAll();
@@ -1839,7 +1841,8 @@ function trazerDadosDaPastaAntiga() {
 
 const conseguiuLock = app.requestSingleInstanceLock();
 if (!conseguiuLock) {
-  app.quit();
+  // Sem passar pelos handlers de saída (will-quit etc.), que só valem com o app pronto.
+  app.exit(0);
 } else {
   trazerDadosDaPastaAntiga();
 
