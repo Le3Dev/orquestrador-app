@@ -150,6 +150,39 @@ describe("posicoesLivresDosBixinhos", () => {
     expect(Math.min(...posicoes.map((posicao) => posicao.y))).toBe(600 + 500 + MARGEM_DOS_BIXINHOS);
   });
 
+  it("com os lados bloqueados só na altura do topo do terminal, fica ao lado, mais abaixo, em vez de descer", () => {
+    const obstaculos: Retangulo[] = [
+      { x: 0, y: 600, largura: 600, altura: 500 },
+      { x: 650, y: -300, largura: 600, altura: 400 },
+      { x: -1250, y: -300, largura: 1200, altura: 400 },
+      { x: -100, y: -1000, largura: 800, altura: 900 },
+    ];
+
+    const posicoes = posicoesLivresDosBixinhos(3, terminal, obstaculos);
+
+    expect(livres(posicoes, [...obstaculos, terminal])).toBe(true);
+    const topo = Math.min(...posicoes.map((posicao) => posicao.y));
+    expect(topo).toBeLessThan(600);
+    expect(topo).toBeGreaterThan(0);
+    const dentroDaFaixaDoTerminal = posicoes.every((posicao) => posicao.x >= terminal.largura || posicao.x + TAMANHO_DO_BIXINHO.largura <= 0);
+    expect(dentroDaFaixaDoTerminal).toBe(true);
+  });
+
+  it("com embaixo centralizado bloqueado mas livre deslocado, fica embaixo, deslocado", () => {
+    const obstaculos: Retangulo[] = [
+      { x: 0, y: 600, largura: 300, altura: 500 },
+      { x: 650, y: -1000, largura: 600, altura: 1500 },
+      { x: -1250, y: -1000, largura: 1200, altura: 2000 },
+      { x: -100, y: -1000, largura: 800, altura: 900 },
+    ];
+
+    const posicoes = posicoesLivresDosBixinhos(3, terminal, obstaculos);
+
+    expect(livres(posicoes, [...obstaculos, terminal])).toBe(true);
+    expect(posicoes.map((posicao) => posicao.y)).toEqual(padrao.map((posicao) => posicao.y));
+    expect(posicoes[0]?.x).not.toBe(padrao[0]?.x);
+  });
+
   it("respeita a folga: um obstáculo a menos da margem do grupo já o tira do padrão", () => {
     const baseDoPadrao = Math.max(...padrao.map((posicao) => posicao.y)) + TAMANHO_DO_BIXINHO.altura;
     const colado: Retangulo = { x: 0, y: baseDoPadrao + MARGEM_DOS_BIXINHOS - 1, largura: 600, altura: 100 };
