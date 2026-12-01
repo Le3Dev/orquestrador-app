@@ -138,6 +138,7 @@ const {
 } = require("./transcricaoNativa");
 // Ajustes só do macOS; fora dele cada função devolve o comportamento de antes.
 const mac = require("./mac");
+const { criarTelaDeCarregamento } = require("./telaDeCarregamento");
 
 // Cores do tema escuro (web/src/theme/index.css): fundo e texto claro.
 // COR_BARRA é o token --barra-de-titulo. O overlay (só nas janelas de ativação
@@ -705,6 +706,7 @@ async function mostrarErro(janela, titulo, detalhe) {
     /* janela fechada no meio */
   }
   if (!janela.isDestroyed() && !janela.isVisible()) janela.show();
+  telaDeCarregamento.fechar();
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -884,6 +886,8 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   }, !botoesNativos));
   // Cópia de teste: o <title> da página não tira o nome da cópia do título da janela.
   if (TITULO_DA_COPIA_DE_TESTE) janela.on("page-title-updated", (evento) => evento.preventDefault());
+  // A primeira janela real visível (principal, ativação, configuração) encerra a tela de carregamento.
+  janela.once("show", () => telaDeCarregamento.fechar());
   // Links externos abrem no navegador do sistema, não dentro do app.
   janela.webContents.setWindowOpenHandler(({ url }) => {
     abrirNoNavegador(url);
@@ -891,6 +895,32 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   });
   return janela;
 }
+
+// Tela de carregamento (electron/telaDeCarregamento.js): da abertura do app até a primeira janela real aparecer.
+const telaDeCarregamento = criarTelaDeCarregamento({
+  iniciadoNaBandeja: () => bandeja.iniciadoNaBandeja(),
+  criarJanela: () => {
+    const janela = new BrowserWindow({
+      width: 360,
+      height: 240,
+      frame: false,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      center: true,
+      skipTaskbar: false,
+      title: TITULO_DA_COPIA_DE_TESTE || config.productName,
+      backgroundColor: COR_BARRA,
+      icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    });
+    janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
+    janela.loadFile(path.join(__dirname, "carregando.html"));
+    return janela;
+  },
+});
 
 function focar(janela) {
   if (!janela || janela.isDestroyed()) return;
@@ -1020,6 +1050,7 @@ async function abrirJanelaPrincipal() {
   // Aberto no login ("Iniciar com o Windows"): só o ícone da bandeja aparece, e a
   // janela abre pelo menu dele. A primeira verificação de atualização não espera o "show".
   if (abrirNaBandeja) {
+    telaDeCarregamento.fechar();
     if (servicoDeAtualizacao) servicoDeAtualizacao.iniciar();
     return;
   }
@@ -1564,6 +1595,8 @@ ipcMain.handle("modo-invisivel:capturar-agora", (evento) => {
   return capturarQuadroAtual();
 });
 app.on("will-quit", () => {
+  // Segunda instância (sem o lock) sai antes do ready: globalShortcut e o resto ainda não podem ser usados.
+  if (!app.isReady()) return;
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
   globalShortcut.unregisterAll();
@@ -1839,12 +1872,13 @@ function trazerDadosDaPastaAntiga() {
 
 const conseguiuLock = app.requestSingleInstanceLock();
 if (!conseguiuLock) {
-  app.quit();
+  // Sem passar pelos handlers de saída (will-quit etc.), que só valem com o app pronto.
+  app.exit(0);
 } else {
   trazerDadosDaPastaAntiga();
 
   app.on("second-instance", () => {
-    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao);
+    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao || telaDeCarregamento.janela());
   });
 
   app.whenReady().then(async () => {
@@ -1853,6 +1887,8 @@ if (!conseguiuLock) {
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V
     // funcionarem: volta só com o essencial (fora dele menuDoApp devolve null).
     Menu.setApplicationMenu(mac.menuDoApp(Menu, config.productName));
+    // Logo de cara: a licença (rede), o servidor local e a página demoram e o usuário acharia que não abriu.
+    telaDeCarregamento.abrir();
     // Antes de subir o servidor e da primeira abertura (que procura o `claude`).
     mac.carregarPathDoShell();
     // No Mac o ícone da janela não vale: o do Dock vem daqui fora do app empacotado.
@@ -1891,6 +1927,7 @@ if (!conseguiuLock) {
     try {
       PORTA = await escolherPorta();
     } catch (erro) {
+      telaDeCarregamento.fechar();
       dialog.showErrorBox(config.productName, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
       app.quit();
       return;
@@ -1899,10 +1936,13 @@ if (!conseguiuLock) {
       await abrirConformeEstado();
     } catch (erro) {
       registrarNoLog("app", `Falha ao abrir o app: ${erro.message || erro}`);
+      telaDeCarregamento.fechar();
       dialog.showErrorBox(config.productName, `Não foi possível abrir o app: ${erro.message || erro}`);
       app.quit();
       return;
     }
+    // Garantia: a tela de carregamento nunca fica presa depois da abertura.
+    telaDeCarregamento.fechar();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) abrirConformeEstado();

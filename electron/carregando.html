@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src file:" />
+    <title>Orquestrador de Agentes</title>
+    <style>
+      :root {
+        --bg: #141413;
+        --texto: #faf9f5;
+        --suave: rgba(250, 249, 245, 0.6);
+        --borda: rgba(250, 249, 245, 0.12);
+        --brand: #e2241c;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      body {
+        background: var(--bg);
+        color: var(--texto);
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 13px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        border: 1px solid var(--borda);
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+      img { width: 72px; height: 72px; }
+      h1 { margin: 0; font-size: 16px; font-weight: 700; }
+      .estado { display: flex; align-items: center; gap: 10px; color: var(--suave); }
+      .roda {
+        width: 16px; height: 16px; border-radius: 50%;
+        border: 2px solid var(--borda); border-top-color: var(--brand);
+        animation: gira 0.9s linear infinite;
+      }
+      @keyframes gira { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .roda { animation-duration: 2.5s; } }
+    </style>
+  </head>
+  <body>
+    <img src="icones/icone.png" alt="" />
+    <h1>Orquestrador de Agentes</h1>
+    <div class="estado" role="status"><span class="roda"></span><span>Abrindo…</span></div>
+  </body>
+</html>
