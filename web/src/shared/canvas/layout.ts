@@ -189,6 +189,9 @@ const ESPACO_ATE_A_PREVIA = 60;
 const NOTAS_POR_COLUNA = 4;
 /** Folga mínima entre o grupo de bixinhos e as outras janelas (e bixinhos) do canvas. */
 export const MARGEM_DOS_BIXINHOS = 24;
+
+/** De quanto em quanto o grupo de bixinhos desliza ao procurar um lugar perto do terminal. */
+const PASSO_DE_BUSCA = 40;
 /** Quantas vezes, no máximo, o grupo desce procurando um lugar livre abaixo do terminal. */
 const TENTATIVAS_DESCENDO = 50;
 /** Folga entre uma janela aberta numa área livre e o que já está no canvas (`posicaoLivrePerto`). */
@@ -776,9 +779,12 @@ function contornoDosBixinhos(posicoes: readonly Ponto[]): Retangulo {
  * fileiras de `posicoesDosBixinhos`, mas num lugar em que o grupo (com a
  * folga de `MARGEM_DOS_BIXINHOS`) não fique por cima de nenhum obstáculo
  * (`terminal` e `obstaculos` em coordenadas absolutas). Tenta, nesta ordem:
- * abaixo e centralizado (o padrão); à direita do terminal; à esquerda; acima;
- * e abaixo, descendo em passos até passar dos obstáculos. Se nada servir,
- * fica o padrão. Sem conflito, o resultado é exatamente o padrão.
+ * abaixo e centralizado (o padrão, que vence sempre que estiver livre);
+ * depois, perto do terminal: à direita e à esquerda (alinhado ao topo e
+ * deslizando para baixo, até a base e um pouco além) e abaixo e acima
+ * (deslizando na horizontal, até a largura do terminal), escolhendo o livre
+ * mais próximo do terminal; por último, abaixo, descendo em passos até passar
+ * dos obstáculos. Se nada servir, fica o padrão.
  */
 export function posicoesLivresDosBixinhos(
   quantidade: number,
@@ -800,7 +806,7 @@ export function posicoesLivresDosBixinhos(
   const noCaminho = (deslocamento: Ponto): Retangulo[] =>
     obstaculos.filter((obstaculo) => sobrepoe(ocupado(deslocamento), obstaculo));
 
-  const candidatos: Ponto[] = [
+  const preferidos: Ponto[] = [
     // Abaixo, centralizado: o padrão.
     { x: 0, y: 0 },
     // À direita, com o topo do grupo alinhado ao do terminal.
@@ -810,7 +816,41 @@ export function posicoesLivresDosBixinhos(
     // Acima, centralizado.
     { x: 0, y: -DISTANCIA_DO_TERMINAL - bloco.altura - bloco.y },
   ];
-  let escolhido = candidatos.find((candidato) => noCaminho(candidato).length === 0);
+  // Os quatro preferidos valem na ordem; só se todos estiverem ocupados entra a busca pelo livre mais próximo.
+  const preferido = preferidos.find((candidato) => noCaminho(candidato).length === 0);
+  if (preferido !== undefined) {
+    return padrao.map((posicao) => ({ x: posicao.x + preferido.x, y: posicao.y + preferido.y }));
+  }
+  const candidatos: Ponto[] = [];
+  // Perto do terminal: nos lados, deslizando o grupo na vertical (do topo à base do terminal, e um pouco além);
+  // abaixo e acima, deslizando na horizontal (até a largura do terminal para cada lado).
+  const aDireita = terminal.largura + DISTANCIA_DO_TERMINAL - bloco.x;
+  const aEsquerda = -DISTANCIA_DO_TERMINAL - bloco.largura - bloco.x;
+  const embaixo = 0;
+  const emCima = -DISTANCIA_DO_TERMINAL - bloco.altura - bloco.y;
+  const alturaDoDeslize = terminal.altura + bloco.altura / 2;
+  for (let passo = PASSO_DE_BUSCA; passo <= alturaDoDeslize; passo += PASSO_DE_BUSCA) {
+    candidatos.push({ x: aDireita, y: -bloco.y + passo }, { x: aEsquerda, y: -bloco.y + passo });
+  }
+  for (let passo = PASSO_DE_BUSCA; passo <= terminal.largura; passo += PASSO_DE_BUSCA) {
+    candidatos.push(
+      { x: passo, y: embaixo },
+      { x: -passo, y: embaixo },
+      { x: passo, y: emCima },
+      { x: -passo, y: emCima },
+    );
+  }
+  // O livre mais próximo do terminal (centro a centro); a ordem acima desempata.
+  const centroX = terminal.x + terminal.largura / 2;
+  const centroY = terminal.y + terminal.altura / 2;
+  const distancia = (d: Ponto): number =>
+    Math.hypot(terminal.x + bloco.x + d.x + bloco.largura / 2 - centroX, terminal.y + bloco.y + d.y + bloco.altura / 2 - centroY);
+  let escolhido: Ponto | undefined;
+  for (const candidato of candidatos) {
+    if (noCaminho(candidato).length === 0 && (escolhido === undefined || distancia(candidato) < distancia(escolhido) - 0.001)) {
+      escolhido = candidato;
+    }
+  }
 
   // Abaixo, descendo: cada passo leva o grupo até logo abaixo do obstáculo mais baixo no caminho.
   let descendo: Ponto = { x: 0, y: 0 };
