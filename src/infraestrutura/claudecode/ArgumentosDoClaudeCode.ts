@@ -9,6 +9,7 @@ import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
 import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import { TetoDoSubagente } from "../../orquestracao/TetoDoSubagente";
 import { NOME_DO_GRUPO_DO_NAVEGADOR, NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
 import { FerramentasDoTurno, nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
 
@@ -412,6 +413,8 @@ export interface DefinicaoDeAgente {
   model: string;
   /** Ausente com esforço `padrao` (e o Orquestrador fora do `ultracode`). */
   effort?: NivelDeEsforcoDoAgente;
+  /** Teto de turnos do subagente (https://code.claude.com/docs/en/sub-agents). Não há campo de custo em `--agents`. */
+  maxTurns: number;
 }
 
 /**
@@ -490,6 +493,7 @@ export function definicaoDosAgentes(
         tools: ferramentasDoSubagente(pedido, false, ferramentasDoApp),
         model: modeloDoSubagentePronto(subagente, comoModeloClaude(pedido.configuracao.modeloDosSubagentes)),
         ...(esforco === null ? {} : { effort: esforco }),
+        maxTurns: TetoDoSubagente.padrao().turnosMaximos,
       },
     ]),
   );
@@ -509,6 +513,7 @@ export function definicaoDosAgentes(
       tools: ferramentasDoSubagente(pedido, true, ferramentasDoApp),
       model: comoModeloClaude(pedido.configuracao.modeloDosSubagentes),
       ...(esforco === null ? {} : { effort: esforco }),
+      maxTurns: TetoDoSubagente.padrao().turnosMaximos,
     },
   };
 }

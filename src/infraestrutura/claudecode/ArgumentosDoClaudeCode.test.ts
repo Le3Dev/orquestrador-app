@@ -109,6 +109,10 @@ describe("artefatos do Orquestrador e dos Subagentes", () => {
     ["edicao_e_comandos", "planejamento", false],
   ];
 
+  it("o executor leva maxTurns 80 em --agents", () => {
+    expect(definicaoDosAgentes(pedido(true)).executor?.maxTurns).toBe(80);
+  });
+
   it.each(CASOS)("no nível %s, em %s, libera a pasta de artefatos e Write/Edit nela", (nivel, modo, edicaoLivre) => {
     const turno = pedido(true, nivel, modo);
     const argumentos = montarArgumentos(turno, arquivos);
@@ -171,6 +175,7 @@ describe("Skill do Claude Code", () => {
     expect(valoresDe(argumentos, "--tools").includes("Skill")).toBe(entra);
     expect(valoresDe(argumentos, "--allowedTools").includes("Skill")).toBe(entra);
     expect(agentes.executor?.tools.includes("Skill")).toBe(entra);
+    expect(Object.values(agentes).every((agente) => agente.maxTurns === 80)).toBe(true);
     expect(agentes.revisor?.tools.includes("Skill")).toBe(entra);
   });
 

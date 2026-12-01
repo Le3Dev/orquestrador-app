@@ -86,6 +86,29 @@ describe("SubtarefaNoClaudeCode", () => {
     expect(resultado.relatorio).toContain("Limite de uso");
   });
 
+  it.each([
+    ["error_max_turns", "80 turnos"],
+    ["error_max_budget_usd", "US$ 4"],
+  ])("devolve relatório parcial claro quando a subtarefa para no teto (%s)", async (subtipo, teto) => {
+    const mensagens = [
+      { type: "assistant", message: { content: [{ type: "text", text: "Li metade dos arquivos." }] }, parent_tool_use_id: null },
+      { type: "result", subtype: subtipo, is_error: true, duration_ms: 5 },
+    ];
+    const executor = new SubtarefaNoClaudeCode(fachadaFalsa(mensagens));
+
+    const resultado = await executor.executarSubtarefa({
+      pedido: pedido(),
+      subtarefa: { descricao: "A", prompt: "a", subagente: null },
+      especialidade: null,
+      subagenteId: "sub-4",
+      aoProgredir: () => undefined,
+      sinal: new AbortController().signal,
+    });
+
+    expect(resultado.situacao).toBe("falhou");
+    expect(resultado.relatorio).toBe(`Subtarefa interrompida pelo teto de ${teto}; o que foi feito até aqui: Li metade dos arquivos.`);
+  });
+
   it("não inicia processo com o sinal já abortado", async () => {
     const controle = new AbortController();
     controle.abort();
@@ -118,6 +141,12 @@ describe("SubtarefaNoClaudeCode", () => {
       const fim = lista.findIndex((item, indice) => indice > inicio && item.startsWith("--"));
       return lista.slice(inicio + 1, fim === -1 ? undefined : fim);
     };
+
+    it("limita o custo a US$ 4 e os turnos a 80", () => {
+      const lista = argumentos();
+      expect(depois(lista, "--max-budget-usd")).toEqual(["4"]);
+      expect(depois(lista, "--max-turns")).toEqual(["80"]);
+    });
 
     it("usa uma sessão nova, as regras do subagente e o modelo dos subagentes, sem a ferramenta Agent", () => {
       const lista = argumentos({ modeloDosSubagentes: "haiku" });

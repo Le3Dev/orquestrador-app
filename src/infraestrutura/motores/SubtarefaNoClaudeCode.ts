@@ -8,6 +8,7 @@ import { Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { ABORTO_POR_SILENCIO, PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import { TetoDoSubagente } from "../../orquestracao/TetoDoSubagente";
 import { AdaptadorDeEventosDoClaudeCode, falhaComCausa } from "../claudecode/AdaptadorDeEventosDoClaudeCode";
 import {
   comandosProibidosDoTurno,
@@ -76,6 +77,7 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
 
       const adaptador = new AdaptadorDeEventosDoClaudeCode();
       const conversor = new ConversorParaSubagente(execucao.subagenteId, inicio);
+      const acompanhamento = new AcompanhamentoDoTeto();
       const saida = await this.fachada.executar(
         {
           argumentos: argumentosDaSubtarefa(pedido, execucao, arquivos, randomUUID()),
@@ -85,6 +87,7 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
           dono: { orquestradorId: pedido.orquestradorId, sessaoId: execucao.subagenteId },
         },
         (mensagem) => {
+          acompanhamento.observar(mensagem);
           for (const evento of adaptador.traduzir(mensagem)) {
             for (const convertido of conversor.converter(evento)) {
               execucao.aoProgredir(convertido);
@@ -108,6 +111,10 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
       const uso: UsoDoTurno | null = resultado.uso;
       const tokens = { tokensDeEntrada: uso?.tokensDeEntrada ?? 0, tokensDeSaida: uso?.tokensDeSaida ?? 0 };
       const duracaoMs = Date.now() - inicio;
+      const parcial = acompanhamento.relatorioParcial(resultado.sucesso ? "" : resultado.motivo);
+      if (parcial !== null) {
+        return { situacao: "falhou", relatorio: parcial, duracaoMs, ...tokens };
+      }
       return resultado.sucesso
         ? { situacao: "concluido", relatorio: resultado.resposta, duracaoMs, ...tokens }
         : { situacao: "falhou", relatorio: resultado.motivo, duracaoMs, ...tokens };
@@ -116,6 +123,55 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
     } finally {
       await rm(pastaTemporaria, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+}
+
+/**
+ * Observa o stream-json do `claude -p` de uma subtarefa para saber se ela
+ * parou no teto (`result` com subtype `error_max_turns` ou
+ * `error_max_budget_usd`) e guarda o último texto do assistente, que vira o
+ * "o que foi feito até aqui" do relatório parcial.
+ */
+export class AcompanhamentoDoTeto {
+  private ultimoTexto = "";
+  private subtipo = "";
+
+  constructor(private readonly teto: TetoDoSubagente = TetoDoSubagente.padrao()) {}
+
+  observar(bruta: unknown): void {
+    if (typeof bruta !== "object" || bruta === null) {
+      return;
+    }
+    const mensagem = bruta as Record<string, unknown>;
+    if (mensagem["type"] === "assistant") {
+      const conteudo = (mensagem["message"] as { content?: unknown } | undefined)?.content;
+      if (Array.isArray(conteudo)) {
+        const textos = conteudo
+          .map((bloco: unknown) => bloco as { type?: unknown; text?: unknown })
+          .filter((bloco) => bloco.type === "text" && typeof bloco.text === "string" && bloco.text.trim() !== "")
+          .map((bloco) => String(bloco.text).trim());
+        if (textos.length > 0) {
+          this.ultimoTexto = textos.join("\n");
+        }
+      }
+    } else if (mensagem["type"] === "result" && typeof mensagem["subtype"] === "string") {
+      this.subtipo = mensagem["subtype"];
+    }
+  }
+
+  /** O relatório parcial se a subtarefa parou no teto; nulo nos demais casos. */
+  relatorioParcial(textoDoResultado: string): string | null {
+    const motivo =
+      this.subtipo === "error_max_turns"
+        ? `${this.teto.turnosMaximos} turnos`
+        : this.subtipo === "error_max_budget_usd"
+          ? `US$ ${this.teto.custoMaximoUsd}`
+          : null;
+    if (motivo === null) {
+      return null;
+    }
+    const feito = [this.ultimoTexto, textoDoResultado.trim()].find((t) => t !== "") ?? "nenhum texto foi devolvido antes da interrupção.";
+    return `Subtarefa interrompida pelo teto de ${motivo}; o que foi feito até aqui: ${feito}`;
   }
 }
 
@@ -130,6 +186,7 @@ export function argumentosDaSubtarefa(
   execucao: Pick<ExecucaoDeSubtarefa, "especialidade">,
   arquivos: { instrucoes: string; configuracoes: string },
   sessaoId: string,
+  teto: TetoDoSubagente = TetoDoSubagente.padrao(),
 ): string[] {
   const doNivel = [...ferramentasDoTurno(pedido), ...ferramentasDeSkill(pedido)];
   const ferramentas = comFerramentasDeArtefato(doNivel);
@@ -144,6 +201,10 @@ export function argumentosDaSubtarefa(
     "--output-format",
     "stream-json",
     "--verbose",
+    "--max-budget-usd",
+    String(teto.custoMaximoUsd),
+    "--max-turns",
+    String(teto.turnosMaximos),
     "--add-dir",
     pedido.pastaDeArtefatos,
     ...(pedido.pastaDosAnexos === null ? [] : ["--add-dir", pedido.pastaDosAnexos]),
