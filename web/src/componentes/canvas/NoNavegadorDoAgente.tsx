@@ -28,6 +28,11 @@ export const MENSAGEM_SEM_NAVEGADOR_ABERTO =
 export const ESPERA_DA_FOTO_MS = 200;
 /** De quanto em quanto tempo a foto é renovada enquanto a vista nativa está por cima (ela precisa estar atual quando a vista descer). */
 export const INTERVALO_DA_FOTO_MS = 2000;
+/**
+ * Com o controle assumido o usuário rola, digita e clica dentro da página sem que o endereço ou o título mudem:
+ * a foto precisa ser renovada mais vezes, senão ao mexer no canvas ela mostra a página de segundos atrás.
+ */
+export const INTERVALO_DA_FOTO_ASSUMIDO_MS = 500;
 /** Depois de recusada, quanto esperar até pedir para mostrar a vista de novo. */
 const ESPERA_APOS_RECUSA_MS = 1500;
 /**
@@ -352,6 +357,7 @@ function useFotoDoNavegador(
   aberto: boolean,
   mostrando: boolean,
   versaoDaPagina: string,
+  assumido = false,
 ): string | null {
   const [foto, setFoto] = useState<string | null>(null);
   const capturador = useRef<CapturadorDeFoto | null>(null);
@@ -387,14 +393,14 @@ function useFotoDoNavegador(
           if (!document.hidden) {
             pedir();
           }
-        }, INTERVALO_DA_FOTO_MS)
+        }, assumido ? INTERVALO_DA_FOTO_ASSUMIDO_MS : INTERVALO_DA_FOTO_MS)
       : undefined;
     return () => {
       clearTimeout(espera);
       clearInterval(periodica);
     };
     // `api`, `orquestradorId` e `aberto` recriam o capturador (primeiro efeito): este precisa rodar de novo.
-  }, [api, orquestradorId, aberto, mostrando, versaoDaPagina]);
+  }, [api, orquestradorId, aberto, mostrando, versaoDaPagina, assumido]);
   return foto;
 }
 
@@ -436,6 +442,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     aberto,
     mostrando,
     estado === null ? "" : `${estado.url}|${estado.carregando}|${estado.ultimaAcao ?? ""}`,
+    pausado,
   );
 
   const fechar = useCallback(() => acoes.fecharNavegador?.(orquestradorId), [acoes, orquestradorId]);
@@ -546,7 +553,6 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
           readOnly
           className="endereco-do-navegador nodrag"
           aria-label="Endereço da página"
-          title={url === "" ? "Quem navega é o agente" : `${url} · quem navega é o agente`}
           placeholder="sem página aberta"
           spellCheck={false}
           value={url}

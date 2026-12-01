@@ -130,6 +130,17 @@ function digitarEEnviar(campo: HTMLElement, texto: string): void {
 }
 
 describe("PromptDoTerminal", () => {
+  it("volta à altura de uma linha (sem altura inline) quando o texto é limpo", async () => {
+    const { campo } = renderizar({ trabalhando: true });
+    fireEvent.change(campo, { target: { value: "uma\nmensagem\nlonga" } });
+    expect(campo.style.height).not.toBe("");
+
+    digitarEEnviar(campo, "uma\nmensagem\nlonga");
+
+    await waitFor(() => expect(campo).toHaveValue(""));
+    expect(campo.style.height).toBe("");
+  });
+
   describe("pausa do orquestrador", () => {
     it("pausado (congelado, o turno segue em andamento): o cancelar continua e o placeholder avisa", () => {
       const { aoCancelar, campo } = renderizar({ trabalhando: true, pausado: true });

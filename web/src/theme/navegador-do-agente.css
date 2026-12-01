@@ -99,6 +99,9 @@
   font-size: 11.5px;
   line-height: 1.4;
   color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .faixa-do-navegador-agente {
   color: var(--active);

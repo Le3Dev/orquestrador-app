@@ -5,7 +5,7 @@ import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
-import { apiDaJanela } from "../../shared/ponteDoDesktop";
+import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
 import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeGrade, IconeOrquestrador } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { ControlesDaJanela } from "./ControlesDaJanela";
@@ -29,17 +29,20 @@ export const DICA_DO_ORGANIZAR = "Organizar: terminais lado a lado; notas e arte
 export const DICA_DO_DESENHAR = "Desenhar: caneta, marca-texto, formas e texto por cima do canvas";
 
 /**
- * App desktop: a faixa invisível de 36 px no topo da janela, de ponta a ponta, que a arrasta (e, com
- * duplo clique, maximiza ou restaura, como a barra nativa). Sem fundo, borda nem sombra: o canvas
- * aparece por baixo. Só existe no Electron; no navegador não é montada. Tem de vir ANTES, no DOM, de
- * tudo o que precisa receber clique, porque o `no-drag` de quem vem depois é o que a recorta.
+ * App desktop: a faixa invisível de 36 px no topo da janela, de ponta a ponta. Só no Mac ela arrasta
+ * a janela (e, com duplo clique, dá zoom, como a barra nativa); no Windows e no Linux o vão entre as
+ * ilhas faz o pan do canvas. Sem fundo, borda nem sombra: o canvas aparece por baixo. Só existe no
+ * Electron; no navegador não é montada. Tem de vir ANTES, no DOM, de tudo o que precisa receber
+ * clique, porque o `no-drag` de quem vem depois é o que a recorta.
  */
 export function FaixaDeArrasto() {
-  // Maximizada, nada arrasta a janela: a classe no <html> desliga o arrasto das ilhas (ilhas.css).
+  // Maximizada, nada arrasta a janela fora do Mac: a classe no <html> desliga o arrasto das ilhas (ilhas.css).
+  // No Mac a classe `janela-no-mac` liga o arrasto da faixa, também maximizada (menos em tela cheia).
   useEffect(() => {
     const api = apiDaJanela();
     if (!api) return;
     const raiz = document.documentElement;
+    raiz.classList.toggle("janela-no-mac", rodandoNoMac());
     let ativo = true;
     const aplicar = (maximizada: boolean) => raiz.classList.toggle("janela-maximizada", maximizada);
     api
@@ -52,7 +55,7 @@ export function FaixaDeArrasto() {
     return () => {
       ativo = false;
       cancelar?.();
-      raiz.classList.remove("janela-maximizada");
+      raiz.classList.remove("janela-maximizada", "janela-no-mac");
     };
   }, []);
   return <div className="faixa-de-arrasto" data-testid="faixa-de-arrasto" aria-hidden="true" />;

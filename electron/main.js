@@ -138,6 +138,7 @@ const {
 } = require("./transcricaoNativa");
 // Ajustes só do macOS; fora dele cada função devolve o comportamento de antes.
 const mac = require("./mac");
+const { criarTelaDeCarregamento } = require("./telaDeCarregamento");
 
 // Cores do tema escuro (web/src/theme/index.css): fundo e texto claro.
 // COR_BARRA é o token --barra-de-titulo. O overlay (só nas janelas de ativação
@@ -167,8 +168,8 @@ function lerBuildDeTeste() {
 const BUILD_DE_TESTE = lerBuildDeTeste();
 
 // Licença exigida só no app empacotado normal E quando o config.js manda
-// (`exigirLicenca: true`). Hoje está false (fase de testes com os devs): o app
-// instalado abre sem chave. Mudar para true e publicar uma versão nova religa
+// (`exigirLicenca: true`). Hoje está true (ligado em 30/11/2026): o app
+// instalado pede login. Mudar para false e publicar uma versão nova desliga
 // a licença em todos os apps instalados (chega pela atualização automática).
 // Em desenvolvimento e no build de teste ela é sempre pulada para os testes de
 // ponta a ponta rodarem sem chave nem internet. RISCO: um build de teste abre
@@ -705,6 +706,7 @@ async function mostrarErro(janela, titulo, detalhe) {
     /* janela fechada no meio */
   }
   if (!janela.isDestroyed() && !janela.isVisible()) janela.show();
+  telaDeCarregamento.fechar();
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -884,6 +886,8 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   }, !botoesNativos));
   // Cópia de teste: o <title> da página não tira o nome da cópia do título da janela.
   if (TITULO_DA_COPIA_DE_TESTE) janela.on("page-title-updated", (evento) => evento.preventDefault());
+  // A primeira janela real visível (principal, ativação, configuração) encerra a tela de carregamento.
+  janela.once("show", () => telaDeCarregamento.fechar());
   // Links externos abrem no navegador do sistema, não dentro do app.
   janela.webContents.setWindowOpenHandler(({ url }) => {
     abrirNoNavegador(url);
@@ -891,6 +895,32 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   });
   return janela;
 }
+
+// Tela de carregamento (electron/telaDeCarregamento.js): da abertura do app até a primeira janela real aparecer.
+const telaDeCarregamento = criarTelaDeCarregamento({
+  iniciadoNaBandeja: () => bandeja.iniciadoNaBandeja(),
+  criarJanela: () => {
+    const janela = new BrowserWindow({
+      width: 360,
+      height: 240,
+      frame: false,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      center: true,
+      skipTaskbar: false,
+      title: TITULO_DA_COPIA_DE_TESTE || config.productName,
+      backgroundColor: COR_BARRA,
+      icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    });
+    janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
+    janela.loadFile(path.join(__dirname, "carregando.html"));
+    return janela;
+  },
+});
 
 function focar(janela) {
   if (!janela || janela.isDestroyed()) return;
@@ -906,7 +936,7 @@ let mensagemDeBloqueioDaLicenca = null;
 function abrirJanelaAtivacao(mensagem = null) {
   mensagemDeBloqueioDaLicenca = mensagem;
   if (janelaAtivacao) return focar(janelaAtivacao);
-  janelaAtivacao = criarJanela({ width: 520, height: 560, resizable: false });
+  janelaAtivacao = criarJanela({ width: 520, height: 640, resizable: false });
   janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"));
   janelaAtivacao.on("closed", () => {
     janelaAtivacao = null;
@@ -1020,6 +1050,7 @@ async function abrirJanelaPrincipal() {
   // Aberto no login ("Iniciar com o Windows"): só o ícone da bandeja aparece, e a
   // janela abre pelo menu dele. A primeira verificação de atualização não espera o "show".
   if (abrirNaBandeja) {
+    telaDeCarregamento.fechar();
     if (servicoDeAtualizacao) servicoDeAtualizacao.iniciar();
     return;
   }
@@ -1172,20 +1203,37 @@ const maximizacoes = new WeakMap();
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — licença. Após ativar com sucesso, segue para a configuração/tela.
 // ──────────────────────────────────────────────────────────────────────────
-ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
-ipcMain.handle("licenca:entrar", async (_e, dados) => {
-  const resultado = await licenca.entrar({
-    email: dados?.email,
-    codigo: dados?.codigo,
-    substituirOutraMaquina: dados?.substituirOutraMaquina === true,
-  });
+// Entrada atual: ativar (e-mail + código de ativação) e teste grátis (só e-mail).
+async function aoEntrarComSucesso(resultado) {
   if (resultado.ok) {
     ligarRevalidacaoDaLicenca();
     await seguirAposLicenca();
     if (janelaAtivacao) janelaAtivacao.close();
   }
   return resultado;
-});
+}
+ipcMain.handle("licenca:ativar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.ativar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
+ipcMain.handle("licenca:iniciar-teste", async (_e, email) => aoEntrarComSucesso(await licenca.iniciarTeste(email)));
+// Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em
+// licenca.js); estes canais respondem "entrada-por-email-desligada" até lá.
+ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
+ipcMain.handle("licenca:entrar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.entrar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
 ipcMain.handle("licenca:sair", async () => {
   licenca.pararRevalidacao();
   return licenca.sair();
@@ -1202,6 +1250,8 @@ ipcMain.handle("licenca:abrir-link", (_e, qual) => {
 ipcMain.handle("licenca:links", () => ({
   assinar: Boolean(config.urlParaAssinar),
   portal: Boolean(config.urlDoPortalDoCliente),
+  // A tela esconde a aba "Teste grátis" quando false (config.testeGratis).
+  testeGratis: config.testeGratis === true,
 }));
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1545,6 +1595,8 @@ ipcMain.handle("modo-invisivel:capturar-agora", (evento) => {
   return capturarQuadroAtual();
 });
 app.on("will-quit", () => {
+  // Segunda instância (sem o lock) sai antes do ready: globalShortcut e o resto ainda não podem ser usados.
+  if (!app.isReady()) return;
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
   globalShortcut.unregisterAll();
@@ -1820,12 +1872,13 @@ function trazerDadosDaPastaAntiga() {
 
 const conseguiuLock = app.requestSingleInstanceLock();
 if (!conseguiuLock) {
-  app.quit();
+  // Sem passar pelos handlers de saída (will-quit etc.), que só valem com o app pronto.
+  app.exit(0);
 } else {
   trazerDadosDaPastaAntiga();
 
   app.on("second-instance", () => {
-    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao);
+    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao || telaDeCarregamento.janela());
   });
 
   app.whenReady().then(async () => {
@@ -1834,6 +1887,8 @@ if (!conseguiuLock) {
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V
     // funcionarem: volta só com o essencial (fora dele menuDoApp devolve null).
     Menu.setApplicationMenu(mac.menuDoApp(Menu, config.productName));
+    // Logo de cara: a licença (rede), o servidor local e a página demoram e o usuário acharia que não abriu.
+    telaDeCarregamento.abrir();
     // Antes de subir o servidor e da primeira abertura (que procura o `claude`).
     mac.carregarPathDoShell();
     // No Mac o ícone da janela não vale: o do Dock vem daqui fora do app empacotado.
@@ -1872,6 +1927,7 @@ if (!conseguiuLock) {
     try {
       PORTA = await escolherPorta();
     } catch (erro) {
+      telaDeCarregamento.fechar();
       dialog.showErrorBox(config.productName, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
       app.quit();
       return;
@@ -1880,10 +1936,13 @@ if (!conseguiuLock) {
       await abrirConformeEstado();
     } catch (erro) {
       registrarNoLog("app", `Falha ao abrir o app: ${erro.message || erro}`);
+      telaDeCarregamento.fechar();
       dialog.showErrorBox(config.productName, `Não foi possível abrir o app: ${erro.message || erro}`);
       app.quit();
       return;
     }
+    // Garantia: a tela de carregamento nunca fica presa depois da abertura.
+    telaDeCarregamento.fechar();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) abrirConformeEstado();
