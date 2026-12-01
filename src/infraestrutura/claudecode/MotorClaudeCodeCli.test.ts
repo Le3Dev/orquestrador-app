@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { ConfiguracaoDoOrquestrador } from "../../orquestracao/ConfiguracaoDoOrquestrador";
 import { REGRA_DOS_SERVIDORES_UNIX, REGRA_DOS_SERVIDORES_WINDOWS } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { InstrucoesAplicadas } from "../../orquestracao/InstrucoesPersonalizadas";
+import { LimiteDeContexto } from "../../orquestracao/LimiteDeContexto";
 import { ModoDoTurno } from "../../orquestracao/ModoDoTurno";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
@@ -122,7 +123,7 @@ describe("MotorClaudeCodeCli — artefatos", () => {
 
     const entrada = JSON.parse(fachada.gravado?.execucao.entrada ?? "{}") as { message: { content: { text: string }[] } };
     const texto = entrada.message.content[0]?.text ?? "";
-    expect(texto).toContain(`UM arquivo autocontido gravado na pasta ${realpathSync.native(pastaDeArtefatos)}`);
+    expect(texto).toContain(`UM arquivo autocontido na pasta ${realpathSync.native(pastaDeArtefatos)}`);
     expect(texto.endsWith("monte um relatório")).toBe(true);
   });
 });
@@ -145,8 +146,8 @@ describe("MotorClaudeCodeCli e a plataforma", () => {
 
     expect(fachada.gravado?.agentes.executor.prompt).toContain(REGRA_DOS_SERVIDORES_WINDOWS);
     expect(fachada.gravado?.agentes.executor.prompt).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
-    expect(textoDaMensagem(fachada)).toContain(`- ${REGRA_DOS_SERVIDORES_WINDOWS}`);
-    expect(textoDaMensagem(fachada)).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
+    expect(textoDaMensagem(fachada)).toContain("- Servidor no ar (npm run dev etc.)");
+    expect(textoDaMensagem(fachada)).not.toContain(REGRA_DOS_SERVIDORES_WINDOWS);
   });
 
   it("sem a plataforma, usa a regra do unix", async () => {
@@ -159,7 +160,7 @@ describe("MotorClaudeCodeCli e a plataforma", () => {
     );
 
     expect(fachada.gravado?.agentes.executor.prompt).toContain(REGRA_DOS_SERVIDORES_UNIX);
-    expect(textoDaMensagem(fachada)).toContain(`- ${REGRA_DOS_SERVIDORES_UNIX}`);
+    expect(textoDaMensagem(fachada)).toContain("- Servidor no ar (npm run dev etc.)");
   });
 });
 
@@ -911,5 +912,89 @@ describe("MotorClaudeCodeCli — causa da falha pelo stderr", () => {
       uso: null,
       motivo: "O Claude Code encerrou sem devolver resposta (código 2).",
     });
+  });
+});
+
+type AoReceberMensagem = (mensagem: unknown) => void;
+
+/** Fachada sem processo: cada chamada vira um registro e as mensagens do `roteiro` correspondente são entregues. */
+class FachadaDeCompactacao extends FachadaClaudeCodeCli {
+  readonly chamadas: string[][] = [];
+
+  constructor(
+    private readonly tokensDoTurno: number,
+    private readonly compactacao: "ok" | "falha" | "sem_evento" = "ok",
+  ) {
+    super("claude-falso");
+  }
+
+  override async executar(execucao: ExecucaoDoClaudeCode, aoReceber: AoReceberMensagem): Promise<SaidaDoClaudeCode> {
+    this.chamadas.push([...execucao.argumentos]);
+    if (execucao.argumentos.includes("/compact")) {
+      if (this.compactacao === "falha") {
+        throw new Error("processo não abriu");
+      }
+      if (this.compactacao === "ok") {
+        aoReceber({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: this.tokensDoTurno } });
+      }
+      return { codigoDeSaida: 0, erroPadrao: "" };
+    }
+    aoReceber({
+      type: "assistant",
+      message: { content: [], usage: { input_tokens: 10, cache_read_input_tokens: this.tokensDoTurno - 40, cache_creation_input_tokens: 30 } },
+    });
+    // Subagente: não conta como contexto do Orquestrador.
+    aoReceber({ type: "assistant", parent_tool_use_id: "t1", message: { content: [], usage: { input_tokens: 5, cache_read_input_tokens: 5 } } });
+    return { codigoDeSaida: 0, erroPadrao: "" };
+  }
+}
+
+describe("MotorClaudeCodeCli — compactação de sessões longas", () => {
+  async function doisTurnos(fachada: FachadaDeCompactacao, registros: string[], limite = LimiteDeContexto.de(1_000)): Promise<void> {
+    const motor = new MotorClaudeCodeCli(fachada, undefined, "unix", null, undefined, limite, (m) => registros.push(m));
+    const base = pedido(path.join(pastaDoTeste, "artefatos-compactacao"));
+    await motor.executarTurno({ ...base, sessaoIniciada: false }, () => undefined, new AbortController().signal);
+    await motor.executarTurno({ ...base, sessaoIniciada: true }, () => undefined, new AbortController().signal);
+  }
+
+  it("abaixo do limite, não compacta", async () => {
+    const fachada = new FachadaDeCompactacao(999);
+    await doisTurnos(fachada, []);
+    expect(fachada.chamadas).toHaveLength(2);
+    expect(fachada.chamadas.some((a) => a.includes("/compact"))).toBe(false);
+  });
+
+  it("no limite, compacta antes do pedido, com o mesmo --resume, e registra", async () => {
+    const fachada = new FachadaDeCompactacao(1_000);
+    const registros: string[] = [];
+    await doisTurnos(fachada, registros);
+
+    expect(fachada.chamadas).toHaveLength(3);
+    const compactacao = fachada.chamadas[1] ?? [];
+    expect(compactacao.slice(0, 4)).toEqual(["-p", "/compact", "--resume", "sessao-1"]);
+    expect(fachada.chamadas[2]).toContain("--resume");
+    expect(fachada.chamadas[2]).not.toContain("/compact");
+    expect(registros).toEqual(["Sessão compactada (1000 tokens → resumo)"]);
+  });
+
+  it("o primeiro turno de uma sessão nova nunca compacta", async () => {
+    const fachada = new FachadaDeCompactacao(5_000);
+    const motor = new MotorClaudeCodeCli(fachada, undefined, "unix", null, undefined, LimiteDeContexto.de(1_000), () => undefined);
+    await motor.executarTurno(pedido(path.join(pastaDoTeste, "artefatos-nova")), () => undefined, new AbortController().signal);
+    expect(fachada.chamadas).toHaveLength(1);
+  });
+
+  it.each<["falha" | "sem_evento", string]>([
+    ["falha", "Falhou"],
+    ["sem_evento", "não compactou"],
+  ])("se a compactação %s, registra e o pedido segue", async (modo, trecho) => {
+    const fachada = new FachadaDeCompactacao(2_000, modo);
+    const registros: string[] = [];
+    await doisTurnos(fachada, registros);
+
+    expect(fachada.chamadas).toHaveLength(3);
+    expect(fachada.chamadas[2]).toContain("--resume");
+    expect(registros).toHaveLength(1);
+    expect(registros[0]).toContain(trecho);
   });
 });

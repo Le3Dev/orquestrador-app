@@ -369,6 +369,17 @@ export class AdaptadorDeEventosDoClaudeCode {
     return this.resultadoDoTurno;
   }
 
+  private contextoDoTurno: number | null = null;
+
+  /**
+   * Tamanho do contexto na última mensagem do Orquestrador (não dos
+   * Subagentes): `input_tokens` + `cache_read_input_tokens` +
+   * `cache_creation_input_tokens`. Nulo se nenhuma mensagem trouxe `usage`.
+   */
+  get contextoDoUltimoTurno(): number | null {
+    return this.contextoDoTurno;
+  }
+
   /** Pistas da falha vistas até aqui, para classificar um processo que parou sem `result`. */
   get pistasDaFalha(): PistasDaFalha {
     return this.pistas;
@@ -531,6 +542,13 @@ export class AdaptadorDeEventosDoClaudeCode {
     }
     const blocos = objetos(objeto(mensagem, "message"), "content");
     const chamadaDeOrigem = mensagem["parent_tool_use_id"];
+    const usoDaMensagem = objeto(objeto(mensagem, "message"), "usage");
+    if (typeof chamadaDeOrigem !== "string" && Object.keys(usoDaMensagem).length > 0) {
+      this.contextoDoTurno =
+        numero(usoDaMensagem, "input_tokens") +
+        numero(usoDaMensagem, "cache_read_input_tokens") +
+        numero(usoDaMensagem, "cache_creation_input_tokens");
+    }
     for (const bloco of blocos) {
       if (texto(bloco, "type") === "tool_use") {
         const nome = texto(bloco, "name");

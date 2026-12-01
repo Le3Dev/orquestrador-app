@@ -9,6 +9,8 @@ import {
   mensagemParaOOrquestrador,
   Plataforma,
 } from "../../orquestracao/InstrucoesDoOrquestrador";
+import { LimiteDeContexto } from "../../orquestracao/LimiteDeContexto";
+import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { configuracaoMcpParaClaudeCode, RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import {
@@ -28,6 +30,7 @@ import {
   montarArgumentos,
 } from "./ArgumentosDoClaudeCode";
 import { FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
+import { ehObjeto, numero, objeto, texto } from "./MedicaoDasTranscricoes";
 import { SondaDeEndereco, sondarEnderecoLocal } from "./SondaDeEnderecoLocal";
 
 /**
@@ -99,13 +102,87 @@ function descreverSaidaSemResultado(saida: SaidaDoClaudeCode): string {
  * `ServicoDeOrquestracao` — manda cada turno ao certo.
  */
 export class MotorClaudeCodeCli implements MotorDeAgentes {
+  /** Contexto (tokens) do último turno de cada sessão; só vive enquanto o app está aberto. */
+  private readonly contextoPorSessao = new Map<string, number>();
+
   constructor(
     private readonly fachada: FachadaClaudeCodeCli,
     private readonly sondar: SondaDeEndereco = sondarEnderecoLocal,
     private readonly plataforma: Plataforma = "unix",
     private readonly servidorMcp: PonteParaOServidorMcp | null = null,
     private readonly ferramentasDoTurno: FerramentasDoAppNoTurno = FERRAMENTAS_DO_APP_NO_TURNO,
+    private readonly limiteDeContexto: LimiteDeContexto = LimiteDeContexto.padrao(),
+    private readonly registrar: (mensagem: string) => void = (mensagem) => console.info(mensagem),
   ) {}
+
+  /**
+   * Sessão retomada cujo último turno chegou ao limite de contexto: roda antes
+   * `claude -p "/compact" --resume <id>` (a doc do Agent SDK confirma o
+   * `/compact` como comando embutido, que emite `compact_boundary`). Nunca
+   * lança nem bloqueia o pedido: se falhar, registra e o turno segue.
+   */
+  private async compactarSeNecessario(
+    pedido: PedidoDeTurno,
+    ambiente: NodeJS.ProcessEnv,
+    sinal: AbortSignal,
+  ): Promise<void> {
+    const contexto = this.contextoPorSessao.get(pedido.sessaoId);
+    if (!pedido.sessaoIniciada || sinal.aborted || contexto === undefined || !this.limiteDeContexto.atingidoPor(contexto)) {
+      return;
+    }
+    const compactacao: { antes: number | null; depois: number | null; feita: boolean } = {
+      antes: null,
+      depois: null,
+      feita: false,
+    };
+    try {
+      await this.fachada.executar(
+        {
+          argumentos: [
+            "-p",
+            "/compact",
+            "--resume",
+            pedido.sessaoId,
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            comoModeloClaude(pedido.configuracao.modeloDoOrquestrador, "opus"),
+            "--permission-mode",
+            "dontAsk",
+          ],
+          pasta: pedido.pastaDeTrabalho.caminho,
+          ambiente,
+          entrada: "",
+          dono: { orquestradorId: pedido.orquestradorId, sessaoId: pedido.sessaoId },
+        },
+        (mensagem) => {
+          if (ehObjeto(mensagem) && texto(mensagem, "type") === "system" && texto(mensagem, "subtype") === "compact_boundary") {
+            const metadados = objeto(mensagem, "compact_metadata");
+            compactacao.feita = true;
+            compactacao.antes = numero(metadados, "pre_tokens") || contexto;
+            compactacao.depois = typeof metadados["post_tokens"] === "number" ? metadados["post_tokens"] : null;
+          }
+        },
+        sinal,
+      );
+    } catch (erro) {
+      this.registrar(`[compactação] Falhou, o pedido segue sem compactar: ${mensagemDoErro(erro)}`);
+      return;
+    }
+    if (!compactacao.feita) {
+      this.registrar("[compactação] O Claude Code não compactou a sessão; o pedido segue sem compactar.");
+      return;
+    }
+    // O tamanho novo só é conhecido pelo `post_tokens` (se vier); senão o próximo turno mede.
+    if (compactacao.depois === null) {
+      this.contextoPorSessao.delete(pedido.sessaoId);
+    } else {
+      this.contextoPorSessao.set(pedido.sessaoId, compactacao.depois);
+    }
+    const depois = compactacao.depois === null ? "resumo" : `${compactacao.depois}`;
+    this.registrar(`Sessão compactada (${compactacao.antes} tokens → ${depois})`);
+  }
 
   async executarTurno(
     pedidoRecebido: PedidoDeTurno,
@@ -216,12 +293,14 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
           );
         }
       };
+      const ambiente = montarAmbiente(process.env, pedido);
+      await this.compactarSeNecessario(pedido, ambiente, sinal);
       const inicio = Date.now();
       const saida = await this.fachada.executar(
         {
           argumentos: montarArgumentos(pedido, arquivos, ferramentasDoApp),
           pasta: pedido.pastaDeTrabalho.caminho,
-          ambiente: montarAmbiente(process.env, pedido),
+          ambiente,
           entrada: linhaDeEntrada(texto, imagens),
           dono: { orquestradorId: pedido.orquestradorId, sessaoId: pedido.sessaoId },
         },
@@ -235,6 +314,10 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
         aoReceberLinha === undefined ? undefined : limitarAvisos(aoReceberLinha, INTERVALO_DOS_AVISOS_DE_LINHA_MS),
       );
       await Promise.all(conferencias);
+      const contextoMedido = adaptador.contextoDoUltimoTurno;
+      if (contextoMedido !== null) {
+        this.contextoPorSessao.set(pedido.sessaoId, contextoMedido);
+      }
 
       const resultado = adaptador.resultado;
       // A autorrecuperação derrubou o processo: o que ele disse por último não importa.
