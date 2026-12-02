@@ -2383,7 +2383,7 @@ describe("CanvasDeOrquestradores · terminais (shell)", () => {
     expect(await within(dialogo).findByDisplayValue("/projetos/app")).toHaveAccessibleName("Caminho da pasta");
     fireEvent.click(within(dialogo).getByRole("button", { name: /usar esta pasta/ }));
 
-    await screen.findByRole("button", { name: "Fechar este terminal" });
+    await screen.findByRole("button", { name: "Fechar o terminal" });
     expect(criar).toHaveBeenCalledWith({ pasta: "/projetos/app", colunas: 80, linhas: 24 });
     await waitFor(() =>
       expect(Object.values(lerLayout().shells)).toEqual([
@@ -2391,7 +2391,14 @@ describe("CanvasDeOrquestradores · terminais (shell)", () => {
       ]),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Fechar este terminal" }));
+    // Minimizar recolhe o bloco sem encerrar o shell, e fica no layout.
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o terminal" }));
+    await waitFor(() => expect(Object.values(lerLayout().shells)).toEqual([expect.objectContaining({ minimizada: true })]));
+    expect(encerrar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar o terminal" }));
+    await waitFor(() => expect(Object.values(lerLayout().shells)[0]).not.toHaveProperty("minimizada"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechar o terminal" }));
     expect(encerrar).toHaveBeenCalledWith("t1");
     await waitFor(() => expect(lerLayout().shells).toEqual({}));
   });

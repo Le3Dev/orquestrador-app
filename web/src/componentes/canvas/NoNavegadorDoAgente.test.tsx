@@ -50,6 +50,7 @@ function acoesDoCanvas(): AcoesDoCanvas {
     fecharPrevia: vi.fn(),
     abrirNavegador: vi.fn(),
     fecharNavegador: vi.fn(),
+    minimizarOuRestaurarNavegador: vi.fn(),
   };
 }
 
@@ -293,6 +294,25 @@ describe("NoNavegadorDoAgente", () => {
         await screen.findByRole("dialog");
         fireEvent.click(screen.getByRole("button", { name: "Fechar a tela cheia" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      });
+
+      it("abre como o modal das outras telas cheias: fundo na janela inteira e o corpo abaixo da faixa de arraste", async () => {
+        const faixa = document.createElement("div");
+        faixa.className = "faixa-de-arrasto";
+        faixa.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+        document.body.append(faixa);
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+
+        const modal = await screen.findByRole("dialog");
+        const fundo = screen.getByTestId("fundo-da-tela-cheia");
+        expect(fundo).toHaveClass("fixed", "inset-0");
+        expect(fundo).toHaveStyle({ paddingTop: "52px" });
+        // O corpo do navegador (com a foto e a vista nativa) passa para o corpo do painel.
+        expect(modal.querySelector(".corpo-da-tela-cheia")?.childElementCount).toBeGreaterThan(0);
+        faixa.remove();
       });
 
       it("sem o navegador aberto, não há o que ampliar", () => {
@@ -935,6 +955,48 @@ describe("NoNavegadorDoAgente", () => {
     });
 
     describe("controles da janela", () => {
+      it("tem os três controles das outras janelas: fechar, minimizar e tela cheia", async () => {
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        const controles = screen.getByRole("group", { name: "Controles da janela" });
+        expect(controles.querySelectorAll("button")).toHaveLength(3);
+        expect(screen.getByRole("button", { name: "Minimizar o navegador do agente" })).toBeEnabled();
+      });
+
+      it("minimizar pede ao canvas; minimizada, a vista desce e o corpo some; restaurar a traz de volta", async () => {
+        const { acoes, tela, trocar } = renderizar();
+        await esperarAVista();
+
+        fireEvent.click(screen.getByRole("button", { name: "Minimizar o navegador do agente" }));
+        expect(acoes.minimizarOuRestaurarNavegador).toHaveBeenCalledWith("o1");
+
+        trocar({ data: { orquestradorId: "o1", minimizada: true } });
+        await waitFor(() => expect(ponte.api.ocultar).toHaveBeenCalledWith("o1"));
+        expect(tela.container.querySelector(".corpo-do-navegador")).not.toBeVisible();
+        expect(tela.container.querySelector(".rodape-do-navegador")).not.toBeVisible();
+        expect(tela.container.querySelector(".janela-navegador")).toHaveClass("janela-navegador-minimizada");
+        expect(screen.getByRole("button", { name: "Restaurar o navegador do agente" })).toBeInTheDocument();
+        // O navegador do app segue aberto: o agente continua usando.
+        expect(ponte.api.fechar).not.toHaveBeenCalled();
+
+        trocar({ data: { orquestradorId: "o1" } });
+        await waitFor(() => expect(ponte.api.mostrar).toHaveBeenCalledTimes(2));
+        expect(tela.container.querySelector(".corpo-do-navegador")).toBeVisible();
+      });
+
+      it("minimizar em tela cheia sai dela antes", async () => {
+        const { acoes } = renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+        await screen.findByRole("dialog");
+
+        fireEvent.click(screen.getByRole("button", { name: "Minimizar o navegador do agente" }));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(acoes.minimizarOuRestaurarNavegador).toHaveBeenCalledWith("o1");
+      });
+
       it("o ✕ fecha só a janela no canvas, sem fechar o navegador do app", async () => {
         const { acoes } = renderizar();
         await screen.findByText("Pedidos · Exemplo");

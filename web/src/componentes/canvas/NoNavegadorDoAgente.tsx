@@ -79,7 +79,8 @@ const AncorasDoNavegador = memo(function AncorasDoNavegador() {
  * O navegador do agente de um Orquestrador no canvas: o Chromium que os agentes controlam (no app desktop),
  * com o título e o endereço da página (só leitura: quem navega é o agente), voltar, avançar e recarregar, o
  * botão de assumir o controle (que pausa o agente) e de devolvê-lo, a faixa de quem está no controle e a última
- * ação do agente. Arrasta pela barra de título e redimensiona pelas bordas quando selecionado.
+ * ação do agente. Arrasta pela barra de título, redimensiona pelas bordas quando selecionado e se minimiza à barra
+ * (a vista nativa desce e o agente segue usando o navegador; restaurar a traz de volta).
  *
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do arraste); a janela é memorizada. `dragging`
  * só muda no começo e no fim do arraste: enquanto o nó é arrastado, a vista nativa desce e o corpo mostra a foto.
@@ -88,12 +89,13 @@ const AncorasDoNavegador = memo(function AncorasDoNavegador() {
  * proporção dele.
  */
 export const NoNavegadorDoAgente = memo(function NoNavegadorDoAgente({ id, data, selected, dragging }: NodeProps<TipoDoNo>) {
+  const minimizada = data.minimizada === true;
   return (
     <>
-      <RedimensionadorDoNavegador visivel={selected} />
+      <RedimensionadorDoNavegador visivel={selected && !minimizada} />
       <AncorasDoNavegador />
       <BolinhaDeLigacao noId={id} tipoDoNo="navegador" />
-      <JanelaDoNavegador orquestradorId={data.orquestradorId} arrastando={dragging === true} />
+      <JanelaDoNavegador orquestradorId={data.orquestradorId} arrastando={dragging === true} minimizada={minimizada} />
     </>
   );
 });
@@ -408,9 +410,11 @@ interface PropsDaJanela {
   orquestradorId: string;
   /** O nó está sendo arrastado: a vista nativa desce (e fica a foto) até soltar. */
   arrastando: boolean;
+  /** Só a barra no canvas: a vista nativa desce (fora da tela cheia) e o agente segue usando o navegador. */
+  minimizada: boolean;
 }
 
-const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arrastando }: PropsDaJanela) {
+const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arrastando, minimizada }: PropsDaJanela) {
   const acoes = useAcoesDoCanvas();
   const nomeDoOrquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(orquestradorId)?.nome);
   const [api] = useState(apiDoNavegadorDoAgente);
@@ -431,7 +435,9 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     setCorpoDaTelaCheia(null);
   }, []);
 
-  const mostrando = useVistaNativaDoNavegador(api, orquestradorId, corpo, aberto && !arrastando, corpoNaTelaCheia);
+  // Minimizada, o corpo some do canvas e a vista desce; em tela cheia, ela segue o corpo do modal.
+  const escondida = minimizada && !ampliada;
+  const mostrando = useVistaNativaDoNavegador(api, orquestradorId, corpo, aberto && !arrastando && !escondida, corpoNaTelaCheia);
   const foto = useFotoDoNavegador(
     api,
     orquestradorId,
@@ -489,12 +495,18 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     objeto: "o navegador do agente",
     aoFechar: fechar,
     dicaDoFechar: "Fechar o navegador no canvas (o agente continua podendo usá-lo)",
+    // Em tela cheia, sai dela antes de minimizar, como o terminal.
+    aoMinimizar: () => {
+      fecharAmpliada();
+      acoes.minimizarOuRestaurarNavegador?.(orquestradorId);
+    },
+    minimizada,
     aoAmpliar: () => setAmpliada(true),
     ampliarDesabilitado: !aberto,
   };
 
   const corpoDoNavegador = (
-    <div ref={corpo} className="corpo-do-navegador">
+    <div ref={corpo} className="corpo-do-navegador" hidden={escondida}>
       {api === null ? (
         <p className="mensagem-da-previa">{MENSAGEM_SEM_O_APP_DESKTOP}</p>
       ) : !aberto ? (
@@ -507,7 +519,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     </div>
   );
 
-  const faixa = pausado ? (
+  const faixa = minimizada ? null : pausado ? (
     <div className="faixa-do-navegador faixa-do-navegador-voce" role="status">
       Você assumiu o controle · o agente está pausado
     </div>
@@ -529,7 +541,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
 
   return (
     <div
-      className={`janela-navegador ${emUso && !pausado ? "janela-navegador-em-uso" : ""} ${pausado ? "janela-navegador-pausada" : ""}`}
+      className={`janela-navegador ${emUso && !pausado ? "janela-navegador-em-uso" : ""} ${pausado ? "janela-navegador-pausada" : ""} ${minimizada ? "janela-navegador-minimizada" : ""}`}
       role="group"
       aria-label={`Navegador do agente${nomeDoOrquestrador === undefined ? "" : ` de ${nomeDoOrquestrador}`}`}
     >
@@ -584,14 +596,14 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
 
       {/* Aqui a vista nativa se encaixa (com o retângulo inteiro); a foto (ou a mensagem) fica por baixo dela. */}
       {corpoNaTelaCheia !== null ? (
-        <div className="corpo-do-navegador">
+        <div className="corpo-do-navegador" hidden={minimizada}>
           <p className="mensagem-da-previa">Aberto em tela cheia.</p>
         </div>
       ) : (
         corpoDoNavegador
       )}
 
-      <div className="rodape-do-navegador">
+      <div className="rodape-do-navegador" hidden={minimizada}>
         {erro !== null ? (
           <span role="alert" className="texto-da-acao text-error">
             {erro}

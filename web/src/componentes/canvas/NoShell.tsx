@@ -19,8 +19,10 @@ import {
   tirarComandoInicial,
   useAcoesDosShells,
 } from "../../shared/canvas/shells";
-import { IconeFechar, IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
+import { IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
 import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
+import { ControlesDoNo } from "./ControlesDoNo";
+import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 
 /**
  * Quanto esperar antes de conferir se o terminal ainda existe e religar,
@@ -64,15 +66,17 @@ const AncorasDoShell = memo(function AncorasDoShell() {
  * O bloco "Terminal": um shell de verdade (o do computador) no canvas, numa
  * pasta escolhida ou na de um Orquestrador. Arrasta pela barra de título e
  * redimensiona pelas bordas quando selecionado; o terminal se ajusta ao
- * tamanho do bloco.
+ * tamanho do bloco. Tem os controles das outras janelas: fechar (encerra o
+ * shell), minimizar à barra (o shell segue vivo) e tela cheia.
  *
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do
  * arraste); a janela é memorizada, e o terminal não reconecta ao mover.
  */
 export const NoShell = memo(function NoShell({ id, data, selected }: NodeProps<TipoDoNo>) {
+  const minimizada = data.minimizada === true;
   return (
     <>
-      <RedimensionadorDoShell visivel={selected} />
+      <RedimensionadorDoShell visivel={selected && !minimizada} />
       <AncorasDoShell />
       <BolinhaDeLigacao noId={id} tipoDoNo="shell" />
       <JanelaDoShell
@@ -80,6 +84,7 @@ export const NoShell = memo(function NoShell({ id, data, selected }: NodeProps<T
         terminalId={data.terminalId}
         pasta={data.pasta}
         orquestradorId={data.orquestradorId}
+        minimizada={minimizada}
       />
     </>
   );
@@ -133,6 +138,17 @@ function aparenciaDoApp(): { fonte: string; tema: ITheme } {
   };
 }
 
+/**
+ * O quadro onde o xterm se abre. Fica fora do React: o mesmo elemento muda de lugar (o corpo do bloco no
+ * canvas ou o da tela cheia) sem desmontar o terminal nem perder a tela. `nowheel`: a roda do mouse rola o
+ * terminal, não o canvas; `nodrag`: o mouse seleciona texto.
+ */
+function criarQuadroDoShell(): HTMLDivElement {
+  const quadro = document.createElement("div");
+  quadro.className = "quadro-do-shell nodrag nowheel";
+  return quadro;
+}
+
 /** As linhas do buffer do terminal, com as quebradas pela largura juntadas de volta. */
 function linhasDoBuffer(terminal: Terminal): string[] {
   const buffer = terminal.buffer.active;
@@ -157,13 +173,25 @@ interface PropsDaJanela {
   terminalId: string;
   pasta: string;
   orquestradorId: string | null;
+  /** Só a barra no canvas; o xterm continua montado (escondido) e o shell, vivo. */
+  minimizada: boolean;
 }
 
-const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, orquestradorId }: PropsDaJanela) {
+const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, orquestradorId, minimizada }: PropsDaJanela) {
   const acoesDoCanvas = useAcoesDoCanvas();
   const acoes = useAcoesDosShells();
-  const quadro = useRef<HTMLDivElement>(null);
+  const [quadro] = useState(criarQuadroDoShell);
+  // Põe o quadro no corpo que estiver na tela: o do bloco ou o da tela cheia.
+  const encaixarQuadro = useCallback(
+    (lugar: HTMLDivElement | null) => {
+      lugar?.prepend(quadro);
+    },
+    [quadro],
+  );
   const terminal = useRef<Terminal | null>(null);
+  // O ajuste ao tamanho do quadro, de fora do efeito (entrar e sair da tela cheia, restaurar).
+  const reajustar = useRef<() => void>(() => undefined);
+  const [ampliado, setAmpliado] = useState(false);
   const [situacao, setSituacao] = useState<SituacaoDoShell>(CONECTANDO);
   const [terminalAnterior, setTerminalAnterior] = useState(terminalId);
 
@@ -174,10 +202,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
   }
 
   useEffect(() => {
-    const elemento = quadro.current;
-    if (elemento === null) {
-      return undefined;
-    }
+    const elemento = quadro;
     // O xterm chega depois (import sob demanda) e a conexão abre já: até ele
     // montar, o quadro fica vazio no fundo do bloco e a saída espera aqui.
     let xterm: Terminal | null = null;
@@ -308,6 +333,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       terminal.current = novo;
       // Um Orquestrador ligado a este bloco lê as últimas linhas daqui, na hora do pedido.
       assinaturas.push({ dispose: registrarSaidaDoShell(shellId, () => linhasDoBuffer(novo)) });
+      reajustar.current = ajustar;
 
       // Uma tecla, um colar: vai para o shell. O tamanho novo (o bloco mudou) também.
       assinaturas.push(
@@ -315,7 +341,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
         novo.onResize(({ cols, rows }) => enviar({ tipo: "tamanho", colunas: cols, linhas: rows })),
       );
 
-      // O bloco mudou de tamanho (redimensionar, minimizar a janela): o terminal acompanha.
+      // O bloco mudou de tamanho (redimensionar, restaurar, entrar ou sair da tela cheia): o terminal acompanha.
       // No zoom do canvas só a escala muda; a medida em pixels CSS fica igual e não reajusta.
       let tamanhoAjustado = "";
       observador =
@@ -381,8 +407,24 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       aberta?.close();
       xterm?.dispose();
       terminal.current = null;
+      reajustar.current = () => undefined;
     };
-  }, [terminalId, shellId]);
+  }, [terminalId, shellId, quadro]);
+
+  // Entrar e sair da tela cheia e restaurar mudam o tamanho do quadro: o terminal se ajusta (o observador
+  // também o faria, mas só no quadro seguinte). Na tela cheia, o teclado já vai para o shell.
+  useEffect(() => {
+    if (minimizada && !ampliado) {
+      return undefined;
+    }
+    const quadroDoAjuste = requestAnimationFrame(() => {
+      reajustar.current();
+      if (ampliado) {
+        terminal.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(quadroDoAjuste);
+  }, [ampliado, minimizada]);
 
   /**
    * Leva ao prompt do Orquestrador ligado a seleção do terminal (ou, sem ela,
@@ -404,55 +446,95 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
   }, [acoesDoCanvas, orquestradorId]);
 
   const encerrado = situacao.tipo === "encerrado";
+  const nomeDaPasta = nomeCurtoDaPasta(pasta);
+
+  /** O minimizar da barra; em tela cheia, sai dela antes de minimizar, como o terminal do orquestrador. */
+  function minimizarOuRestaurar(): void {
+    setAmpliado(false);
+    acoes.minimizarOuRestaurarShell(shellId);
+  }
+  const sairDaTelaCheia = useCallback(() => setAmpliado(false), []);
+
+  const controlesDaJanela = {
+    objeto: "o terminal",
+    aoFechar: () => acoes.fecharShell(shellId),
+    dicaDoFechar: "Fechar o terminal (encerra o shell)",
+    aoMinimizar: minimizarOuRestaurar,
+    minimizada,
+    aoAmpliar: () => setAmpliado(!ampliado),
+    ampliada: ampliado,
+  };
+
+  const situacaoNaBarra = (
+    <>
+      {situacao.tipo === "conectando" && <span className="mono shrink-0 text-muted">conectando…</span>}
+      {situacao.tipo === "reconectando" && <span className="mono shrink-0 text-error">reconectando…</span>}
+      {encerrado && <span className="chip shrink-0">encerrado</span>}
+    </>
+  );
+  const botaoDeEnviar =
+    orquestradorId !== null ? (
+      <button
+        type="button"
+        className="botao-icone nodrag"
+        title={`Enviar ao orquestrador: a seleção (ou as últimas ${LINHAS_PARA_O_ORQUESTRADOR} linhas) vai para o prompt dele, sem enviar`}
+        aria-label="Enviar ao orquestrador"
+        onClick={enviarAoOrquestrador}
+      >
+        <IconeOrquestrador tamanho={15} />
+      </button>
+    ) : null;
+  const avisoDeEncerrado = encerrado && (
+    <div className="aviso-do-shell nodrag" role="status">
+      <span className="mono">
+        {situacao.codigo === null ? "o shell encerrou" : `o shell encerrou (código ${situacao.codigo})`}
+      </span>
+      <button type="button" className="btn btn-sm btn-outline" onClick={() => acoes.reabrirShell(shellId)}>
+        abrir de novo
+      </button>
+    </div>
+  );
 
   return (
-    <div className="janela-shell">
+    <div className={`janela-shell ${minimizada ? "janela-shell-minimizada" : ""}`}>
       <div className={`barra-do-shell ${ALCA_DO_SHELL}`}>
+        <ControlesDoNo lado="inicio" {...controlesDaJanela} />
         <IconeShell className="shrink-0 text-success" />
         <strong className="font-titulo text-[12.5px] font-semibold">Terminal</strong>
         <span className="flex min-w-0 items-center gap-1 mono text-muted" title={pasta}>
           <IconePasta className="shrink-0" />
-          <span className="truncate">{nomeCurtoDaPasta(pasta)}</span>
+          <span className="truncate">{nomeDaPasta}</span>
         </span>
         <span className="flex-1" />
-        {situacao.tipo === "conectando" && <span className="mono shrink-0 text-muted">conectando…</span>}
-        {situacao.tipo === "reconectando" && <span className="mono shrink-0 text-error">reconectando…</span>}
-        {encerrado && <span className="chip shrink-0">encerrado</span>}
-        {orquestradorId !== null && (
-          <button
-            type="button"
-            className="botao-icone nodrag"
-            title={`Enviar ao orquestrador: a seleção (ou as últimas ${LINHAS_PARA_O_ORQUESTRADOR} linhas) vai para o prompt dele, sem enviar`}
-            aria-label="Enviar ao orquestrador"
-            onClick={enviarAoOrquestrador}
-          >
-            <IconeOrquestrador tamanho={15} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="botao-icone nodrag"
-          title="Fechar o terminal (encerra o shell)"
-          aria-label="Fechar este terminal"
-          onClick={() => acoes.fecharShell(shellId)}
+        {situacaoNaBarra}
+        {botaoDeEnviar}
+        <ControlesDoNo lado="fim" {...controlesDaJanela} />
+      </div>
+      {/* Minimizado, o corpo só fica escondido: o xterm e a conexão seguem, e restaurar mostra a tela inteira. */}
+      {ampliado ? (
+        <div key="em-tela-cheia" className="corpo-do-shell" hidden={minimizada}>
+          <p className="grid h-full place-items-center mono text-muted">Aberto em tela cheia.</p>
+        </div>
+      ) : (
+        <div key="quadro" ref={encaixarQuadro} className="corpo-do-shell" hidden={minimizada}>
+          {avisoDeEncerrado}
+        </div>
+      )}
+      {ampliado && (
+        <JanelaEmTelaCheia
+          titulo={`Terminal · ${nomeDaPasta}`}
+          icone={<IconeShell className="shrink-0 text-success" />}
+          selo={situacaoNaBarra}
+          acoes={botaoDeEnviar}
+          escDoConteudo=".quadro-do-shell"
+          aoFechar={sairDaTelaCheia}
         >
-          <IconeFechar tamanho={14} />
-        </button>
-      </div>
-      <div className="corpo-do-shell">
-        {/* nowheel: a roda do mouse rola o terminal, não o canvas; nodrag: o mouse seleciona texto. */}
-        <div ref={quadro} className="quadro-do-shell nodrag nowheel" />
-        {encerrado && (
-          <div className="aviso-do-shell nodrag" role="status">
-            <span className="mono">
-              {situacao.codigo === null ? "o shell encerrou" : `o shell encerrou (código ${situacao.codigo})`}
-            </span>
-            <button type="button" className="btn btn-sm btn-outline" onClick={() => acoes.reabrirShell(shellId)}>
-              abrir de novo
-            </button>
+          {/* O mesmo quadro do xterm vem para cá (`encaixarQuadro`): o shell não reconecta nem perde a tela. */}
+          <div ref={encaixarQuadro} className="corpo-do-shell">
+            {avisoDeEncerrado}
           </div>
-        )}
-      </div>
+        </JanelaEmTelaCheia>
+      )}
     </div>
   );
 });

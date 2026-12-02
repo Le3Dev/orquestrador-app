@@ -363,7 +363,7 @@ describe("NoPrevia", () => {
       expect(screen.getByRole("button", { name: "Ampliar a prévia" })).toBeDisabled();
     });
 
-    it("o modal começa abaixo da faixa de arraste do app", () => {
+    it("o fundo do modal cobre a janela inteira e o painel começa abaixo da faixa de arraste do app", () => {
       const barra = document.createElement("div");
       barra.className = "faixa-de-arrasto";
       barra.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
@@ -372,7 +372,11 @@ describe("NoPrevia", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Ampliar a prévia" }));
 
-      expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ top: "36px" });
+      const fundo = screen.getByTestId("fundo-da-tela-cheia");
+      expect(fundo).toHaveClass("fixed", "inset-0");
+      expect(fundo).toHaveStyle({ paddingTop: "52px" });
+      // O corpo (onde a vista nativa se encaixa) fica dentro do painel, abaixo da barra.
+      expect(fundo.querySelector(".janela-em-tela-cheia .corpo-da-tela-cheia")).not.toBeNull();
       barra.remove();
     });
   });
@@ -1008,6 +1012,30 @@ describe("NoPrevia com endereço externo no app desktop", () => {
         ) as DOMRect;
       });
     }
+
+    it("só ativa a vista quando o retângulo do modal estabiliza (mesmo retângulo em dois quadros seguidos)", async () => {
+      renderizar({ url: SHEETS });
+      await ativar();
+      api.ativar.mockClear();
+      let largura = 500;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this.closest(".janela-em-tela-cheia") === null) {
+          return retanguloDoCorpo as DOMRect;
+        }
+        const atual = largura;
+        // Cresce nos três primeiros quadros e depois fica parado.
+        largura = Math.min(largura + 40, 720);
+        return { left: 17, top: 100, width: atual, height: 600, right: 17 + atual, bottom: 700, x: 17, y: 100 } as DOMRect;
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Ampliar a prévia" }));
+
+      await waitFor(() => expect(api.ativar).toHaveBeenCalledWith("p1", true, expect.anything()));
+      const ativacoes = api.ativar.mock.calls.filter(([, ativa]) => ativa === true);
+      expect(ativacoes).toHaveLength(1);
+      // Nunca com um retângulo ainda crescendo: a largura ativada é a final.
+      expect(ativacoes[0]?.[2]).toMatchObject({ largura: 720 });
+    });
 
     it("a mesma vista segue o corpo do modal, sem ser recriada, e volta ao canvas ao sair", async () => {
       renderizar({ url: SHEETS });

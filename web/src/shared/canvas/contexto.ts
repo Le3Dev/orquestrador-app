@@ -82,6 +82,8 @@ export interface AcoesDoCanvas {
   abrirNavegador?: (orquestradorId: string) => void;
   /** Fecha a janela do navegador do agente no canvas: a vista desce, e o agente segue podendo usá-lo. */
   fecharNavegador?: (orquestradorId: string) => void;
+  /** Minimiza a janela do navegador do agente à barra (a vista desce; o agente segue usando) ou a restaura. Fica no layout. */
+  minimizarOuRestaurarNavegador?: (orquestradorId: string) => void;
 }
 
 /**

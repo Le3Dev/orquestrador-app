@@ -21,6 +21,7 @@ const falsos = vi.hoisted(() => {
     escrito = "";
     selecao = "";
     reinicios = 0;
+    focos = 0;
     aoDigitar: ((dados: string) => void) | null = null;
     aoRedimensionar: ((tamanho: { cols: number; rows: number }) => void) | null = null;
 
@@ -66,6 +67,9 @@ const falsos = vi.hoisted(() => {
           },
         },
       };
+    }
+    focus(): void {
+      this.focos++;
     }
     dispose(): void {}
   }
@@ -149,7 +153,7 @@ function valorDoCanvas(acoes: AcoesDoCanvas): ValorDoCanvas {
 }
 
 function acoesDosShells(): AcoesDosShells {
-  return { abrirShell: vi.fn(), fecharShell: vi.fn(), reabrirShell: vi.fn() };
+  return { abrirShell: vi.fn(), fecharShell: vi.fn(), minimizarOuRestaurarShell: vi.fn(), reabrirShell: vi.fn() };
 }
 
 /** As props que o React Flow passa ao nó. */
@@ -176,16 +180,20 @@ function propsDoNo(dados: Partial<DadosDoNoDoShell> = {}): NodeProps<TipoDoNo> {
 function renderizarSemEsperar(dados: Partial<DadosDoNoDoShell> = {}) {
   const canvas = acoesDoCanvas();
   const shells = acoesDosShells();
-  const tela = render(
+  const valor = valorDoCanvas(canvas);
+  const arvore = (novos: Partial<DadosDoNoDoShell>) => (
     <ReactFlowProvider>
-      <ProvedorDoCanvas valor={valorDoCanvas(canvas)}>
+      <ProvedorDoCanvas valor={valor}>
         <ProvedorDosShells valor={shells}>
-          <NoShell {...propsDoNo(dados)} />
+          <NoShell {...propsDoNo(novos)} />
         </ProvedorDosShells>
       </ProvedorDoCanvas>
-    </ReactFlowProvider>,
+    </ReactFlowProvider>
   );
-  return { canvas, shells, tela };
+  const tela = render(arvore(dados));
+  /** O canvas mudou o nó (ex.: minimizou): o mesmo bloco, com os dados novos. */
+  const atualizar = (novos: Partial<DadosDoNoDoShell>) => tela.rerender(arvore({ ...dados, ...novos }));
+  return { canvas, shells, tela, atualizar };
 }
 
 /** Monta o bloco e espera o xterm carregar e abrir no quadro. */
@@ -325,18 +333,123 @@ describe("NoShell", () => {
     expect(WebSocketFalso.instancias).toHaveLength(1);
   });
 
-  it("fechar pede ao canvas para encerrar o shell e tirar o bloco", async () => {
+  it("fechar (o controle padrão da janela) pede ao canvas para encerrar o shell e tirar o bloco", async () => {
     const { shells } = await renderizar();
 
-    fireEvent.click(screen.getByRole("button", { name: "Fechar este terminal" }));
+    const fechar = screen.getByRole("button", { name: "Fechar o terminal" });
+    expect(fechar).toHaveAttribute("title", "Fechar o terminal (encerra o shell)");
+    fireEvent.click(fechar);
 
     expect(shells.fecharShell).toHaveBeenCalledWith("s1");
+  });
+
+  it("tem os três controles das outras janelas: fechar, minimizar e tela cheia", async () => {
+    await renderizar();
+
+    const controles = screen.getByRole("group", { name: "Controles da janela" });
+    expect(controles.querySelectorAll("button")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Minimizar o terminal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ampliar o terminal" })).toBeInTheDocument();
   });
 
   it("solto (aberto pela barra), não oferece enviar ao orquestrador", async () => {
     await renderizar({ orquestradorId: null });
 
     expect(screen.queryByRole("button", { name: "Enviar ao orquestrador" })).not.toBeInTheDocument();
+  });
+});
+
+describe("minimizar", () => {
+  it("pede ao canvas; minimizado, o corpo some sem desmontar o xterm nem a conexão, e restaurar mostra a mesma tela", async () => {
+    vi.stubGlobal("requestAnimationFrame", (chamar: FrameRequestCallback) => {
+      chamar(0);
+      return 1;
+    });
+    const { shells, tela, atualizar } = await renderizar();
+    const socket = ultimoSocket();
+    act(() => socket.abrir());
+    act(() => socket.receber({ tipo: "saida", dados: "saída de antes" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o terminal" }));
+    expect(shells.minimizarOuRestaurarShell).toHaveBeenCalledWith("s1");
+
+    atualizar({ minimizada: true });
+    const corpo = tela.container.querySelector(".corpo-do-shell");
+    expect(corpo).not.toBeVisible();
+    expect(tela.container.querySelector(".janela-shell")).toHaveClass("janela-shell-minimizada");
+    expect(screen.getByRole("button", { name: "Restaurar o terminal" })).toBeInTheDocument();
+    expect(socket.readyState).toBe(WebSocketFalso.OPEN);
+
+    const ajustesAntes = AjusteFalso.ajustes;
+    atualizar({ minimizada: false });
+    expect(tela.container.querySelector(".corpo-do-shell")).toBeVisible();
+    expect(screen.getByText("saída de antes")).toBeInTheDocument();
+    expect(TerminalFalso.instancias).toHaveLength(1);
+    expect(WebSocketFalso.instancias).toHaveLength(1);
+    expect(AjusteFalso.ajustes).toBeGreaterThan(ajustesAntes);
+  });
+});
+
+describe("tela cheia", () => {
+  beforeEach(() => {
+    vi.stubGlobal("requestAnimationFrame", (chamar: FrameRequestCallback) => {
+      chamar(0);
+      return 1;
+    });
+  });
+
+  it("o mesmo xterm vai para o modal, reajusta e recebe o foco; fechar a tela cheia o devolve ao bloco", async () => {
+    await renderizar();
+    const socket = ultimoSocket();
+    act(() => socket.abrir());
+    act(() => socket.receber({ tipo: "saida", dados: "olá" }));
+    const quadro = ultimoTerminal().elemento;
+    const ajustesAntes = AjusteFalso.ajustes;
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    const modal = screen.getByRole("dialog", { name: "Terminal · meu-app" });
+    expect(modal).toContainElement(quadro);
+    expect(screen.getByText("Aberto em tela cheia.")).toBeInTheDocument();
+    expect(AjusteFalso.ajustes).toBeGreaterThan(ajustesAntes);
+    expect(ultimoTerminal().focos).toBe(1);
+    expect(screen.getByRole("button", { name: "Sair da tela cheia" })).toBeInTheDocument();
+
+    const ajustesNaTelaCheia = AjusteFalso.ajustes;
+    fireEvent.click(screen.getByRole("button", { name: "Fechar a tela cheia" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(quadro?.parentElement).toHaveClass("corpo-do-shell");
+    expect(screen.getByText("olá")).toBeInTheDocument();
+    expect(AjusteFalso.ajustes).toBeGreaterThan(ajustesNaTelaCheia);
+    // Nada reconectou nem recriou o terminal.
+    expect(TerminalFalso.instancias).toHaveLength(1);
+    expect(WebSocketFalso.instancias).toHaveLength(1);
+  });
+
+  it("o Esc dentro do xterm fica com o shell; fora dele, fecha a tela cheia", async () => {
+    await renderizar();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+    const quadro = ultimoTerminal().elemento;
+    if (quadro === null) {
+      throw new Error("o xterm não abriu");
+    }
+
+    fireEvent.keyDown(quadro, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("minimizar em tela cheia sai dela antes", async () => {
+    const { shells } = await renderizar();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Minimizar o terminal" })[0] as HTMLElement);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(shells.minimizarOuRestaurarShell).toHaveBeenCalledWith("s1");
   });
 });
 

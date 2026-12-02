@@ -1972,6 +1972,39 @@ describe("NoTerminal · bolinhas da barra", () => {
     expect(screen.getByRole("button", { name: "Ampliar o terminal" })).toBeInTheDocument();
   });
 
+  it("a tela cheia é um modal como a do artefato: fundo na janela inteira, painel abaixo da faixa e clique no fundo volta", () => {
+    ponte.noMac = true;
+    const faixa = document.createElement("div");
+    faixa.className = "faixa-de-arrasto";
+    faixa.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+    document.body.append(faixa);
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    const fundo = screen.getByTestId("fundo-do-terminal-em-tela-cheia");
+    // No <body> (fora do canvas e das ilhas), sem arrastar a janela; o painel, 36 + 16 abaixo do topo.
+    expect(fundo.parentElement).toBe(document.body);
+    expect(fundo).toHaveClass("no-drag");
+    expect(fundo).toHaveStyle({ paddingTop: "52px" });
+
+    // Clicar dentro do painel não volta; no fundo (o topo escurecido é dele), sim.
+    fireEvent.mouseDown(screen.getByRole("dialog", { name: "Painel de salas em tela cheia" }));
+    expect(screen.getByRole("dialog", { name: "Painel de salas em tela cheia" })).toBeInTheDocument();
+    fireEvent.mouseDown(fundo);
+    expect(screen.queryByRole("dialog", { name: "Painel de salas em tela cheia" })).not.toBeInTheDocument();
+    faixa.remove();
+  });
+
+  it("no navegador (sem faixa de arraste), o painel do terminal em tela cheia fica só com a margem", () => {
+    ponte.noMac = true;
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    expect(screen.getByTestId("fundo-do-terminal-em-tela-cheia")).toHaveStyle({ paddingTop: "16px" });
+  });
+
   it("em tela cheia, a verde também volta, e o Esc que cancela o pedido no prompt não sai dela", () => {
     ponte.noMac = true;
     const cancelar = vi.spyOn(api, "cancelar").mockResolvedValue({ cancelando: true });

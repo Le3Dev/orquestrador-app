@@ -83,6 +83,16 @@ export interface RetanguloDoShell extends Retangulo {
   terminalId: string;
   pasta: string;
   orquestradorId: string | null;
+  /** Só existe minimizado (layouts antigos não o têm): `altura` continua a do shell aberto. */
+  minimizada?: boolean;
+}
+
+/**
+ * Onde fica a janela de um artefato ou do navegador do agente. `minimizada` só existe com a janela minimizada
+ * (layouts antigos não a têm): `altura` continua a da janela aberta.
+ */
+export interface RetanguloDaJanela extends Retangulo {
+  minimizada?: boolean;
 }
 
 /** O que cada traço do desenho é: mão livre (caneta, marca-texto), forma de dois pontos ou texto solto. */
@@ -124,7 +134,7 @@ export interface LayoutDoCanvas {
    * daqui; layouts gravados antes dos artefatos não têm o campo: valem como
    * nenhum aberto.
    */
-  artefatos: Record<string, Retangulo>;
+  artefatos: Record<string, RetanguloDaJanela>;
   /** Prévias no canvas, pelo id criado na tela. Layouts gravados antes delas não têm o campo: valem como sem prévias. */
   previas: Record<string, RetanguloDaPrevia>;
   /** Terminais de shell no canvas, pelo id criado na tela. Layouts gravados antes deles não têm o campo: valem como nenhum. */
@@ -134,7 +144,7 @@ export interface LayoutDoCanvas {
    * a janela fica e o tamanho dela: a página vive no app desktop. Sem o campo ao ler, nenhum (layouts antigos); ao
    * gravar sem navegadores, o campo nem vai.
    */
-  navegadores?: Record<string, Retangulo>;
+  navegadores?: Record<string, RetanguloDaJanela>;
   viewport: Viewport | null;
   /**
    * Os traços do desenho, na ordem em que foram feitos. Sem o campo ao ler,
@@ -189,6 +199,9 @@ const ESPACO_ATE_A_PREVIA = 60;
 const NOTAS_POR_COLUNA = 4;
 /** Folga mínima entre o grupo de bixinhos e as outras janelas (e bixinhos) do canvas. */
 export const MARGEM_DOS_BIXINHOS = 24;
+
+/** De quanto em quanto o grupo de bixinhos desliza ao procurar um lugar perto do terminal. */
+const PASSO_DE_BUSCA = 40;
 /** Quantas vezes, no máximo, o grupo desce procurando um lugar livre abaixo do terminal. */
 const TENTATIVAS_DESCENDO = 50;
 /** Folga entre uma janela aberta numa área livre e o que já está no canvas (`posicaoLivrePerto`). */
@@ -295,10 +308,11 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
       continue;
     }
     const { x, y, largura, altura } = retangulo;
-    const { terminalId, pasta, orquestradorId } = retangulo as {
+    const { terminalId, pasta, orquestradorId, minimizada } = retangulo as {
       terminalId?: unknown;
       pasta?: unknown;
       orquestradorId?: unknown;
+      minimizada?: unknown;
     };
     if (typeof terminalId === "string" && terminalId !== "" && typeof pasta === "string" && pasta !== "") {
       validos[id] = {
@@ -309,22 +323,27 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
         terminalId,
         pasta,
         orquestradorId: typeof orquestradorId === "string" ? orquestradorId : null,
+        ...(minimizada === true ? { minimizada: true } : {}),
       };
     }
   }
   return validos;
 }
 
-/** Os retângulos válidos de um grupo do layout salvo (os artefatos); só os campos do retângulo. */
-function interpretarRetangulos(grupo: unknown): Record<string, Retangulo> {
-  const validos: Record<string, Retangulo> = {};
+/**
+ * As janelas válidas de um grupo do layout salvo (os artefatos e os navegadores): só os campos do retângulo e,
+ * minimizada, `minimizada: true` (sem ele, aberta).
+ */
+function interpretarRetangulos(grupo: unknown): Record<string, RetanguloDaJanela> {
+  const validos: Record<string, RetanguloDaJanela> = {};
   if (typeof grupo !== "object" || grupo === null) {
     return validos;
   }
   for (const [id, retangulo] of Object.entries(grupo)) {
     if (ehRetangulo(retangulo)) {
       const { x, y, largura, altura } = retangulo;
-      validos[id] = { x, y, largura, altura };
+      const minimizada = (retangulo as { minimizada?: unknown }).minimizada === true;
+      validos[id] = { x, y, largura, altura, ...(minimizada ? { minimizada: true } : {}) };
     }
   }
   return validos;
@@ -776,9 +795,12 @@ function contornoDosBixinhos(posicoes: readonly Ponto[]): Retangulo {
  * fileiras de `posicoesDosBixinhos`, mas num lugar em que o grupo (com a
  * folga de `MARGEM_DOS_BIXINHOS`) não fique por cima de nenhum obstáculo
  * (`terminal` e `obstaculos` em coordenadas absolutas). Tenta, nesta ordem:
- * abaixo e centralizado (o padrão); à direita do terminal; à esquerda; acima;
- * e abaixo, descendo em passos até passar dos obstáculos. Se nada servir,
- * fica o padrão. Sem conflito, o resultado é exatamente o padrão.
+ * abaixo e centralizado (o padrão, que vence sempre que estiver livre);
+ * depois, perto do terminal: à direita e à esquerda (alinhado ao topo e
+ * deslizando para baixo, até a base e um pouco além) e abaixo e acima
+ * (deslizando na horizontal, até a largura do terminal), escolhendo o livre
+ * mais próximo do terminal; por último, abaixo, descendo em passos até passar
+ * dos obstáculos. Se nada servir, fica o padrão.
  */
 export function posicoesLivresDosBixinhos(
   quantidade: number,
@@ -800,7 +822,7 @@ export function posicoesLivresDosBixinhos(
   const noCaminho = (deslocamento: Ponto): Retangulo[] =>
     obstaculos.filter((obstaculo) => sobrepoe(ocupado(deslocamento), obstaculo));
 
-  const candidatos: Ponto[] = [
+  const preferidos: Ponto[] = [
     // Abaixo, centralizado: o padrão.
     { x: 0, y: 0 },
     // À direita, com o topo do grupo alinhado ao do terminal.
@@ -810,7 +832,41 @@ export function posicoesLivresDosBixinhos(
     // Acima, centralizado.
     { x: 0, y: -DISTANCIA_DO_TERMINAL - bloco.altura - bloco.y },
   ];
-  let escolhido = candidatos.find((candidato) => noCaminho(candidato).length === 0);
+  // Os quatro preferidos valem na ordem; só se todos estiverem ocupados entra a busca pelo livre mais próximo.
+  const preferido = preferidos.find((candidato) => noCaminho(candidato).length === 0);
+  if (preferido !== undefined) {
+    return padrao.map((posicao) => ({ x: posicao.x + preferido.x, y: posicao.y + preferido.y }));
+  }
+  const candidatos: Ponto[] = [];
+  // Perto do terminal: nos lados, deslizando o grupo na vertical (do topo à base do terminal, e um pouco além);
+  // abaixo e acima, deslizando na horizontal (até a largura do terminal para cada lado).
+  const aDireita = terminal.largura + DISTANCIA_DO_TERMINAL - bloco.x;
+  const aEsquerda = -DISTANCIA_DO_TERMINAL - bloco.largura - bloco.x;
+  const embaixo = 0;
+  const emCima = -DISTANCIA_DO_TERMINAL - bloco.altura - bloco.y;
+  const alturaDoDeslize = terminal.altura + bloco.altura / 2;
+  for (let passo = PASSO_DE_BUSCA; passo <= alturaDoDeslize; passo += PASSO_DE_BUSCA) {
+    candidatos.push({ x: aDireita, y: -bloco.y + passo }, { x: aEsquerda, y: -bloco.y + passo });
+  }
+  for (let passo = PASSO_DE_BUSCA; passo <= terminal.largura; passo += PASSO_DE_BUSCA) {
+    candidatos.push(
+      { x: passo, y: embaixo },
+      { x: -passo, y: embaixo },
+      { x: passo, y: emCima },
+      { x: -passo, y: emCima },
+    );
+  }
+  // O livre mais próximo do terminal (centro a centro); a ordem acima desempata.
+  const centroX = terminal.x + terminal.largura / 2;
+  const centroY = terminal.y + terminal.altura / 2;
+  const distancia = (d: Ponto): number =>
+    Math.hypot(terminal.x + bloco.x + d.x + bloco.largura / 2 - centroX, terminal.y + bloco.y + d.y + bloco.altura / 2 - centroY);
+  let escolhido: Ponto | undefined;
+  for (const candidato of candidatos) {
+    if (noCaminho(candidato).length === 0 && (escolhido === undefined || distancia(candidato) < distancia(escolhido) - 0.001)) {
+      escolhido = candidato;
+    }
+  }
 
   // Abaixo, descendo: cada passo leva o grupo até logo abaixo do obstáculo mais baixo no caminho.
   let descendo: Ponto = { x: 0, y: 0 };

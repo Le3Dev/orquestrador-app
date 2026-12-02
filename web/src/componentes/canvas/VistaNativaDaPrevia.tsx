@@ -128,6 +128,7 @@ export function VistaNativaDaPrevia({
       return;
     }
     let ultimo: RetanguloDaPrevia | null = null;
+    let candidato: RetanguloDaPrevia | null = null;
     let desligada = false;
     const pararDeAcompanhar = acompanharCorpo(corpo, loja, (medida) => {
       if (desligada) {
@@ -137,6 +138,14 @@ export function VistaNativaDaPrevia({
         desligada = true;
         setAtiva(false);
         return;
+      }
+      // Em tela cheia o modal acabou de abrir: espera o mesmo retângulo em dois quadros seguidos.
+      if (ultimo === null && corpoAmpliado !== null) {
+        const estavel = candidato !== null && mesmoRetangulo(candidato, medida.retangulo);
+        candidato = medida.retangulo;
+        if (!estavel) {
+          return;
+        }
       }
       if (ultimo === null) {
         void api.ativar(previaId, true, medida.retangulo).then((aceita) => {

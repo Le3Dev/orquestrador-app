@@ -921,13 +921,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .janela-terminal-minimizada .barra-do-terminal { border-bottom: 0; }
 .conteudo-do-cartao[hidden] { display: none; }
 
-/* Terminal em tela cheia (a bolinha verde): um painel flutuante sobre a área
- * do canvas, fora do zoom, como o artefato ampliado. Acima dos painéis do
- * React Flow (z-index 5); a paleta, fora do canvas, continua por cima. */
+/* Terminal em tela cheia (a bolinha verde): um modal no <body>, fora do zoom,
+ * como a tela cheia do artefato. O fundo cobre a janela inteira, acima das
+ * ilhas e do chat; o painel começa abaixo da faixa de arraste (o padding-top
+ * vem do TSX). 49: a paleta (z-index 50, no #root) continua por cima. */
 .fundo-do-terminal-em-tela-cheia {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 49;
   display: flex;
   padding: 16px;
   background: color-mix(in srgb, var(--screen-bg) 70%, transparent);
@@ -1536,6 +1537,8 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   cursor: grab;
 }
 .barra-do-artefato:active { cursor: grabbing; }
+/* A barra tem 38px, como a da nota: minimizada, a janela é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+.janela-artefato-minimizada .barra-do-artefato { border-bottom: 0; }
 
 /* "</>" (HTML) ou "M↓" (Markdown), na barra e na paleta. */
 .icone-do-artefato {
@@ -1735,8 +1738,9 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   overflow-wrap: anywhere;
 }
 
-/* Tela cheia do artefato e da prévia (JanelaEmTelaCheia: modal no document.body,
- * fora do zoom do canvas). Cantos retos: com `overflow: hidden` e o raio do
+/* Tela cheia do artefato, da prévia e do navegador do agente (JanelaEmTelaCheia: modal
+ * no document.body, fora do zoom do canvas; o fundo cobre a janela inteira e o painel
+ * começa abaixo da faixa de arraste, pelo padding-top do TSX). Cantos retos: com `overflow: hidden` e o raio do
  * painel, o canto da página (um botão, uma faixa) saía cortado em curva. */
 .janela-em-tela-cheia {
   display: flex;
@@ -1762,6 +1766,17 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   min-height: 0;
 }
 .corpo-da-tela-cheia > .vista-nativa-da-previa { flex: 1; }
+/* A nota em tela cheia: o mesmo editor do canvas (campo ou lista e o rodapé), com a cor da nota. */
+.corpo-da-tela-cheia > .nota-em-tela-cheia {
+  --cor-da-nota: var(--warning);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: color-mix(in srgb, var(--cor-da-nota) 6%, var(--surface));
+}
+.nota-em-tela-cheia .texto-da-nota,
+.nota-em-tela-cheia .lista-da-nota { font-size: 14px; padding-left: 20px; padding-right: 20px; }
 /* O desenho sobre a página do artefato em tela cheia mora dentro da própria página (desenhoNaPagina.ts):
  * aqui fica só a barrinha, no alto, centrada; o wrapper leva o transform, para a animação da barra
  * não o sobrescrever. */
@@ -2072,6 +2087,8 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 .barra-do-shell:active { cursor: grabbing; }
 .barra-do-shell .botao-icone { width: 28px; height: 28px; }
+/* A barra tem 38px, como a da nota: minimizado, o bloco é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+.janela-shell-minimizada .barra-do-shell { border-bottom: 0; border-radius: 11px; }
 
 .corpo-do-shell {
   position: relative;
@@ -2082,6 +2099,8 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: 0 0 11px 11px;
   background: var(--surface);
 }
+/* Na tela cheia, o corpo ocupa o painel inteiro, de cantos retos como ele. */
+.corpo-da-tela-cheia > .corpo-do-shell { border-radius: 0; }
 /* O xterm ocupa o corpo inteiro; o addon-fit calcula colunas e linhas por este tamanho. */
 .quadro-do-shell { width: 100%; height: 100%; }
 .quadro-do-shell .xterm { height: 100%; }
@@ -3623,7 +3642,10 @@ html.modo-invisivel .canvas-modo-invisivel .react-flow__background {
 .canvas-modo-invisivel .canvas-vazio,
 .canvas-modo-invisivel .canvas-vazio *,
 .canvas-modo-invisivel [data-testid="fundo-da-paleta"],
-.canvas-modo-invisivel [data-testid="fundo-da-paleta"] * {
+.canvas-modo-invisivel [data-testid="fundo-da-paleta"] *,
+/* O terminal em tela cheia mora no <body>, fora do canvas: some junto, como quando morava no `.react-flow`. */
+html.modo-invisivel .fundo-do-terminal-em-tela-cheia,
+html.modo-invisivel .fundo-do-terminal-em-tela-cheia * {
   visibility: hidden !important;
   pointer-events: none !important;
 }
@@ -3803,6 +3825,10 @@ html.modo-invisivel .barra-de-titulo * {
 @keyframes esmaecer-fundo { from { background-color: transparent; } }
 .surgir { animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards; }
 .surgir-do-topo { transform-origin: top center; }
+/* Tela cheia: só opacidade. Com scale a caixa muda de tamanho a cada quadro e a vista nativa
+ * (WebContentsView) seguiria um retângulo em movimento, piscando e saindo mal dimensionada. */
+@keyframes esmaecer-caixa { from { opacity: 0; } }
+.janela-em-tela-cheia.surgir { animation: esmaecer-caixa var(--tempo-de-surgir) ease-out backwards; }
 .fundo-que-esmaece { animation: esmaecer-fundo var(--tempo-de-surgir) ease-out backwards; }
 /* O canvas em movimento e o servidor fora pausam as animações (acima): a
  * entrada ficaria congelada no começo, invisível. O que surge vai até o fim. */

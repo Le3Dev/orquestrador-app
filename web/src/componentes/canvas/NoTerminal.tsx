@@ -59,6 +59,7 @@ import { useNota } from "../../shared/canvas/notas";
 import { lerPedidoArrastado, temPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
 import { registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
 import { useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
+import { recuoDoTopoDaTelaCheia } from "../../shared/canvas/telaCheia";
 import { abrirPreviaSozinha, enderecoCurto, eventoAoVivo } from "../../shared/enderecosLocais";
 import {
   ESTADO_INICIAL,
@@ -1028,11 +1029,12 @@ function naoPropagar(evento: SyntheticEvent): void {
 }
 
 /**
- * O terminal em tela cheia (a bolinha verde do Mac): um painel flutuante
- * sobre a área do canvas (no `.react-flow`, fora do viewport: não escala com
- * o zoom), como o artefato ampliado. Esc e um clique na margem voltam; o Esc
- * que alguém lá dentro já usou (cancelar o pedido no prompt, fechar um menu,
- * desistir do nome) não.
+ * O terminal em tela cheia (a bolinha verde do Mac): um modal no `document.body`
+ * (fora do viewport: não escala com o zoom), como a tela cheia do artefato. O
+ * fundo escurece a janela inteira, por cima das ilhas do topo, e o painel começa
+ * abaixo da faixa de arraste. Esc e um clique no fundo (inclusive no topo
+ * escurecido) voltam; o Esc que alguém lá dentro já usou (cancelar o pedido no
+ * prompt, fechar um menu, desistir do nome) não.
  */
 function TerminalEmTelaCheia({
   nome,
@@ -1045,6 +1047,8 @@ function TerminalEmTelaCheia({
   aoSair: () => void;
   children: ReactNode;
 }) {
+  const [recuoDoTopo] = useState(recuoDoTopoDaTelaCheia);
+
   // Esc com o foco fora de qualquer campo (no corpo da página) também volta.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
@@ -1075,7 +1079,8 @@ function TerminalEmTelaCheia({
   return createPortal(
     <div
       data-testid="fundo-do-terminal-em-tela-cheia"
-      className="fundo-do-terminal-em-tela-cheia fundo-que-esmaece nodrag nopan nowheel nokey"
+      className="fundo-do-terminal-em-tela-cheia fundo-que-esmaece no-drag nodrag nopan nowheel nokey"
+      style={{ paddingTop: recuoDoTopo }}
       onMouseDown={aoPressionarOFundo}
       onClick={naoPropagar}
       onDoubleClick={naoPropagar}
@@ -1164,7 +1169,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const sinal = useSeletorDoCanvas((canvas) => canvas.sinais.get(orquestradorId));
   const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
   const acoes = useAcoesDoCanvas();
-  // Onde a tela cheia é desenhada (a área do canvas); nulo fora dela.
+  // Onde a tela cheia é desenhada (o `document.body`); nulo fora dela.
   const [telaCheiaEm, setTelaCheiaEm] = useState<HTMLElement | null>(null);
   const emTelaCheia = telaCheiaEm !== null;
   // Em tela cheia o conteúdo aparece mesmo com o nó minimizado no canvas.
@@ -1493,14 +1498,14 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     setTelaCheiaEm(null);
   }, []);
 
-  /** A bolinha verde: a tela cheia cobre a área do canvas (o `.react-flow` em volta do nó). */
+  /** A bolinha verde: a tela cheia é um modal sobre a janela inteira (no `document.body`). */
   function alternarTelaCheia(): void {
     if (emTelaCheia) {
       sairDaTelaCheia();
       return;
     }
     setTextoDoPrompt(campoDoPrompt.current?.value ?? "");
-    setTelaCheiaEm(barra.current?.closest<HTMLElement>(".react-flow") ?? document.body);
+    setTelaCheiaEm(document.body);
   }
 
   /** A bolinha amarela e o duplo clique na barra minimizada; em tela cheia, sai dela antes de minimizar. */
