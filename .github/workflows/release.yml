@@ -139,5 +139,10 @@ jobs:
               exit 1
             fi
           done
+          # Cópias com nome fixo para o botão do site, que aponta sempre para
+          # .../releases/latest/download/<nome> e baixa a versão mais nova.
+          cp "Orquestrador-de-Agentes-$V-arm64.dmg" go-subagents-mac-chip-apple.dmg
+          cp "Orquestrador-de-Agentes-$V-x64.dmg" go-subagents-mac-intel.dmg
+          arquivos+=(go-subagents-mac-chip-apple.dmg go-subagents-mac-intel.dmg)
           ls -la "${arquivos[@]}"
           gh release upload "v$V" "${arquivos[@]}" --clobber --repo "${{ github.repository }}"
