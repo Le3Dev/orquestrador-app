@@ -14,6 +14,7 @@ import {
 } from "../../shared/canvas/ponteDoNavegador";
 import { mesmoRetangulo, mesmoTamanho, type RetanguloDaVista } from "../../shared/previaNativa";
 import { IconeNavegador, IconeRecarregar } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
@@ -87,12 +88,13 @@ const AncorasDoNavegador = memo(function AncorasDoNavegador() {
  * `useVistaNativaDoNavegador`); o app mantém a página no tamanho de layout do corpo, então a foto tem a mesma
  * proporção dele.
  */
-export const NoNavegadorDoAgente = memo(function NoNavegadorDoAgente({ data, selected, dragging }: NodeProps<TipoDoNo>) {
+export const NoNavegadorDoAgente = memo(function NoNavegadorDoAgente({ id, data, selected, dragging }: NodeProps<TipoDoNo>) {
   const minimizada = data.minimizada === true;
   return (
     <>
       <RedimensionadorDoNavegador visivel={selected && !minimizada} />
       <AncorasDoNavegador />
+      <BolinhaDeLigacao noId={id} tipoDoNo="navegador" />
       <JanelaDoNavegador orquestradorId={data.orquestradorId} arrastando={dragging === true} minimizada={minimizada} />
     </>
   );

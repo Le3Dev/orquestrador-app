@@ -1,8 +1,9 @@
 import { createContext, createElement, type ReactElement, type ReactNode, useContext } from "react";
 
 import type { VinculoDto } from "../api/tipos";
+import type { EfeitoNaLinhaDoVinculo } from "./comunicacao";
 import { TAMANHO_DO_TERMINAL } from "./layout";
-import type { ArestaDoVinculo, NoDoCanvas, NoTerminal } from "./nos";
+import type { ArestaDoVinculo, DadosDaLinhaDoVinculo, NoDoCanvas, NoTerminal, TracoDaLinha } from "./nos";
 
 /**
  * Vínculos entre orquestradores: o usuário liga dois (de quaisquer projetos)
@@ -84,17 +85,51 @@ export function ancoraDeChegadaDoVinculo(lado: Lado): string {
   return `vinculo-${lado}`;
 }
 
+/** O que as linhas dos vínculos mostram além do traço normal: o desenho ao ligar e a comunicação. */
+export interface ExtrasDasLinhasDosVinculos {
+  /** As linhas recém-ligadas pelo usuário (pelo id da linha): se desenham uma vez. */
+  tracos?: ReadonlyMap<string, TracoDaLinha>;
+  /** O pulso e a luz de cada vínculo (pelo id do vínculo), de `useComunicacaoDosVinculos`. */
+  efeitos?: ReadonlyMap<string, EfeitoNaLinhaDoVinculo>;
+}
+
+/** Os dados e as classes da linha conforme o traço e a comunicação; sem nada, nenhum dado. */
+function aparenciaDaLinha(
+  aresta: ArestaDoVinculo,
+  traco: TracoDaLinha | undefined,
+  efeito: EfeitoNaLinhaDoVinculo | undefined,
+): Pick<ArestaDoVinculo, "className" | "data"> {
+  const dados: DadosDaLinhaDoVinculo = {};
+  const classes = ["aresta-vinculo"];
+  if (traco !== undefined) {
+    dados.traco = traco;
+    classes.push(`aresta-${traco}`);
+  }
+  if (efeito?.pulso !== undefined) {
+    dados.pulso = efeito.pulso.chave;
+    dados.pulsoAoContrario = efeito.pulso.deId !== aresta.source;
+  }
+  if (efeito?.luz !== undefined) {
+    dados.luz = efeito.luz.fase;
+    dados.luzAoContrario = efeito.luz.deId !== aresta.source;
+    classes.push(`vinculo-${efeito.luz.fase === "acesa" ? "aceso" : "apagando"}`);
+  }
+  return Object.keys(dados).length === 0 ? { className: classes.join(" ") } : { className: classes.join(" "), data: dados };
+}
+
 /**
  * Uma linha entre os terminais de cada vínculo cujos dois orquestradores estão
  * abertos no canvas (o id do terminal é o do orquestrador). Vínculo com um
- * lado ausente, ou de orquestrador removido, não desenha nada. A linha sai do
- * lado de A voltado para B e chega no lado de B voltado para A. `selecionado`
- * (o vínculo com o painel aberto) vem com `selected`.
+ * lado ausente, ou de orquestrador removido, não desenha nada. A linha é
+ * flutuante (`ArestaDoVinculo`): sai do lado de A voltado para B e chega no
+ * lado de B voltado para A. `selecionado` (o vínculo com o painel aberto) vem
+ * com `selected`; `extras`, o desenho ao ligar e a comunicação.
  */
 export function arestasDosVinculos(
   nos: readonly NoDoCanvas[],
   vinculos: readonly VinculoDto[],
   selecionado: string | null = null,
+  { tracos, efeitos }: ExtrasDasLinhasDosVinculos = {},
 ): ArestaDoVinculo[] {
   const terminais = new Map(nos.flatMap((no) => (no.type === "terminal" ? [[no.id, no] as const] : [])));
   return vinculos.flatMap((vinculo): ArestaDoVinculo[] => {
@@ -105,20 +140,19 @@ export function arestasDosVinculos(
     }
     const lado = ladoDoVinculo(a, b);
     const id = idDaArestaDoVinculo(vinculo.id);
-    return [
-      {
-        id,
-        type: "vinculo",
-        source: a.id,
-        sourceHandle: lado,
-        target: b.id,
-        targetHandle: ancoraDeChegadaDoVinculo(OPOSTO[lado]),
-        className: "aresta-vinculo",
-        selected: vinculo.id === selecionado,
-        selectable: false,
-        focusable: false,
-        deletable: false,
-      },
-    ];
+    const aresta: ArestaDoVinculo = {
+      id,
+      type: "vinculo",
+      source: a.id,
+      sourceHandle: lado,
+      target: b.id,
+      targetHandle: ancoraDeChegadaDoVinculo(OPOSTO[lado]),
+      className: "aresta-vinculo",
+      selected: vinculo.id === selecionado,
+      selectable: false,
+      focusable: false,
+      deletable: false,
+    };
+    return [{ ...aresta, ...aparenciaDaLinha(aresta, tracos?.get(id), efeitos?.get(vinculo.id)) }];
   });
 }

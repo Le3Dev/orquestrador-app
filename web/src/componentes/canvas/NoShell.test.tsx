@@ -7,6 +7,7 @@ import { type AcoesDoCanvas, ProvedorDoCanvas, type ValorDoCanvas } from "../../
 import type { DadosDoNoDoShell, NoShell as TipoDoNo } from "../../shared/canvas/nos";
 import { limparPromptsDosTerminais, registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
 import { type AcoesDosShells, guardarComandoInicial, ProvedorDosShells } from "../../shared/canvas/shells";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 import { NoShell } from "./NoShell";
 
 // O xterm desenha com medidas de fonte e canvas que o jsdom não tem: aqui ele
@@ -234,6 +235,14 @@ afterEach(() => {
 });
 
 describe("NoShell", () => {
+  it("tem a bolinha de ligação, sempre à vista, de onde se puxa a linha até um orquestrador", async () => {
+    await renderizar();
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+  });
+
   it("a barra mostra Terminal, a pasta curta e o caminho inteiro na dica", async () => {
     await renderizar();
 

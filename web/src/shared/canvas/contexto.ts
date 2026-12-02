@@ -18,6 +18,9 @@ import type { EstadoDoServidor } from "../hooks/useServidor";
 import type { BixinhosLimpos, EscalaDaLetra } from "./layout";
 import type { RegraDeFechamentoDePrevias } from "./nos";
 
+/** As janelas que se ligam a um terminal (vão como contexto no próximo pedido dele). */
+export type TipoDoItemLigavel = "nota" | "artefato" | "shell" | "previa" | "navegador";
+
 export interface AcoesDoCanvas {
   abrirTerminal: (orquestradorId: string) => void;
   fecharTerminal: (orquestradorId: string) => void;
@@ -56,10 +59,20 @@ export interface AcoesDoCanvas {
   fecharPrevia: (previaId: string) => void;
   /** Desliga do terminal uma nota, prévia ou artefato (pelo id do nó): o × do chip. Fica no layout do canvas. */
   desligarItem?: (orquestradorId: string, itemId: string) => void;
-  /** Liga ao terminal uma nota ou artefato (pelo id do nó), como se a linha fosse puxada da alça dele. */
+  /**
+   * Liga ao terminal um item do canvas (pelo id do nó), como se a linha fosse puxada da bolinha dele. A
+   * bolinha de ligação usa nos dois sentidos: do terminal, `ligarItem(orquestradorId, itemId)`; de uma nota,
+   * artefato, shell, prévia ou navegador, `ligarItem(orquestradorEscolhido, idDoNoDaBolinha)`.
+   */
   ligarItem?: (orquestradorId: string, itemId: string) => void;
-  /** Notas e artefatos do canvas que ainda podem ser ligados a este terminal (a escolha pelo teclado). */
-  listarItensLigaveis?: (orquestradorId: string) => { id: string; tipo: "nota" | "artefato"; titulo: string }[];
+  /** As janelas do canvas que ainda podem ser ligadas a este terminal (a escolha pelo teclado na bolinha dele). */
+  listarItensLigaveis?: (orquestradorId: string) => { id: string; tipo: TipoDoItemLigavel; titulo: string }[];
+  /**
+   * Os orquestradores a que a janela `noId` (nota, artefato, shell, prévia ou navegador) ainda pode ser ligada:
+   * a escolha pelo teclado na bolinha dela. `id` é o id do Orquestrador (o mesmo do nó do terminal) e `titulo`, o
+   * nome dele. Sem a ação, a bolinha anuncia que não há destino. A escolha confirma com `ligarItem(id, noId)`.
+   */
+  listarOrquestradoresLigaveis?: (noId: string) => { id: string; titulo: string }[];
   /** Os itens ligados ao terminal agora, como vão no próximo pedido (enviar ou pôr na fila). */
   lerItensLigados?: (orquestradorId: string) => ItemLigadoParaEnvio[];
   /**
@@ -95,6 +108,11 @@ export interface ValorDoCanvas {
    * encolhem e somem antes de virarem limpos. Ausente, nenhum.
    */
   bixinhosSaindo?: ReadonlySet<string>;
+  /**
+   * As bolinhas que piscam agora porque uma comunicação de vínculo chegou ao orquestrador (pelo id dele, com uma
+   * chave nova a cada chegada). Ausente, nenhuma.
+   */
+  chegadas?: ReadonlyMap<string, string>;
   /**
    * Situação da conexão e a memória por Orquestrador. Só é trocado quando
    * uma delas muda: os totais de memória do computador (`livreBytes`,

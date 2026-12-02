@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
-import { FaixaDeArrasto, IlhaDaDireita, IlhaDeFerramentas, IlhaDoNome, NotificacoesDoCanvas } from "./IlhasDoCanvas";
+import {
+  DURACAO_DO_AVISO_DA_LIGACAO_MS,
+  FaixaDeArrasto,
+  IlhaDaDireita,
+  IlhaDeFerramentas,
+  IlhaDoNome,
+  NotificacoesDoCanvas,
+} from "./IlhasDoCanvas";
 
 // O zoom da ilha vertical: a câmera do React Flow, observada.
 const camera = vi.hoisted(() => ({ zoom: 1, zoomIn: vi.fn(), zoomOut: vi.fn() }));
@@ -788,5 +795,75 @@ describe("NotificacoesDoCanvas", () => {
     expect(await within(regiao).findByRole("status")).toHaveTextContent("Reinicia quando 2 orquestradores terminarem");
     fireEvent.click(within(regiao).getByRole("button", { name: "Cancelar espera" }));
     expect(cancelarEspera).toHaveBeenCalledTimes(1);
+  });
+  describe("aviso da ligação recusada", () => {
+    const texto = "Janelas se ligam a um orquestrador, não entre si.";
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function montarAviso() {
+      const aoFechar = vi.fn();
+      render(
+        <NotificacoesDoCanvas
+          memoria={memoria(10)}
+          cota={null}
+          aoVerSistema={vi.fn()}
+          pedidosEmAndamento={0}
+          avisoDaLigacao={{ texto, vez: 1 }}
+          aoFecharAvisoDaLigacao={aoFechar}
+        />,
+      );
+      return aoFechar;
+    }
+
+    it("sai na pilha do canto superior direito, como status de aviso com título, texto e X", () => {
+      montarAviso();
+
+      const regiao = screen.getByRole("region", { name: "Notificações" });
+      const aviso = within(regiao).getByRole("status");
+      expect(aviso).toHaveClass("notificacao", "notificacao-aviso");
+      expect(aviso).toHaveTextContent("Ligação não feita");
+      expect(aviso).toHaveTextContent(texto);
+      expect(within(aviso).getByRole("button", { name: "Fechar aviso" })).toBeInTheDocument();
+      expect(within(aviso).queryByRole("button", { name: "Ver Sistema" })).not.toBeInTheDocument();
+    });
+
+    it("some sozinho depois do tempo do aviso, saindo suave antes de fechar", () => {
+      vi.useFakeTimers();
+      const aoFechar = montarAviso();
+
+      act(() => vi.advanceTimersByTime(DURACAO_DO_AVISO_DA_LIGACAO_MS - 1));
+      expect(screen.getByRole("status")).not.toHaveClass("notificacao-saindo");
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByRole("status")).toHaveClass("notificacao-saindo");
+      expect(aoFechar).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(200));
+      expect(aoFechar).toHaveBeenCalledTimes(1);
+    });
+
+    it("o X fecha na hora, com a mesma saída suave", () => {
+      vi.useFakeTimers();
+      const aoFechar = montarAviso();
+
+      fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+      expect(screen.getByRole("status")).toHaveClass("notificacao-saindo");
+      act(() => vi.advanceTimersByTime(200));
+      expect(aoFechar).toHaveBeenCalledTimes(1);
+    });
+
+    it("sem quem feche, o aviso não aparece", () => {
+      render(
+        <NotificacoesDoCanvas
+          memoria={memoria(10)}
+          cota={null}
+          aoVerSistema={vi.fn()}
+          pedidosEmAndamento={0}
+          avisoDaLigacao={{ texto, vez: 1 }}
+        />,
+      );
+
+      expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
+    });
   });
 });

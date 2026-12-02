@@ -13,7 +13,7 @@ import type {
 import { criarLojaDosArtefatos, type AcoesDosArtefatos, ProvedorDosArtefatos } from "../../shared/canvas/artefatos";
 import { ProvedorDoCanvas, type ValorDoCanvas } from "../../shared/canvas/contexto";
 import { DURACAO_DA_ENTREGA_MS, DURACAO_DO_PISCAR_MS } from "../../shared/canvas/entrega";
-import { novaPrevia, type NoTerminal as TipoDoNo } from "../../shared/canvas/nos";
+import { novaPrevia, SAIDA_DA_LIGACAO_DO_TERMINAL, type NoTerminal as TipoDoNo } from "../../shared/canvas/nos";
 import { type AcoesDasNotas, criarLojaDasNotas, ProvedorDasNotas } from "../../shared/canvas/notas";
 import { TIPO_DO_PEDIDO_ARRASTADO } from "../../shared/canvas/pedidoArrastado";
 import { ProvedorDosVinculos } from "../../shared/canvas/vinculos";
@@ -2161,6 +2161,15 @@ describe("NoTerminal · bolinha de ligação", () => {
     { id: "artefato:a1", tipo: "artefato" as const, titulo: "Relatório" },
   ];
 
+  /** A região viva da bolinha (aria-live, sem o papel "status"). */
+  function anuncioDaBolinha(): HTMLElement {
+    const regiao = document.querySelector<HTMLElement>(".bolinha-de-ligacao-anuncio[aria-live='polite']");
+    if (regiao === null) {
+      throw new Error("a região viva da bolinha não está na tela");
+    }
+    return regiao;
+  }
+
   function montar({ comOutro = true, itens = ITENS } = {}) {
     const canvas = canvasDoTerminal(conversaOciosa());
     if (comOutro) {
@@ -2186,7 +2195,10 @@ describe("NoTerminal · bolinha de ligação", () => {
 
     expect(screen.getAllByRole("button", { name: NOME })).toHaveLength(1);
     expect(bolinha).toHaveAttribute("tabindex", "0");
-    expect(bolinha).toHaveClass("nodrag", "nopan", "alca-de-ligacao", "alca-do-terminal-ligacao");
+    expect(bolinha).toHaveClass("nodrag", "nopan", "alca-de-ligacao", "bolinha-de-ligacao");
+    // A saída de sempre do terminal: as ligações que o canvas já entende continuam valendo.
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_LIGACAO_DO_TERMINAL);
+    expect(bolinha).toHaveClass("source");
   });
 
   it("Enter abre a escolha, as setas percorrem com destaque e anunciam, Enter no orquestrador vincula", () => {
@@ -2195,11 +2207,11 @@ describe("NoTerminal · bolinha de ligação", () => {
     fireEvent.keyDown(bolinha, { key: "Enter" });
     const opcoes = screen.getAllByRole("option");
     expect(opcoes.map((opcao) => opcao.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
-    expect(screen.getByRole("status")).toHaveTextContent("orquestrador Segundo");
+    expect(anuncioDaBolinha()).toHaveTextContent("orquestrador Segundo");
 
     fireEvent.keyDown(bolinha, { key: "ArrowDown" });
     expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("nota Ideias");
+    expect(anuncioDaBolinha()).toHaveTextContent("nota Ideias");
     fireEvent.keyDown(bolinha, { key: "ArrowUp" });
     fireEvent.keyDown(bolinha, { key: "Enter" });
 
@@ -2218,7 +2230,7 @@ describe("NoTerminal · bolinha de ligação", () => {
 
     expect(ligarItem).toHaveBeenCalledWith("o1", "artefato:a1");
     expect(criar).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent("Ligado a artefato Relatório");
+    expect(anuncioDaBolinha()).toHaveTextContent("Ligado a artefato Relatório");
   });
 
   it("Esc cancela sem ligar nada", () => {
@@ -2228,7 +2240,7 @@ describe("NoTerminal · bolinha de ligação", () => {
     fireEvent.keyDown(bolinha, { key: "Escape" });
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Ligação cancelada");
+    expect(anuncioDaBolinha()).toHaveTextContent("Ligação cancelada");
     expect(criar).not.toHaveBeenCalled();
     expect(ligarItem).not.toHaveBeenCalled();
   });
@@ -2239,7 +2251,7 @@ describe("NoTerminal · bolinha de ligação", () => {
     fireEvent.keyDown(bolinha, { key: "Enter" });
 
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Nenhum destino disponível");
+    expect(anuncioDaBolinha()).toHaveTextContent("Nenhum destino disponível");
   });
 });
 

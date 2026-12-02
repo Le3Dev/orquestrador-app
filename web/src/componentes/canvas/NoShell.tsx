@@ -14,11 +14,13 @@ import {
   lerMensagemDoShell,
   LINHAS_PARA_O_ORQUESTRADOR,
   nomeCurtoDaPasta,
+  registrarSaidaDoShell,
   textoParaOOrquestrador,
   tirarComandoInicial,
   useAcoesDosShells,
 } from "../../shared/canvas/shells";
 import { IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 
@@ -70,12 +72,13 @@ const AncorasDoShell = memo(function AncorasDoShell() {
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do
  * arraste); a janela é memorizada, e o terminal não reconecta ao mover.
  */
-export const NoShell = memo(function NoShell({ data, selected }: NodeProps<TipoDoNo>) {
+export const NoShell = memo(function NoShell({ id, data, selected }: NodeProps<TipoDoNo>) {
   const minimizada = data.minimizada === true;
   return (
     <>
       <RedimensionadorDoShell visivel={selected && !minimizada} />
       <AncorasDoShell />
+      <BolinhaDeLigacao noId={id} tipoDoNo="shell" />
       <JanelaDoShell
         shellId={data.shellId}
         terminalId={data.terminalId}
@@ -328,6 +331,8 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       novo.open(quadroDoShell);
       xterm = novo;
       terminal.current = novo;
+      // Um Orquestrador ligado a este bloco lê as últimas linhas daqui, na hora do pedido.
+      assinaturas.push({ dispose: registrarSaidaDoShell(shellId, () => linhasDoBuffer(novo)) });
       reajustar.current = ajustar;
 
       // Uma tecla, um colar: vai para o shell. O tamanho novo (o bloco mudou) também.
@@ -404,7 +409,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       terminal.current = null;
       reajustar.current = () => undefined;
     };
-  }, [terminalId, quadro]);
+  }, [terminalId, shellId, quadro]);
 
   // Entrar e sair da tela cheia e restaurar mudam o tamanho do quadro: o terminal se ajusta (o observador
   // também o faria, mas só no quadro seguinte). Na tela cheia, o teclado já vai para o shell.
