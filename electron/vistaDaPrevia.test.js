@@ -603,6 +603,48 @@ describe("criarVistasDaPrevia: IPC", () => {
     expect(vista.bounds.x).toBe(250);
   });
 
+  it("retângulo repetido não reanexa nem reaplica; mudança reaplica bounds; desativar e reativar volta a mostrar", async () => {
+    const { servico, principal, vistas, janela, retangulo } = montar();
+    servico.aoAbrir(principal, { id: "p1", url: "https://notion.so", retangulo });
+    const [vista] = vistas;
+    const setBounds = vi.spyOn(vista, "setBounds");
+    const setVisible = vi.spyOn(vista, "setVisible");
+    await servico.aoAtivar(principal, { id: "p1", ativa: true, retangulo });
+    setBounds.mockClear();
+    setVisible.mockClear();
+    janela.contentView.addChildView.mockClear();
+    vista.webContents.setZoomFactor.mockClear();
+
+    for (let i = 0; i < 5; i++) servico.aoMoverRetangulo(principal, { id: "p1", retangulo });
+    expect(janela.contentView.addChildView).not.toHaveBeenCalled();
+    expect(setBounds).not.toHaveBeenCalled();
+    expect(setVisible).not.toHaveBeenCalled();
+    expect(vista.webContents.setZoomFactor).not.toHaveBeenCalled();
+
+    servico.aoMoverRetangulo(principal, { id: "p1", retangulo: { ...retangulo, x: 300 } });
+    expect(setBounds).toHaveBeenCalledTimes(1);
+    expect(vista.bounds.x).toBe(300);
+    expect(janela.contentView.addChildView).not.toHaveBeenCalled();
+
+    await servico.aoAtivar(principal, { id: "p1", ativa: false });
+    expect(vista.visivel).toBe(false);
+    await servico.aoAtivar(principal, { id: "p1", ativa: true, retangulo });
+    expect(vista.visivel).toBe(true);
+    expect(vista.bounds.x).toBe(100);
+  });
+
+  it("ativar outra vista sobe ela ao topo", async () => {
+    const { servico, principal, vistas, janela, retangulo } = montar();
+    servico.aoAbrir(principal, { id: "p1", url: "https://notion.so", retangulo });
+    servico.aoAbrir(principal, { id: "p2", url: "https://notion.so/b", retangulo });
+    await servico.aoAtivar(principal, { id: "p1", ativa: true, retangulo });
+    janela.contentView.addChildView.mockClear();
+    await servico.aoAtivar(principal, { id: "p2", ativa: true, retangulo });
+    expect(janela.contentView.addChildView).toHaveBeenCalledWith(vistas[1]);
+    expect(vistas[1].visivel).toBe(true);
+    expect(vistas[0].visivel).toBe(false);
+  });
+
   it("desativar fotografa, esconde e avisa a tela com a foto", async () => {
     const { servico, principal, vistas, retangulo, janelaWc } = montar();
     servico.aoAbrir(principal, { id: "p1", url: "https://notion.so" });

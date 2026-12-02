@@ -511,6 +511,9 @@ function criarVistasDaPrevia({
     return { largura, altura };
   }
 
+  // Quando a API contentView.children não existe: lembra qual vista foi anexada por último.
+  let topoAnexado = null;
+
   function aplicar(id) {
     const vista = vistas.get(id);
     const janela = janelaValida();
@@ -519,14 +522,33 @@ function criarVistasDaPrevia({
     const limites = vista.retangulo
       ? calcularLimites(vista.retangulo, janela.webContents.getZoomFactor(), limitesDaJanela(janela))
       : null;
+    // Último estado aplicado: reanexar ou reaplicar sem mudança pisca no Windows.
+    const ultimo = vista.aplicado || (vista.aplicado = { bounds: null, zoom: null, visivel: null, anexada: false });
     if (vista.ativa && limites && janela.isVisible() && !janela.isMinimized()) {
-      view.setBounds(limites.bounds);
-      view.webContents.setZoomFactor(limites.zoomDaPagina);
-      // Adicionar de novo põe a vista no topo (acima de qualquer outra).
-      janela.contentView.addChildView(view);
-      view.setVisible(true);
-    } else {
+      const chave = JSON.stringify(limites.bounds);
+      if (ultimo.bounds !== chave) {
+        view.setBounds(limites.bounds);
+        ultimo.bounds = chave;
+      }
+      if (ultimo.zoom !== limites.zoomDaPagina) {
+        view.webContents.setZoomFactor(limites.zoomDaPagina);
+        ultimo.zoom = limites.zoomDaPagina;
+      }
+      // Adicionar de novo põe a vista no topo; só é preciso quando ela não é o último filho.
+      const filhos = janela.contentView.children;
+      const noTopo = Array.isArray(filhos) ? filhos[filhos.length - 1] === view : topoAnexado === view;
+      if (!noTopo || !ultimo.anexada) {
+        janela.contentView.addChildView(view);
+        ultimo.anexada = true;
+        topoAnexado = view;
+      }
+      if (ultimo.visivel !== true) {
+        view.setVisible(true);
+        ultimo.visivel = true;
+      }
+    } else if (ultimo.visivel !== false) {
       view.setVisible(false);
+      ultimo.visivel = false;
     }
   }
 
@@ -551,6 +573,8 @@ function criarVistasDaPrevia({
     const vista = vistas.get(id);
     if (!vista) return;
     vistas.delete(id);
+    vista.aplicado = null;
+    if (topoAnexado === vista.view) topoAnexado = null;
     const janela = janelaValida();
     try {
       if (janela) janela.contentView.removeChildView(vista.view);
@@ -594,9 +618,12 @@ function criarVistasDaPrevia({
       // Escondida, mas no tamanho aproximado do corpo da prévia: a página carrega no layout certo.
       const area = limitesDaJanela(janela);
       const limites = retangulo ? calcularLimites(retangulo, janela.webContents.getZoomFactor(), area) : null;
-      vista.view.setBounds(limites ? limites.bounds : { x: 0, y: 0, width: 960, height: 640 });
+      const bounds = limites ? limites.bounds : { x: 0, y: 0, width: 960, height: 640 };
+      vista.view.setBounds(bounds);
       janela.contentView.addChildView(vista.view);
       vista.view.setVisible(false);
+      topoAnexado = vista.view;
+      vista.aplicado = { bounds: JSON.stringify(bounds), zoom: null, visivel: false, anexada: true };
     }
     carregar(vista, url);
     return true;
