@@ -1,6 +1,7 @@
 import {
   calcularRetangulo,
   calcularRetanguloSemCorte,
+  intersecaoComAVista,
   mesmoRetangulo,
   pontosDeAmostra,
   type RetanguloDaVista,
@@ -31,14 +32,119 @@ export const QUADROS_DE_FOLGA = 6;
  */
 export const INTERVALO_DA_COBERTURA_MS = 250;
 
-/** Algum dos nove pontos de amostra cai fora do corpo (painel, menu, cabeçalho, outra janela por cima)? */
+/**
+ * O que pode ficar por cima de uma janela do canvas e é conferido pela caixa inteira: os painéis do React Flow
+ * (chat solto, barra do grupo, desenho, minimapa e controles, todos com `margin: 15px`), as ilhas fixas (a coluna
+ * do `+ Novo` com os painéis dela, a ilha da direita, as notificações, a de ferramentas), as Configurações e os
+ * menus, diálogos, listas, dicas e fundos de tela cheia do app (os mesmos de `ilhas.css`, que os portais para o
+ * `<body>` também usam). Os contêineres que só agrupam (`.ilhas-do-canvas`, a coluna da esquerda e a camada das
+ * Configurações, que é `display: contents`) não entram: a caixa deles cobre o vão entre as ilhas.
+ */
+export const SELETOR_DO_QUE_PODE_COBRIR = [
+  ".react-flow__panel",
+  ".ilhas-do-canvas > :not(.coluna-da-ilha-esquerda)",
+  ".coluna-da-ilha-esquerda > *",
+  ".camada-das-configuracoes > *",
+  '[role="menu"]',
+  '[role="dialog"]',
+  '[role="listbox"]',
+  '[role="tooltip"]',
+  ".fundo-que-esmaece",
+  '[data-testid="fundo-da-paleta"]',
+  ".popover-do-uso",
+  ".menu-da-barra-do-terminal",
+  ".cartao-da-atualizacao",
+].join(", ");
+
+// A lista do que pode cobrir fica guardada até o DOM mudar (nós entram ou saem, uma classe ou papel muda): no pan e
+// no zoom, que só mexem no `transform`, cada quadro custa só as caixas, sem `querySelectorAll`. O observador se
+// desliga no primeiro aviso, até a próxima busca: não acumula registros com o DOM mudando sem ninguém medir.
+let quePodemCobrir: Element[] | null = null;
+let observadorDoDom: MutationObserver | null = null;
+const O_QUE_MUDA_A_LISTA: MutationObserverInit = {
+  subtree: true,
+  childList: true,
+  attributes: true,
+  attributeFilter: ["class", "role", "data-testid"],
+};
+
+function elementosQuePodemCobrir(): readonly Element[] {
+  // `takeRecords` pega o que mudou ainda neste quadro (o aviso do observador só sai depois, numa microtarefa).
+  if (quePodemCobrir !== null && observadorDoDom !== null && observadorDoDom.takeRecords().length === 0) {
+    return quePodemCobrir;
+  }
+  observadorDoDom?.disconnect();
+  quePodemCobrir = Array.from(document.querySelectorAll(SELETOR_DO_QUE_PODE_COBRIR));
+  if (typeof MutationObserver === "function") {
+    observadorDoDom ??= new MutationObserver(() => {
+      quePodemCobrir = null;
+      observadorDoDom?.disconnect();
+    });
+    observadorDoDom.observe(document.documentElement, O_QUE_MUDA_A_LISTA);
+  }
+  return quePodemCobrir;
+}
+
+/** Está à vista? Sem caixa (`display: none`, vazio), `visibility: hidden` ou transparente (ele ou um ancestral) não cobre. */
+function estaAVista(elemento: Element): boolean {
+  const estilo = getComputedStyle(elemento);
+  if (estilo.visibility === "hidden" || estilo.visibility === "collapse") {
+    return false;
+  }
+  for (let atual: Element | null = elemento; atual !== null && atual !== document.body; atual = atual.parentElement) {
+    if (parseFloat((atual === elemento ? estilo : getComputedStyle(atual)).opacity) === 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** O que está no ponto (x, y) da tela não é o corpo nem algo dentro dele? */
+function pontoCoberto(corpo: HTMLElement, x: number, y: number): boolean {
+  const elemento = document.elementFromPoint(x, y);
+  return elemento === null || !corpo.contains(elemento);
+}
+
+/**
+ * Alguma ilha, painel ou menu (`SELETOR_DO_QUE_PODE_COBRIR`) à vista se sobrepõe ao retângulo, em qualquer ponto
+ * dele (inclusive a 15 px da borda, onde estão as ilhas, e entre dois pontos de amostra)? Quem está fora das
+ * janelas do canvas (`.react-flow__viewport`: painéis, ilhas, portais no `<body>`) ou dentro da própria janela do
+ * corpo (o menu da barra dela) fica sempre por cima: basta a sobreposição. O de outra janela do canvas, ou com o
+ * corpo fora do canvas (tela cheia), pode estar por baixo: confirma-se no centro da sobreposição, se o que está lá
+ * não é o corpo (sem `elementFromPoint`, não conta).
+ */
+function cobertoPorIlhaOuMenu(corpo: HTMLElement, retangulo: RetanguloDaVista): boolean {
+  const vistaDoCanvas = corpo.closest(".react-flow__viewport");
+  const janelaDoCorpo = corpo.closest(".react-flow__node");
+  const temTesteDeAcerto = typeof document.elementFromPoint === "function";
+  return elementosQuePodemCobrir().some((elemento) => {
+    if (elemento.contains(corpo) || corpo.contains(elemento)) {
+      return false;
+    }
+    const sobreposicao = intersecaoComAVista(retangulo, elemento.getBoundingClientRect());
+    if (sobreposicao === null || !estaAVista(elemento)) {
+      return false;
+    }
+    const semprePorCima =
+      (vistaDoCanvas !== null && !vistaDoCanvas.contains(elemento)) ||
+      (janelaDoCorpo !== null && janelaDoCorpo.contains(elemento));
+    return (
+      semprePorCima ||
+      (temTesteDeAcerto &&
+        pontoCoberto(corpo, sobreposicao.left + sobreposicao.width / 2, sobreposicao.top + sobreposicao.height / 2))
+    );
+  });
+}
+
+/**
+ * Algo da tela está por cima do retângulo? Primeiro as ilhas, painéis e menus conhecidos, pela caixa inteira; depois
+ * os nove pontos de amostra, que pegam o resto (outra janela do canvas por cima, o que não está na lista).
+ */
 function estaCoberto(corpo: HTMLElement, retangulo: RetanguloDaVista): boolean {
   return (
-    typeof document.elementFromPoint === "function" &&
-    pontosDeAmostra(retangulo).some(({ x, y }) => {
-      const elemento = document.elementFromPoint(x, y);
-      return elemento === null || !corpo.contains(elemento);
-    })
+    cobertoPorIlhaOuMenu(corpo, retangulo) ||
+    (typeof document.elementFromPoint === "function" &&
+      pontosDeAmostra(retangulo).some(({ x, y }) => pontoCoberto(corpo, x, y)))
   );
 }
 
@@ -74,8 +180,8 @@ function medirGeometria(corpo: HTMLElement, semCorte: boolean): GeometriaDoCorpo
 
 /**
  * Onde o corpo de uma janela com vista nativa (a prévia, o navegador do agente) está agora e se algo está por
- * cima dele: o retângulo e se a vista estaria coberta (algum dos pontos de amostra cai em outro elemento da tela:
- * painel, menu, cabeçalho, outra janela). Nulo: o corpo não está na tela.
+ * cima dele: o retângulo e se a vista estaria coberta (uma ilha, painel ou menu se sobrepõe a ele, ou algum dos
+ * pontos de amostra cai em outro elemento da tela: cabeçalho, outra janela). Nulo: o corpo não está na tela.
  *
  * Por padrão o retângulo é cortado pela área do canvas (`.react-flow`), como a Prévia usa. Com `semCorte: true` ele
  * vai inteiro, do tamanho do corpo (x e y podem ser negativos, a caixa pode passar da borda da janela, que corta),
@@ -132,7 +238,7 @@ function mesmaCamera(a: readonly number[], b: readonly number[]): boolean {
  * enquanto algo se mexe: a câmera do canvas (pan, zoom), os nós (arraste, redimensionar, outro nó por cima), o
  * tamanho do canvas ou da janela, o próprio corpo (ResizeObserver) ou um clique ou tecla (que pode abrir um menu).
  * Depois de `QUADROS_DE_FOLGA` quadros parados, faz uma última medida com a cobertura e para; em repouso, confere a
- * cada `INTERVALO_DA_COBERTURA_MS` (nada com a janela oculta). A cobertura (nove pontos na tela) só roda quando o
+ * cada `INTERVALO_DA_COBERTURA_MS` (nada com a janela oculta). A cobertura (caixas e nove pontos) só roda quando o
  * retângulo muda, quando algo se mexeu e no repouso; o retângulo sozinho custa dois `getBoundingClientRect`.
  *
  * `aoMedir` recebe a mesma medida repetida; quem chama manda à ponte só o que mudou. Devolve o cancelamento.
@@ -150,7 +256,7 @@ export function acompanharCorpo(
   let conferirCobertura = true;
   let primeira = true;
   let anterior: RetanguloDaVista | null = null;
-  // O que o último teste de acerto na tela achou (nove pontos); a borda do canvas (`semCorte`) é conferida sempre.
+  // O que a última conferência na tela achou (caixas e nove pontos); a borda do canvas (`semCorte`) é conferida sempre.
   let cobertaPorOutroElemento = false;
 
   /** Mede o corpo, confere a cobertura se preciso e avisa; devolve se o retângulo mudou. */
