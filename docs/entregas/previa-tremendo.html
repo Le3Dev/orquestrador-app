@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Navegador do agente tremendo e por cima das ilhas</title>
+<style>
+body{font:15px/1.6 -apple-system,system-ui,sans-serif;background:#141210;color:#eee;max-width:880px;margin:0 auto;padding:32px 24px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px;color:#ff8a3d}.sub{color:#aaa}
+.card{background:#1f1c19;border:1px solid #333;border-radius:12px;padding:14px 18px;margin:12px 0}
+code{background:#2a2622;padding:1px 5px;border-radius:4px;font-size:13px}li{margin:4px 0}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;margin-right:6px}.ok{background:#1f4d2e}.pend{background:#4a3c14}
+</style></head><body>
+<h1>Navegador do agente tremendo e por cima das ilhas</h1>
+<p class="sub">Branch <code>fix/previa-tremendo</code>, commits 6243238 e 7657560, em 02/12/2026.</p>
+
+<h2>Sintoma</h2>
+<div class="card">Com um site em Ant Design aberto (homolog do PIR), a janela do navegador do agente subia e descia a cada poucos segundos, e a página parecia se redesenhar. Durante o tremor, ela aparecia por cima da ilha do "+ Novo", do painel de orquestradores e do chat rápido. Uma landing estática, aberta na prévia comum, ficava estável.</div>
+
+<h2>Causas</h2>
+<ol>
+<li><b>Foto que mexia na página.</b> Quando a vista nativa está escondida, a tela mostra uma foto da página, renovada a cada 2 s (500 ms com o controle assumido) e a cada ação do agente. A foto usava <code>Page.captureScreenshot</code> com <code>clip</code> e <code>scale</code>. Nesse caminho, o Chromium encolhe e desloca a página visível por um instante.</li>
+<li><b>Zoom trocando.</b> A cada vez que a vista subia ou descia, o zoom voltava para 1 e depois ia para o zoom do canvas. Isso forçava o site a refazer o layout.</li>
+<li><b>Detecção cega nas bordas.</b> A vista nativa pinta acima de todo o DOM e só se esconde quando algo a cobre. A checagem usava 9 pontos a 8 px da borda, mas as ilhas ficam a 15 px. Elas caíam no vão, e a vista passava por cima.</li>
+</ol>
+
+<h2>O que mudou</h2>
+<div class="card"><b>6243238, em <code>electron/navegadorDoAgente.js</code></b>
+<ul>
+<li>A foto do nó e o <code>capturar_tela</code> passaram a usar <code>webContents.capturePage()</code>, que não toca na página. A imagem sai em JPEG 80, com até 1000 px de largura (foto do nó) ou 1280 px (<code>capturar_tela</code>).</li>
+<li>Se a captura vier vazia, a reserva é <code>captureScreenshot</code> sem <code>clip</code> nem <code>scale</code>. Se tudo falhar, a tela mantém a última foto boa.</li>
+<li>O zoom só muda com a vista mostrada e quando de fato mudou; ao esconder, não volta mais para 1.</li>
+</ul></div>
+<div class="card"><b>7657560, em <code>web/src/shared/canvas/medirCorpo.ts</code> e <code>web/src/shared/previaNativa.ts</code></b>
+<ul>
+<li>A cobertura agora cruza o retângulo da vista com os retângulos dos elementos que podem ficar por cima: painéis do React Flow, ilhas, configurações, menus, diálogos, tooltips, paleta e cartão de atualização.</li>
+<li>Elementos invisíveis são ignorados. Um menu de outro nó, que pode estar por baixo da vista, é confirmado com <code>elementFromPoint</code>.</li>
+<li>A lista de elementos fica em cache e só é refeita quando o DOM muda (MutationObserver).</li>
+<li>Os 9 pontos continuam valendo como segunda checagem.</li>
+</ul></div>
+
+<h2>Verificação</h2>
+<ul>
+<li><span class="tag ok">ok</span><code>electron/navegadorDoAgente.test.js</code>: 133 de 133.</li>
+<li><span class="tag ok">ok</span><code>medirCorpo.test</code> e <code>previaNativa.test</code>: 127 de 127.</li>
+<li><span class="tag ok">ok</span><code>NoNavegadorDoAgente.test</code>: 55 de 55.</li>
+<li><span class="tag ok">ok</span><code>NoPrevia.test</code>: 66 de 66.</li>
+<li><span class="tag ok">ok</span><code>tsc --noEmit</code> do web e eslint dos arquivos tocados: sem erros.</li>
+<li><span class="tag ok">ok</span><code>node --check</code> no arquivo do electron. Não há lint configurado para <code>electron/</code>.</li>
+<li><span class="tag pend">pendente</span>Validação numa cópia de teste do app, com prints de antes e depois. Não rodou porque a máquina estava com carga média de 59 (<code>sysctl -n vm.loadavg</code>).</li>
+</ul>
+
+<h2>Ressalvas</h2>
+<ul>
+<li>Com a vista escondida e o canvas afastado, a foto sai com menos resolução (zoom 0,5 dá cerca de 640 px numa página de 1280).</li>
+<li>Uma sobreposição que não esteja na lista de seletores continua dependendo só dos 9 pontos.</li>
+<li>O caso de <code>capturePage()</code> vazio só foi coberto por testes com objetos falsos.</li>
+<li>Fora do escopo: o recarregamento da prévia comum (<code>NoPrevia.tsx</code>) na primeira falha da checagem do servidor.</li>
+</ul>
+</body></html>
