@@ -3684,6 +3684,10 @@ html.modo-invisivel .barra-de-titulo * {
 @keyframes esmaecer-fundo { from { background-color: transparent; } }
 .surgir { animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards; }
 .surgir-do-topo { transform-origin: top center; }
+/* Tela cheia: só opacidade. Com scale a caixa muda de tamanho a cada quadro e a vista nativa
+ * (WebContentsView) seguiria um retângulo em movimento, piscando e saindo mal dimensionada. */
+@keyframes esmaecer-caixa { from { opacity: 0; } }
+.janela-em-tela-cheia.surgir { animation: esmaecer-caixa var(--tempo-de-surgir) ease-out backwards; }
 .fundo-que-esmaece { animation: esmaecer-fundo var(--tempo-de-surgir) ease-out backwards; }
 /* O canvas em movimento e o servidor fora pausam as animações (acima): a
  * entrada ficaria congelada no começo, invisível. O que surge vai até o fim. */
