@@ -35,7 +35,8 @@ import {
   useState,
 } from "react";
 
-import { IconeMinimapa, IconeOrquestrador } from "../componentes/Icones";
+import { IconeMinimapa } from "../componentes/Icones";
+import urlDoMascoteFeliz from "../assets/marca/mascote-feliz.svg?url";
 import { ChatRapido, TIPO_DA_RESPOSTA_DO_CHAT } from "../componentes/chat/ChatRapido";
 import { ArestaDoBixinho } from "../componentes/canvas/ArestaDoBixinho";
 import { ArestaDoVinculo } from "../componentes/canvas/ArestaDoVinculo";
@@ -447,8 +448,10 @@ function CanvasVazio({ aoCriar }: { aoCriar: () => void }) {
   return (
     <div className="camada-do-canvas-vazio canvas-vazio pointer-events-none absolute inset-0 z-[4] grid place-items-center">
       <div className="painel-flutuante pointer-events-auto flex max-w-md flex-col items-center gap-4 px-8 py-7 text-center">
-        <div className="no-orquestrador-icone h-12 w-12">
-          <IconeOrquestrador tamanho={26} />
+        {/* Decorativo: o título logo abaixo já diz onde a pessoa está. */}
+        <div className="mascote-do-canvas-vazio" aria-hidden="true" data-testid="mascote-do-canvas-vazio">
+          <img className="mascote-quicando" src={urlDoMascoteFeliz} alt="" width={64} height={54} draggable={false} />
+          <span className="sombra-do-mascote" />
         </div>
         <div className="flex flex-col gap-1.5">
           <h2 className="text-[17px]">Seu canvas de agentes</h2>
