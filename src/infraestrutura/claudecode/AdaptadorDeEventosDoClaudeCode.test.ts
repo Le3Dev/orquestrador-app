@@ -319,6 +319,48 @@ describe("AdaptadorDeEventosDoClaudeCode — workflow do esforço ultracode", ()
   });
 });
 
+describe("AdaptadorDeEventosDoClaudeCode — comando de terminal não é Subagente", () => {
+  const usoDe = (ferramenta: string, id: string) => ({
+    type: "assistant",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "tool_use", id, name: ferramenta, input: { command: "git grep x" } }] },
+  });
+  const tarefa = (id: string, chamada: string, extra: object = {}) => [
+    { type: "system", subtype: "task_started", task_id: id, tool_use_id: chamada, description: "Check conflicts", ...extra },
+    { type: "system", subtype: "task_progress", task_id: id, tool_use_id: chamada, description: "rodando", usage: {} },
+    {
+      type: "system",
+      subtype: "task_notification",
+      task_id: id,
+      tool_use_id: chamada,
+      status: "failed",
+      summary: 'Background command "Check conflicts" failed (exit code 1)',
+      usage: {},
+    },
+  ];
+
+  it("PowerShell: só a ferramenta do Orquestrador, nenhum evento de Subagente", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const eventos = [usoDe("PowerShell", "c1"), ...tarefa("b1", "c1")].flatMap((m) => adaptador.traduzir(m));
+    expect(doTipo(eventos, "ferramenta_do_orquestrador")).toHaveLength(1);
+    expect(eventos.filter((e) => e.tipo.startsWith("subagente_") || e.tipo === "progresso_do_subagente")).toEqual([]);
+  });
+
+  it("task_type local_bash também é ignorado, mesmo sem a chamada conhecida", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const eventos = tarefa("b2", "desconhecida", { task_type: "local_bash" }).flatMap((m) => adaptador.traduzir(m));
+    expect(eventos).toEqual([]);
+  });
+
+  it("o Agent real continua gerando os eventos de Subagente", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const eventos = [usoDe("Agent", "c3"), ...tarefa("a1", "c3")].flatMap((m) => adaptador.traduzir(m));
+    expect(doTipo(eventos, "subagente_iniciado")).toHaveLength(1);
+    expect(doTipo(eventos, "progresso_do_subagente")).toHaveLength(1);
+    expect(doTipo(eventos, "subagente_concluido")).toHaveLength(1);
+  });
+});
+
 describe("AdaptadorDeEventosDoClaudeCode — lista de tarefas (TodoWrite)", () => {
   // Linha no formato real do `stream-json` (Claude Code 2.1), encurtada.
   const LINHA_DO_TODOWRITE =
