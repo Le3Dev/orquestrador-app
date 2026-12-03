@@ -131,7 +131,7 @@ function aparenciaDoApp(): { fonte: string; tema: ITheme } {
     tema: {
       background: fundo,
       foreground: ler("--claude-claro", "#faf9f5"),
-      cursor: ler("--claude-laranja", "#d97757"),
+      cursor: ler("--claude-laranja", "#ff7a1a"),
       cursorAccent: fundo,
       selectionBackground: "rgba(106, 155, 204, 0.4)",
     },

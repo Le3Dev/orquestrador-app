@@ -5,7 +5,7 @@
    ==========================================================================
    Paleta da identidade visual da Anthropic (o sistema roda sobre o Claude):
    escuro #141413, claro #faf9f5, cinzas #b0aea5 / #e8e6dc e os acentos
-   laranja #d97757, azul #6a9bcc e verde #788c5d. Títulos em Poppins,
+   laranja (hoje Tangerina #ff7a1a, da marca), azul #6a9bcc e verde #788c5d. Títulos em Poppins,
    respostas do Claude em Lora (serifada, como no claude.ai) e dados técnicos
    em JetBrains Mono.
 
@@ -21,7 +21,9 @@
   --claude-claro: #faf9f5;
   --claude-cinza-medio: #b0aea5;
   --claude-cinza-claro: #e8e6dc;
-  --claude-laranja: #d97757;
+  /* Destaque Tangerina da marca Go subagents (era o laranja Anthropic #d97757). Texto sobre ele
+   * sempre escuro (#141413, 7,1:1); branco reprova (2,5:1). */
+  --claude-laranja: #ff7a1a;
   --claude-azul: #6a9bcc;
   --claude-verde: #788c5d;
   --claude-vermelho: #bf4d43;
