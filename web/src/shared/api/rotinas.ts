@@ -148,7 +148,7 @@ export function execucaoEstaAtiva(execucao: Pick<DadosDaExecucao, "situacao">): 
   return execucao.situacao === "em_andamento" || execucao.situacao === "aguardando_aprovacao";
 }
 
-const FALHA_DE_CONEXAO = "Não foi possível falar com o servidor. Feche e abra o Orquestrador de novo.";
+const FALHA_DE_CONEXAO = "Não foi possível falar com o servidor. Feche e abra o Go subagents de novo.";
 
 function mensagemDoCorpo(corpo: unknown): string | null {
   if (typeof corpo === "object" && corpo !== null && "erro" in corpo && typeof corpo.erro === "string") {

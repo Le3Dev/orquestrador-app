@@ -69,7 +69,7 @@ async function ler<Resposta>(caminho: string): Promise<Resposta> {
   try {
     resposta = await fetch(`/api${caminho}`, { headers: { "Content-Type": "application/json" } });
   } catch {
-    throw new Error("Não foi possível falar com o servidor. Feche e abra o Orquestrador de novo.");
+    throw new Error("Não foi possível falar com o servidor. Feche e abra o Go subagents de novo.");
   }
 
   const corpo: unknown = await resposta.json().catch(() => null);
