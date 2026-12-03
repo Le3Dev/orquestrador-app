@@ -31,8 +31,11 @@
 //      (Le3Dev/orquestrador-app), baixa em segundo plano e avisa a tela
 //      (canal "atualizacao:estado"). A tela pergunta se reinicia agora; se
 //      não, a versão baixada é instalada quando o app fecha. No Mac (electron/
-//      atualizacaoDoMac.js), o app se gera de novo a partir da pasta do código
-//      (git fetch, npm install, npm run dist:mac) e se troca ao reiniciar.
+//      atualizacaoDoMac.js) há dois modos: o build distribuído baixa o zip da
+//      arquitetura da última release, confere sha512, assinatura e o requisito
+//      designado (DR) do app em execução, e se troca ao reiniciar; o build de
+//      desenvolvimento (com repositorioDoMac) se gera de novo a partir da pasta
+//      do código (git fetch, npm ci, npm run dist:mac) e se troca do mesmo jeito.
 //      Nos dois, reiniciar com orquestradores trabalhando pede confirmação ou
 //      espera eles terminarem (situação "aguardando").
 //   6. Ao fechar o app, derruba a árvore inteira do servidor (os claude.exe
@@ -64,7 +67,8 @@
 // nativo (Cmd+C/V/Z/Q), PATH do shell de login (aberto pelo Finder ou pelo
 // Dock), as 3 bolinhas nativas no lugar do overlay (na principal, flutuando no
 // canto superior esquerdo, centradas com as ilhas do topo), o `claude` do PATH na primeira abertura e a
-// atualização pelo botão no lugar do electron-updater (sem assinatura da Apple ele não instala).
+// atualização própria do Mac no lugar do electron-updater (sem assinatura da Apple ele não instala):
+// pela release (build distribuído) ou pela pasta do código (build de desenvolvimento).
 
 const {
   app,
@@ -107,11 +111,14 @@ const {
   criarEsperaDosOrquestradores,
   criarExecutorDeComandos,
   criarServicoDeAtualizacaoDoMac,
+  criarServicoDeAtualizacaoDoMacPorRelease,
   ehRepositorioGit,
   iniciarTrocaDoApp,
   lerProcessosEmExecucao,
+  lerPublicacaoDoMac,
+  modoDaAtualizacaoDoMac,
   pastaDoAppPeloExecutavel,
-  pastaDoCodigoDoMac,
+  urlDasAtualizacoesDoMac,
 } = require("./atualizacaoDoMac");
 const config = require("./config");
 const licenca = require("./licenca");
@@ -179,15 +186,21 @@ const EXIGE_LICENCA = app.isPackaged && !BUILD_DE_TESTE && config.exigirLicenca 
 
 // Atualização automática só no app instalado normal: em desenvolvimento não há
 // app-update.yml, e o build de teste nunca deve trocar a si mesmo por uma
-// versão publicada. No Mac fica desligada: sem assinatura da Apple o
-// electron-updater não instala a versão nova.
+// versão publicada. No Mac o electron-updater fica desligado: sem assinatura
+// da Apple ele não instala a versão nova.
 const ATUALIZACAO_ATIVA = app.isPackaged && !BUILD_DE_TESTE && !mac.ehMac;
-// No Mac, a atualização pelo botão: o app instalado normal gerado pelo
-// `npm run dist:mac`, com a pasta do código gravada (repositorioDoMac) e ainda
-// um repositório git. Sem isso, "indisponivel" como antes.
-const PASTA_DO_CODIGO_DO_MAC =
-  app.isPackaged && !BUILD_DE_TESTE && mac.ehMac ? pastaDoCodigoDoMac(lerPacoteDoApp(), ehRepositorioGit) : null;
-const ATUALIZACAO_DO_MAC_ATIVA = Boolean(PASTA_DO_CODIGO_DO_MAC);
+// No Mac, a atualização própria (electron/atualizacaoDoMac.js), só no app
+// instalado normal, em um de dois modos (modoDaAtualizacaoDoMac):
+//   "release": build distribuído (`npm run dist:mac:release`, sem
+//     repositorioDoMac no package.json empacotado): baixa o zip da última
+//     release do GitHub e confere sha512 e assinatura antes de trocar;
+//   "git": build de desenvolvimento (`npm run dist:mac`, com repositorioDoMac
+//     e a pasta ainda um repositório git): se gera de novo a partir dela.
+// repositorioDoMac gravado com a pasta sumida: "indisponivel" como antes.
+const MODO_DA_ATUALIZACAO_DO_MAC =
+  app.isPackaged && !BUILD_DE_TESTE && mac.ehMac ? modoDaAtualizacaoDoMac(lerPacoteDoApp(), ehRepositorioGit) : null;
+const PASTA_DO_CODIGO_DO_MAC = MODO_DA_ATUALIZACAO_DO_MAC && MODO_DA_ATUALIZACAO_DO_MAC.modo === "git" ? MODO_DA_ATUALIZACAO_DO_MAC.pastaDoCodigo : null;
+const ATUALIZACAO_DO_MAC_ATIVA = Boolean(MODO_DA_ATUALIZACAO_DO_MAC);
 
 // Pasta do usuário trocável só fora do app instalado normal (testes isolados).
 // No instalado, ignorar evita que uma variável de ambiente esquecida desvie os
@@ -711,11 +724,14 @@ async function mostrarErro(janela, titulo, detalhe) {
 
 // ──────────────────────────────────────────────────────────────────────────
 // Atualização automática (electron/atualizacao.js + electron-updater; no Mac,
-// electron/atualizacaoDoMac.js).
+// electron/atualizacaoDoMac.js, no modo release ou no modo git).
 // ──────────────────────────────────────────────────────────────────────────
 // Releases públicas do GitHub (build.publish no package.json → app-update.yml
-// dentro do app instalado). Sem assinatura digital: sem `publisherName` no
-// app-update.yml, o electron-updater pula a verificação de assinatura.
+// dentro do app instalado). Windows: sem `publisherName` no app-update.yml, o
+// electron-updater pula a verificação de assinatura. Mac distribuído: o mesmo
+// app-update.yml dá owner e repo do latest-mac.yml; a versão nova só entra se
+// o sha512 conferir e a assinatura satisfizer o DR do app em execução. Mac de
+// desenvolvimento: a pasta do código (repositorioDoMac), via git.
 function enviarEstadoDaAtualizacao(estado) {
   const janela = janelaPrincipal;
   if (!janela || janela.isDestroyed() || janela.webContents.isDestroyed()) return;
@@ -742,11 +758,33 @@ function prepararAtualizacao() {
   servicoDeAtualizacao = espera;
 }
 
-// Mac: o app se gera de novo a partir da pasta do código (repositorioDoMac) e
-// se troca por um script desacoplado (electron/atualizacaoDoMac.js).
+// Mac: nos dois modos o app novo entra por um script desacoplado
+// (trocarAppDoMac). Release: baixa e confere o zip da última release. Git: se
+// gera de novo a partir da pasta do código (repositorioDoMac).
 function prepararAtualizacaoDoMac(aoMudar) {
   const pacote = lerPacoteDoApp() || {};
   const registrar = (texto) => registrarNoLog("atualizacao", texto);
+  if (MODO_DA_ATUALIZACAO_DO_MAC.modo === "release") {
+    let publicacao = null;
+    try {
+      publicacao = lerPublicacaoDoMac(fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8"));
+    } catch (erro) {
+      registrar(`Sem app-update.yml legível (${erro.message || erro}); usando a publicação padrão.`);
+    }
+    const urlBase = urlDasAtualizacoesDoMac(publicacao);
+    registrar(`Atualização do Mac pela release: ${urlBase}/latest-mac.yml (${process.arch}).`);
+    return criarServicoDeAtualizacaoDoMacPorRelease({
+      versaoDoApp: app.getVersion(),
+      appAtual: pastaDoAppPeloExecutavel(process.execPath),
+      urlBase,
+      arquitetura: process.arch,
+      executar: criarExecutorDeComandos({ arquivoDeLog: arquivoDoLogDaAtualizacaoDoMac() }),
+      arquivoDoLog: arquivoDoLogDaAtualizacaoDoMac(),
+      instalarApp: trocarAppDoMac,
+      registrar,
+      aoMudar,
+    });
+  }
   registrarNoLog("atualizacao", `Atualização pelo botão no Mac a partir de ${PASTA_DO_CODIGO_DO_MAC}.`);
   return criarServicoDeAtualizacaoDoMac({
     pastaDoCodigo: PASTA_DO_CODIGO_DO_MAC,
@@ -776,7 +814,7 @@ function trocarAppDoMac({ appGerado, reabrir = true }) {
   });
   registrarNoLog(
     "atualizacao",
-    `Trocando ${appAtual} pela versão gerada (backup em ${backup}); ${reabrir ? "o app fecha agora e reabre" : "sem reabrir"}.`,
+    `Trocando ${appAtual} pela versão nova em ${appGerado} (backup em ${backup}); ${reabrir ? "o app fecha agora e reabre" : "sem reabrir"}.`,
   );
   if (reabrir) setImmediate(() => app.quit());
 }

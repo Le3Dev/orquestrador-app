@@ -19,6 +19,8 @@
     "dist:win:teste": "npm run build && electron-builder --win --publish never -c.extraMetadata.buildDeTeste=true -c.directories.output=dist_electron_teste",
     "release:win": "npm run build && electron-builder --win --publish always",
     "dist:mac": "node scripts/permissaoDoPty.cjs && npm run build && electron-builder --mac dir --arm64 --publish never -c.extraMetadata.repositorioDoMac=\"$PWD\" -c.extraMetadata.commitDoMac=\"$(git rev-parse HEAD)\" && codesign --force --deep --sign - \"dist_electron/mac-arm64/Orquestrador de Agentes.app\"",
+    "dist:mac:release": "node scripts/permissaoDoPty.cjs && node scripts/nativosDoMac.cjs && npm run build && electron-builder --mac --publish never",
+    "release:mac": "node scripts/permissaoDoPty.cjs && node scripts/nativosDoMac.cjs && npm run build && electron-builder --mac --publish always",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -73,7 +75,8 @@
       "!node_modules/@huggingface/transformers/dist/*.map",
       "!node_modules/node-pty/prebuilds/!(${platform})-*/**",
       "!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**",
-      "!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**"
+      "!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**",
+      "!node_modules/@img/*-darwin-!(${arch})/**"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**",
@@ -82,7 +85,7 @@
       "node_modules/@img/**"
     ],
     "npmRebuild": false,
-    "afterPack": "scripts/ligarFuses.cjs",
+    "afterPack": "scripts/assinarMac.cjs",
     "win": {
       "icon": "electron/icones/icone.ico",
       "target": [
@@ -95,9 +98,27 @@
       ]
     },
     "mac": {
+      "appId": "com.gosubagents.app",
       "icon": "electron/icones/icone.png",
       "category": "public.app-category.developer-tools",
       "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Orquestrador-de-Agentes-${version}-${arch}.${ext}",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala."
       }
