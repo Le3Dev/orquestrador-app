@@ -940,7 +940,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       (nivel) => {
         const texto = bloco(nivel);
 
-        expect(texto).toContain("- Pedidos grandes (");
+        expect(texto).toContain("- Pedidos com contratos (");
         expect(texto).toContain("Investigue só lendo e responda com um PLANO");
         expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
       },
@@ -949,11 +949,12 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
     it("o texto da regra: limiar, investigação só lendo, marcador e pedido pequeno", () => {
       const texto = bloco();
 
-      expect(texto).toContain("- Pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade): NÃO execute.");
+      expect(texto).toContain("- Pedidos com contratos (APIs públicas), dados (migração, esquema, produção), arquitetura ou ambiguidade real: NÃO execute.");
+      expect(texto).not.toContain("~3 arquivos");
       expect(texto).toContain("Investigue só lendo e responda com um PLANO");
       expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
-      expect(texto).toContain("Pedido pequeno ou mensagem iniciada por");
-      expect(texto).toContain("execute direto, sem o marcador.");
+      expect(texto).toContain("Pedido claro (mesmo com vários arquivos");
+      expect(texto).toContain("execute direto, delegando, sem o marcador.");
     });
 
     it("deixa executar sem novo marcador a mensagem que aprova o plano", () => {
@@ -971,7 +972,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       (nivel) => {
         const texto = bloco(nivel, "planejamento");
 
-        expect(texto).not.toContain("Pedidos grandes");
+        expect(texto).not.toContain("Pedidos com contratos");
         expect(texto).not.toContain(MARCADOR_DE_PLANO);
       },
     );

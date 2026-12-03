@@ -281,7 +281,7 @@ function regrasDaPrevia(): string[] {
  */
 function regrasDePedidosGrandes(): string[] {
   return [
-    `- Pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade): NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, sem o marcador.`,
+    `- Pedidos com contratos (APIs públicas), dados (migração, esquema, produção), arquitetura ou ambiguidade real: NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido claro (mesmo com vários arquivos), pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, delegando, sem o marcador.`,
   ];
 }
 
