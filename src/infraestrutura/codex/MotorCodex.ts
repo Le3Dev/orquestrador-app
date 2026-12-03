@@ -274,7 +274,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         dono: parametros.dono,
         informacoesDoCliente: {
           nome: "orquestrador-de-agentes",
-          titulo: "Orquestrador de Agentes",
+          titulo: "Go subagents",
           versao: this.dependencias.versaoDoApp ?? "1.0.0",
         },
       },
