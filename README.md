@@ -1976,6 +1976,19 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
 - A transcrição do terminal desenha só os últimos 20 pedidos, e o chat rápido só as últimas 100 mensagens; o botão "Mostrar N anteriores" revela mais 20 e 100 por clique. O estado (`turnos`, `chat.mensagens`) continua completo, então a paleta de comandos e a pesquisa enxergam tudo.
 - O `log` de cada pedido guarda até 300 linhas enquanto ele está em andamento e é encolhido para as últimas 50 quando o pedido termina (`aplicarEvento.ts`). Texto, resposta, uso e anexos não mudam.
 
+**ADR-58 — Controle do computador pelo agente: nut.js, aprovação das ações sensíveis e atalho de emergência.**
+- *Contexto:* além do navegador do agente (ADR-46), o agente precisa operar programas comuns do PC (ver a tela, clicar, digitar). Isso dá a um modelo de IA o mouse e o teclado do usuário, então precisa de freios claros.
+- *Decisão:* `electron/computadorDoAgente.js` executa as ações no processo principal do Electron com o `@nut-tree-fork/nut-js` (o `@nut-tree/nut-js` oficial virou pago), carregado só no primeiro uso; se o módulo nativo falhar, as ações respondem `indisponivel` sem derrubar o app. O servidor pede pelo mesmo canal do navegador (`{ tipo: "computador", id, comando: { acao, ... } }` e resposta `{ tipo: "computador", id, ok, resultado | erro: { codigo, mensagem } }`, com os códigos `desligado`, `negado_pelo_usuario`, `interrompido`, `indisponivel` e `falha`). `capturar_tela` devolve um JPEG do monitor do cursor, reduzido (até 1280 px de largura) com a `escala` (pixels reais / pixels da imagem); as demais ações recebem coordenadas em pixels da imagem e o app multiplica pela escala (DPI do Windows incluído). Digitar, teclas e cliques em apps não liberados pedem aprovação numa janelinha própria (60 s, depois nega; "Sempre neste app" libera o programa); uma faixa vermelha mostra que o agente está no controle; **Ctrl+Alt+Esc** (atalho global, liberado ao sair) cancela tudo e bloqueia novas ações por 30 s. O "app" de uma janela é o trecho depois do último " - " do título.
+- *Consequências:*
+  - módulo nativo (N-API, funciona no Electron 33 sem rebuild) que o empacotamento deixa fora do `app.asar` (`asarUnpack`);
+  - no macOS exige as permissões de Acessibilidade e Gravação de Tela;
+  - no Windows, janelas de administrador não são controláveis por um app sem elevação;
+  - cada captura de tela custa tokens de imagem;
+  - a lista de apps liberados e o liga/desliga por Orquestrador ainda ficam em memória (`obterAppsLiberados`, `definirAppsLiberados`, `definirAtivoParaOrquestrador`; `estaAtivo` é o ponto único e hoje vale ativo);
+  - o app em foco vem do título da janela, o que é uma aproximação.
+
+**Ferramentas MCP do computador:** `computador_capturar_tela`, `computador_listar_janelas`, `computador_focar_janela`, `computador_mover_mouse`, `computador_clicar`, `computador_rolar`, `computador_digitar` e `computador_tecla`. As quatro primeiras e `rolar` são livres; `digitar`, `tecla` e `clicar` (em app não liberado) pedem aprovação.
+
 ## Manuais e APIs
 
 ### Endpoints
@@ -2598,6 +2611,11 @@ A tela é um **canvas infinito**, como o Excalidraw: cada Orquestrador é uma ja
 - *"O áudio do computador não veio na captura."* ou *"A captura do áudio do computador terminou…"*: a captura subiu sem som ou parou sozinha. Retome no indicador; se repetir, confira se há um dispositivo de saída de áudio ativo no Windows.
 - *"A escuta não conseguiu avaliar a pergunta: …"*: a confirmação pelo motor falhou (limite de uso, CLI fora do ar ou sem login, resposta fora do formato ou mais de 30 s). A escuta continua; a próxima frase candidata tenta de novo.
 - *"Não foi possível baixar o modelo de voz da escuta…"*: sem internet no primeiro uso; a escuta tenta de novo no próximo trecho.
+
+**Agente controlando o PC (app desktop):** o agente pode ver a tela, mover o mouse, clicar, rolar, digitar e apertar teclas pelas ferramentas `computador_*` (ver ADR-58). Enquanto ele age, uma **faixa vermelha** no topo da tela avisa "Agente controlando o PC — Ctrl+Alt+Esc para parar" (ela deixa o mouse passar e some alguns segundos depois da última ação).
+- **Aprovação:** digitar, apertar teclas e clicar em um programa que você ainda não liberou abrem uma janelinha sempre por cima ("O agente quer digitar "…" em <programa>") com **Permitir**, **Negar** e **Sempre neste app** (libera aquele programa para as próximas ações). Sem resposta em 60 s, vale Negar.
+- **Parar:** **Ctrl+Alt+Esc**, de qualquer lugar, cancela a ação em curso e as aprovações abertas e bloqueia novas ações do agente por 30 segundos.
+- **No macOS**, libere o app em Ajustes do Sistema > Privacidade e Segurança > **Acessibilidade** e **Gravação de Tela**. No Windows, janelas abertas como administrador não podem ser controladas.
 
 ### Licença e assinatura (guia do usuário)
 

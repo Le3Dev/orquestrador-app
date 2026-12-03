@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Aprovação do agente</title>
+<style>
+  :root {
+    --primary: #3E3E3E; --secondary: #787878; --brand: #E2241C; --active: #FE2611;
+    --surface: #FFFFFF; --border: #E7E7E7; --screen-bg: #EEEEEE; --radius: 6px;
+  }
+  html, body { margin: 0; height: 100%; font: 13px Arial, Helvetica, sans-serif; color: var(--primary); }
+  body { box-sizing: border-box; background: var(--surface); border: 2px solid var(--brand); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; user-select: none; }
+  h1 { margin: 0; font-size: 13px; color: var(--brand); }
+  p { margin: 0; line-height: 1.4; word-break: break-word; }
+  #app { font-weight: bold; }
+  .botoes { margin-top: auto; display: flex; gap: 8px; justify-content: flex-end; }
+  button { font: inherit; cursor: pointer; padding: 7px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--primary); }
+  button.permitir { background: var(--active); border-color: var(--active); color: var(--surface); }
+  button:hover { filter: brightness(0.95); }
+</style>
+</head>
+<body>
+  <h1>O agente pede permissão</h1>
+  <p><span id="texto"></span> <span id="app"></span></p>
+  <div class="botoes">
+    <button data-resposta="negar">Negar</button>
+    <button data-resposta="sempre">Sempre neste app</button>
+    <button data-resposta="permitir" class="permitir">Permitir</button>
+  </div>
+  <script>
+    window.aprovacao.aoReceber((dados) => {
+      document.getElementById("texto").textContent = dados.texto;
+      document.getElementById("app").textContent = dados.app;
+    });
+    for (const botao of document.querySelectorAll("button")) {
+      botao.addEventListener("click", () => window.aprovacao.responder(botao.dataset.resposta));
+    }
+  </script>
+</body>
+</html>

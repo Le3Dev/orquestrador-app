@@ -136,6 +136,7 @@ const {
 const { importarHistorico, localizarHistoricoAntigo } = require("./importacaoDoHistorico");
 const { criarVistasDaPrevia } = require("./vistaDaPrevia");
 const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
+const { criarComputadorDoAgente } = require("./computadorDoAgente");
 const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
 const { baixarModelo, pastaDosModelos } = require("./modelosDaTranscricao");
 const {
@@ -485,6 +486,8 @@ function subirServidor() {
   servidor.filho = filho;
   // Comandos do navegador do agente (MCP): o servidor pede, o app executa e responde por este mesmo `filho`.
   navegadorDoAgente.ligarAoServidor(filho);
+  // Controle do computador (nut.js): mesmo canal, mensagens `{ tipo: "computador" }`.
+  computadorDoAgente.ligarAoServidor(filho);
 
   const saida = leitorDeLinhas("servidor");
   const erros = leitorDeLinhas("servidor:erro");
@@ -1343,6 +1346,19 @@ const navegadorDoAgente = criarNavegadorDoAgente({
   registrar: (texto) => registrarNoLog("navegador", texto),
 });
 
+// Computador do agente (electron/computadorDoAgente.js): o agente controla mouse e
+// teclado do PC; ações sensíveis pedem aprovação e Ctrl+Alt+Esc interrompe tudo.
+// O nut.js só carrega no primeiro comando. Com `ligarAoServidor` o atalho é registrado.
+const computadorDoAgente = criarComputadorDoAgente({
+  desktopCapturer,
+  screen,
+  globalShortcut,
+  BrowserWindow,
+  caminhoDaAprovacao: path.join(__dirname, "aprovacaoDoComputador.html"),
+  caminhoDoPreload: path.join(__dirname, "aprovacaoDoComputadorPreload.js"),
+  registrar: (texto) => registrarNoLog("computador", texto),
+});
+
 ipcMain.on("navegador-do-agente:posicionar", (evento, dados) => navegadorDoAgente.aoPosicionar(evento, dados));
 ipcMain.handle("navegador-do-agente:mostrar", (evento, dados) => navegadorDoAgente.aoMostrar(evento, dados));
 ipcMain.handle("navegador-do-agente:ocultar", (evento, dados) => navegadorDoAgente.aoOcultar(evento, dados));
@@ -1637,6 +1653,7 @@ app.on("will-quit", () => {
   if (!app.isReady()) return;
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
+  computadorDoAgente.encerrar();
   globalShortcut.unregisterAll();
   // Sem isto o ícone fica fantasma na bandeja até o mouse passar por cima.
   bandeja.encerrar();
