@@ -6,7 +6,9 @@ import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../s
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
 import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
-import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade, IconeOrquestrador } from "../Icones";
+import urlDoLogotipo from "../../assets/marca/logotipo-escuro.svg?url";
+import urlDoMascote from "../../assets/marca/mascote.svg?url";
+import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { ControlesDaJanela } from "./ControlesDaJanela";
 import {
@@ -27,6 +29,9 @@ import "../../theme/ilhas.css";
 /** Nome e dica do "Organizar" e do "Desenhar" na ilha de ferramentas (os mesmos dos antigos controles). */
 export const DICA_DO_ORGANIZAR = "Organizar: terminais lado a lado; notas e artefatos à direita";
 export const DICA_DO_DESENHAR = "Desenhar: caneta, marca-texto, formas e texto por cima do canvas";
+
+/** O nome do produto, na grafia fixa da marca. */
+export const NOME_DO_PRODUTO = "Go subagents";
 
 /**
  * App desktop: a faixa invisível de 36 px no topo da janela, de ponta a ponta. Só no Mac ela arrasta
@@ -62,19 +67,19 @@ export function FaixaDeArrasto() {
 }
 
 /**
- * Ilha do canto superior esquerdo: o ícone e o nome do app, um divisor e o
+ * Ilha do canto superior esquerdo: o logotipo do app (mascote e nome), um divisor e o
  * botão `+ Novo` com o menu (ver `MenuNovo`). No app desktop o fundo dela
  * arrasta a janela (`ilha-arrasta`); o botão, o menu e o submenu são `no-drag`.
  */
 export function IlhaDoNome(menu: PropsDoMenuNovo) {
   return (
     <header className="ilha ilha-arrasta ilha-do-nome nodrag nopan nowheel" data-testid="ilha-do-nome">
-      <span className="nome-do-app">
-        <span className="icone-do-app">
-          <IconeOrquestrador tamanho={20} />
-        </span>
-        <h1>Orquestrador de Agentes</h1>
-      </span>
+      {/* O app só tem tema escuro: o logotipo é o de fundo escuro (texto claro). Em janela estreita fica só o mascote. */}
+      <h1 className="nome-do-app">
+        <img className="logotipo-do-app" src={urlDoLogotipo} alt="" width={164} height={24} draggable={false} />
+        <img className="mascote-do-app" src={urlDoMascote} alt="" width={32} height={24} draggable={false} />
+        <span className="sr-only">{NOME_DO_PRODUTO}</span>
+      </h1>
       <SeloDaCopiaDeTeste />
       <span className="divisor-da-ilha" aria-hidden="true" />
       <MenuNovo {...menu} />

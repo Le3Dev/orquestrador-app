@@ -62,6 +62,7 @@ import {
   IlhaDaDireita,
   IlhaDeFerramentas,
   IlhaDoNome,
+  NOME_DO_PRODUTO,
   NotificacoesDoCanvas,
 } from "../componentes/canvas/IlhasDoCanvas";
 import { type ControleDaPaleta, PaletaDeComandos } from "../componentes/canvas/PaletaDeComandos";
@@ -616,8 +617,7 @@ function Canvas() {
 
   // A aba do navegador também avisa: o canvas pode estar atrás de outra janela.
   useEffect(() => {
-    const titulo = "Orquestrador de Agentes";
-    document.title = servidor.conectado ? titulo : `⚠ Desconectado · ${titulo}`;
+    document.title = servidor.conectado ? NOME_DO_PRODUTO : `⚠ Desconectado · ${NOME_DO_PRODUTO}`;
   }, [servidor.conectado]);
   const porId = useMemo(
     () => new Map((orquestradores ?? []).map((orquestrador) => [orquestrador.id, orquestrador])),
