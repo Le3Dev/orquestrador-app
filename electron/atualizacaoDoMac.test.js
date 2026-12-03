@@ -998,7 +998,7 @@ describe("modo release: serviço", () => {
     expect(pastas).toHaveLength(1);
     const appNovo = path.join(temporaria, pastas[0], "app", "Orquestrador de Agentes.app");
     expect(executor.linhas).toEqual([
-      expect.stringMatching(/^\/usr\/bin\/ditto -x -k .*Orquestrador-de-Agentes-0\.2\.3-arm64\.zip .*\/app$/),
+      expect.stringMatching(/^\/usr\/bin\/ditto -x -k .*Orquestrador-de-Agentes-0\.2\.3-arm64\.zip .*[\\/]app$/),
       `/usr/bin/codesign --verify --deep --strict ${appNovo}`,
       `/usr/bin/codesign -d -r- ${APP_ATUAL}`,
       `/usr/bin/codesign --verify -R=${DR} ${appNovo}`,
