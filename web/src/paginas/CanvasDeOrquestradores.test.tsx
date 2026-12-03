@@ -2738,10 +2738,37 @@ describe("CanvasDeOrquestradores · bolinha de ligação do terminal", () => {
     fireEvent.keyDown(bolinha, { key: "Enter" });
     fireEvent.keyDown(bolinha, { key: "ArrowDown" });
     expect(within(noNaTela("o1")).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
-    expect(within(noNaTela("o1")).getByRole("status")).toHaveTextContent("nota Compras");
+    expect(noNaTela("o1").querySelector(".bolinha-de-ligacao-anuncio")).toHaveTextContent("nota Compras");
     fireEvent.keyDown(bolinha, { key: "Enter" });
 
     expect(await within(noNaTela("o1")).findByRole("button", { name: "Desligar a nota Compras" })).toBeInTheDocument();
     expect(criar).not.toHaveBeenCalled();
+  });
+
+  it("soltar uma janela em outra que não é orquestrador avisa que elas se ligam a um orquestrador", async () => {
+    vi.spyOn(api, "listarNotas").mockResolvedValue([nota("n1", { titulo: "Compras" }), nota("n2", { titulo: "Ideias" })]);
+    render(<CanvasDeOrquestradores />);
+    await screen.findByText("Ideias");
+    const props = simulados.propsDoFluxo;
+    // O arraste mostra a linha tracejada própria (que acende as janelas que aceitam).
+    expect(props?.connectionLineComponent).toBeTruthy();
+    const terminar = props?.onConnectEnd as (evento: MouseEvent, estado: Record<string, unknown>) => void;
+
+    // Válida, ou solta no vazio: sem aviso.
+    act(() => terminar(new MouseEvent("mouseup"), { isValid: true, fromNode: { id: "nota:n1" }, toNode: { id: "o1" } }));
+    act(() => terminar(new MouseEvent("mouseup"), { isValid: false, fromNode: { id: "nota:n1" }, toNode: null }));
+    expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument();
+
+    act(() => terminar(new MouseEvent("mouseup"), { isValid: false, fromNode: { id: "nota:n1" }, toNode: { id: "nota:n2" } }));
+    // Sai como notificação no canto superior direito, não na faixa de erro do canvas.
+    const regiao = await screen.findByRole("region", { name: "Notificações" });
+    const aviso = within(regiao).getByRole("status");
+    expect(aviso).toHaveTextContent("Ligação não feita");
+    expect(aviso).toHaveTextContent("Janelas se ligam a um orquestrador, não entre si.");
+
+    fireEvent.click(within(aviso).getByRole("button", { name: "Fechar aviso" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument(),
+    );
   });
 });

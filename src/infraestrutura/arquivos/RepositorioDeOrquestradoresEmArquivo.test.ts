@@ -232,6 +232,31 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
       expect(existsSync(path.join(pastaDo("antigo"), "orquestrador.ilegivel.json"))).toBe(false);
     });
 
+    it("reabre a fila com os itens ligados de antes e os novos (shell e navegador do agente)", async () => {
+      const antigos = [
+        { tipo: "nota", titulo: "Ideias", conteudo: "usar cache" },
+        { tipo: "previa", titulo: "localhost:5173", url: "http://localhost:5173/" },
+        { tipo: "artefato", titulo: "Relatório", caminho: "/dados/relatorio.html" },
+      ];
+      const novos = [
+        { tipo: "shell", titulo: "zsh", caminho: "/projeto", conteudo: "$ npm test\n3 passed" },
+        { tipo: "navegador", titulo: "Exemplo", url: "https://exemplo.com/" },
+      ];
+      const pedido = (id: string, itensLigados: unknown[]) => ({
+        id,
+        texto: id,
+        modo: "execucao",
+        enfileiradoEm: "2026-10-01T10:00:00.000Z",
+        itensLigados,
+      });
+      await gravarArquivo("antigo", JSON.stringify({ ...arquivoAntigo(), fila: [pedido("p1", antigos), pedido("p2", novos)] }));
+
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(repositorio.buscarPorId("antigo")?.fila.map((item) => item.itensLigados)).toEqual([antigos, novos]);
+      expect(existsSync(path.join(pastaDo("antigo"), "orquestrador.ilegivel.json"))).toBe(false);
+    });
+
     it("um arquivo antigo, ao ser gravado de novo, ganha os campos dos motores e continua abrindo igual", async () => {
       await gravarArquivo("antigo", JSON.stringify(arquivoAntigo()));
       const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);

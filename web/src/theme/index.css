@@ -2044,7 +2044,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 
 /* Linha do terminal até a prévia que saiu dele: discreta, tracejada. */
 .react-flow__edge.aresta-previa .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--info) 45%, transparent);
+  stroke: color-mix(in srgb, var(--brand) 45%, transparent);
   stroke-dasharray: 5 6;
 }
 
@@ -2225,20 +2225,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
  * terminal liga o item), a chegada que cobre o terminal durante a ligação, a
  * linha (cheia, para não confundir com a tracejada da prévia que saiu do
  * terminal) e os chips logo acima do prompt. */
-.react-flow__handle.alca-de-ligacao {
-  width: 12px;
-  height: 12px;
-  background: var(--surface-2);
-  border: 1.5px solid color-mix(in srgb, var(--info) 80%, transparent);
-  opacity: 0;
-  transition: opacity .12s ease, background-color .12s ease;
-  z-index: 6;
-}
-.react-flow__node:hover .alca-de-ligacao,
-.react-flow__node.selected .alca-de-ligacao,
-.react-flow__handle.alca-de-ligacao.connectingfrom { opacity: 1; }
-.react-flow__handle.alca-de-ligacao:hover,
-.react-flow__handle.alca-de-ligacao.connectingfrom { background: var(--info); }
+/* A bolinha (`.alca-de-ligacao`), sempre à vista, fica em componentes/canvas/bolinhaDeLigacao.css. */
 .react-flow__handle.chegada-da-ligacao {
   inset: 0;
   width: auto;
@@ -2250,16 +2237,26 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: 10px;
   background: transparent;
   z-index: 5;
+  /* Durante o arraste, a `LinhaDeConexao` acende por id as janelas que aceitam a linha (de leve) e a de
+   * destino (forte), com estas sombras; as que não aceitam ficam apagadas. */
+  --sombra-da-candidata: 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent);
+  --sombra-do-alvo: 0 0 0 3px color-mix(in srgb, var(--brand) 50%, transparent), inset 0 0 0 1.5px var(--brand);
+  transition: box-shadow .25s ease;
 }
-.react-flow__handle.chegada-da-ligacao.connectionindicator { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 35%, transparent); }
-.react-flow__handle.chegada-da-ligacao.connectingto.valid {
-  box-shadow: inset 0 0 0 2px var(--info);
-  background: color-mix(in srgb, var(--info) 8%, transparent);
+/* A linha que segue o mouse ao arrastar da bolinha: tracejada, correndo no sentido da ligação. */
+.linha-de-conexao-traco {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 7 6;
+  animation: linha-de-conexao-correndo .6s linear infinite;
 }
-.react-flow__connection-path { stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 4 4; }
-.react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 55%, transparent); stroke-width: 1.5; }
-.react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 80%, transparent); }
-.react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--info); stroke-width: 2.5; }
+@keyframes linha-de-conexao-correndo { to { stroke-dashoffset: -13; } }
+.canvas-movendo .linha-de-conexao-traco { animation-play-state: paused; }
+.react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--brand) 55%, transparent); stroke-width: 1.5; }
+.react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: color-mix(in srgb, var(--brand) 80%, transparent); }
+.react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--brand); stroke-width: 2.5; }
 
 /* ---------------- Vínculos entre orquestradores ----------------
  * A linha mais grossa e quente (a cor de destaque), com um elo no meio. */
@@ -2268,6 +2265,128 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .react-flow__edge.aresta-vinculo.selected .react-flow__edge-path { opacity: 1; stroke-width: 3.5; }
 .react-flow__edge.aresta-vinculo { cursor: pointer; }
 .elo-do-vinculo { fill: var(--surface-2); stroke: var(--active); stroke-width: 2; pointer-events: none; }
+
+/* Ligou agora: a linha (pathLength 1) se desenha da origem do arraste ao destino; desligou: se recolhe até a
+ * origem antes de sumir (`useAnimacaoDasLinhas`, nos tempos de lá). Uma vez só, então não pausam ao mover. */
+.react-flow__edge.aresta-nascendo .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: desenhar-linha .42s cubic-bezier(.4, 0, .2, 1) both;
+}
+.react-flow__edge.aresta-nascendo-ao-contrario .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: desenhar-linha-ao-contrario .42s cubic-bezier(.4, 0, .2, 1) both;
+}
+.react-flow__edge.aresta-saindo { pointer-events: none; }
+.react-flow__edge.aresta-saindo .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: recolher-linha .35s ease-in both;
+}
+@keyframes desenhar-linha { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes desenhar-linha-ao-contrario { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+
+/* A comunicação entre os dois orquestradores (`ArestaDoVinculo`): acesa enquanto o destino trabalha, a linha
+ * esquenta, ganha um brilho laranja por baixo (um traço largo e translúcido, sem `filter`) e um fluxo leve de
+ * traços no sentido da conversa. Ao apagar, tudo esfria aos poucos em 1,4 s (`DURACAO_DO_APAGAR_MS`). */
+.react-flow__edge.aresta-vinculo .react-flow__edge-path {
+  transition: stroke 1.4s cubic-bezier(.4, 0, .2, 1), opacity 1.4s cubic-bezier(.4, 0, .2, 1), stroke-width .2s ease;
+}
+.react-flow__edge.aresta-vinculo.vinculo-aceso .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--brand) 55%, var(--claude-claro));
+  opacity: 1;
+  transition-duration: .35s, .35s, .2s;
+}
+.brilho-do-vinculo {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 10;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
+}
+.brilho-do-vinculo.acesa {
+  opacity: .45;
+  transition-duration: .35s;
+  animation: acender-o-vinculo .35s ease-out;
+}
+/* O fluxo: faíscas HTML (6 × 2 px, como os traços de antes) que andam pela curva só com `transform`, então o
+ * navegador as anima no compositor, a 60 quadros, sem repintar a linha nem ocupar a thread principal. O
+ * `stroke-dashoffset` (antes) repintava a linha a cada passo: contínuo pesava o dobro, e em `steps(8)` ficava
+ * travado. Os pontos da curva vêm em `--x0`...`--a16` (`passosDoFluxo`). Só existe com a linha acesa ou apagando. */
+.fluxo-do-vinculo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
+}
+.fluxo-do-vinculo.acesa {
+  opacity: .9;
+  transition-duration: .35s;
+  animation: acender-o-vinculo .35s ease-out;
+}
+.faisca-do-vinculo {
+  position: absolute;
+  top: -1px;
+  left: -3px;
+  width: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  animation: fluxo-do-vinculo 1s linear infinite;
+}
+.fluxo-do-vinculo.volta .faisca-do-vinculo { animation-direction: reverse; }
+@keyframes fluxo-do-vinculo {
+  0% { transform: translate(var(--x0), var(--y0)) rotate(var(--a0)); }
+  6.25% { transform: translate(var(--x1), var(--y1)) rotate(var(--a1)); }
+  12.5% { transform: translate(var(--x2), var(--y2)) rotate(var(--a2)); }
+  18.75% { transform: translate(var(--x3), var(--y3)) rotate(var(--a3)); }
+  25% { transform: translate(var(--x4), var(--y4)) rotate(var(--a4)); }
+  31.25% { transform: translate(var(--x5), var(--y5)) rotate(var(--a5)); }
+  37.5% { transform: translate(var(--x6), var(--y6)) rotate(var(--a6)); }
+  43.75% { transform: translate(var(--x7), var(--y7)) rotate(var(--a7)); }
+  50% { transform: translate(var(--x8), var(--y8)) rotate(var(--a8)); }
+  56.25% { transform: translate(var(--x9), var(--y9)) rotate(var(--a9)); }
+  62.5% { transform: translate(var(--x10), var(--y10)) rotate(var(--a10)); }
+  68.75% { transform: translate(var(--x11), var(--y11)) rotate(var(--a11)); }
+  75% { transform: translate(var(--x12), var(--y12)) rotate(var(--a12)); }
+  81.25% { transform: translate(var(--x13), var(--y13)) rotate(var(--a13)); }
+  87.5% { transform: translate(var(--x14), var(--y14)) rotate(var(--a14)); }
+  93.75% { transform: translate(var(--x15), var(--y15)) rotate(var(--a15)); }
+  100% { transform: translate(var(--x16), var(--y16)) rotate(var(--a16)); }
+}
+@keyframes acender-o-vinculo { from { opacity: 0; } }
+.canvas-movendo .faisca-do-vinculo,
+.canvas-desconectado .faisca-do-vinculo { animation-play-state: paused; }
+
+/* O pulso: um ponto de luz que corre uma vez de quem mandou para quem recebeu. É SMIL: some, em vez de pausar,
+ * com o canvas em movimento e sem servidor. */
+.pulso-do-vinculo { pointer-events: none; }
+.pulso-do-vinculo-cabeca {
+  fill: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  stroke: color-mix(in srgb, var(--brand) 55%, transparent);
+  stroke-width: 6;
+  paint-order: stroke;
+}
+.pulso-do-vinculo-rastro { fill: var(--brand); }
+.canvas-movendo .pulso-do-vinculo,
+.canvas-desconectado .pulso-do-vinculo { display: none; }
+
+/* Reduzir movimento: sem pulso, sem fluxo e sem desenhar a linha; a luz só troca de cor, com transição curta. */
+@media (prefers-reduced-motion: reduce) {
+  .pulso-do-vinculo,
+  .fluxo-do-vinculo { display: none; }
+  .brilho-do-vinculo,
+  .brilho-do-vinculo.acesa,
+  .react-flow__edge.aresta-vinculo .react-flow__edge-path,
+  .react-flow__edge.aresta-vinculo.vinculo-aceso .react-flow__edge-path { transition-duration: .2s; animation: none; }
+  .linha-de-conexao-traco,
+  .react-flow__edge.aresta-nascendo .react-flow__edge-path,
+  .react-flow__edge.aresta-nascendo-ao-contrario .react-flow__edge-path,
+  .react-flow__edge.aresta-saindo .react-flow__edge-path { animation: none; }
+  .react-flow__handle.chegada-da-ligacao { transition: none; }
+}
 /* O painel do vínculo: no canto de cima à direita da área do canvas, por cima das janelas. */
 .painel-do-vinculo {
   position: absolute;

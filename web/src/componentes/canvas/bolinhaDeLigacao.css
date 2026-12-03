@@ -1,0 +1,253 @@
+﻿/* A bolinha de ligação de toda janela do canvas (variante experimental "oca"): um
+ * círculo vazado, aro laranja de 2 px com o miolo da cor do canvas, sempre à
+ * vista e centrado sobre o meio da borda direita (metade para fora; os quatro
+ * cantos ficam livres para redimensionar). Parada mede 18 px; no hover, no
+ * arraste e na escolha pelo teclado o miolo enche de laranja, ganha brilho e
+ * cresce para 22 px sem sair do lugar. Escala junto com a janela (o zoom do
+ * canvas), sem tamanho mínimo na tela. O selo claro conta as linhas que tocam a
+ * janela. As transições são curtas, pausadas durante o movimento do canvas e
+ * somem com o reduzir movimento.
+ *
+ * O `.alca-de-ligacao` sozinho também veste a alça antiga da nota, até ela
+ * trocar por esta bolinha. */
+.react-flow__handle.alca-de-ligacao {
+  top: 50%;
+  right: auto;
+  left: 100%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  min-height: 0;
+  /* Centrada sobre a borda; crescer mantém o centro no mesmo ponto. */
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  background: var(--screen-bg);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4);
+  color: color-mix(in srgb, var(--claude-claro) 92%, var(--brand));
+  opacity: 1;
+  cursor: crosshair;
+  touch-action: none;
+  z-index: 20;
+  transition:
+    width 0.18s ease,
+    height 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+/* Área de toque: o círculo inteiro e mais 5 px em volta. Só no meio da borda, longe dos cantos de redimensionar. */
+.react-flow__handle.alca-de-ligacao::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+
+.react-flow__handle.alca-de-ligacao:hover,
+.react-flow__handle.alca-de-ligacao:focus-visible,
+.react-flow__handle.alca-de-ligacao.connectingfrom,
+.react-flow__handle.alca-de-ligacao.escolhendo {
+  width: 22px;
+  height: 22px;
+  background: var(--brand);
+  box-shadow:
+    0 3px 8px rgb(0 0 0 / 0.45),
+    0 0 16px color-mix(in srgb, var(--brand) 60%, transparent);
+}
+
+/* O contorno do foco segue o círculo (o outline acompanha o border-radius). */
+.react-flow__handle.alca-de-ligacao:focus-visible {
+  outline: 2.5px solid var(--active);
+  outline-offset: 3px;
+}
+
+/* O selo: no canto superior direito do círculo, acompanha quando ele cresce.
+ * Claro com número escuro, para destacar do aro laranja. */
+.bolinha-de-ligacao-selo {
+  position: absolute;
+  left: 58%;
+  bottom: 58%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 10px;
+  border: 2px solid var(--screen-bg);
+  background: var(--claude-claro);
+  color: var(--claude-escuro);
+  font: 800 12px/1 var(--fonte-texto);
+  pointer-events: none;
+}
+.bolinha-de-ligacao-numero {
+  display: block;
+}
+/* Ligou mais uma: um "pop" curto. Desligou: assenta suave. */
+.bolinha-de-ligacao-selo.subiu .bolinha-de-ligacao-numero {
+  animation: bolinha-de-ligacao-pop 0.5s ease;
+}
+.bolinha-de-ligacao-selo.desceu .bolinha-de-ligacao-numero {
+  animation: bolinha-de-ligacao-assentar 0.45s ease;
+}
+
+@keyframes bolinha-de-ligacao-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bolinha-de-ligacao-assentar {
+  0% {
+    transform: scale(1.3);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Mais itens ligados do que vão no pedido (`MAXIMO_DE_ITENS_LIGADOS`): o selo fica em aviso. */
+.bolinha-de-ligacao-selo.excedido {
+  background: var(--warning);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+/* Chegou uma comunicação do vínculo: um anel laranja claro se abre para fora do círculo, uma vez. */
+.bolinha-de-ligacao-anel {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--brand) 55%, var(--claude-claro));
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: center;
+  animation: bolinha-de-ligacao-anel .9s ease-out;
+}
+@keyframes bolinha-de-ligacao-anel {
+  0% {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.bolinha-de-ligacao-dica {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -5px;
+  width: max-content;
+  max-width: 250px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-forte);
+  background: var(--surface-3);
+  color: var(--caption);
+  font: 400 13.5px/1.4 var(--fonte-texto);
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.react-flow__handle.alca-de-ligacao:hover .bolinha-de-ligacao-dica,
+.react-flow__handle.alca-de-ligacao:focus-visible .bolinha-de-ligacao-dica {
+  opacity: 1;
+}
+.react-flow__handle.alca-de-ligacao.connectingfrom .bolinha-de-ligacao-dica,
+.react-flow__handle.alca-de-ligacao.escolhendo .bolinha-de-ligacao-dica {
+  opacity: 0;
+}
+
+/* A escolha do destino pelo teclado, logo abaixo da bolinha. */
+.bolinha-de-ligacao-escolha {
+  position: absolute;
+  top: calc(50% + 24px);
+  right: -18px;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  max-width: 280px;
+  max-height: 220px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 10px;
+  border: 1px solid var(--border-forte);
+  background: var(--surface-2);
+  box-shadow: 0 10px 28px -10px rgb(0 0 0 / 0.6);
+  animation: bolinha-de-ligacao-surgir 0.18s ease-out;
+}
+.bolinha-de-ligacao-destino {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.bolinha-de-ligacao-destino.ativo {
+  background: color-mix(in srgb, var(--brand) 22%, var(--surface-3));
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1.5px var(--brand);
+}
+.bolinha-de-ligacao-tipo {
+  flex-shrink: 0;
+  font: 600 9.5px var(--fonte-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@keyframes bolinha-de-ligacao-surgir {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.canvas-movendo .react-flow__handle.alca-de-ligacao,
+.canvas-movendo .bolinha-de-ligacao-dica,
+.canvas-movendo .bolinha-de-ligacao-escolha,
+.canvas-movendo .bolinha-de-ligacao-numero {
+  transition: none;
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__handle.alca-de-ligacao,
+  .bolinha-de-ligacao-dica {
+    transition: none;
+  }
+  .bolinha-de-ligacao-anel {
+    display: none;
+  }
+  .bolinha-de-ligacao-escolha,
+  .bolinha-de-ligacao-numero,
+  .bolinha-de-ligacao-selo.subiu .bolinha-de-ligacao-numero,
+  .bolinha-de-ligacao-selo.desceu .bolinha-de-ligacao-numero {
+    animation: none;
+  }
+}

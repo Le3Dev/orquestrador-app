@@ -43,6 +43,7 @@ import {
 import { TAG_DO_SCRIPT_DE_NAVEGACAO, useNavegacaoDoQuadro } from "../../shared/navegacaoDoArtefato";
 import { IconeCaneta } from "../Icones";
 import { TextoFormatado } from "../TextoFormatado";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { DesenhoDaTelaCheia, ESPESSURA_DA_TELA_CHEIA } from "./DesenhoDaTelaCheia";
@@ -594,7 +595,7 @@ const RedimensionadorDoArtefato = memo(function RedimensionadorDoArtefato({
  * Enquanto redimensiona, a página não recebe o mouse: senão, passar por cima
  * do iframe perderia o arraste da alça.
  */
-export const NoArtefato = memo(function NoArtefato({ data, selected }: NodeProps<TipoDoNo>) {
+export const NoArtefato = memo(function NoArtefato({ id, data, selected }: NodeProps<TipoDoNo>) {
   const [redimensionando, setRedimensionando] = useState(false);
   const aoComecar = useCallback(() => setRedimensionando(true), []);
   const aoTerminar = useCallback(() => setRedimensionando(false), []);
@@ -602,6 +603,8 @@ export const NoArtefato = memo(function NoArtefato({ data, selected }: NodeProps
   return (
     <div className={`moldura-do-artefato ${redimensionando ? "moldura-do-artefato-redimensionando" : ""}`}>
       <RedimensionadorDoArtefato visivel={selected && !minimizada} aoComecar={aoComecar} aoTerminar={aoTerminar} />
+      {/* No meio da borda direita: os cantos ficam com as alças de redimensionar. */}
+      <BolinhaDeLigacao noId={id} tipoDoNo="artefato" />
       <JanelaDoArtefato artefatoId={data.artefatoId} minimizada={minimizada} />
     </div>
   );

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { ComunicacaoDoVinculo } from "../orquestracao/EventoDeOrquestracao";
 import { OrigemDoPedido } from "../orquestracao/PedidoNaFila";
 import { RepositorioDeVinculos } from "./RepositorioDeVinculos";
 import { ServicoDeVinculos } from "./ServicoDeVinculos";
@@ -38,6 +39,7 @@ describe("ServicoDeVinculos", () => {
   let repositorio: RepositorioEmMemoria;
   let entregas: Entrega[];
   let falhaNaEntrega: Error | null;
+  let comunicacoes: ComunicacaoDoVinculo[];
   let ids: number;
   let servico: ServicoDeVinculos;
 
@@ -45,6 +47,7 @@ describe("ServicoDeVinculos", () => {
     repositorio = new RepositorioEmMemoria();
     entregas = [];
     falhaNaEntrega = null;
+    comunicacoes = [];
     ids = 0;
     servico = new ServicoDeVinculos({
       repositorio,
@@ -55,6 +58,7 @@ describe("ServicoDeVinculos", () => {
         }
         entregas.push({ destinoId, texto, origem });
       },
+      avisarComunicacao: (comunicacao) => comunicacoes.push(comunicacao),
       gerarId: () => `v${++ids}`,
       agora: () => new Date("2026-11-14T10:00:00Z"),
     });
@@ -131,10 +135,89 @@ describe("ServicoDeVinculos", () => {
       await expect(servico.enviarMensagem(vinculo.id, "api", "  ")).rejects.toMatchObject({ motivo: "dados_invalidos" });
       await expect(servico.enviarMensagem("x", "api", "oi")).rejects.toMatchObject({ motivo: "nao_encontrado" });
       expect(entregas).toEqual([]);
+      expect(comunicacoes).toEqual([]);
+    });
+
+    it("avisa a comunicação depois da entrega, com o vínculo, os dois lados e o instante", async () => {
+      const vinculo = await servico.vincular("api", "front");
+
+      await servico.enviarMensagem(vinculo.id, "front", "suba o servidor");
+
+      expect(comunicacoes).toEqual([
+        { vinculoId: vinculo.id, deId: "front", paraId: "api", natureza: "mensagem", quando: "2026-11-14T10:00:00.000Z" },
+      ]);
+    });
+
+    it("não avisa quando a fila do destino recusa", async () => {
+      const vinculo = await servico.vincular("api", "front");
+      falhaNaEntrega = new Error("fila cheia");
+
+      await expect(servico.enviarMensagem(vinculo.id, "front", "oi")).rejects.toThrow("fila cheia");
+      expect(comunicacoes).toEqual([]);
     });
   });
 
   describe("processarBlocos (escritos pelo orquestrador)", () => {
+    it("avisa uma comunicação por mensagem entregue e por notas gravadas, com a natureza de cada uma", async () => {
+      const comFront = await servico.vincular("api", "front");
+      const comInfra = await servico.vincular("infra", "api");
+
+      await servico.processarBlocos(
+        "api",
+        {
+          mensagens: [{ para: "Front", texto: "pronto" }, { para: "infra", texto: "deploy" }],
+          notas: [{ com: "Front", texto: "contrato v2" }],
+        },
+        null,
+      );
+
+      expect(comunicacoes.map(({ vinculoId, deId, paraId, natureza }) => [vinculoId, deId, paraId, natureza])).toEqual([
+        [comFront.id, "api", "front", "notas"],
+        [comFront.id, "api", "front", "mensagem"],
+        [comInfra.id, "api", "infra", "mensagem"],
+      ]);
+    });
+
+    it("não avisa a mensagem descartada, a recusada nem as notas que não valeram", async () => {
+      await servico.vincular("api", "front");
+
+      await servico.processarBlocos(
+        "api",
+        { mensagens: [{ para: "Infra", texto: "oi" }], notas: [{ com: "Front", texto: "y".repeat(9000) }] },
+        null,
+      );
+      await servico.processarBlocos("api", { mensagens: [{ para: "Front", texto: "b" }], notas: [] }, { saltos: 6 });
+      falhaNaEntrega = new Error("fila cheia");
+      await servico.processarBlocos("api", { mensagens: [{ para: "Front", texto: "c" }], notas: [] }, null);
+
+      expect(comunicacoes).toEqual([]);
+    });
+
+    it("uma falha ao avisar não vira aviso de entrega nem impede as seguintes", async () => {
+      await servico.vincular("api", "front");
+      const falhando = new ServicoDeVinculos({
+        repositorio,
+        orquestradores: { nomeDe: (id) => nomes.get(id) ?? null },
+        entregar: async (destinoId, texto, origem) => {
+          entregas.push({ destinoId, texto, origem });
+        },
+        avisarComunicacao: () => {
+          throw new Error("canal fora");
+        },
+        gerarId: () => "x",
+        agora: () => new Date("2026-11-14T10:00:00Z"),
+      });
+
+      const avisos = await falhando.processarBlocos(
+        "api",
+        { mensagens: [{ para: "Front", texto: "1" }, { para: "Front", texto: "2" }], notas: [] },
+        null,
+      );
+
+      expect(avisos).toEqual([]);
+      expect(entregas.map((e) => e.texto)).toEqual(["1", "2"]);
+    });
+
     it("entrega a mensagem a quem está vinculado, por nome (sem diferenciar maiúsculas) ou id", async () => {
       await servico.vincular("api", "front");
       await servico.vincular("api", "infra");

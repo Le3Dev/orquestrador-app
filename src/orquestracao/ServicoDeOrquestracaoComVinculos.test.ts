@@ -51,6 +51,13 @@ class RepositorioEmMemoria implements RepositorioDeOrquestradores {
   avisosDe(orquestradorId: string): string[] {
     return this.eventos.flatMap((e) => (e.orquestradorId === orquestradorId && e.tipo === "aviso_de_vinculo" ? [e.mensagem] : []));
   }
+  comunicacoesDe(orquestradorId: string): string[] {
+    return this.eventos.flatMap((e) =>
+      e.orquestradorId === orquestradorId && e.tipo === "comunicacao_do_vinculo"
+        ? [`${e.vinculoId} ${e.deId}->${e.paraId} ${e.natureza} ${e.quando}`]
+        : [],
+    );
+  }
 }
 
 class RepositorioDeVinculosEmMemoria implements RepositorioDeVinculos {
@@ -181,6 +188,7 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
       repositorio: repositorioDeVinculos,
       orquestradores: { nomeDe: (id) => repositorio.buscarPorId(id)?.nome ?? null },
       entregar: (destinoId, texto, origem) => servicoAtual.receberDeVinculado(destinoId, texto, origem),
+      avisarComunicacao: (comunicacao) => servicoAtual.registrarComunicacaoDeVinculo(comunicacao),
       gerarId: () => `v${++ids}`,
       agora: () => new Date("2026-11-14T10:00:00Z"),
     });
@@ -210,6 +218,23 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
     // O bloco saiu do texto exibido do remetente.
     expect(api.ultimoTurno?.resposta).toBe("Pronto.");
     expect(front.fila).toEqual([]);
+    // Uma comunicação no histórico de cada lado; as notas editadas pelo painel não contam.
+    const esperada = `${vinculo.id} ${api.id}->${front.id} mensagem 2026-11-14T10:00:00.000Z`;
+    expect(repositorio.comunicacoesDe(api.id)).toEqual([esperada]);
+    expect(repositorio.comunicacoesDe(front.id)).toEqual([esperada]);
+  });
+
+  it("a mensagem escrita pelo painel registra a comunicação nos dois lados", async () => {
+    servicoAtual = montar(new MotorQueResponde(() => "ok"));
+    const api = await criar(servicoAtual, "API");
+    const front = await criar(servicoAtual, "Front");
+    const vinculo = await vinculos.vincular(api.id, front.id);
+
+    await vinculos.enviarMensagem(vinculo.id, front.id, "suba o servidor");
+
+    const esperada = `${vinculo.id} ${front.id}->${api.id} mensagem 2026-11-14T10:00:00.000Z`;
+    expect(repositorio.comunicacoesDe(api.id)).toEqual([esperada]);
+    expect(repositorio.comunicacoesDe(front.id)).toEqual([esperada]);
   });
 
   it("a reserva de motor reenvia a mensagem de vínculo com a mesma origem, nos saltos e no contexto de vínculo", async () => {
@@ -279,6 +304,9 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
     const avisos = [...repositorio.avisosDe(api.id), ...repositorio.avisosDe(front.id)];
     expect(avisos).toHaveLength(1);
     expect(avisos[0]).toContain("limite de 6");
+    // Só as 7 entregues viram comunicação (em cada lado); a descartada não.
+    expect(repositorio.comunicacoesDe(api.id)).toHaveLength(7);
+    expect(repositorio.comunicacoesDe(front.id)).toHaveLength(7);
   });
 
   it("registra aviso no histórico para bloco inválido e para quem não é vinculado", async () => {
@@ -323,6 +351,9 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
     await conclusao;
 
     expect(repositorioDeVinculos.buscar(vinculo.id)?.notas).toBe("decisão X");
+    const esperada = `${vinculo.id} ${api.id}->${front.id} notas 2026-11-14T10:00:00.000Z`;
+    expect(repositorio.comunicacoesDe(api.id)).toEqual([esperada]);
+    expect(repositorio.comunicacoesDe(front.id)).toEqual([esperada]);
   });
 
   it("remover o orquestrador apaga os vínculos dele", async () => {

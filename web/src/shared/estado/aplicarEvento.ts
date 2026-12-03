@@ -1,6 +1,7 @@
 import type {
   CausaDaRecuperacao,
   CausaDaTrocaDeMotor,
+  ComunicacaoDoVinculo,
   DadosDaConfiguracao,
   DadosDaPausa,
   DadosDaRetomada,
@@ -162,8 +163,16 @@ export const CAUSAS_LEGIVEIS: Readonly<Record<CausaDaRecuperacao, string>> = {
   rede: "falha de rede",
 };
 
+/** Quantas comunicações de vínculo a conversa guarda (só as últimas: a tela acende a linha das recentes). */
+export const COMUNICACOES_GUARDADAS = 10;
+
 export interface EstadoDaConversa {
   ultimaSequencia: number;
+  /**
+   * As últimas comunicações dos vínculos deste Orquestrador (`comunicacao_do_vinculo`), da mais antiga à mais
+   * recente. Não aparecem na conversa: só a linha do vínculo as mostra. Ausente, nenhuma.
+   */
+  comunicacoes?: readonly ComunicacaoDoVinculo[];
   turnos: TurnoNaTela[];
   cota: JanelaDaCota[] | null;
   /** Quando o usuário começou a conversa atual (/clear); nulo enquanto é a primeira. */
@@ -829,6 +838,12 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
 
   if (evento.tipo === "configuracao_alterada") {
     return proximo;
+  }
+  // A comunicação de um vínculo não deixa linha na conversa: fica guardada para a linha do vínculo acender.
+  if (evento.tipo === "comunicacao_do_vinculo") {
+    const { vinculoId, deId, paraId, natureza, quando } = evento;
+    const comunicacoes = [...(estado.comunicacoes ?? []), { vinculoId, deId, paraId, natureza, quando }];
+    return { ...proximo, comunicacoes: comunicacoes.slice(-COMUNICACOES_GUARDADAS) };
   }
   if (evento.tipo === "orquestrador_renomeado") {
     return { ...proximo, nome: evento.nome };

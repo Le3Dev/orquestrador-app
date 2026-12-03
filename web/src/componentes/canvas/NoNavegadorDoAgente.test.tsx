@@ -17,6 +17,7 @@ import {
   MENSAGEM_SEM_O_APP_DESKTOP,
   NoNavegadorDoAgente,
 } from "./NoNavegadorDoAgente";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 
 const FOTO = "data:image/jpeg;base64,AAAA";
 
@@ -173,6 +174,14 @@ describe("NoNavegadorDoAgente", () => {
   afterEach(() => {
     delete janela.electron;
     vi.restoreAllMocks();
+  });
+
+  it("tem a bolinha de ligação, sempre à vista, de onde se puxa a linha até um orquestrador", () => {
+    renderizar();
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
   });
 
   describe("fora do app desktop (sem a ponte)", () => {

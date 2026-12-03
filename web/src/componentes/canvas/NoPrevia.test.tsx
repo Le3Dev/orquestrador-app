@@ -5,6 +5,7 @@ import { type AcoesDoCanvas, ProvedorDoCanvas, type ValorDoCanvas } from "../../
 import type { DadosDaPrevia, NoPrevia as TipoDoNo } from "../../shared/canvas/nos";
 import type { ApiDaPrevia, EventoDaPrevia } from "../../shared/ponteDoDesktop";
 import { INTERVALO_DA_COBERTURA_MS } from "../../shared/canvas/medirCorpo";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 import { ENDERECO_INVALIDO, INTERVALO_DA_VERIFICACAO_MS, NoPrevia, TEMPO_ATE_FECHAR_SEM_SERVIDOR_MS } from "./NoPrevia";
 
 function acoesDoCanvas(): AcoesDoCanvas {
@@ -116,6 +117,14 @@ afterEach(() => {
 });
 
 describe("NoPrevia", () => {
+  it("tem a bolinha de ligação, sempre à vista, de onde se puxa a linha até um orquestrador", () => {
+    renderizar();
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+  });
+
   it("a barra tem endereço, recarregar, abrir no navegador, dica, minimizar e fechar", () => {
     const { acoes } = renderizar();
 

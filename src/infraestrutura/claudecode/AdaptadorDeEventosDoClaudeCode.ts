@@ -355,6 +355,8 @@ export class AdaptadorDeEventosDoClaudeCode {
   private readonly origemDaCitacao = new Map<string, OrigemDoEnderecoLocal>();
   /** Nome da ferramenta de cada chamada (`tool_use_id`), do Orquestrador e dos Subagentes. */
   private readonly ferramentaPorChamada = new Map<string, string>();
+  /** Ids das tarefas que são comandos de terminal, não Subagentes: seus `task_*` são descartados. */
+  private readonly tarefasDeComando = new Set<string>();
   /**
    * Endereços locais citados num comando, na saída dele ou na fala de um
    * agente: ainda não se sabe se há um servidor neles. O motor confere cada um
@@ -437,6 +439,21 @@ export class AdaptadorDeEventosDoClaudeCode {
     }
   }
 
+  /**
+   * Um `task_started` de comando de terminal: `task_type: local_bash`, ou a
+   * chamada de origem é uma ferramenta que não lança Subagente (nem workflow).
+   */
+  private ehComandoDeTerminal(mensagem: Objeto): boolean {
+    if (ehWorkflow(mensagem)) {
+      return false;
+    }
+    if (texto(mensagem, "task_type") === "local_bash") {
+      return true;
+    }
+    const ferramenta = this.ferramentaPorChamada.get(texto(mensagem, "tool_use_id"));
+    return ferramenta !== undefined && !FERRAMENTAS_DE_SUBAGENTE.has(ferramenta);
+  }
+
   private traduzirSistema(mensagem: Objeto): EventoDoMotor[] {
     const subagenteId = texto(mensagem, "task_id");
 
@@ -462,6 +479,13 @@ export class AdaptadorDeEventosDoClaudeCode {
         // nada acontecendo: é o que mostra que ele não travou.
         return [{ tipo: "sinal_de_vida", tokensPensando: numero(mensagem, "estimated_tokens") }];
       case "task_started":
+        // Um comando longo (Bash, PowerShell, Monitor) ou em segundo plano do
+        // Orquestrador emite os mesmos `task_*` de um Subagente: não é um
+        // Subagente, fica só como ferramenta do Orquestrador.
+        if (this.ehComandoDeTerminal(mensagem)) {
+          this.tarefasDeComando.add(subagenteId);
+          return [];
+        }
         this.subagentePorChamada.set(texto(mensagem, "tool_use_id"), subagenteId);
         // Um workflow do `ultracode` aparece como um Subagente: o progresso
         // dele (`task_progress`, ex.: "Revisar: revisor:fuzz") e o fim
@@ -489,6 +513,9 @@ export class AdaptadorDeEventosDoClaudeCode {
           },
         ];
       case "task_progress": {
+        if (this.tarefasDeComando.has(subagenteId)) {
+          return [];
+        }
         const uso = objeto(mensagem, "usage");
         const ultimaFerramenta = texto(mensagem, "last_tool_name");
         return [
@@ -504,6 +531,9 @@ export class AdaptadorDeEventosDoClaudeCode {
         ];
       }
       case "task_notification": {
+        if (this.tarefasDeComando.has(subagenteId)) {
+          return [];
+        }
         const uso = objeto(mensagem, "usage");
         return [
           {

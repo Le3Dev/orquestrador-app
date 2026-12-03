@@ -1,5 +1,4 @@
 import {
-  BezierEdge,
   ControlButton,
   Controls,
   Handle,
@@ -16,6 +15,7 @@ import {
   type Connection,
   type EdgeChange,
   type EdgeTypes,
+  type FinalConnectionState,
   type NodeChange,
   type NodeTypes,
 } from "@xyflow/react";
@@ -39,6 +39,9 @@ import { IconeMinimapa, IconeOrquestrador } from "../componentes/Icones";
 import { ChatRapido, TIPO_DA_RESPOSTA_DO_CHAT } from "../componentes/chat/ChatRapido";
 import { ArestaDoBixinho } from "../componentes/canvas/ArestaDoBixinho";
 import { ArestaDoVinculo } from "../componentes/canvas/ArestaDoVinculo";
+import { ArestaFlutuante } from "../componentes/canvas/ArestaFlutuante";
+import { BolinhaDeLigacao } from "../componentes/canvas/BolinhaDeLigacao";
+import { LinhaDeConexao } from "../componentes/canvas/LinhaDeConexao";
 import { PainelDoVinculo } from "../componentes/canvas/PainelDoVinculo";
 import { BarraDoGrupo } from "../componentes/canvas/BarraDoGrupo";
 import { CamadaDeDesenho } from "../componentes/canvas/CamadaDeDesenho";
@@ -54,6 +57,7 @@ import { NoShell } from "../componentes/canvas/NoShell";
 import { NoTerminal } from "../componentes/canvas/NoTerminal";
 import { type AbaDasConfiguracoes, ConfiguracoesDoApp } from "../componentes/canvas/ConfiguracoesDoApp";
 import {
+  type AvisoDaLigacao,
   FaixaDeArrasto,
   IlhaDaDireita,
   IlhaDeFerramentas,
@@ -79,7 +83,13 @@ import {
   terminalDaOrigem,
   type ValorDosArtefatos,
 } from "../shared/canvas/artefatos";
-import { type AcoesDoCanvas, ProvedorDoCanvas, servidorParaOsNos, type ValorDoCanvas } from "../shared/canvas/contexto";
+import {
+  type AcoesDoCanvas,
+  ProvedorDoCanvas,
+  servidorParaOsNos,
+  type TipoDoItemLigavel,
+  type ValorDoCanvas,
+} from "../shared/canvas/contexto";
 import {
   escolherEnquadramento,
   ZOOM_MAXIMO_DO_ENQUADRAMENTO,
@@ -116,7 +126,10 @@ import {
   ALCA_DE_LIGACAO,
   ALCA_DO_TERMINAL,
   type Ancora,
+  AVISO_DA_RECUSA,
   CHEGADA_DA_LIGACAO,
+  idDaLigacao,
+  recusaDaLigacao,
   resolverLigacao,
   SAIDA_DA_LIGACAO_DO_TERMINAL,
   type ArestaDoCanvas,
@@ -180,20 +193,24 @@ import {
   telasSelecionadas,
 } from "../shared/canvas/nos";
 import { ProvedorDasNotas } from "../shared/canvas/notas";
-import { fecharNavegadorDoAgente } from "../shared/canvas/ponteDoNavegador";
+import { apiDoNavegadorDoAgente, fecharNavegadorDoAgente } from "../shared/canvas/ponteDoNavegador";
 import {
   type AcoesDosShells,
   guardarComandoInicial,
+  lerSaidaDoShell,
+  nomeCurtoDaPasta,
   type OpcoesDoShell,
   type OrigemDoShell,
   ProvedorDosShells,
   TAMANHO_INICIAL_DO_SHELL,
 } from "../shared/canvas/shells";
 import { useAjustesDoAplicativo } from "../shared/hooks/useAjustesDoAplicativo";
+import { useLinhasQueNascem, useLinhasQueSaem } from "../shared/hooks/useAnimacaoDasLinhas";
 import { useArtefatos } from "../shared/hooks/useArtefatos";
 import { useAtualizacao } from "../shared/hooks/useAtualizacao";
 import { useModoInvisivel } from "../shared/hooks/useModoInvisivel";
 import { useChat } from "../shared/hooks/useChat";
+import { useComunicacaoDosVinculos } from "../shared/hooks/useComunicacaoDosVinculos";
 import { useConversas } from "../shared/hooks/useConversas";
 import { useMovimentoDoCanvas } from "../shared/hooks/useMovimentoDoCanvas";
 import { useNavegadoresDoAgente } from "../shared/hooks/useNavegadoresDoAgente";
@@ -226,7 +243,7 @@ const PainelDeSubagentes = lazy(() =>
   import("../componentes/canvas/PainelDeSubagentes").then((modulo) => ({ default: modulo.PainelDeSubagentes })),
 );
 
-/** Onde chega a linha do terminal a uma nota ou artefato ligados: o meio de cada lado (a prévia já tem as dela). */
+/** Onde chega a linha do terminal a uma nota ou artefato ligados: o meio de cada lado (as outras janelas já têm as delas). */
 const ANCORAS_DO_ITEM_LIGADO: readonly { id: Ancora; posicao: Position }[] = [
   { id: "cima", posicao: Position.Top },
   { id: "baixo", posicao: Position.Bottom },
@@ -235,19 +252,17 @@ const ANCORAS_DO_ITEM_LIGADO: readonly { id: Ancora; posicao: Position }[] = [
 ];
 
 /**
- * A bolinha à direita de uma nota, prévia ou artefato: puxar dela até um
- * terminal liga o item ao Orquestrador (só começa ligações, não recebe).
- * Com `comAncoras`, também as âncoras onde a linha chega. Memorizada: o
- * arraste não a re-renderiza a cada quadro.
+ * Onde chega a linha puxada da bolinha de um terminal: uma alça que cobre a janela inteira e só recebe o mouse
+ * durante a ligação (e que acende quando a janela aceita a linha, `LinhaDeConexao`). Com `comAncoras`, também
+ * as âncoras das linhas (a nota e o artefato não têm as deles). Memorizada: o arraste não a re-renderiza.
  */
-const AlcaDeLigacao = memo(function AlcaDeLigacao({ comAncoras }: { comAncoras: boolean }) {
+const ChegadaDaLigacao = memo(function ChegadaDaLigacao({ comAncoras }: { comAncoras: boolean }) {
   return (
     <>
       {comAncoras &&
         ANCORAS_DO_ITEM_LIGADO.map(({ id, posicao }) => (
           <Handle key={id} id={id} type="target" position={posicao} className="ancora" isConnectable={false} />
         ))}
-      {/* Onde chega a linha puxada da bolinha de um terminal: cobre o item e só recebe o mouse durante a ligação. */}
       <Handle
         id={CHEGADA_DA_LIGACAO}
         type="target"
@@ -255,24 +270,20 @@ const AlcaDeLigacao = memo(function AlcaDeLigacao({ comAncoras }: { comAncoras: 
         className="chegada-da-ligacao"
         isConnectableStart={false}
       />
-      <Handle
-        id={ALCA_DE_LIGACAO}
-        type="source"
-        position={Position.Right}
-        className="alca-de-ligacao"
-        isConnectableEnd={false}
-        title="Arraste até um terminal para ligar a ele (vai como contexto no próximo pedido)"
-      />
     </>
   );
 });
 
-/** O nó com a alça de ligação por cima: nota, prévia e artefato se ligam a um terminal. */
-function comAlcaDeLigacao<Props extends NodeProps>(No: ComponentType<Props>, comAncoras: boolean) {
-  return memo(function NoComAlcaDeLigacao(props: Props) {
+/**
+ * O nó com a chegada da ligação por cima: toda janela ligável recebe a linha puxada de um terminal. A nota
+ * ganha aqui também a bolinha de ligação (as outras janelas já a desenham por dentro).
+ */
+function comChegadaDaLigacao<Props extends NodeProps>(No: ComponentType<Props>, comAncoras: boolean, comBolinha = false) {
+  return memo(function NoComChegadaDaLigacao(props: Props) {
     return (
       <>
-        <AlcaDeLigacao comAncoras={comAncoras} />
+        <ChegadaDaLigacao comAncoras={comAncoras} />
+        {comBolinha && <BolinhaDeLigacao noId={props.id} tipoDoNo="nota" />}
         <No {...props} />
       </>
     );
@@ -286,14 +297,20 @@ const TIPOS_DE_NO = {
   terminal: NoTerminal,
   rascunho: NoRascunho,
   bixinho: NoBixinho,
-  nota: comAlcaDeLigacao(NoNota, true),
-  artefato: comAlcaDeLigacao(NoArtefato, true),
-  previa: comAlcaDeLigacao(NoPrevia, false),
-  shell: NoShell,
-  navegador: NoNavegadorDoAgente,
+  nota: comChegadaDaLigacao(NoNota, true, true),
+  artefato: comChegadaDaLigacao(NoArtefato, true),
+  previa: comChegadaDaLigacao(NoPrevia, false),
+  shell: comChegadaDaLigacao(NoShell, false),
+  navegador: comChegadaDaLigacao(NoNavegadorDoAgente, false),
 } satisfies NodeTypes;
-// A linha de um item ligado é a curva padrão, com a pele em `.aresta-ligacao`; a do bixinho, a própria.
-const TIPOS_DE_ARESTA = { bixinho: ArestaDoBixinho, ligacao: BezierEdge, vinculo: ArestaDoVinculo } satisfies EdgeTypes;
+// As linhas dos itens ligados, de dono (prévia, shell e navegador) e dos vínculos são flutuantes, pelo menor
+// caminho; a pele fica na classe de cada uma. A do bixinho segue pelas âncoras.
+const TIPOS_DE_ARESTA = {
+  bixinho: ArestaDoBixinho,
+  ligacao: ArestaFlutuante,
+  flutuante: ArestaFlutuante,
+  vinculo: ArestaDoVinculo,
+} satisfies EdgeTypes;
 // Enquadrar nunca passa de 100% (o texto dos terminais só fica nítido em zoom
 // inteiro) nem desce de 60% (ver `escolherEnquadramento`).
 /** Folga do enquadramento ao abrir o canvas. */
@@ -701,15 +718,33 @@ function Canvas() {
   const [ligacaoSelecionada, setLigacaoSelecionada] = useState<string | null>(null);
   // Os vínculos entre orquestradores: uma linha entre os dois terminais; clicar nela abre o painel do vínculo.
   const vinculosDoCanvas = useVinculos();
-  const { vinculos, criar: criarVinculo, desfazer: desfazerVinculo } = vinculosDoCanvas;
+  const { vinculos, criar: criarVinculoNoServidor, desfazer: desfazerVinculo } = vinculosDoCanvas;
   const [vinculoAberto, setVinculoAberto] = useState<string | null>(null);
+  // As linhas que o usuário liga se desenham da origem ao destino; as que ele desliga se recolhem até a origem.
+  const { tracos, marcarLigacao, esperarVinculo } = useLinhasQueNascem(vinculos);
+  // A comunicação entre orquestradores vinculados: o pulso, a luz enquanto o destino trabalha e a bolinha que pisca.
+  const { efeitos: efeitosDosVinculos, chegadas } = useComunicacaoDosVinculos(conversas, idsTrabalhando);
+  const linhasLigadas = [
+    ...arestasDasLigacoes(nos, ligacaoSelecionada, tracos),
+    ...arestasDosVinculos(nos, vinculos, vinculoAberto, { tracos, efeitos: efeitosDosVinculos }),
+  ];
+  const linhasSaindo = useLinhasQueSaem(linhasLigadas, nos);
+  const idsDasLinhasLigadas = new Set(linhasLigadas.map((linha) => linha.id));
   const arestas = useReaproveitado(
     [
       ...arestasCalculadas,
-      ...arestasDasLigacoes(nos, ligacaoSelecionada),
-      ...arestasDosVinculos(nos, vinculos, vinculoAberto),
+      ...linhasLigadas,
+      ...linhasSaindo.filter((linha) => !idsDasLinhasLigadas.has(linha.id)),
     ],
     reaproveitarArestas,
+  );
+  // Criar um vínculo (pela linha ou pelo teclado na bolinha) espera ele chegar do servidor para desenhá-lo.
+  const criarVinculo = useCallback(
+    (orquestradorAId: string, orquestradorBId: string) => {
+      esperarVinculo(orquestradorAId, orquestradorBId);
+      return criarVinculoNoServidor(orquestradorAId, orquestradorBId);
+    },
+    [esperarVinculo, criarVinculoNoServidor],
   );
   const acoesDosVinculos = useMemo<AcoesDosVinculos>(
     () => ({ vinculos, criar: criarVinculo }),
@@ -744,23 +779,45 @@ function Canvas() {
     );
   }, [vinculos, vinculoAberto, orquestradores, fecharVinculo, vinculosDoCanvas, desfazerVinculo]);
 
-  // Puxar a linha de uma nota, prévia ou artefato até um terminal os liga; repetida, nada muda.
-  // Da bolinha do terminal: até outro terminal (vínculo, como o "Vincular a…") ou até uma nota ou artefato (o item se liga).
+  // Puxar a linha da bolinha de uma janela até um terminal os liga; repetida, nada muda.
+  // Da bolinha do terminal: até outro terminal (vínculo) ou até uma janela ligável (ela se liga).
   const aoLigar = useCallback(
     (conexao: Connection) => {
       const resolvida = resolverLigacao(conexao, fluxo.getNodes(), vinculos);
       if (resolvida?.tipo === "vinculo") {
         criarVinculo(resolvida.orquestradorAId, resolvida.orquestradorBId).catch(() => undefined);
       } else if (resolvida !== null) {
+        // A linha vai do terminal ao item: puxada do item, ela se desenha ao contrário (da origem do arraste).
+        const { source: itemId, target: terminalId } = resolvida.conexao;
+        marcarLigacao(
+          idDaLigacao(terminalId, itemId),
+          conexao.sourceHandle === ALCA_DE_LIGACAO ? "nascendo-ao-contrario" : "nascendo",
+        );
         setNos((atuais) => ligarItem(atuais, conexao));
       }
     },
-    [fluxo, vinculos, criarVinculo, setNos],
+    [fluxo, vinculos, criarVinculo, marcarLigacao, setNos],
   );
   const ligacaoValida = useCallback<IsValidConnection<ArestaDoCanvas>>(
     (conexao) => ehLigacaoValida(conexao, fluxo.getNodes(), vinculos),
     [fluxo, vinculos],
   );
+  // Soltar a linha sobre uma janela que não a aceita avisa por quê (entre duas janelas, ou já ligadas).
+  // Ele sai na pilha de notificações do canto superior direito, que o faz sumir sozinho.
+  const [avisoDaLigacao, setAvisoDaLigacao] = useState<AvisoDaLigacao | null>(null);
+  const aoTerminarLigacao = useCallback(
+    (_evento: MouseEvent | TouchEvent, estado: FinalConnectionState) => {
+      if (estado.isValid === true || estado.fromNode === null || estado.toNode === null) {
+        return;
+      }
+      const recusa = recusaDaLigacao(estado.fromNode.id, estado.toNode.id, fluxo.getNodes(), vinculos);
+      if (recusa !== null) {
+        setAvisoDaLigacao({ texto: AVISO_DA_RECUSA[recusa], vez: Date.now() });
+      }
+    },
+    [fluxo, vinculos],
+  );
+  const fecharAvisoDaLigacao = useCallback(() => setAvisoDaLigacao(null), []);
   // Só as linhas dos itens ligados se selecionam; a seleção fica aqui, porque as linhas são calculadas.
   const aoMudarArestas = useCallback((mudancas: EdgeChange<ArestaDoCanvas>[]) => {
     for (const mudanca of mudancas) {
@@ -1672,29 +1729,64 @@ function Canvas() {
     ],
   );
 
+  // O endereço atual do navegador do agente de cada Orquestrador (app desktop), para o pedido de um
+  // orquestrador ligado a ele. Fica numa ref: uma página nova não re-renderiza o canvas.
+  const enderecosDosNavegadores = useRef(new Map<string, string>());
+  useEffect(() => {
+    const ponte = apiDoNavegadorDoAgente();
+    if (ponte === null) {
+      return undefined;
+    }
+    let ativo = true;
+    const cancelar = ponte.aoMudar((estado) => enderecosDosNavegadores.current.set(estado.orquestradorId, estado.url));
+    ponte
+      .estados()
+      .then((abertos) => {
+        for (const aberto of abertos) {
+          if (ativo && !enderecosDosNavegadores.current.has(aberto.orquestradorId)) {
+            enderecosDosNavegadores.current.set(aberto.orquestradorId, aberto.url);
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+      cancelar();
+    };
+  }, []);
+
   // O × do chip no terminal e o que vai no próximo pedido (lido na hora, das lojas e dos nós).
   const desligarItemDoTerminal = useCallback(
     (orquestradorId: string, itemId: string) => setNos((atuais) => desligarItem(atuais, orquestradorId, itemId)),
     [setNos],
   );
   const ligarItemAoTerminal = useCallback(
-    (orquestradorId: string, itemId: string) =>
-      setNos((atuais) =>
-        ligarItem(atuais, {
-          source: orquestradorId,
-          target: itemId,
-          sourceHandle: SAIDA_DA_LIGACAO_DO_TERMINAL,
-          targetHandle: CHEGADA_DA_LIGACAO,
-        }),
-      ),
-    [setNos],
+    (orquestradorId: string, itemId: string) => {
+      const proposta = {
+        source: orquestradorId,
+        target: itemId,
+        sourceHandle: SAIDA_DA_LIGACAO_DO_TERMINAL,
+        targetHandle: CHEGADA_DA_LIGACAO,
+      };
+      if (resolverLigacao(proposta, fluxo.getNodes())?.tipo === "item") {
+        marcarLigacao(idDaLigacao(orquestradorId, itemId), "nascendo");
+      }
+      setNos((atuais) => ligarItem(atuais, proposta));
+    },
+    [fluxo, marcarLigacao, setNos],
+  );
+  // O nome de cada janela na escolha pelo teclado (a bolinha anuncia "nota Compras", "navegador api"...).
+  const nomeDoOrquestrador = useCallback(
+    (orquestradorId: string) =>
+      orquestradoresAtuais.current?.find((orquestrador) => orquestrador.id === orquestradorId)?.nome ?? "orquestrador",
+    [],
   );
   const listarItensLigaveis = useCallback(
     (orquestradorId: string) => {
       const nosAgora = fluxo.getNodes();
       const terminal = nosAgora.find((no) => no.id === orquestradorId);
       const jaLigados = terminal !== undefined && ehTerminal(terminal) ? (terminal.data.ligados ?? []) : [];
-      const itens: { id: string; tipo: "nota" | "artefato"; titulo: string }[] = [];
+      const itens: { id: string; tipo: TipoDoItemLigavel; titulo: string }[] = [];
       for (const no of nosAgora) {
         if (jaLigados.includes(no.id)) {
           continue;
@@ -1703,17 +1795,40 @@ function Canvas() {
           itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? "nota" });
         } else if (ehArtefato(no)) {
           itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? "artefato" });
+        } else if (ehPrevia(no)) {
+          itens.push({ id: no.id, tipo: "previa", titulo: no.data.url === "" ? "sem endereço" : no.data.url });
+        } else if (ehShell(no)) {
+          itens.push({ id: no.id, tipo: "shell", titulo: nomeCurtoDaPasta(no.data.pasta) });
+        } else if (ehNavegador(no)) {
+          itens.push({ id: no.id, tipo: "navegador", titulo: nomeDoOrquestrador(no.data.orquestradorId) });
         }
       }
       return itens;
     },
-    [fluxo, lojaDasNotas, lojaDosArtefatos],
+    [fluxo, lojaDasNotas, lojaDosArtefatos, nomeDoOrquestrador],
+  );
+  // Da bolinha de uma janela: os orquestradores no canvas a que ela ainda não está ligada.
+  const listarOrquestradoresLigaveis = useCallback(
+    (noId: string) => {
+      const nosAgora = fluxo.getNodes();
+      const janela = nosAgora.find((no) => no.id === noId);
+      if (janela === undefined || !ehItemLigavel(janela)) {
+        return [];
+      }
+      return nosAgora
+        .filter(ehTerminal)
+        .filter((terminal) => !(terminal.data.ligados ?? []).includes(noId))
+        .map((terminal) => ({ id: terminal.id, titulo: nomeDoOrquestrador(terminal.data.orquestradorId) }));
+    },
+    [fluxo, nomeDoOrquestrador],
   );
   const lerItensLigados = useCallback(
     (orquestradorId: string) =>
       itensLigadosParaEnvio(fluxo.getNodes(), orquestradorId, {
         lerNota: lojaDasNotas.ler,
         lerArtefato: lojaDosArtefatos.ler,
+        lerSaidaDoShell,
+        lerEnderecoDoNavegador: (id) => enderecosDosNavegadores.current.get(id) ?? null,
       }),
     [fluxo, lojaDasNotas, lojaDosArtefatos],
   );
@@ -1744,6 +1859,7 @@ function Canvas() {
       desligarItem: desligarItemDoTerminal,
       ligarItem: ligarItemAoTerminal,
       listarItensLigaveis,
+      listarOrquestradoresLigaveis,
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
@@ -1769,6 +1885,7 @@ function Canvas() {
       desligarItemDoTerminal,
       ligarItemAoTerminal,
       listarItensLigaveis,
+      listarOrquestradoresLigaveis,
       lerItensLigados,
       abrirNavegador,
       fecharNavegador,
@@ -1787,10 +1904,11 @@ function Canvas() {
       sinais,
       bixinhosLimpos,
       bixinhosSaindo,
+      chegadas,
       servidor: servidorDosNos,
       acoes,
     }),
-    [porId, conversas, conexoes, sinais, bixinhosLimpos, bixinhosSaindo, servidorDosNos, acoes],
+    [porId, conversas, conexoes, sinais, bixinhosLimpos, bixinhosSaindo, chegadas, servidorDosNos, acoes],
   );
 
   const trabalhando = idsTrabalhando.length;
@@ -2198,6 +2316,8 @@ function Canvas() {
           aoVerSistema={verSistema}
           pedidosEmAndamento={pedidosEmAndamento}
           aoMedirTopoLivre={setTopoDasConfiguracoes}
+          avisoDaLigacao={avisoDaLigacao}
+          aoFecharAvisoDaLigacao={fecharAvisoDaLigacao}
         />
       </>
     ),
@@ -2212,6 +2332,8 @@ function Canvas() {
       pedidosEmAndamento,
       desktop,
       mac,
+      avisoDaLigacao,
+      fecharAvisoDaLigacao,
     ],
   );
   // Todas as ilhas moram na área do canvas, dentro do <ReactFlow> mas fora do viewport.
@@ -2339,7 +2461,9 @@ function Canvas() {
                     onEdgesChange={aoMudarArestas}
                     onEdgeClick={aoClicarNaAresta}
                     onConnect={aoLigar}
+                    onConnectEnd={aoTerminarLigacao}
                     isValidConnection={ligacaoValida}
+                    connectionLineComponent={LinhaDeConexao}
                     onNodeDragStart={aoComecarArrasteDosNos}
                     onNodeDragStop={aoSoltarNo}
                     onSelectionDragStart={aoComecarArrasteDosNos}

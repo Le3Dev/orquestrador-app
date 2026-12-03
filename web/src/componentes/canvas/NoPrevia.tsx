@@ -25,6 +25,7 @@ import {
 } from "../../shared/previaNativa";
 import { Dica } from "../Dica";
 import { IconeAbrirFora, IconeNavegador, IconeRecarregar } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
@@ -73,11 +74,12 @@ const AncorasDaPrevia = memo(function AncorasDaPrevia() {
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do
  * arraste); a janela é memorizada e o site não recarrega ao mover.
  */
-export const NoPrevia = memo(function NoPrevia({ data, selected }: NodeProps<TipoDoNo>) {
+export const NoPrevia = memo(function NoPrevia({ id, data, selected }: NodeProps<TipoDoNo>) {
   return (
     <>
       <RedimensionadorDaPrevia visivel={selected && !data.minimizada} />
       <AncorasDaPrevia />
+      <BolinhaDeLigacao noId={id} tipoDoNo="previa" />
       <JanelaDaPrevia
         previaId={data.previaId}
         url={data.url}
