@@ -12,7 +12,7 @@ Você cria **Orquestradores** — um por projeto, por exemplo — e conversa com
 - **Painel de alterações:** um botão na barra do terminal mostra quantos arquivos o Orquestrador deixou por commitar no worktree e abre a lista com o diff de cada um (só leitura).
 - **Paleta de comandos (Ctrl+K):** busca ações do canvas, Orquestradores, notas e pedidos, e leva até o escolhido.
 - Por Orquestrador você escolhe os modelos e o esforço de raciocínio de cada papel, a quantidade de Subagentes (fixa ou automática com máximo), as permissões e se commit e push por feature estão ligados (cada feature pronta vira um commit com push; desligado por padrão). Não são opções: o Orquestrador sempre faz o trivial sozinho e sempre propõe um plano antes de mudanças grandes (ver ADR-28).
-- **Plan Mode:** em vez de executar direto, o Orquestrador pode entregar primeiro um plano, feito só com leitura, que você aprova, ajusta ou descarta. Mesmo sem o Plan Mode, um pedido grande pode voltar como plano para aprovação.
+- **Plan Mode:** em vez de executar direto, o Orquestrador pode entregar primeiro um plano, feito só com leitura, que você aprova, ajusta ou descarta. Mesmo sem o Plan Mode, um pedido com contratos, dados, arquitetura ou ambiguidade real pode voltar como plano para aprovação.
 - Em pastas com git, cada pedido roda num **worktree** próprio do Orquestrador, e não na pasta original.
 - Dá para cancelar um pedido no meio, e o histórico fica salvo.
 - **Bloco de notas:** no mesmo canvas, ao lado dos terminais, você cria notas de texto para observações e coisas para fazer depois. O conteúdo fica salvo no servidor, com salvamento automático. No modo lista, os itens `[ ]` viram caixas de marcar, e uma linha (ou a nota inteira) arrastada até um terminal vira texto no prompt.
@@ -265,7 +265,7 @@ Casos de teste da **delegação sob demanda** (ver ADR-14 e ADR-28):
 
 Casos de teste do **plano proposto em execução** (ver ADR-15 e ADR-28):
 - **`separarPropostaDePlano`:** remove o marcador sozinho na linha, no meio da linha, entre crases e repetido; sem marcador devolve a resposta intacta e `planoProposto: false`.
-- **Bloco do pedido:** em todo turno de execução, em qualquer nível, traz "Pedidos grandes…" com "investigue só lendo (você ou subagentes com subtarefas só de leitura)"; no planejamento, nunca; lá, a investigação é "Investigue (você mesmo, se for rápido, ou delegando)".
+- **Bloco do pedido:** em todo turno de execução, em qualquer nível, traz "Pedidos com contratos, dados, arquitetura ou ambiguidade real…" com "investigue só lendo (você ou subagentes com subtarefas só de leitura)"; no planejamento, nunca; lá, a investigação é "Investigue (você mesmo, se for rápido, ou delegando)".
 - **Serviço:** com o marcador na resposta de um turno de execução → `turno_concluido.planoPendente: true` e plano aprovável/descartável; vale também para um orquestrador salvo com a opção antiga desligada; alterar a configuração no meio do turno não muda o resultado; aprovar envia "Plano aprovado. …".
 - **Tela:** `CartaoDoPlano` também em turno de execução com plano pendente; linha "plano proposto · aguardando aprovação"; dica "pedido grande? shift+tab para planejar antes" só em execução e com pedido longo (mais de 400 caracteres ou lista de 3+ itens).
 
@@ -1114,7 +1114,7 @@ flowchart TD
   - não dá para trocar as ferramentas no meio de um turno: o processo começa com a lista do nível e vai até o fim com ela.
 - *Decisão:*
   - nova opção, `proporPlanoEmPedidosGrandes` ("Propor plano antes de mudanças grandes"), **ligada por padrão**; dados antigos sem o campo valem `true`;
-  - num turno de `execucao` com a opção ligada, o bloco instrui: pedido grande (mais de cerca de 3 arquivos, mudança de contratos, dados ou arquitetura, ambiguidade relevante) → não executar, investigar só lendo, responder com um PLANO e terminar com a linha `<plano-para-aprovacao/>`; pedido pequeno, ou mensagem que começa com "Plano aprovado." (a mensagem automática de aprovação) → executar direto, sem o marcador;
+  - num turno de `execucao` com a opção ligada, o bloco instrui: pedido com contratos, dados, arquitetura ou ambiguidade real (a quantidade de arquivos sozinha não conta, ver ADR-58) → não executar, investigar só lendo, responder com um PLANO e terminar com a linha `<plano-para-aprovacao/>`; pedido claro (mesmo com vários arquivos), pequeno, ou mensagem que começa com "Plano aprovado." (a mensagem automática de aprovação) → executar direto, sem o marcador;
   - o servidor (`separarPropostaDePlano`, em `InstrucoesDoOrquestrador.ts`) **sempre** remove o marcador da resposta, tolerando espaços, crases e repetição. O turno só fica com plano pendente se a opção estava ligada na configuração **capturada no início do turno** (a do `turno_iniciado`); o `turno_concluido` leva `planoPendente: boolean`;
   - daí em diante o fluxo é o do Plan Mode: o mesmo cartão, com aprovar, ajustar e descartar, na mesma sessão;
   - na tela, o `CartaoDoPlano` aparece também em turno de execução, o log mostra "plano proposto · aguardando aprovação" e, com um pedido longo no prompt em execução (mais de 400 caracteres ou lista de 3+ itens), aparece a dica "pedido grande? shift+tab para planejar antes". A dica não bloqueia nada.
@@ -1360,7 +1360,7 @@ flowchart TD
   - desligar o trivial só aumentava o custo: cada Subagente custa dezenas de milhares de tokens só para começar, e a "delegação total" lançava um para ler um arquivo ou rodar um `git status`. Desligar o plano deixava pedidos grandes saírem alterando sem revisão;
   - as duas caixas ocupavam a tela, o contrato da API e os testes com ramos que ninguém usava.
 - *Decisão:*
-  - **regra fixa:** o bloco `<configuracao-do-pedido>` sempre traz "Faça você mesmo o trivial…", "Delegue…" e "Você não edita arquivos…"; a regra estrita "Não faça o trabalho você mesmo… delegue cada subtarefa" foi removida. Em todo turno de `execucao`, o bloco sempre traz "Pedidos grandes…" com "investigue só lendo (você ou subagentes com subtarefas só de leitura)", e o marcador `<plano-para-aprovacao/>` sempre vira plano pendente. No `planejamento` nada muda: sem a regra de pedidos grandes e com "Investigue (você mesmo, se for rápido, ou delegando)";
+  - **regra fixa:** o bloco `<configuracao-do-pedido>` sempre traz "Faça você mesmo o trivial…", "Delegue…" e "Você não edita arquivos…"; a regra estrita "Não faça o trabalho você mesmo… delegue cada subtarefa" foi removida. Em todo turno de `execucao`, o bloco sempre traz "Pedidos com contratos, dados, arquitetura ou ambiguidade real…" com "investigue só lendo (você ou subagentes com subtarefas só de leitura)", e o marcador `<plano-para-aprovacao/>` sempre vira plano pendente. No `planejamento` nada muda: sem a regra de pedidos grandes e com "Investigue (você mesmo, se for rápido, ou delegando)";
   - **campos removidos** de `ConfiguracaoDoOrquestrador` (domínio e `paraDados`), das respostas da API, dos eventos `turno_iniciado`/`configuracao_alterada` e do esquema do `POST /orquestradores` e do `PATCH /orquestradores/:id/configuracao`. `propoePlanoEmPedidosGrandes(modo)` passa a depender só do modo (`modo === "execucao"`);
   - **dados antigos ignorados:** `orquestrador.json` com os campos (`true`, `false` ou outro valor) é lido sem erro, os campos são descartados e somem no próximo salvamento. Requisições que ainda os mandam não dão erro: o `z.object` descarta chaves desconhecidas;
   - o Modo econômico (ADR-21) deixa de definir os dois campos;
@@ -1917,6 +1917,27 @@ flowchart LR
   - o esforço herdado da máquina continua só no Claude Code;
   - a soma do consumo por Orquestrador continua só com os pedidos do Claude Code.
 
+**ADR-58 — Plano só para pedidos com contratos, dados, arquitetura ou ambiguidade.**
+- *Contexto:* a regra do orquestrador (ADR-15 e ADR-28) mandava responder com plano em "pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade)". No benchmark de 03/12/2026, o mesmo pedido (app de lista de tarefas, 6 arquivos), com 2 repetições, custou no CLI puro US$ 1,06–1,23 e no orquestrador US$ 1,32–1,35, dos quais US$ 0,38 (28%) só no turno de plano, mais uma mensagem a mais do usuário. A qualidade foi igual (todos os testes passando).
+- *Decisão:* o plano passa a ser exigido só quando o pedido envolve contratos (APIs ou interfaces públicas), dados (migrações, esquema, dados de produção), arquitetura ou ambiguidade real. A quantidade de arquivos sozinha não exige plano: pedido claro, mesmo com vários arquivos, é executado direto, delegando. O formato do plano, o marcador e o "Plano aprovado." não mudam.
+- *Consequências:*
+  - pedidos claros e grandes deixam de gastar um turno de proposta e uma aprovação;
+  - um pedido grande e arriscado, mas que o modelo não reconheça como contrato, dados ou arquitetura, pode ser executado sem revisão: quem quer revisar antes usa o Plan Mode (Shift+Tab).
+
+**ADR-59 — Opus continua como modelo padrão do orquestrador (Sonnet nos subagentes).**
+- *Contexto:* no benchmark, o orquestrador em Opus gastou cerca de US$ 1,03 dos US$ 1,34 só coordenando, e testamos o Sonnet como padrão. Benchmark com julgamento cego contra o Claude Code CLI (03/12/2026, mesmo pedido, 3 repetições por tarefa, com ADR-58 e ADR-60 aplicados): CLI (Opus) US$ 1,17 / 2,67 e nota 9,0; orquestrador Sonnet + Sonnet US$ 0,30 / 0,80 e nota 7,5; orquestrador Opus + Sonnet US$ 0,76 / 1,25 e nota 8,0 (tarefas "criar app" / "evoluir app"; notas de 0 a 10). Com Opus no comando, os requisitos foram atendidos com mais rigor, os testes antigos foram preservados e houve menos bugs de interface.
+- *Decisão:* manter Opus como padrão do orquestrador e Sonnet como padrão dos subagentes. O Sonnet continua escolhível no seletor para quem prioriza custo.
+- *Consequências:*
+  - 35–53% mais barato e cerca de 3× mais rápido que o CLI, com qualidade acima da combinação Sonnet + Sonnet;
+  - o CLI ainda entrega código mais caprichado (mais testes de borda, erros tratados na interface); a diferença restante vem do código escrito pelos executores e deve ser tratada com regras de qualidade para eles, não com o modelo do orquestrador.
+
+**ADR-60 — Delegações enxutas.**
+- *Contexto:* o orquestrador tendia a escrever prompts longos para os subagentes (plano inteiro, código pronto) e a repetir os relatórios na resposta final. Benchmark real (03/12/2026, 3 repetições por tarefa, orquestrador em Sonnet): com a instrução de delegação enxuta, o custo ficou igual (APP US$ 0,27 para 0,26; EVOL US$ 0,66 para 0,66), a entrega também (todos os requisitos e testes passando; na EVOL, ~66 para ~72 testes) e o tempo caiu 30–35% (APP 3,1 para 2,2 min; EVOL 6,7 para 4,3 min).
+- *Decisão:* as regras fixas do orquestrador (4 e 6) e a descrição da ferramenta `delegar_subtarefas` pedem prompts de poucas linhas (objetivo, arquivos e critérios de aceite, sem reescrever o plano nem colar código pronto), relatório curto dos subagentes (arquivos alterados, resultado dos testes, pendências) e síntese final sem repetir os relatórios.
+- *Consequências:*
+  - delegações mais rápidas, sem aumento de custo nem perda de qualidade medidos;
+  - risco: subtarefa pouco detalhada pode exigir uma segunda rodada; os critérios de aceite mitigam.
+
 Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
 - no Windows, a ferramenta de terminal é `PowerShell`;
 - `modelUsage` acumula a sessão, então o consumo do turno vem de `model_usage_since_last_result`;
@@ -2389,7 +2410,7 @@ A tela é um **canvas infinito**, como o Excalidraw: cada Orquestrador é uma ja
    - **Descartar:** o plano é deixado de lado e nada é executado.
    - Só o pedido mais recente pode ter um plano pendente.
    - Se as permissões do Orquestrador forem *Somente leitura*, a tela avisa: a execução aprovada também só vai poder ler. Para editar, mude no *⚙* antes de aprovar.
-   - **Plano sem o Plan Mode:** sempre (item 1; ver ADR-28), um pedido grande enviado em execução também pode voltar como plano: o log mostra *plano proposto · aguardando aprovação* e aparece o mesmo cartão, com *Aprovar e executar*, *Ajustar plano* e *Descartar*. Pedidos pequenos seguem direto.
+   - **Plano sem o Plan Mode:** sempre (item 1; ver ADR-28), um pedido com contratos, dados, arquitetura ou ambiguidade real enviado em execução também pode voltar como plano (só a quantidade de arquivos não basta): o log mostra *plano proposto · aguardando aprovação* e aparece o mesmo cartão, com *Aprovar e executar*, *Ajustar plano* e *Descartar*. Pedidos pequenos seguem direto.
    - A diferença: no Plan Mode as ferramentas ficam travadas em leitura; no plano automático, o Orquestrador tem as permissões configuradas e "não alterar antes do plano" depende dele seguir a instrução. **Quando precisar da garantia, use o Shift+Tab.**
    - Ao escrever um pedido longo em execução (mais de 400 caracteres ou uma lista com 3 ou mais itens), aparece a dica *pedido grande? shift+tab para planejar antes*. É só um lembrete: Enter envia normalmente.
 5. **Os bixinhos:** cada Subagente nasce abaixo do terminal, com nome (ex.: *Pixel #03eb*), aparência própria e uma linha até o Orquestrador.
@@ -2571,7 +2592,7 @@ A tela é um **canvas infinito**, como o Excalidraw: cada Orquestrador é uma ja
 
 **Avisos que podem aparecer:**
 - *"orquestrador lendo …"*, *"orquestrador executando …"* (no log do terminal): não é erro. O Orquestrador está fazendo um trivial ele mesmo (ver ADR-14). Isso vale sempre e não tem opção para desligar (ver ADR-28); se quiser que ele delegue algo específico, peça no texto do pedido.
-- *"plano proposto · aguardando aprovação"*: o pedido foi considerado grande e nada foi alterado ainda (salvo desvio do modelo, ver ADR-15). Aprove, ajuste ou descarte no cartão.
+- *"plano proposto · aguardando aprovação"*: o pedido envolve contratos, dados, arquitetura ou ambiguidade e nada foi alterado ainda (salvo desvio do modelo, ver ADR-15). Aprove, ajuste ou descarte no cartão.
 - *"bloqueado: …"*: um agente tentou algo fora do nível escolhido (por exemplo, editar em modo leitura, ou fazer `git commit` com a opção de commit e push desligada ou em Plan Mode).
 - *"turno interrompido"*: o servidor reiniciou durante o pedido. Envie de novo.
 - *"Trocou para Codex: limite do Claude atingido (libera às 14:30)"* (aviso na transcrição): a reserva assumiu o pedido (item 23). Não é erro: o mesmo pedido segue no outro motor. Em *sem notícias do Codex há 3min…*, o nome é o do motor do turno.

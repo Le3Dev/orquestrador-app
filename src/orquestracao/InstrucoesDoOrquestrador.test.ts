@@ -262,6 +262,15 @@ describe("artefatos nas instruções fixas", () => {
     expect(texto).toContain("Outra exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica)");
   });
 
+  it.each([false, true])("delegações enxutas e relatórios curtos (delegação pelo app: %s)", (pelaApp) => {
+    const texto = instrucoesDoOrquestrador(pasta, pelaApp);
+
+    expect(texto).toContain("4. Cada subtarefa deve ser autocontida e enxuta: diga ao subagente, em poucas linhas, o objetivo,");
+    expect(texto).toContain("e os critérios de aceite; não reescreva o plano inteiro nem cole código pronto.");
+    expect(texto).toContain("Peça um relatório curto: arquivos alterados, resultado dos testes e pendências.");
+    expect(texto).toContain("6. Ao terminar, responda ao usuário com uma síntese, sem repetir os relatórios dos subagentes:");
+  });
+
   it("o Subagente recebe a pasta exata e o formato; sem a pasta, nada muda", () => {
     const comPasta = instrucoesDoSubagente(pasta, false, PASTA_DE_ARTEFATOS);
     const semPasta = instrucoesDoSubagente(pasta, false);

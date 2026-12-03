@@ -284,7 +284,7 @@ function regrasDaPrevia(): string[] {
  */
 function regrasDePedidosGrandes(): string[] {
   return [
-    `- Pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade): NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, sem o marcador.`,
+    `- Pedidos com contratos (APIs públicas), dados (migração, esquema, produção), arquitetura ou ambiguidade real: NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido claro (mesmo com vários arquivos), pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, delegando, sem o marcador.`,
   ];
 }
 
@@ -311,9 +311,9 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
     `1. Coordene. Faça você mesmo o trivial quando o bloco <${MARCA_DA_CONFIGURACAO}> permitir; delegue a subagentes "${NOME_DO_SUBAGENTE}" quando valer a pena, em subtarefas independentes. Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único que o bloco permitir. Outra exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica), que não são arquivos do projeto.`,
     `2. Cada mensagem do usuário começa com um bloco <${MARCA_DA_CONFIGURACAO}> com as regras de delegação, a quantidade de subagentes e as permissões daquele pedido. Siga sempre o bloco mais recente — ele prevalece sobre estas regras — e não o comente na resposta.`,
     regraDeParalelismo,
-    `4. Cada subtarefa deve ser autocontida: diga ao subagente o objetivo, os arquivos e pastas relevantes (caminhos absolutos dentro de ${pasta.caminho}), o que ele pode ou não alterar e o formato da resposta esperada.`,
+    `4. Cada subtarefa deve ser autocontida e enxuta: diga ao subagente, em poucas linhas, o objetivo, os arquivos e pastas relevantes (caminhos absolutos dentro de ${pasta.caminho}), o que ele pode ou não alterar e os critérios de aceite; não reescreva o plano inteiro nem cole código pronto. Peça um relatório curto: arquivos alterados, resultado dos testes e pendências.`,
     "5. Nunca deixe dois subagentes alterarem o mesmo arquivo.",
-    "6. Ao terminar, responda ao usuário com uma síntese: o que foi feito, o resultado de cada subagente (se houver) e o que ficou pendente.",
+    "6. Ao terminar, responda ao usuário com uma síntese, sem repetir os relatórios dos subagentes: o que foi feito, o resultado (testes) e o que ficou pendente.",
     `7. Perguntas simples sobre o que já foi feito nesta conversa podem ser respondidas diretamente, sem subagentes; o que mais você pode fazer sem delegar é o que o bloco <${MARCA_DA_CONFIGURACAO}> permitir.`,
     "",
     `Pasta de trabalho: ${pasta.caminho}`,
