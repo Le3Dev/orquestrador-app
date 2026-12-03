@@ -54,7 +54,7 @@ describe("ModeloDoMotor", () => {
 
   describe("modeloPadraoDoMotor", () => {
     it("no Claude Code, o de sempre de cada papel", () => {
-      expect(modeloPadraoDoMotor("claude-code", "orquestrador")).toBe("opus");
+      expect(modeloPadraoDoMotor("claude-code", "orquestrador")).toBe("sonnet");
       expect(modeloPadraoDoMotor("claude-code", "subagentes")).toBe("sonnet");
     });
 

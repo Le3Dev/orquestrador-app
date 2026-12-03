@@ -485,8 +485,8 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect(noCodex.motorDosSubagentes).toBe("claude-code");
       expect(noCodex.modeloDosSubagentes).toBe("haiku");
 
-      // De volta ao Claude Code: o padrão do papel (Opus para o orquestrador, Sonnet para os subagentes).
-      expect(noCodex.com({ motorDoOrquestrador: "claude-code" }).modeloDoOrquestrador).toBe("opus");
+      // De volta ao Claude Code: o padrão do papel (Sonnet para o orquestrador e para os subagentes).
+      expect(noCodex.com({ motorDoOrquestrador: "claude-code" }).modeloDoOrquestrador).toBe("sonnet");
       expect(base.com({ motorDosSubagentes: "copilot" }).com({ motorDosSubagentes: "claude-code" }).modeloDosSubagentes).toBe("sonnet");
 
       // Escolhendo o modelo junto, vale o escolhido.
@@ -547,7 +547,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
         modeloDoOrquestrador: "padrao",
         ordemDeReserva: ["claude-code"],
       }).paraMotor("claude-code");
-      expect([noClaude.modeloDoOrquestrador, noClaude.modeloDosSubagentes]).toEqual(["opus", "sonnet"]);
+      expect([noClaude.modeloDoOrquestrador, noClaude.modeloDosSubagentes]).toEqual(["sonnet", "sonnet"]);
     });
 
     it("o esforço vale no Claude Code e nos CLIs embutidos; num agente cadastrado vale o padrão, e o valor guardado não se perde", () => {

@@ -90,13 +90,14 @@ export function ehModeloClaude(modelo: string): modelo is ModeloClaude {
 
 /**
  * O modelo de um papel quando o motor dele muda e nenhum foi escolhido junto (a mesma regra do servidor): o do
- * próprio CLI nos outros motores; no Claude Code, o de sempre de cada papel (Opus no Orquestrador, Sonnet nos Subagentes).
+ * próprio CLI nos outros motores; no Claude Code, o de sempre de cada papel (Sonnet nos dois; o Opus continua escolhível).
  */
-export function modeloPadraoDoMotor(motor: Motor, papel: PapelDoModelo): ModeloDoMotor {
+export function modeloPadraoDoMotor(motor: Motor, _papel: PapelDoModelo): ModeloDoMotor {
+  void _papel; // hoje igual nos dois papéis; a assinatura espelha a do servidor
   if (!aceitaModelosClaude(motor)) {
     return MODELO_PADRAO_DO_CLI;
   }
-  return papel === "orquestrador" ? "opus" : "sonnet";
+  return "sonnet";
 }
 
 /** O modelo serve ao motor? No Claude Code, um apelido conhecido; nos outros, "padrao" ou um id bem formado. */

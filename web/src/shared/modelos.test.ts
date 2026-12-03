@@ -74,7 +74,7 @@ describe("motores", () => {
   });
 
   it("o modelo padrão de cada motor segue a regra do servidor", () => {
-    expect(modeloPadraoDoMotor("claude-code", "orquestrador")).toBe("opus");
+    expect(modeloPadraoDoMotor("claude-code", "orquestrador")).toBe("sonnet");
     expect(modeloPadraoDoMotor("claude-code", "subagentes")).toBe("sonnet");
     expect(modeloPadraoDoMotor("codex", "orquestrador")).toBe("padrao");
     expect(modeloPadraoDoMotor("copilot", "subagentes")).toBe("padrao");
@@ -125,7 +125,7 @@ describe("motores", () => {
     it("voltar ao Claude Code põe o modelo de sempre de cada papel", () => {
       const noCodex = comMotorDoPapel(comMotorDoPapel(configuracao, "orquestrador", "codex"), "subagentes", "codex");
 
-      expect(comMotorDoPapel(noCodex, "orquestrador", "claude-code")).toMatchObject({ modeloDoOrquestrador: "opus" });
+      expect(comMotorDoPapel(noCodex, "orquestrador", "claude-code")).toMatchObject({ modeloDoOrquestrador: "sonnet" });
       expect(comMotorDoPapel(noCodex, "subagentes", "claude-code")).toMatchObject({ modeloDosSubagentes: "sonnet" });
     });
 

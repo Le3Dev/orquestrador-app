@@ -123,7 +123,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   const buscarEsforcoHerdado = useCallback(
     () =>
       api.lerEsforcoHerdado(
-        comoModeloClaude(modeloDoOrquestrador, "opus"),
+        comoModeloClaude(modeloDoOrquestrador, "sonnet"),
         comoModeloClaude(modeloDosSubagentes, "sonnet"),
         pasta,
       ),
