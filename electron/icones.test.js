@@ -7,13 +7,15 @@ const zlib = require("node:zlib");
 import { describe, expect, it } from "vitest";
 
 const {
-  CORES,
+  CAMINHO_DO_SVG,
+  QUADRO,
   TAMANHOS_DO_ICO,
+  TAMANHO_DO_PNG,
   crc32,
   dimensoesDoPng,
   gerarIco,
   gerarPng,
-  gradeDoMascote,
+  lerSvg,
   pixelsDoIcone,
 } = require("../scripts/gerarIcones.cjs");
 
@@ -25,6 +27,10 @@ const pixel = (rgba, tamanho, linha, coluna) => {
   return [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
 };
 const opaco = (cor) => [...cor, 255];
+/** Pixel que contém o ponto (sx, sy) do SVG, numa imagem de `tamanho` que mostra a região { x, y, lado }. */
+const pixelDoPonto = (rgba, tamanho, regiao, sx, sy) =>
+  pixel(rgba, tamanho, Math.floor(((sy - regiao.y) / regiao.lado) * tamanho), Math.floor(((sx - regiao.x) / regiao.lado) * tamanho));
+const SVG_INTEIRO = { x: 0, y: 0, lado: 1024 };
 
 /** Entradas do diretório de um .ico: largura, altura, bitCount, tamanho e offset. */
 function entradasDoIco(ico) {
@@ -78,89 +84,75 @@ describe("gerarPng", () => {
   });
 });
 
+describe("lerSvg", () => {
+  it("lê o icone.svg versionado: viewBox 1024, gradiente do quadro e o QUADRO no segundo retângulo", () => {
+    const desenho = lerSvg(fs.readFileSync(CAMINHO_DO_SVG, "utf8"));
+    const [sombra, quadro] = desenho.retangulos;
+
+    expect(desenho.viewBox).toEqual({ x: 0, y: 0, largura: 1024, altura: 1024 });
+    expect(sombra.opacidade).toBeCloseTo(0.28);
+    expect({ x: quadro.x, y: quadro.y, lado: quadro.largura, raio: quadro.raio }).toEqual({ ...QUADRO });
+    expect(quadro.altura).toBe(QUADRO.lado);
+    expect(quadro.preenchimento.gradiente.paradas.map((p) => p.cor)).toEqual([
+      [0xff, 0x94, 0x45],
+      [0xf0, 0x62, 0x0c],
+    ]);
+  });
+
+  it("recusa elemento que o rasterizador não desenha", () => {
+    expect(() => lerSvg('<svg viewBox="0 0 10 10"><circle r="2"/></svg>')).toThrow(/<circle>/);
+    expect(() => lerSvg('<svg><rect width="1" height="1"/></svg>')).toThrow(/viewBox/);
+  });
+});
+
 describe("pixelsDoIcone", () => {
-  it("em 16 px: canto transparente, corpo laranja, lente escura com brilho, boca, bochecha e fundo", () => {
-    const rgba = pixelsDoIcone(16);
+  it("o desenho inteiro (Mac) tem a margem transparente, o quadro em gradiente, o visor e os olhos", () => {
+    const tamanho = 128;
+    const rgba = pixelsDoIcone(tamanho);
+    const em = (sx, sy) => pixelDoPonto(rgba, tamanho, SVG_INTEIRO, sx, sy);
 
-    expect(rgba.length).toBe(16 * 16 * 4);
-    expect(pixel(rgba, 16, 0, 0)[3]).toBe(0);
-    expect(pixel(rgba, 16, 15, 15)[3]).toBe(0);
-    // Linha 7 do desenho deslocado = linha 6 do CORPOS.gota (".##############.").
-    expect(pixel(rgba, 16, 7, 2)).toEqual(opaco(CORES.corpo));
-    // Lente [7, 5] dos óculos escuros, uma linha acima depois do deslocamento.
-    expect(pixel(rgba, 16, 6, 5)).toEqual(opaco(CORES.escuro));
-    // Brilho [7, 4] e [7, 10], no alto de cada lente.
-    expect(pixel(rgba, 16, 6, 4)).toEqual(opaco(CORES.brilho));
-    expect(pixel(rgba, 16, 6, 10)).toEqual(opaco(CORES.brilho));
-    // Boca [11, 7] (o sorriso).
-    expect(pixel(rgba, 16, 10, 7)).toEqual(opaco(CORES.escuro));
-    expect(pixel(rgba, 16, 8, 3)).toEqual(opaco(CORES.bochecha));
-    expect(pixel(rgba, 16, 8, 0)).toEqual(opaco(CORES.fundo));
+    expect(rgba.length).toBe(tamanho * tamanho * 4);
+    expect(em(4, 4)[3]).toBe(0);
+    expect(em(1020, 1020)[3]).toBe(0);
+    // Sombra: abaixo do quadro, preto a 28%.
+    expect(em(512, 932)).toEqual([0, 0, 0, Math.round(0.28 * 255)]);
+    // Gradiente de cima (#FF9445) para baixo (#F0620C): o alto é mais claro.
+    const alto = em(512, 200);
+    const baixo = em(512, 860);
+    expect(alto[3]).toBe(255);
+    expect(baixo[3]).toBe(255);
+    expect(alto[1]).toBeGreaterThan(baixo[1]);
+    expect(em(340, 500)).toEqual(opaco([0xf4, 0xf6, 0xfa])); // olho
+    expect(em(500, 500)).toEqual(opaco([0x0f, 0x11, 0x17])); // visor
+    expect(em(500, 410)).toEqual(opaco([0x2b, 0x31, 0x40])); // faixa de vidro
   });
 
-  it("os óculos não têm olhos por baixo: as duas lentes e a ponte são blocos escuros", () => {
-    const grade = gradeDoMascote();
-    const lentes = [5, 6, 7].flatMap((linha) =>
-      [3, 4, 5, 6, 9, 10, 11, 12].map((coluna) => [linha, coluna]),
-    );
-    const brilhos = new Set(["6,4", "6,10"]);
+  it("recortado (Windows): só o quadro, sem margem nem sombra, com a borda suavizada", () => {
+    const tamanho = 64;
+    const rgba = pixelsDoIcone(tamanho, { recortado: true });
+    const regiao = { x: QUADRO.x, y: QUADRO.y, lado: QUADRO.lado };
+    const em = (sx, sy) => pixelDoPonto(rgba, tamanho, regiao, sx, sy);
 
-    for (const [linha, coluna] of lentes) {
-      expect(grade[linha][coluna]).toBe(brilhos.has(`${linha},${coluna}`) ? "brilho" : "escuro");
-    }
-    expect(grade[5][7]).toBe("escuro");
-    expect(grade[5][8]).toBe("escuro");
-    expect(grade[6][7]).toBe("corpo");
-    expect(grade[7][8]).toBe("corpo");
-  });
-
-  it("centraliza o desenho: linhas 2–13 e colunas 1–14", () => {
-    const grade = gradeDoMascote();
-    const linhasUsadas = grade.flatMap((linha, l) => (linha.some(Boolean) ? [l] : []));
-    const colunasUsadas = [...new Set(grade.flatMap((linha) => linha.flatMap((c, col) => (c ? [col] : []))))].sort(
-      (a, b) => a - b,
-    );
-
-    expect(linhasUsadas[0]).toBe(2);
-    expect(linhasUsadas.at(-1)).toBe(13);
-    expect(colunasUsadas[0]).toBe(1);
-    expect(colunasUsadas.at(-1)).toBe(14);
-  });
-
-  it("em 256 px cada célula vira um bloco nítido de 16 × 16", () => {
-    const rgba = pixelsDoIcone(256);
-
-    expect(pixel(rgba, 256, 7 * 16, 2 * 16)).toEqual(opaco(CORES.corpo));
-    expect(pixel(rgba, 256, 7 * 16 + 15, 2 * 16 + 15)).toEqual(opaco(CORES.corpo));
-    expect(pixel(rgba, 256, 6 * 16 + 8, 5 * 16 + 8)).toEqual(opaco(CORES.escuro));
-    expect(pixel(rgba, 256, 6 * 16, 4 * 16)).toEqual(opaco(CORES.brilho));
-    expect(pixel(rgba, 256, 6 * 16 + 15, 4 * 16 + 15)).toEqual(opaco(CORES.brilho));
-    expect(pixel(rgba, 256, 0, 0)[3]).toBe(0);
-  });
-
-  it("em 24 px usa escala 1 e margem 4", () => {
-    const rgba = pixelsDoIcone(24);
-
-    expect(pixel(rgba, 24, 4 + 7, 4 + 2)).toEqual(opaco(CORES.corpo));
-    expect(pixel(rgba, 24, 4 + 6, 4 + 5)).toEqual(opaco(CORES.escuro));
-  });
-
-  it("suaviza a borda do arredondado com alpha parcial", () => {
-    const rgba = pixelsDoIcone(256);
+    expect(pixel(rgba, tamanho, 0, 0)[3]).toBe(0);
+    expect(pixel(rgba, tamanho, tamanho - 1, tamanho - 1)[3]).toBe(0);
+    // O meio das bordas já é o quadro laranja, opaco (a margem do Mac saiu).
+    expect(pixel(rgba, tamanho, tamanho - 1, tamanho / 2)[3]).toBe(255);
+    expect(pixel(rgba, tamanho, tamanho / 2, 0)[3]).toBe(255);
+    expect(em(500, 500)).toEqual(opaco([0x0f, 0x11, 0x17]));
     const alphas = new Set();
-    for (let x = 0; x < 64; x += 1) alphas.add(pixel(rgba, 256, x, x)[3]);
-
+    for (let d = 0; d < tamanho / 4; d += 1) alphas.add(pixel(rgba, tamanho, d, d)[3]);
     expect([...alphas].some((a) => a > 0 && a < 255)).toBe(true);
   });
 
-  it("recusa tamanho menor que a grade", () => {
+  it("recusa tamanho menor que 16 ou não inteiro", () => {
     expect(() => pixelsDoIcone(8)).toThrow(/Tamanho inválido/);
+    expect(() => pixelsDoIcone(20.5)).toThrow(/Tamanho inválido/);
   });
 });
 
 describe("gerarIco", () => {
   it("grava o cabeçalho de ícone, as entradas e 0 na largura do 256", () => {
-    const pngs = [16, 256].map((t) => gerarPng(t, t, pixelsDoIcone(t)));
+    const pngs = [16, 256].map((t) => gerarPng(t, t, Buffer.alloc(t * t * 4, 0x80)));
     const ico = gerarIco(pngs);
     const entradas = entradasDoIco(ico);
 
@@ -183,7 +175,7 @@ describe("gerarIco", () => {
 });
 
 describe("ícones versionados em electron/icones", () => {
-  it("o icone.ico tem os 9 tamanhos, inclusive o 256, cada um como PNG", () => {
+  it("o icone.ico tem os 5 tamanhos, inclusive o 256, cada um como PNG", () => {
     const ico = fs.readFileSync(path.join(PASTA_DOS_ICONES, "icone.ico"));
     const entradas = entradasDoIco(ico);
     const tamanhos = entradas.map((e) => {
@@ -197,13 +189,14 @@ describe("ícones versionados em electron/icones", () => {
 
     expect(ico.readUInt16LE(2)).toBe(1);
     expect(tamanhos).toEqual(TAMANHOS_DO_ICO);
-    expect(tamanhos).toHaveLength(9);
+    expect(tamanhos).toEqual([16, 24, 32, 48, 256]);
     expect(tamanhos).toContain(256);
   });
 
-  it("o icone.png tem 512 × 512", () => {
+  it("o icone.png tem 1024 × 1024 (base do .icns do Mac)", () => {
     const png = fs.readFileSync(path.join(PASTA_DOS_ICONES, "icone.png"));
 
-    expect(dimensoesDoPng(png)).toEqual({ largura: 512, altura: 512 });
+    expect(TAMANHO_DO_PNG).toBe(1024);
+    expect(dimensoesDoPng(png)).toEqual({ largura: 1024, altura: 1024 });
   });
 });
