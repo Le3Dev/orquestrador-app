@@ -77,6 +77,9 @@ const NOMES_DAS_JANELAS: Readonly<Record<string, string>> = {
   seven_day: "7 dias",
   seven_day_opus: "7 dias (Opus)",
   seven_day_sonnet: "7 dias (Sonnet)",
+  seven_day_fable: "7 dias (Fable)",
+  /** Cota semanal do Fable, que o Claude Code manda com este nome. */
+  seven_day_overage_included: "7 dias (Fable)",
 };
 
 const TAMANHO_DO_DETALHE = 160;
