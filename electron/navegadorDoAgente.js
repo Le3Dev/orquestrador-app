@@ -29,11 +29,18 @@
 //
 // Um layout só: o tamanho de layout da página é o do corpo do nó
 // (`tamanhoDeLayout`: largura/zoom x altura/zoom do último retângulo que a tela
-// mandou; 1280x800 até o primeiro). Escondida, a vista tem esse tamanho a zoom 1;
-// mostrada, ocupa o retângulo INTEIRO do nó (sem cortar pela janela, que corta
-// sozinha quando o nó sai em parte da tela) com o zoom do canvas, e o layout dá o
-// mesmo tamanho. Assim o site não refaz o layout ao subir e descer a vista nem ao
-// mover o canvas, e a foto e o `capturar_tela` saem no layout que o usuário vê.
+// mandou; 1280x800 até o primeiro). Mostrada, a vista ocupa o retângulo INTEIRO
+// do nó (sem cortar pela janela, que corta sozinha quando o nó sai em parte da
+// tela) com o zoom do canvas, e o layout dá o mesmo tamanho. Escondida, o zoom
+// da página NÃO muda (segue o último zoom mostrado; trocar o zoom força relayout)
+// e a vista tem o tamanho de layout × esse zoom. Assim o site não refaz o layout
+// ao subir e descer a vista nem ao mover o canvas, e a foto e o `capturar_tela`
+// saem no layout que o usuário vê.
+//
+// A foto e o `capturar_tela` usam `webContents.capturePage()`, que só copia o
+// último quadro pintado. O `Page.captureScreenshot` com `clip` e `scale` não
+// serve: o Chromium redimensiona a área visível por um instante para tirá-lo, e a
+// página "sobe e desce" e re-renderiza a cada foto (a cada 0,5 a 2 s).
 // Se o zoom da página necessário sair dos limites do Chromium, ou o nó sair todo
 // da janela, a vista fica escondida (a tela mostra a foto) em vez de mudar o layout.
 //
@@ -74,8 +81,8 @@ function tamanhoDeLayout(retangulo) {
 }
 
 /**
- * Limites da vista quando o nó do canvas não está aberto (ou no modo invisível): do tamanho de layout do corpo
- * do nó (`tamanho`: 1280x800 até a tela mandar o primeiro retângulo), a zoom 1, fora da janela e com só 1 DIP
+ * Limites da vista quando o nó do canvas não está aberto (ou no modo invisível): do tamanho em DIP dado (o
+ * tamanho de layout do corpo do nó × o zoom em que a página está), fora da janela e com só 1 DIP
  * dentro dela, no canto superior esquerdo. A vista anexada é filha da tela e sempre desenhada por cima dela,
  * qualquer que seja o índice: "por baixo" não existe, e dentro da área da janela ela a cobriria. Mas inteira fora
  * (ex.: -10000,-10000) o Chromium a trata como escondida: nasce sem tamanho (0x0), não pinta e a captura trava.
@@ -93,6 +100,26 @@ const LIMITE_DO_TEXTO = 20_000;
 const LIMITE_DE_ELEMENTOS = 250;
 const LARGURA_MAXIMA_DA_CAPTURA = 1280;
 const LARGURA_MAXIMA_DA_FOTO = 1000;
+const QUALIDADE_DA_CAPTURA = 80;
+const QUALIDADE_DA_FOTO = 80;
+const TEMPO_ESGOTADO = Symbol("tempo esgotado");
+
+/** JPEG (base64) de uma NativeImage, reduzida a no máximo `larguraMaxima` de largura, mantendo a proporção. */
+function paraJpeg(imagem, larguraMaxima, qualidade) {
+  const { width } = imagem.getSize();
+  const reduzida = width > larguraMaxima ? imagem.resize({ width: larguraMaxima, quality: "good" }) : imagem;
+  return reduzida.toJPEG(qualidade).toString("base64");
+}
+
+/** O `nativeImage` do Electron (no processo principal); fora dele (testes), indefinido. */
+function nativeImageDoElectron() {
+  try {
+    const electron = require("electron");
+    return typeof electron === "object" && electron ? electron.nativeImage : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const TEMPOS_PADRAO = {
   /** Espera máxima de uma página carregar; passou, segue com o que já apareceu. */
@@ -691,6 +718,7 @@ function expressaoDaPagina(metodo, ...argumentos) {
  * @param {string} [deps.nomeDoApp] nome do app no user agent, a remover
  * @param {(texto: string) => void} [deps.registrar]
  * @param {Partial<typeof TEMPOS_PADRAO>} [deps.tempos] só para os testes
+ * @param {object} [deps.nativeImage] módulo `nativeImage` do Electron (reduz a captura de reserva); sem ele, carrega o do Electron
  */
 function criarNavegadorDoAgente({
   WebContentsView,
@@ -701,6 +729,7 @@ function criarNavegadorDoAgente({
   nomeDoApp,
   registrar = () => undefined,
   tempos = {},
+  nativeImage,
 }) {
   const t = { ...TEMPOS_PADRAO, ...tempos };
   /** orquestradorId -> vista */
@@ -798,18 +827,40 @@ function criarNavegadorDoAgente({
     return calcularLimitesSemCorte(vista.retangulo, janela.webContents.getZoomFactor(), areaDaJanela(janela));
   }
 
+  /** Troca o zoom da página só se ele mudou de fato (cada troca força relayout). */
+  function ajustarZoom(conteudo, zoom) {
+    if (Math.abs(conteudo.getZoomFactor() - zoom) > 1e-6) conteudo.setZoomFactor(zoom);
+  }
+
   /**
    * O Chromium guarda o zoom por host: ao navegar para outro host (link, redirecionamento, o próprio usuário com o
    * controle assumido) a página nova nasce com o zoom padrão (1) e deixa de caber no corpo do nó. Reaplica o zoom
-   * que a vista deve ter (o do canvas, ou 1 escondida) quando a página muda.
+   * que a vista deve ter (o do canvas mostrada; escondida, o último que ela teve) quando a página muda.
    */
   function reaplicarZoom(vista) {
     const janela = janelaValida();
     const conteudo = vista.view.webContents;
     if (!janela || conteudo.isDestroyed()) return;
     const limites = limitesDaVista(vista, janela);
-    const zoom = limites ? limites.zoomDaPagina : 1;
-    if (Math.abs(conteudo.getZoomFactor() - zoom) > 1e-6) conteudo.setZoomFactor(zoom);
+    ajustarZoom(conteudo, limites ? limites.zoomDaPagina : vista.zoomDaPagina);
+  }
+
+  /**
+   * Tamanho (DIP) e zoom da vista escondida. O zoom é o que a página já tem (esconder não troca o zoom, que
+   * forçaria relayout) e o tamanho é o layout do nó × esse zoom: o mesmo layout de quando estava mostrada. Logo
+   * depois de mostrada, no mesmo layout e zoom, repete o tamanho exato (sem nem redimensionar). Se esse tamanho
+   * passar de LAYOUT_MAXIMO (zoom alto num nó grande), volta ao zoom 1 para não criar uma superfície enorme.
+   */
+  function tamanhoEscondido(vista) {
+    const zoom = vista.zoomDaPagina;
+    const { layout, ultimoMostrado: ultimo } = vista;
+    if (ultimo && ultimo.zoom === zoom && ultimo.largura === layout.largura && ultimo.altura === layout.altura) {
+      return { tamanho: { largura: ultimo.width, altura: ultimo.height }, zoom };
+    }
+    const largura = Math.max(1, Math.round(layout.largura * zoom));
+    const altura = Math.max(1, Math.round(layout.altura * zoom));
+    if (largura > LAYOUT_MAXIMO.largura || altura > LAYOUT_MAXIMO.altura) return { tamanho: layout, zoom: 1 };
+    return { tamanho: { largura, altura }, zoom };
   }
 
   /**
@@ -826,13 +877,24 @@ function criarNavegadorDoAgente({
     if (limites) {
       view.setBorderRadius(0);
       view.setBounds(limites.bounds);
-      conteudo.setZoomFactor(limites.zoomDaPagina);
+      vista.zoomDaPagina = limites.zoomDaPagina;
+      vista.ultimoMostrado = {
+        width: limites.bounds.width,
+        height: limites.bounds.height,
+        zoom: limites.zoomDaPagina,
+        largura: vista.layout.largura,
+        altura: vista.layout.altura,
+      };
+      ajustarZoom(conteudo, limites.zoomDaPagina);
       // Adicionar de novo põe a vista no topo (acima da tela).
       janela.contentView.addChildView(view);
     } else {
-      conteudo.setZoomFactor(1);
+      // Escondida, o zoom fica onde estava (não volta a 1): a vista muda de tamanho junto e o layout não muda.
+      const { tamanho, zoom } = tamanhoEscondido(vista);
+      vista.zoomDaPagina = zoom;
+      ajustarZoom(conteudo, zoom);
       view.setBorderRadius(RAIO_OCULTO);
-      view.setBounds(limitesOcultos(vista.layout));
+      view.setBounds(limitesOcultos(tamanho));
       try {
         janela.contentView.removeChildView(view);
       } catch {
@@ -880,6 +942,12 @@ function criarNavegadorDoAgente({
       retangulo: null,
       /** Tamanho de layout do corpo do nó (do último retângulo da tela); define o tamanho da vista escondida. */
       layout: LAYOUT_PADRAO,
+      /** Zoom da página: o do canvas quando mostrada; escondida, segue o último (só muda quando mostrada). */
+      zoomDaPagina: 1,
+      /** Tamanho (DIP), zoom e layout da última vez que foi mostrada: escondida no mesmo layout, repete o tamanho. */
+      ultimoMostrado: null,
+      /** A última foto boa (data URI), devolvida se a próxima falhar. */
+      ultimaFoto: null,
       ultimaAcao: "",
       emUso: 0,
       fila: Promise.resolve(),
@@ -1273,40 +1341,43 @@ function criarNavegadorDoAgente({
   }
 
   /**
-   * Foto da área visível da página, em JPEG, com no máximo `larguraMaxima` pixels de largura. Sai no
-   * layout (CSS) da página, qualquer que seja o zoom ou o tamanho do nó do canvas.
+   * Foto da área visível da página, em JPEG, com no máximo `larguraMaxima` pixels de largura (reduzida mantendo
+   * a proporção). Mostra o layout inteiro da página, mostrada ou escondida (o layout é o mesmo nos dois).
    */
-  async function capturar(vista, { larguraMaxima, qualidade }, sinal) {
-    const metricas = await cdp(vista, "Page.getLayoutMetrics");
-    const visual = metricas.cssVisualViewport;
-    let escalaDoDisplay = 1;
-    try {
-      const razao = await avaliar(vista, "devicePixelRatio", sinal);
-      const zoom = vista.view.webContents.getZoomFactor() || 1;
-      if (typeof razao === "number" && razao > 0) escalaDoDisplay = razao / zoom;
-    } catch {
-      /* sem a razão, a imagem pode passar da largura pedida */
-    }
-    const escala = Math.min(1, larguraMaxima / (visual.clientWidth * escalaDoDisplay));
-    // Com a janela do app nunca mostrada, o Chromium não entrega o quadro e a captura não termina.
-    const tirar = cdp(vista, "Page.captureScreenshot", {
-      format: "jpeg",
-      quality: qualidade,
-      clip: { x: visual.pageX, y: visual.pageY, width: visual.clientWidth, height: visual.clientHeight, scale: escala },
-    });
-    const limite = new Promise((resolver) => setTimeout(() => resolver(null), t.capturaMs));
-    const captura = await Promise.race([tirar, limite]);
-    if (captura === null || !captura.data) {
-      throw new ErroDoNavegadorDoAgente(
+  async function capturar(vista, { larguraMaxima, qualidade }) {
+    const erroDeTempo = () =>
+      new ErroDoNavegadorDoAgente(
         "tempo_esgotado",
         "Não consegui capturar a tela: a janela do aplicativo está oculta. Abra o aplicativo e tente de novo.",
       );
+    // capturePage só copia o último quadro: não redimensiona nem desloca a página (sem clip nem scale).
+    const imagem = await comLimiteDeTempo(Promise.resolve().then(() => vista.view.webContents.capturePage())).catch(() => null);
+    // Com a janela do app nunca mostrada, o Chromium não entrega o quadro e a captura não termina.
+    if (imagem === TEMPO_ESGOTADO) throw erroDeTempo();
+    if (imagem && !imagem.isEmpty()) return { base64: paraJpeg(imagem, larguraMaxima, qualidade), tipoDeMidia: "image/jpeg" };
+    // Vazia (vista que o Chromium ainda não pintou): o Page.captureScreenshot SEM clip e SEM scale também só copia
+    // o quadro, sem redimensionar a área visível. Nunca o caminho com clip + scale (a página "pula").
+    const captura = await comLimiteDeTempo(cdp(vista, "Page.captureScreenshot", { format: "jpeg", quality: qualidade }));
+    if (captura === TEMPO_ESGOTADO || !captura?.data) throw erroDeTempo();
+    const decodificador = nativeImage ?? nativeImageDoElectron();
+    const decodificada = decodificador ? decodificador.createFromBuffer(Buffer.from(captura.data, "base64")) : null;
+    if (decodificada && !decodificada.isEmpty() && decodificada.getSize().width > larguraMaxima) {
+      return { base64: paraJpeg(decodificada, larguraMaxima, qualidade), tipoDeMidia: "image/jpeg" };
     }
     return { base64: captura.data, tipoDeMidia: "image/jpeg" };
   }
 
-  async function capturarTela(vista, sinal) {
-    const imagem = await capturar(vista, { larguraMaxima: LARGURA_MAXIMA_DA_CAPTURA, qualidade: 80 }, sinal);
+  /** Resolve com a promessa ou com TEMPO_ESGOTADO depois de `t.capturaMs`. */
+  function comLimiteDeTempo(promessa) {
+    let temporizador;
+    const limite = new Promise((resolver) => {
+      temporizador = setTimeout(() => resolver(TEMPO_ESGOTADO), t.capturaMs);
+    });
+    return Promise.race([promessa, limite]).finally(() => clearTimeout(temporizador));
+  }
+
+  async function capturarTela(vista) {
+    const imagem = await capturar(vista, { larguraMaxima: LARGURA_MAXIMA_DA_CAPTURA, qualidade: QUALIDADE_DA_CAPTURA });
     return { mensagem: "Captura da tela.", imagem };
   }
 
@@ -1362,7 +1433,7 @@ function criarNavegadorDoAgente({
       case "rolar":
         return rolar(vista, comando, sinal);
       case "capturar_tela":
-        return capturarTela(vista, sinal);
+        return capturarTela(vista);
       case "voltar":
         return navegarNoHistorico(vista, "voltar", sinal);
       case "avancar":
@@ -1584,17 +1655,21 @@ function criarNavegadorDoAgente({
     return [...vistas.values()].map(estadoDaVista);
   }
 
-  /** foto({ orquestradorId }): data URI JPEG da página (para o nó mostrar enquanto a vista nativa está por baixo), ou null. */
+  /**
+   * foto({ orquestradorId }): data URI JPEG da página (para o nó mostrar enquanto a vista nativa está por baixo),
+   * ou null. Se a captura falhar, devolve a última foto boa (a tela não pisca para o vazio).
+   */
   async function aoPedirFoto(evento, dados) {
     exigirPrincipal(evento);
     const vista = vistaDoPedido(dados);
     if (!vista) return null;
     try {
-      const imagem = await capturar(vista, { larguraMaxima: LARGURA_MAXIMA_DA_FOTO, qualidade: 70 }, new AbortController().signal);
-      return `data:${imagem.tipoDeMidia};base64,${imagem.base64}`;
+      const imagem = await capturar(vista, { larguraMaxima: LARGURA_MAXIMA_DA_FOTO, qualidade: QUALIDADE_DA_FOTO });
+      vista.ultimaFoto = `data:${imagem.tipoDeMidia};base64,${imagem.base64}`;
+      return vista.ultimaFoto;
     } catch (erro) {
       registrar(`Falha ao fotografar o navegador ${curto(vista.id)}: ${erro.message || erro}`);
-      return null;
+      return vista.ultimaFoto;
     }
   }
 

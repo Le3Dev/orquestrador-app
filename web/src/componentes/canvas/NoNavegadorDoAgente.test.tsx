@@ -869,6 +869,27 @@ describe("NoNavegadorDoAgente", () => {
         painel.remove();
       });
 
+      it("uma ilha fixa do canvas por cima de parte do corpo, fora dos pontos de amostra, tira a vista; fechada, ela volta", async () => {
+        // Os pontos de amostra só acham o corpo: a ilha (um painel do React Flow) está no vão entre eles.
+        document.elementFromPoint = vi.fn(() => document.querySelector(".corpo-do-navegador"));
+        const ilha = document.createElement("div");
+        ilha.className = "react-flow__panel top left";
+        document.body.append(ilha);
+        // O nó dentro do viewport do canvas, como no React Flow: o que está fora dele (painéis, ilhas) fica por cima.
+        render(
+          <div className="react-flow__viewport">
+            <Navegador valor={valorDoCanvas(acoesDoCanvas())} no={propsDoNo()} />
+          </div>,
+        );
+
+        expect(await screen.findByText("Pedidos · Exemplo")).toBeInTheDocument();
+        await esperarQuadros();
+        expect(ponte.api.mostrar).not.toHaveBeenCalled();
+
+        ilha.remove();
+        await waitFor(() => expect(ponte.api.mostrar).toHaveBeenCalledTimes(1), { timeout: 2000 });
+      });
+
       it("histerese: depois de descer por cobertura, só sobe com o corpo livre por ESPERA_DA_COBERTURA_LIVRE_MS seguidos", async () => {
         const relogio = relogioManual();
         const painel = document.createElement("div");

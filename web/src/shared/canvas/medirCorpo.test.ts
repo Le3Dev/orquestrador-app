@@ -1,4 +1,4 @@
-import { LADO_MINIMO_DA_VISTA_PX } from "../previaNativa";
+import { LADO_MINIMO_DA_VISTA_PX, pontosDeAmostra } from "../previaNativa";
 import {
   acompanharCorpo,
   INTERVALO_DA_COBERTURA_MS,
@@ -170,6 +170,163 @@ describe("medirCorpo", () => {
 
       expect(medirCorpo(corpo, { semCorte: true, conferirCobertura: false })?.coberta).toBe(false);
       expect(consulta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("ilhas, painéis e menus por cima (pela caixa inteira, não só nos pontos de amostra)", () => {
+    // O corpo do navegador no canto de cima à esquerda do canvas: os pontos de amostra ficam em x = 8, 350, 692 e
+    // y = 48, 240, 432.
+    const caixaDoCorpo = { left: 0, top: 40, width: 700, height: 400 };
+    let corpo: HTMLDivElement;
+    let janelaDoCorpo: HTMLDivElement;
+    let vistaDoCanvas: HTMLDivElement;
+
+    /** O que a tela tem em cada ponto: o primeiro da lista cuja caixa contém o ponto, senão o corpo. */
+    function telaCom(...porCima: HTMLElement[]): void {
+      document.elementFromPoint = vi.fn((x: number, y: number) => {
+        const achado = porCima.find((elemento) => {
+          const { left, top, width, height } = elemento.getBoundingClientRect();
+          return x >= left && x <= left + width && y >= top && y <= top + height;
+        });
+        return achado ?? corpo;
+      });
+    }
+
+    beforeEach(() => {
+      // .react-flow > .react-flow__viewport > .react-flow__node > corpo, como no canvas de verdade.
+      tela = elementoCom(canvas, canvas.width, "react-flow");
+      vistaDoCanvas = document.createElement("div");
+      vistaDoCanvas.className = "react-flow__viewport";
+      janelaDoCorpo = document.createElement("div");
+      janelaDoCorpo.className = "react-flow__node";
+      corpo = elementoCom(caixaDoCorpo);
+      janelaDoCorpo.append(corpo);
+      vistaDoCanvas.append(janelaDoCorpo);
+      tela.append(vistaDoCanvas);
+      document.body.append(tela);
+      telaCom();
+    });
+
+    afterEach(() => {
+      document.body.innerHTML = "";
+    });
+
+    /** A ilha do `+ Novo`, na coluna da esquerda das ilhas, a 16 px da borda do canvas. */
+    function ilhaDoNome(caixa: Caixa = { left: 16, top: 56, width: 200, height: 42 }): HTMLDivElement {
+      const ilhas = document.createElement("div");
+      ilhas.className = "ilhas-do-canvas";
+      const coluna = document.createElement("div");
+      coluna.className = "coluna-da-ilha-esquerda";
+      const ilha = elementoCom(caixa, caixa.width, "ilha ilha-do-nome");
+      coluna.append(ilha);
+      ilhas.append(coluna);
+      tela.append(ilhas);
+      return ilha;
+    }
+
+    it("nada por cima: a vista fica à vista", () => {
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+      expect(medirCorpo(corpo)?.coberta).toBe(false);
+    });
+
+    it("a ilha a 15 px da borda do canvas, que caía no vão dos pontos de amostra, agora cobre", () => {
+      const ilha = ilhaDoNome();
+      telaCom(ilha);
+      // Nenhum dos nove pontos de amostra acha a ilha (era assim que ela escapava): só a caixa dela pega.
+      const vista = { x: caixaDoCorpo.left, y: caixaDoCorpo.top, largura: caixaDoCorpo.width, altura: caixaDoCorpo.height, zoom: 1 };
+      expect(pontosDeAmostra(vista).map(({ x, y }) => document.elementFromPoint(x, y))).not.toContain(ilha);
+
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+      expect(medirCorpo(corpo)?.coberta).toBe(true);
+    });
+
+    it("um painel do React Flow (o chat solto, margem de 15 px) cobre quando a base do corpo chega nele", () => {
+      const caixa = { left: 300, top: 633, width: 420, height: 120 };
+      const painel = elementoCom(caixa, caixa.width, "react-flow__panel bottom center");
+      tela.append(painel);
+      telaCom(painel);
+
+      // O corpo vai até y = 440 e o painel começa em y = 633: não se tocam.
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+
+      caixa.top = 425;
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+    });
+
+    it("uma ilha pequena no meio da borda, entre dois pontos de amostra, cobre", () => {
+      const dica = elementoCom({ left: 200, top: 410, width: 60, height: 24 });
+      dica.setAttribute("role", "tooltip");
+      document.body.append(dica);
+      telaCom(dica);
+
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+    });
+
+    it("o que não está à vista não cobre: visibility hidden, transparente (ele ou um ancestral) ou sem caixa", () => {
+      const ilha = ilhaDoNome();
+      ilha.style.visibility = "hidden";
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+
+      ilha.style.visibility = "";
+      ilha.parentElement!.style.opacity = "0";
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+
+      ilha.parentElement!.style.opacity = "";
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+
+      const fechado = elementoCom({ left: 200, top: 200, width: 0, height: 0 });
+      fechado.setAttribute("role", "menu");
+      ilha.remove();
+      document.body.append(fechado);
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+    });
+
+    it("o contêiner das ilhas (inset 0) e o que contém o corpo não contam", () => {
+      const ilhas = elementoCom(canvas, canvas.width, "ilhas-do-canvas");
+      tela.append(ilhas);
+      const dialogo = elementoCom(caixaDoCorpo);
+      dialogo.setAttribute("role", "dialog");
+      corpo.replaceWith(dialogo);
+      dialogo.append(corpo);
+
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+    });
+
+    it("o menu da barra da própria janela cobre mesmo sem teste de acerto na tela", () => {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      const menu = elementoCom({ left: 500, top: 30, width: 180, height: 60 });
+      menu.setAttribute("role", "menu");
+      janelaDoCorpo.append(menu);
+
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+    });
+
+    it("o menu de outra janela do canvas só cobre se estiver por cima de fato (o centro da sobreposição)", () => {
+      const outraJanela = document.createElement("div");
+      outraJanela.className = "react-flow__node";
+      const menu = elementoCom({ left: 200, top: 410, width: 60, height: 24 });
+      menu.setAttribute("role", "menu");
+      outraJanela.append(menu);
+      vistaDoCanvas.append(outraJanela);
+
+      // A janela do corpo está na frente: o menu fica por baixo.
+      telaCom();
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+
+      telaCom(menu);
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+    });
+
+    it("a lista do que pode cobrir é guardada até o DOM mudar: o pan não refaz a busca, a ilha nova é vista na hora", () => {
+      const busca = vi.spyOn(document, "querySelectorAll");
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(false);
+      expect(busca).toHaveBeenCalledTimes(1);
+
+      ilhaDoNome();
+      expect(medirCorpo(corpo, { semCorte: true })?.coberta).toBe(true);
+      expect(busca).toHaveBeenCalledTimes(2);
+      busca.mockRestore();
     });
   });
 });
