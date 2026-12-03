@@ -1931,6 +1931,13 @@ flowchart LR
   - a coordenação fica bem mais barata;
   - risco: decomposição pior em pedidos complexos; nesse caso o usuário troca o modelo do orquestrador para Opus.
 
+**ADR-60 — Delegações enxutas.**
+- *Contexto:* o orquestrador tendia a escrever prompts longos para os subagentes (plano inteiro, código pronto) e a repetir os relatórios na resposta final. Benchmark real (03/12/2026, 3 repetições por tarefa, orquestrador em Sonnet): com a instrução de delegação enxuta, o custo ficou igual (APP US$ 0,27 para 0,26; EVOL US$ 0,66 para 0,66), a entrega também (todos os requisitos e testes passando; na EVOL, ~66 para ~72 testes) e o tempo caiu 30–35% (APP 3,1 para 2,2 min; EVOL 6,7 para 4,3 min).
+- *Decisão:* as regras fixas do orquestrador (4 e 6) e a descrição da ferramenta `delegar_subtarefas` pedem prompts de poucas linhas (objetivo, arquivos e critérios de aceite, sem reescrever o plano nem colar código pronto), relatório curto dos subagentes (arquivos alterados, resultado dos testes, pendências) e síntese final sem repetir os relatórios.
+- *Consequências:*
+  - delegações mais rápidas, sem aumento de custo nem perda de qualidade medidos;
+  - risco: subtarefa pouco detalhada pode exigir uma segunda rodada; os critérios de aceite mitigam.
+
 Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
 - no Windows, a ferramenta de terminal é `PowerShell`;
 - `modelUsage` acumula a sessão, então o consumo do turno vem de `model_usage_since_last_result`;

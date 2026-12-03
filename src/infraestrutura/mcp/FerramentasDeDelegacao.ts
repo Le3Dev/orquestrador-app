@@ -26,7 +26,7 @@ const ENTRADA = {
           .min(1)
           .max(50_000)
           .describe(
-            "Instruções completas e autocontidas para o subagente: objetivo, arquivos e pastas (caminhos absolutos), o que pode ou não alterar e o formato da resposta esperada.",
+            "Instruções autocontidas e enxutas para o subagente, em poucas linhas: objetivo, arquivos e pastas (caminhos absolutos), o que pode ou não alterar e critérios de aceite; sem reescrever o plano nem colar código pronto. Peça um relatório curto (arquivos alterados, resultado dos testes, pendências).",
           ),
         subagente: z
           .string()
