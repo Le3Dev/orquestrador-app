@@ -1924,12 +1924,12 @@ flowchart LR
   - pedidos claros e grandes deixam de gastar um turno de proposta e uma aprovação;
   - um pedido grande e arriscado, mas que o modelo não reconheça como contrato, dados ou arquitetura, pode ser executado sem revisão: quem quer revisar antes usa o Plan Mode (Shift+Tab).
 
-**ADR-59 — Sonnet como modelo padrão do orquestrador.**
-- *Contexto:* no mesmo benchmark, o orquestrador em Opus gastou cerca de US$ 1,03 dos US$ 1,34 só coordenando, enquanto os executores em Sonnet fizeram o trabalho por cerca de US$ 0,30.
-- *Decisão:* novos orquestradores passam a usar Sonnet por padrão. O Opus continua escolhível no seletor, e os orquestradores já salvos mantêm o modelo gravado.
+**ADR-59 — Opus continua como modelo padrão do orquestrador (Sonnet nos subagentes).**
+- *Contexto:* no benchmark, o orquestrador em Opus gastou cerca de US$ 1,03 dos US$ 1,34 só coordenando, e testamos o Sonnet como padrão. Benchmark com julgamento cego contra o Claude Code CLI (03/12/2026, mesmo pedido, 3 repetições por tarefa, com ADR-58 e ADR-60 aplicados): CLI (Opus) US$ 1,17 / 2,67 e nota 9,0; orquestrador Sonnet + Sonnet US$ 0,30 / 0,80 e nota 7,5; orquestrador Opus + Sonnet US$ 0,76 / 1,25 e nota 8,0 (tarefas "criar app" / "evoluir app"; notas de 0 a 10). Com Opus no comando, os requisitos foram atendidos com mais rigor, os testes antigos foram preservados e houve menos bugs de interface.
+- *Decisão:* manter Opus como padrão do orquestrador e Sonnet como padrão dos subagentes. O Sonnet continua escolhível no seletor para quem prioriza custo.
 - *Consequências:*
-  - a coordenação fica bem mais barata;
-  - risco: decomposição pior em pedidos complexos; nesse caso o usuário troca o modelo do orquestrador para Opus.
+  - 35–53% mais barato e cerca de 3× mais rápido que o CLI, com qualidade acima da combinação Sonnet + Sonnet;
+  - o CLI ainda entrega código mais caprichado (mais testes de borda, erros tratados na interface); a diferença restante vem do código escrito pelos executores e deve ser tratada com regras de qualidade para eles, não com o modelo do orquestrador.
 
 **ADR-60 — Delegações enxutas.**
 - *Contexto:* o orquestrador tendia a escrever prompts longos para os subagentes (plano inteiro, código pronto) e a repetir os relatórios na resposta final. Benchmark real (03/12/2026, 3 repetições por tarefa, orquestrador em Sonnet): com a instrução de delegação enxuta, o custo ficou igual (APP US$ 0,27 para 0,26; EVOL US$ 0,66 para 0,66), a entrega também (todos os requisitos e testes passando; na EVOL, ~66 para ~72 testes) e o tempo caiu 30–35% (APP 3,1 para 2,2 min; EVOL 6,7 para 4,3 min).

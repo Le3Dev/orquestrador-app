@@ -418,7 +418,7 @@ export function PainelDeConfiguracao({
         ? api.lerEsforcoHerdadoDoOrquestrador(orquestradorId)
         : api.lerEsforcoHerdado(
             // O aviso só vale para o Claude Code: um modelo de outro motor não vai para a consulta.
-            comoModeloClaude(modeloDoOrquestrador, "sonnet"),
+            comoModeloClaude(modeloDoOrquestrador, "opus"),
             comoModeloClaude(modeloDosSubagentes, "sonnet"),
             pastaDeTrabalho,
           ),

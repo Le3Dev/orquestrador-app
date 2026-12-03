@@ -52,14 +52,13 @@ export function modeloDoMotorValido(motor: Motor, valor: unknown): ModeloDoMotor
 /**
  * O modelo de um papel quando o motor dele muda e nenhum modelo foi escolhido
  * junto: o do próprio CLI nos motores novos; no Claude Code, o de sempre de
- * cada papel: Sonnet para os dois (o Orquestrador em Opus gastava ~77% do custo
- * só coordenando; o Opus continua escolhível).
+ * cada papel (Opus para o Orquestrador, Sonnet para os Subagentes).
  */
 export function modeloPadraoDoMotor(motor: Motor, papel: PapelDoModelo): ModeloDoMotor {
   if (motor !== "claude-code") {
     return MODELO_PADRAO_DO_CLI;
   }
-  return "sonnet";
+  return papel === "orquestrador" ? "opus" : "sonnet";
 }
 
 /**

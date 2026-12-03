@@ -595,7 +595,7 @@ export function montarArgumentos(
     ...(pedido.pastaDosAnexos === null ? [] : ["--add-dir", pedido.pastaDosAnexos]),
     ...(pedido.sessaoIniciada ? ["--resume", pedido.sessaoId] : ["--session-id", pedido.sessaoId]),
     "--model",
-    comoModeloClaude(pedido.configuracao.modeloDoOrquestrador, "sonnet"),
+    comoModeloClaude(pedido.configuracao.modeloDoOrquestrador, "opus"),
     ...(esforco === null ? [] : ["--effort", esforco]),
     ...(delegacao ? [] : ["--agents", arquivos.agentes]),
     "--append-system-prompt-file",

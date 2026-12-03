@@ -269,7 +269,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             <MenuDeModelo
               id={`${idDoCampo}-orquestrador`}
               rotulo="Modelo do orquestrador"
-              modelo={comoModeloClaude(valor.modeloDoOrquestrador, "sonnet")}
+              modelo={comoModeloClaude(valor.modeloDoOrquestrador, "opus")}
               esforco={valor.esforcoDoOrquestrador}
               comUltracode
               aoEscolherModelo={(modelo) => aoMudar({ ...valor, modeloDoOrquestrador: modelo })}
