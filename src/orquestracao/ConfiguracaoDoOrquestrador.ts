@@ -43,6 +43,12 @@ export interface DadosDaConfiguracao {
    */
   navegadorDoAgente?: boolean | undefined;
   /**
+   * Se o agente pode controlar o computador do usuário (ver a tela, mouse e teclado), só no app desktop.
+   * Ausente nas configurações gravadas antes de a opção existir: vale `false`. `paraDados` sempre o preenche.
+   * Só liga as ferramentas `computador_*` no nível "Editar e rodar comandos" e fora do planejamento (`permiteComputador`).
+   */
+  controleDoComputador?: boolean | undefined;
+  /**
    * Se o turno do Orquestrador compacta o histórico ao chegar a ~400 mil tokens
    * (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`). Ausente nas configurações gravadas
    * antes de a opção existir: vale `false` (janela de 1 milhão). `paraDados`
@@ -163,6 +169,7 @@ export class ConfiguracaoDoOrquestrador {
     public readonly ordemDeReserva: readonly Motor[],
     public readonly navegadorDoAgente: boolean,
     public readonly compactarConversasLongas: boolean,
+    public readonly controleDoComputador: boolean,
   ) {}
 
   static de(dados: DadosDaConfiguracao): ConfiguracaoDoOrquestrador {
@@ -193,6 +200,13 @@ export class ConfiguracaoDoOrquestrador {
       throw new ErroDeOrquestracao(
         "dados_invalidos",
         'A opção "Navegador do agente" deve ser verdadeira ou falsa.',
+      );
+    }
+    const controleDoComputador: unknown = dados.controleDoComputador ?? false;
+    if (typeof controleDoComputador !== "boolean") {
+      throw new ErroDeOrquestracao(
+        "dados_invalidos",
+        'A opção "Permitir controle do computador" deve ser verdadeira ou falsa.',
       );
     }
     const compactarConversasLongas: unknown = dados.compactarConversasLongas ?? false;
@@ -233,6 +247,7 @@ export class ConfiguracaoDoOrquestrador {
       ordemDeReserva,
       navegadorDoAgente,
       compactarConversasLongas,
+      controleDoComputador,
     );
   }
 
@@ -276,6 +291,7 @@ export class ConfiguracaoDoOrquestrador {
       [],
       this.navegadorDoAgente,
       this.compactarConversasLongas,
+      this.controleDoComputador,
     );
   }
 
@@ -310,6 +326,14 @@ export class ConfiguracaoDoOrquestrador {
    */
   permiteNavegador(modo: ModoDoTurno): boolean {
     return this.navegadorDoAgente && this.nivelDePermissao === "edicao_e_comandos" && modo === "execucao";
+  }
+
+  /**
+   * Se as ferramentas `computador_*` vão ao turno: com a opção ligada, no nível "Editar e rodar comandos"
+   * e num turno de execução (como o navegador; controlar o PC é ainda mais sensível).
+   */
+  permiteComputador(modo: ModoDoTurno): boolean {
+    return this.controleDoComputador && this.nivelDePermissao === "edicao_e_comandos" && modo === "execucao";
   }
 
   /**
@@ -348,6 +372,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirCommitEPush: alteracoes.permitirCommitEPush ?? atual.permitirCommitEPush,
       permitirArtefatosOnline: alteracoes.permitirArtefatosOnline ?? atual.permitirArtefatosOnline,
       navegadorDoAgente: alteracoes.navegadorDoAgente ?? atual.navegadorDoAgente,
+      controleDoComputador: alteracoes.controleDoComputador ?? atual.controleDoComputador,
       compactarConversasLongas: alteracoes.compactarConversasLongas ?? atual.compactarConversasLongas,
       esforcoDoOrquestrador: alteracoes.esforcoDoOrquestrador ?? atual.esforcoDoOrquestrador,
       esforcoDosSubagentes: alteracoes.esforcoDosSubagentes ?? atual.esforcoDosSubagentes,
@@ -369,6 +394,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirCommitEPush: this.permitirCommitEPush,
       permitirArtefatosOnline: this.permitirArtefatosOnline,
       navegadorDoAgente: this.navegadorDoAgente,
+      controleDoComputador: this.controleDoComputador,
       compactarConversasLongas: this.compactarConversasLongas,
       esforcoDoOrquestrador: this.esforcoDoOrquestrador,
       esforcoDosSubagentes: this.esforcoDosSubagentes,

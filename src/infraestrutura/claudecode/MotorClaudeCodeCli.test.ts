@@ -374,7 +374,7 @@ describe("MotorClaudeCodeCli — navegador do agente (servidor MCP do app)", () 
     const resultado = await montar(servidor, fachada).executarTurno(pedidoComNavegador("liberado"), () => undefined, new AbortController().signal);
 
     expect(resultado.sucesso).toBe(true);
-    expect(servidor.registrados).toEqual([{ orquestradorId: "o1", ferramentas: { delegar_subtarefas: false, navegador: true } }]);
+    expect(servidor.registrados).toEqual([{ orquestradorId: "o1", ferramentas: { delegar_subtarefas: false, navegador: true, computador: false } }]);
     expect(fachada.mcp).toEqual({
       mcpServers: {
         orquestrador: { type: "http", url: "http://127.0.0.1:4321/mcp", headers: { Authorization: "Bearer token-do-turno" } },
@@ -542,7 +542,7 @@ describe("MotorClaudeCodeCli — delegação pelo app (subagentes no Codex ou no
     const resultado = await motor.executarTurno(pedidoDeDelegacao("codex"), () => undefined, new AbortController().signal);
 
     expect(resultado.sucesso).toBe(true);
-    expect(servidor.registrados).toEqual([{ orquestradorId: "o1", ferramentas: { delegar_subtarefas: true, navegador: false } }]);
+    expect(servidor.registrados).toEqual([{ orquestradorId: "o1", ferramentas: { delegar_subtarefas: true, navegador: false, computador: false } }]);
     expect(fachada.mcp).toEqual({
       mcpServers: {
         orquestrador: { type: "http", url: "http://127.0.0.1:4321/mcp", headers: { Authorization: "Bearer token-do-turno" } },
@@ -575,7 +575,7 @@ describe("MotorClaudeCodeCli — delegação pelo app (subagentes no Codex ou no
 
     await motor.executarTurno(pedidoDeDelegacao("com-navegador", { navegadorDoAgente: true }), () => undefined, new AbortController().signal);
 
-    expect(servidor.registrados).toEqual([{ orquestradorId: "o1", ferramentas: { delegar_subtarefas: true, navegador: true } }]);
+    expect(servidor.registrados).toEqual([{ orquestradorId: "o1", ferramentas: { delegar_subtarefas: true, navegador: true, computador: false } }]);
     expect(fachada.argumentos.filter((argumento) => argumento === "--mcp-config")).toHaveLength(1);
     expect(fachada.argumentos).toContain("mcp__orquestrador__delegar_subtarefas");
     expect(fachada.argumentos).toContain("mcp__orquestrador__navegador_abrir");

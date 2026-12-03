@@ -66,6 +66,7 @@ export function resumoDaConfiguracao(configuracao: DadosDaConfiguracao): string 
     `com ${contagem} ${subagentes} ${dosSubagentes}.` +
     (reserva.length > 0 ? ` Reserva: ${reserva.map(rotuloDoMotor).join(", ")}.` : "") +
     (configuracao.permitirArtefatosOnline ? " Artefatos online ligados." : "") +
-    (configuracao.navegadorDoAgente === true ? " Navegador do agente ligado." : "")
+    (configuracao.navegadorDoAgente === true ? " Navegador do agente ligado." : "") +
+    (configuracao.controleDoComputador === true ? " Controle do computador ligado." : "")
   );
 }

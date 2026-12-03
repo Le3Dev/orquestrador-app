@@ -127,6 +127,11 @@ export interface DadosDaConfiguracao {
    */
   navegadorDoAgente?: boolean;
   /**
+   * O agente pode ver a tela e usar mouse e teclado do computador (só no app desktop; digitar, atalhos e cliques
+   * fora de apps liberados pedem aprovação). Desligado por padrão; ausente: desligado.
+   */
+  controleDoComputador?: boolean;
+  /**
    * O Claude Code resume o histórico do Orquestrador ao chegar a ~400 mil tokens. Desligado por padrão;
    * ausente: desligado.
    */

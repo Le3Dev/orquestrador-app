@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, EsforcosHerdados, Motor } from "../../shared/api/tipos";
 import { type DescricaoDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
 import {
@@ -26,6 +27,7 @@ import {
   rotuloDoMotor,
 } from "../../shared/modelos";
 import "../../theme/motores.css";
+import { apiDoComputadorDoAgente } from "../../shared/canvas/ponteDoComputador";
 import { AvisoDoEsforcoHerdado, Rotulo } from "./LinhasDaConfiguracao";
 import { MenuDeModelo } from "./MenuDeModelo";
 
@@ -527,6 +529,114 @@ export function LinhaDoNavegador({
           </button>
         </div>
         <span className="hint-warning">{AVISO_DO_NAVEGADOR_DO_AGENTE}</span>
+      </div>
+    </div>
+  );
+}
+
+export const DICA_DO_CONTROLE_DO_COMPUTADOR =
+  "O agente vê a tela e usa mouse e teclado. Digitar, atalhos e cliques fora de apps liberados pedem a sua aprovação; Ctrl+Alt+Esc interrompe tudo. Só funciona no app desktop.";
+
+/** Os apps liberados ("Sempre neste app"), com o botão de remover; só no app desktop. Nunca lança. */
+function AppsLiberadosDoComputador() {
+  const [apps, setApps] = useState<string[]>([]);
+  const [erro, setErro] = useState<string | null>(null);
+
+  useEffect(() => {
+    const api = apiDoComputadorDoAgente();
+    if (api === null) {
+      return;
+    }
+    let ativo = true;
+    api
+      .appsLiberados()
+      .then((lista) => {
+        if (ativo) setApps(lista);
+      })
+      .catch(() => {
+        if (ativo) setErro("Não foi possível carregar os apps liberados.");
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  const remover = (app: string) => {
+    const api = apiDoComputadorDoAgente();
+    if (api === null) {
+      return;
+    }
+    setErro(null);
+    api
+      .removerApp(app)
+      .then(setApps)
+      .catch(() => setErro(`Não foi possível remover ${app} da lista.`));
+  };
+
+  if (apps.length === 0 && erro === null) {
+    return null;
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="hint">Apps liberados (o agente não pede aprovação neles):</span>
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+        {apps.map((app) => (
+          <li key={app} className="flex items-center gap-1">
+            <span>{app}</span>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              aria-label={`Remover ${app} dos apps liberados`}
+              onClick={() => remover(app)}
+            >
+              Remover
+            </button>
+          </li>
+        ))}
+      </ul>
+      {erro !== null && (
+        <span className="hint-warning" role="alert">
+          {erro}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * O liga e desliga de "Permitir controle do computador": o agente vê a tela e usa mouse e teclado (só no app
+ * desktop). Mostra a lista de apps liberados quando o app desktop a expõe.
+ */
+export function LinhaDoComputador({
+  valor,
+  aoMudar,
+}: {
+  valor: DadosDaConfiguracao;
+  aoMudar: (configuracao: DadosDaConfiguracao) => void;
+}) {
+  const ligado = valor.controleDoComputador === true;
+  return (
+    <div className="linha-da-criacao">
+      <Rotulo
+        titulo="Computador"
+        dica="Deixa o agente controlar o PC."
+        explicacao={`${DICA_DO_CONTROLE_DO_COMPUTADOR} Só vale no nível "Editar e rodar comandos" e fora do Plan Mode.`}
+        alinharAoTopo
+      />
+      <div className="flex min-w-0 flex-col gap-2">
+        <button
+          type="button"
+          role="switch"
+          className="interruptor self-start"
+          title={DICA_DO_CONTROLE_DO_COMPUTADOR}
+          aria-checked={ligado}
+          onClick={() => aoMudar({ ...valor, controleDoComputador: !ligado })}
+        >
+          <span className="interruptor-trilho" aria-hidden="true" />
+          Permitir controle do computador
+        </button>
+        <span className="hint">{DICA_DO_CONTROLE_DO_COMPUTADOR}</span>
+        <AppsLiberadosDoComputador />
       </div>
     </div>
   );

@@ -126,6 +126,8 @@ describe("ConfiguracaoDoOrquestrador", () => {
     navegadorDoAgente: false,
     // E sem compactar as conversas longas.
     compactarConversasLongas: false,
+    // E sem o controle do computador.
+    controleDoComputador: false,
   } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
@@ -212,6 +214,37 @@ describe("ConfiguracaoDoOrquestrador", () => {
 
     it("recusa valor que não é verdadeiro ou falso", () => {
       const invalido = { ...dados, compactarConversasLongas: "sim" as unknown as boolean };
+
+      expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
+    });
+  });
+
+  describe("controle do computador", () => {
+    it("nasce desligado e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).controleDoComputador).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().controleDoComputador).toBe(false);
+    });
+
+    it("com() liga só ele e a ausência mantém o valor atual", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de(dados).com({ controleDoComputador: true });
+
+      expect(ligado.controleDoComputador).toBe(true);
+      expect(ligado.com({ nivelDePermissao: "edicao" }).controleDoComputador).toBe(true);
+      expect(ligado.com({ controleDoComputador: false }).controleDoComputador).toBe(false);
+      expect(ligado.paraMotor("codex").controleDoComputador).toBe(true);
+    });
+
+    it("só vai ao turno em Editar e rodar comandos e fora do planejamento", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, nivelDePermissao: "edicao_e_comandos", controleDoComputador: true });
+
+      expect(ligado.permiteComputador("execucao")).toBe(true);
+      expect(ligado.permiteComputador("planejamento")).toBe(false);
+      expect(ligado.com({ nivelDePermissao: "edicao" }).permiteComputador("execucao")).toBe(false);
+      expect(ligado.com({ controleDoComputador: false }).permiteComputador("execucao")).toBe(false);
+    });
+
+    it("recusa valor que não é verdadeiro ou falso", () => {
+      const invalido = { ...dados, controleDoComputador: "sim" as unknown as boolean };
 
       expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
     });
@@ -589,6 +622,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
 
       expect(Object.keys(configuracao.paraDados()).sort()).toEqual(
         [
+          "controleDoComputador",
           "esforcoDoOrquestrador",
           "esforcoDosSubagentes",
           "instrucoesPersonalizadas",

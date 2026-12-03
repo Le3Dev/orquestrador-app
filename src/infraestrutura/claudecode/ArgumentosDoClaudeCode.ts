@@ -10,6 +10,7 @@ import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
 import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { NOME_DO_GRUPO_DO_NAVEGADOR, NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
+import { NOME_DO_GRUPO_DO_COMPUTADOR, NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
 import { FerramentasDoTurno, nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
 
 /** Ferramenta do Claude Code que lança subagentes (aparece como `Task` em versões antigas). */
@@ -299,6 +300,13 @@ export function ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp: Ferramentas
     : [];
 }
 
+/** As ferramentas do controle do computador (mcp__orquestrador__computador_*), se o turno ligou o grupo `computador`. */
+export function ferramentasDoComputadorNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return ferramentasDoApp[NOME_DO_GRUPO_DO_COMPUTADOR] === true
+    ? NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR.map(nomeDaFerramentaNoClaudeCode)
+    : [];
+}
+
 /**
  * O Orquestrador delega pela ferramenta `delegar_subtarefas` do app (servidor
  * MCP) em vez de lançar subagentes do Claude Code: o turno ligou esse grupo
@@ -316,6 +324,7 @@ export function delegaPeloApp(ferramentasDoApp: FerramentasDoTurno): boolean {
 export function ferramentasDoAppNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
   return [
     ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDoComputadorNoClaudeCode(ferramentasDoApp),
     ...(delegaPeloApp(ferramentasDoApp) ? [nomeDaFerramentaNoClaudeCode(FERRAMENTA_DE_DELEGACAO)] : []),
   ];
 }
@@ -452,6 +461,7 @@ function ferramentasDoSubagente(
     ...ferramentasDeSkill(pedido),
     ...ferramentasDeArtefatoOnline(podePublicarOnline && publicaOnlineNoTurno(pedido)),
     ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDoComputadorNoClaudeCode(ferramentasDoApp),
   ];
 }
 

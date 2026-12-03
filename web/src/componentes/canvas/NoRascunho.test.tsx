@@ -150,7 +150,7 @@ describe("NoRascunho", () => {
     expect(screen.getByRole("textbox", { name: "Instruções" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Navegador do agente" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
     // Os dois motores, no Claude Code; as únicas caixas são as da reserva (os outros três motores), desmarcadas.
     expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
     expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("claude-code");

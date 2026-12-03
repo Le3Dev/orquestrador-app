@@ -10,6 +10,7 @@ import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
 import { PastaDeTrabalho } from "../../orquestracao/PastaDeTrabalho";
 import { SelecaoDeSubagentesProntos, subagentesProntosSelecionados } from "../../orquestracao/SubagentesProntos";
+import { NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
 import { nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
 import {
@@ -1041,5 +1042,15 @@ describe("delegação pelo app (subagentes no Codex ou no Copilot)", () => {
     expect(agentes.executor?.tools).not.toContain(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE);
     expect(agentes.revisor?.tools).not.toContain(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE);
     expect(agentes.executor?.tools).toEqual(expect.arrayContaining(FERRAMENTAS_DO_NAVEGADOR));
+  });
+});
+
+describe("ferramentasDoAppNoClaudeCode · computador", () => {
+  it("libera as ferramentas computador_* só quando o turno liga o grupo", () => {
+    const esperadas = NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR.map(nomeDaFerramentaNoClaudeCode);
+
+    expect(ferramentasDoAppNoClaudeCode({ computador: true })).toEqual(esperadas);
+    expect(ferramentasDoAppNoClaudeCode({ computador: false })).toEqual([]);
+    expect(ferramentasDoAppNoClaudeCode({})).toEqual([]);
   });
 });

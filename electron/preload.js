@@ -239,6 +239,15 @@ contextBridge.exposeInMainWorld("electron", {
     },
   },
 
+  // Controle do computador (electron/computadorDoAgente.js): os apps em que o agente já pode digitar e clicar sem
+  // pedir aprovação (escolha Sempre neste app, guardada em disco). Os comandos dos agentes não passam por aqui.
+  computadorDoAgente: {
+    // Os apps liberados (nomes em minúsculas).
+    appsLiberados: () => ipcRenderer.invoke("computador-do-agente:apps-liberados"),
+    // Tira um app da lista; resolve com a lista atual.
+    removerApp: (app) => ipcRenderer.invoke("computador-do-agente:remover-app", { app: String(app) }),
+  },
+
   // Rotinas e a bandeja do Windows (electron/bandeja.js). Só a janela principal fala com o app.
   rotinas: {
     // { ativas, aguardandoAprovacao, pendentes: [{ id, rotina }] }: `ativas` = rotinas ligadas (com pelo

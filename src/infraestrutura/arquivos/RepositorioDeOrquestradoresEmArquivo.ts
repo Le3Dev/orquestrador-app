@@ -58,6 +58,7 @@ const esquemaDoArquivo = z.object({
     permitirCommitEPush: z.boolean().optional(),
     permitirArtefatosOnline: z.boolean().optional(),
     navegadorDoAgente: z.boolean().optional(),
+    controleDoComputador: z.boolean().optional(),
     compactarConversasLongas: z.boolean().optional(),
     esforcoDoOrquestrador: z.enum(ESFORCOS_DE_RACIOCINIO).optional(),
     esforcoDosSubagentes: z.enum(ESFORCOS_DE_RACIOCINIO).optional(),

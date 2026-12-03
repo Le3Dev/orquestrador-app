@@ -204,6 +204,7 @@ function paraPixelsReais(geometria, x, y) {
  * @param {string} [deps.caminhoDoPreload]
  * @param {(texto: string) => void} [deps.registrar]
  * @param {() => number} [deps.agora]
+ * @param {{ ler: () => string[], gravar: (apps: string[]) => void }} [deps.persistencia] guarda a lista de apps liberados (Sempre neste app) entre as aberturas
  * @param {Partial<typeof TEMPOS_PADRAO>} [deps.tempos]
  */
 function criarComputadorDoAgente({
@@ -218,19 +219,41 @@ function criarComputadorDoAgente({
   registrar = () => undefined,
   agora = () => Date.now(),
   tempos = {},
+  persistencia = null,
 }) {
   const t = { ...TEMPOS_PADRAO, ...tempos };
 
-  // ───────────────────────── configuração (provisória) ─────────────────────────
-  /** Apps (em minúsculas) em que digitar, teclas e cliques dispensam aprovação. */
+  // ───────────────────────── configuração ─────────────────────────
+  const normalizarApps = (lista) =>
+    new Set((Array.isArray(lista) ? lista : []).map((app) => String(app).trim().toLowerCase()).filter(Boolean));
+
+  /** Apps (em minúsculas) em que digitar, teclas e cliques dispensam aprovação; carregados do disco ao iniciar. */
   let appsLiberados = new Set();
+  if (persistencia) {
+    try {
+      appsLiberados = normalizarApps(persistencia.ler());
+    } catch (erro) {
+      registrar(`Não foi possível ler os apps liberados: ${erro && erro.message ? erro.message : erro}`);
+    }
+  }
+  /** Grava a lista; uma falha de disco não derruba a ação (a liberação vale só até fechar o app). */
+  function salvarAppsLiberados() {
+    if (!persistencia) return;
+    try {
+      persistencia.gravar([...appsLiberados]);
+    } catch (erro) {
+      registrar(`Não foi possível gravar os apps liberados: ${erro && erro.message ? erro.message : erro}`);
+    }
+  }
   /** orquestradorId -> boolean; sem entrada, vale o padrão. */
   const ativosPorOrquestrador = new Map();
 
   /**
    * Ponto único que diz se o agente do Orquestrador pode controlar o PC.
-   * TODO: ligar à configuração do Orquestrador (hoje, sem configuração, o recurso vale ATIVO para não bloquear
-   * testes). `definirAtivoParaOrquestrador` é a porta de entrada.
+   * A trava da opção Permitir controle do computador é o SERVIDOR: só os turnos com a opção ligada recebem as
+   * ferramentas computador_* (FerramentasDoAppNoTurno) e só eles geram comandos para cá, por um canal privado
+   * entre o servidor e este processo. Por isso o padrão aqui continua ativo; o Electron não lê a configuração do
+   * Orquestrador (que vive no servidor). definirAtivoParaOrquestrador(id, false) segue valendo como veto local.
    */
   function estaAtivo(orquestradorId) {
     if (orquestradorId === undefined || orquestradorId === null) return true;
@@ -243,7 +266,13 @@ function criarComputadorDoAgente({
 
   const obterAppsLiberados = () => [...appsLiberados];
   function definirAppsLiberados(lista) {
-    appsLiberados = new Set((Array.isArray(lista) ? lista : []).map((app) => String(app).trim().toLowerCase()).filter(Boolean));
+    appsLiberados = normalizarApps(lista);
+    salvarAppsLiberados();
+  }
+  /** Tira um app da lista (a tela de configuração); devolve a lista atual. */
+  function removerAppLiberado(app) {
+    if (appsLiberados.delete(String(app).trim().toLowerCase())) salvarAppsLiberados();
+    return obterAppsLiberados();
   }
 
   // ───────────────────────── estado ─────────────────────────
@@ -411,7 +440,10 @@ function criarComputadorDoAgente({
     if (resposta === "negar") {
       throw new ErroDoComputadorDoAgente("negado_pelo_usuario", "O usuário negou a ação (ou não respondeu em 60 segundos).");
     }
-    if (resposta === "sempre" && app) appsLiberados.add(app.toLowerCase());
+    if (resposta === "sempre" && app) {
+      appsLiberados.add(app.toLowerCase());
+      salvarAppsLiberados();
+    }
   }
 
   // ───────────────────────── janelas ─────────────────────────
@@ -693,6 +725,7 @@ function criarComputadorDoAgente({
     definirAtivoParaOrquestrador,
     obterAppsLiberados,
     definirAppsLiberados,
+    removerAppLiberado,
   };
 }
 

@@ -125,6 +125,7 @@ export function descreverConfiguracao(configuracao: DadosDaConfiguracao): string
     ...(configuracao.permitirCommitEPush ? ["commit/push por feature"] : []),
     ...(configuracao.permitirArtefatosOnline ? ["artefatos online"] : []),
     ...(configuracao.navegadorDoAgente === true ? ["navegador do agente"] : []),
+    ...(configuracao.controleDoComputador === true ? ["controle do computador"] : []),
     ...(configuracao.instrucoesPersonalizadas.trim() === "" ? [] : ["instruções próprias"]),
   ].join(" · ");
 }

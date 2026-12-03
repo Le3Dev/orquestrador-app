@@ -1357,7 +1357,32 @@ const computadorDoAgente = criarComputadorDoAgente({
   caminhoDaAprovacao: path.join(__dirname, "aprovacaoDoComputador.html"),
   caminhoDoPreload: path.join(__dirname, "aprovacaoDoComputadorPreload.js"),
   registrar: (texto) => registrarNoLog("computador", texto),
+  // Apps liberados (Sempre neste app) sobrevivem ao fechamento do app: <userData>/computador.json.
+  persistencia: {
+    ler: () => {
+      const lista = criarArquivoDeEstado(path.join(pastaDoUsuario(), "computador.json"), fs).ler().appsLiberados;
+      return Array.isArray(lista) ? lista.filter((app) => typeof app === "string") : [];
+    },
+    gravar: (apps) => {
+      if (!criarArquivoDeEstado(path.join(pastaDoUsuario(), "computador.json"), fs).gravar({ appsLiberados: apps })) {
+        throw new Error(`Não foi possível gravar a lista em ${path.join(pastaDoUsuario(), "computador.json")}.`);
+      }
+    },
+  },
 });
+
+// A tela de configuração lista e remove os apps liberados; só o quadro principal da janela principal pergunta.
+const eventoDaJanelaPrincipal = (evento) =>
+  Boolean(janelaPrincipal) &&
+  !janelaPrincipal.isDestroyed() &&
+  evento.sender === janelaPrincipal.webContents &&
+  evento.senderFrame === janelaPrincipal.webContents.mainFrame;
+ipcMain.handle("computador-do-agente:apps-liberados", (evento) =>
+  eventoDaJanelaPrincipal(evento) ? computadorDoAgente.obterAppsLiberados() : []);
+ipcMain.handle("computador-do-agente:remover-app", (evento, dados) =>
+  eventoDaJanelaPrincipal(evento) && dados && typeof dados.app === "string"
+    ? computadorDoAgente.removerAppLiberado(dados.app)
+    : []);
 
 ipcMain.on("navegador-do-agente:posicionar", (evento, dados) => navegadorDoAgente.aoPosicionar(evento, dados));
 ipcMain.handle("navegador-do-agente:mostrar", (evento, dados) => navegadorDoAgente.aoMostrar(evento, dados));

@@ -201,6 +201,35 @@ describe("computadorDoAgente", () => {
     expect(nut.keyboard.releaseKey).toHaveBeenCalledWith("C", "LC");
   });
 
+  it("persiste os apps liberados: carrega ao iniciar, grava no 'Sempre neste app' e ao remover", async () => {
+    const gravar = vi.fn();
+    const persistencia = { ler: () => ["Bloco de Notas ", "calc"], gravar };
+    const { servico } = montar({ resposta: "sempre", persistencia });
+    expect(servico.obterAppsLiberados()).toEqual(["bloco de notas", "calc"]);
+    servico.definirAppsLiberados(["outro"]);
+    expect(gravar).toHaveBeenLastCalledWith(["outro"]);
+    await executar(servico, { acao: "digitar", texto: "oi" });
+    expect(gravar).toHaveBeenLastCalledWith(["outro", "bloco de notas"]);
+    expect(servico.removerAppLiberado("OUTRO")).toEqual(["bloco de notas"]);
+    expect(gravar).toHaveBeenLastCalledWith(["bloco de notas"]);
+  });
+
+  it("falha ao ler ou gravar os apps liberados não derruba a ação", async () => {
+    const registrar = vi.fn();
+    const persistencia = {
+      ler: () => {
+        throw new Error("disco");
+      },
+      gravar: () => {
+        throw new Error("sem permissão");
+      },
+    };
+    const { servico, nut } = montar({ resposta: "sempre", persistencia, registrar });
+    expect(servico.obterAppsLiberados()).toEqual([]);
+    await executar(servico, { acao: "digitar", texto: "oi" });
+    expect(nut.keyboard.type).toHaveBeenCalledWith("oi");
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("sem permissão"));
+  });
   it("aprovação sem resposta em 60 s (aqui 50 ms) nega", async () => {
     const { servico, nut } = montar({ resposta: "nenhuma" });
     expect(await codigoDoErro(executar(servico, { acao: "digitar", texto: "x" }))).toBe("negado_pelo_usuario");
