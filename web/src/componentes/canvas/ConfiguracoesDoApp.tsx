@@ -41,8 +41,8 @@ const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
   { aba: "aparencia", rotulo: "Aparência" },
 ];
 
-/** O topo do painel por padrão: logo abaixo da ilha da direita (topo 16 + altura 42 + respiro de 8). */
-const TOPO_PADRAO = 66;
+/** O topo do painel por padrão: logo abaixo da ilha da direita (topo 16 + altura 50 + respiro de 8). */
+const TOPO_PADRAO = 74;
 
 interface Props {
   /** Os Ajustes do app desktop (pastas e Claude Code). */

@@ -976,7 +976,7 @@ flowchart TD
 - *Decisão:* tema escuro com a paleta da identidade da Anthropic:
   - escuro `#141413`, claro `#faf9f5`;
   - cinzas `#b0aea5` e `#e8e6dc`;
-  - acentos laranja `#d97757`, azul `#6a9bcc` e verde `#788c5d`.
+  - acentos laranja `#d97757` (terracota, em degradê até o champanhe `#f3dfa0`; ver ADR-61), azul `#6a9bcc` e verde `#788c5d`.
 
   Tipografia: Poppins nos títulos, Lora (serifada, como no claude.ai) nas respostas do Claude e JetBrains Mono nos dados técnicos. Os ícones foram desenhados para esta tela; não há logotipo nem marca da Anthropic.
 - *Consequências:*
@@ -1990,6 +1990,25 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
   - uma captura a cada 2 s com a vista por cima custa um pouco de CPU e de IPC;
   - se o zoom necessário sai dos limites do Chromium, ou o nó sai todo da janela, a vista fica escondida e a tela mostra a foto, em vez de mudar o layout;
   - o comportamento no app desktop de verdade (a vista acompanhando o canvas, o tempo de volta) só é exercitado pelos testes com a ponte falsa, não por teste automatizado no Electron.
+
+**ADR-61 — Visual "Aurora fosca, fundo Suave, cor Alvorada" na interface; a marca segue na Tangerina.**
+- *Contexto:* a tela usava a Tangerina `#ff7a1a` do logotipo como cor de destaque, com janelas de canto 12 px, superfícies cinza-neutras e um anel de 2 px colado na borda da janela selecionada. O usuário comparou direções num protótipo e aprovou a Aurora (formas arredondadas e vidro fosco), com o fundo Suave e a cor Alvorada (terracota), e pediu para tirar o anel da seleção.
+- *Decisão:* só os tokens e as regras de `web/src/theme/index.css` mudam; a estrutura e o comportamento da tela ficam como estavam.
+  - **Cor:** `--claude-laranja` passa a `#d97757` (terracota) e ganha o par `--ambar` `#f3dfa0` (champanhe), fim do degradê dos botões de ação (`--botao-fundo`, texto escuro `--botao-texto`). `--claude-kraft` passa a `#e0c4a0`. O logotipo, o mascote, o favicon e os ícones (`web/src/assets/marca`, `electron/icones`) **não mudam**: continuam na Tangerina.
+  - **Superfícies e texto:** `--surface` `#201c18`, `--surface-2` `#2a2520`, `--surface-3` `#362f29` (tons quentes) e `--muted` `#9a988f` (clareado, passa em AA). `--screen-bg` continua `#141413`, a cor fixa da janela do Electron (`COR_BARRA` em `electron/main.js`).
+  - **Formas:** `--raio-no` 20 px (janelas do canvas), `--raio-ilha` 22 px, `--raio-barra`, `--raio-controle` e `--raio-ficha` em pílula (`.btn`, `.botao-icone`, `.chip`).
+  - **Fundo do canvas:** uma cor só (`--screen-bg`) sob a grade de pontos âmbar (`--grade-cor`). As duas luzes difusas da primeira versão (`--canvas-ambiente` e `--luz-3`) saíram a pedido do usuário, depois de ver a tela rodando.
+  - **Janelas:** fundo `--no-fundo` (90% opaco), barra de título lisa, um véu claro e neutro sobre o fundo da janela (`--no-barra-fundo`, igual em todos os tipos; o degradê da primeira versão saiu a pedido do usuário), com 44 px de altura e mais respiro lateral (`--no-espaco`). Os controles da janela (`.botao-do-no`) medem 34 × 30. Selecionada, qualquer janela tem a borda dourada (`--no-borda-ativa`) e o brilho laranja largo (`--no-sombra-ativa`), sem anel.
+  - **Ligações:** pontilhadas (`--lig-traco`), mais grossas (`--lig-largura`), de ponta redonda e com brilho (`--lig-brilho`). O traço só corre com trabalho em andamento (o fio do Subagente executando e o fluxo do vínculo aceso), para com o canvas em movimento e fica parado com o reduzir movimento.
+  - **Ilhas e chat rápido:** os tokens `--ilha-fundo`, `--ilha-desfoque`, `--ilha-borda` e `--ilha-sombra` dão o vidro fosco das ilhas (`ilhas.css`) e da barra de pedido do chat flutuante, que vira uma pílula. As ilhas do topo têm 50 px de altura, com controles de 36 px; o que fica abaixo delas (notificações, Configurações, barra do grupo) começa a 74 px do topo. O controle ligado (`aria-pressed`) das ilhas usa um véu claro neutro, sem a cor de destaque nem contorno. O desfoque fica num pseudo-elemento atrás do conteúdo, e não no elemento, para não virar o bloco de contenção dos `fixed` nem a raiz do fundo dos menus.
+- *Consequências:*
+  - **as janelas do canvas não têm `backdrop-filter`:** o desfoque do que passa por baixo seria refeito a cada quadro de pan, zoom e arraste (o mesmo motivo dos painéis flutuantes), e a seção *Canvas em movimento* só pausa animações. O "fosco" delas é o fundo a 90%;
+  - o brilho das ligações é um `filter`: sai enquanto o canvas se move e das linhas de situação (concluído, falhou, cancelado, shell), que mantêm a cor delas;
+  - a barra de título das janelas passou de 38 para 44 px e a altura minimizada, constante no código (`ALTURA_DA_NOTA_MINIMIZADA`), de 40 para 46 (a barra e a borda);
+  - sem o degradê na cor do tipo, a barra de nota, artefato, prévia e shell se distingue pelo ícone e pelo fio inferior tingido;
+  - a seleção deixa de ter a cor do tipo (era amarela na nota, azul no artefato e na prévia, verde no shell): o tipo se lê pela barra e pela borda em repouso;
+  - a grade segue com o passo e o tamanho do ponto de `FundoDoCanvas.tsx` (24 e 1,4); o degradê por ligação, o ícone nas fichas e o selo de estado do protótipo pedem componente e ficaram de fora;
+  - as telas próprias do Electron (carregando, ativação, primeira abertura) seguem com a Tangerina no destaque.
 
 #### Nota: limites de desenho para poupar memória do renderer
 

@@ -100,7 +100,7 @@ describe("ConfiguracoesDoApp", () => {
 
       const painel = screen.getByRole("region", { name: "Configurações" });
       expect(painel).toHaveClass("configuracoes-do-app");
-      expect(painel).toHaveStyle({ top: "66px" });
+      expect(painel).toHaveStyle({ top: "74px" });
       const abas = within(screen.getByRole("tablist", { name: "Seções de Configurações" })).getAllByRole("tab");
       expect(abas.map((item) => item.textContent)).toEqual([
         "Padrões",

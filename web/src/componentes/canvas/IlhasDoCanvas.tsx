@@ -425,8 +425,8 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
   );
 });
 
-/** Onde a pilha de notificações começa: abaixo da ilha da direita (16 de margem, 42 de altura e 8 de respiro). */
-const TOPO_DAS_NOTIFICACOES_PX = 66;
+/** Onde a pilha de notificações começa: abaixo da ilha da direita (16 de margem, 50 de altura e 8 de respiro). */
+const TOPO_DAS_NOTIFICACOES_PX = 74;
 
 const AVISO_DA_MEMORIA = {
   baixa: "Memória baixa: novos pedidos (sobretudo com Opus nos subagentes) podem deixar o computador lento.",
