@@ -88,7 +88,7 @@ export interface OpcaoDoSegmentado<V extends string> {
 
 interface PropsDoSegmentado<V extends string> {
   titulo: string;
-  descricao: ReactNode;
+  descricao?: ReactNode;
   opcoes: readonly OpcaoDoSegmentado<V>[];
   valor: V;
   aoEscolher: (valor: V) => void;
@@ -143,9 +143,14 @@ export function SegmentadoDaConfiguracao<V extends string>({
     <div className="cfgapp-linha cfgapp-linha-segmentada">
       <div className="cfgapp-linha-texto">
         <b id={idDoTitulo}>{titulo}</b>
-        <span id={idDaDescricao}>{descricao}</span>
+        {descricao !== undefined && <span id={idDaDescricao}>{descricao}</span>}
       </div>
-      <div className="cfgapp-segmentado" role="radiogroup" aria-labelledby={idDoTitulo} aria-describedby={idDaDescricao}>
+      <div
+        className="cfgapp-segmentado"
+        role="radiogroup"
+        aria-labelledby={idDoTitulo}
+        aria-describedby={descricao === undefined ? undefined : idDaDescricao}
+      >
         {opcoes.map((opcao, indice) => (
           <button
             key={opcao.valor}

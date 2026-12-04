@@ -692,13 +692,13 @@ describe("NoRascunho", () => {
     expect(botaoDeComecar()).toBeDisabled();
   });
 
-  it("as instruções dão a dica das variáveis e a prévia leva a pasta e o nome escolhidos", async () => {
+  it("as instruções não mostram a dica das variáveis e a prévia leva a pasta e o nome escolhidos", async () => {
     const previa = vi
       .spyOn(api, "previaDoPrompt")
       .mockResolvedValue({ instrucoesIniciais: "x", mensagem: "y", origemDasInstrucoes: null });
     await abrirComPasta();
 
-    expect(screen.getByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).toBeInTheDocument();
+    expect(screen.queryByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar prompt final" }));
 
     await waitFor(() =>

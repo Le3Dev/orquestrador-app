@@ -7,7 +7,7 @@ import { BotaoDeDitado } from "./BotaoDeDitado";
 
 interface Props {
   rotulo: string;
-  ajuda: string;
+  ajuda?: string;
   valor: string;
   aoMudar: (texto: string) => void;
   placeholder?: string;
@@ -71,14 +71,16 @@ export function CampoDeInstrucoes({ rotulo, ajuda, valor, aoMudar, placeholder, 
         rows={linhas}
         value={valor}
         placeholder={placeholder}
-        aria-describedby={idDaAjuda}
+        aria-describedby={ajuda === undefined ? undefined : idDaAjuda}
         aria-invalid={passou}
         spellCheck
         onChange={(evento) => aoMudar(evento.target.value)}
       />
-      <span id={idDaAjuda} className="hint">
-        {ajuda}
-      </span>
+      {ajuda !== undefined && (
+        <span id={idDaAjuda} className="hint">
+          {ajuda}
+        </span>
+      )}
       {passou && (
         <span className="text-[11px] text-error" role="alert">
           Passou do limite de {TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")} caracteres: encurte o texto para

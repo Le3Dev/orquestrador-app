@@ -103,13 +103,13 @@ describe("NoNota", () => {
       });
     }
     expect(alterar).not.toHaveBeenCalled();
-    expect(screen.getByText("salvando…")).toBeInTheDocument();
+    expect(screen.queryByText("salvando…")).not.toBeInTheDocument();
 
     await esperarOSalvamento();
 
     expect(alterar).toHaveBeenCalledTimes(1);
     expect(alterar).toHaveBeenCalledWith("n1", { texto: "olá mundo" });
-    expect(screen.getByText("salvo")).toBeInTheDocument();
+    expect(screen.queryByText("salvo")).not.toBeInTheDocument();
     expect(loja.ler("n1")?.texto).toBe("olá mundo");
   });
 
@@ -146,7 +146,8 @@ describe("NoNota", () => {
 
     expect(alterar).toHaveBeenCalledTimes(2);
     expect(alterar).toHaveBeenLastCalledWith("n1", { texto: "texto" });
-    expect(screen.getByText("salvo")).toBeInTheDocument();
+    expect(screen.queryByText("salvo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "erro ao salvar — tentar de novo" })).not.toBeInTheDocument();
     expect(screen.queryByText("O texto da nota passou de 100.000 caracteres.")).not.toBeInTheDocument();
   });
 
@@ -290,7 +291,7 @@ describe("NoNota", () => {
     fireEvent.change(campo, { target: { value: "primeira\nsegunda" } });
     await esperarOSalvamento();
     expect(alterar).toHaveBeenCalledWith("n1", { texto: "primeira\nsegunda" });
-    expect(within(modal).getByText("salvo")).toBeInTheDocument();
+    expect(within(modal).queryByText("salvo")).not.toBeInTheDocument();
 
     // O modo lista também vale na tela cheia.
     fireEvent.click(within(modal).getByRole("button", { name: "Ver como lista" }));
@@ -373,7 +374,7 @@ describe("NoNota", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(screen.getByText("salvo")).toBeInTheDocument();
+      expect(screen.queryByText("salvo")).not.toBeInTheDocument();
       expect(sair("beforeunload")).toBe(false);
       expect(alterar).toHaveBeenCalledTimes(1);
     });
@@ -459,7 +460,7 @@ describe("NoNota", () => {
       expect(alterar).toHaveBeenCalledTimes(1);
       expect(alterar).toHaveBeenLastCalledWith("n1", { texto: marcado });
       expect(screen.getByRole("checkbox", { name: "testes" })).toBeChecked();
-      expect(screen.getByText("salvo")).toBeInTheDocument();
+      expect(screen.queryByText("salvo")).not.toBeInTheDocument();
       expect(loja.ler("n1")?.texto).toBe(marcado);
 
       await act(async () => {
@@ -497,7 +498,8 @@ describe("NoNota", () => {
 
       expect(alterar).toHaveBeenCalledTimes(2);
       expect(alterar).toHaveBeenLastCalledWith("n1", { texto: "[x] café" });
-      expect(screen.getByText("salvo")).toBeInTheDocument();
+      expect(screen.queryByText("salvo")).not.toBeInTheDocument();
+      expect(screen.queryByText("Nota não encontrada.")).not.toBeInTheDocument();
     });
 
     it("as alças arrastam a nota inteira ou uma linha (sem o marcador) como pedido, sem mover a nota", () => {

@@ -204,14 +204,12 @@ function IndicadorDeSalvamento({
   situacao: SituacaoDoSalvamento;
   aoTentarDeNovo: () => void;
 }) {
-  if (situacao === "erro") {
-    return (
-      <button type="button" className="botao-de-texto text-error nodrag" onClick={aoTentarDeNovo}>
-        erro ao salvar — tentar de novo
-      </button>
-    );
-  }
-  return <span className="text-muted">{situacao === "salvo" ? "salvo" : "salvando…"}</span>;
+  if (situacao !== "erro") return null;
+  return (
+    <button type="button" className="botao-de-texto text-error nodrag" onClick={aoTentarDeNovo}>
+      erro ao salvar — tentar de novo
+    </button>
+  );
 }
 
 /** Campo do título, aberto no clique duplo. Enter confirma; Esc desiste. */
@@ -401,11 +399,13 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
       ) : (
         <ListaDaNota texto={edicao.texto} notaId={notaId} aoAlternar={alternarItemDaLista} />
       )}
-      <div className="rodape-da-nota">
-        <IndicadorDeSalvamento situacao={edicao.situacao} aoTentarDeNovo={edicao.salvarAgora} />
-        {edicao.situacao === "erro" && edicao.erro !== null && <span className="text-error">{edicao.erro}</span>}
-        {erroAoApagar !== null && <span className="text-error">{erroAoApagar}</span>}
-      </div>
+      {(edicao.situacao === "erro" || erroAoApagar !== null) && (
+        <div className="rodape-da-nota">
+          <IndicadorDeSalvamento situacao={edicao.situacao} aoTentarDeNovo={edicao.salvarAgora} />
+          {edicao.situacao === "erro" && edicao.erro !== null && <span className="text-error">{edicao.erro}</span>}
+          {erroAoApagar !== null && <span className="text-error">{erroAoApagar}</span>}
+        </div>
+      )}
     </>
   );
 
