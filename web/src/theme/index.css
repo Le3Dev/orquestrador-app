@@ -4384,10 +4384,23 @@ html.modo-invisivel .barra-de-titulo * {
   line-height: 16px;
 }
 .item-subagente[aria-pressed="true"] .chip-de-modelo { background: var(--surface-2); }
-/* O interruptor fica sobre o canto direito do cartão (botão dentro de botão não vale). */
-.item-subagente-linha { position: relative; }
-.item-subagente-linha .item-subagente { padding-right: 42px; }
-.interruptor-do-subagente { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+/* O interruptor tem coluna própria, ao lado do cartão (botão dentro de botão não vale): nada passa
+ * por baixo dele. O fundo de passar o mouse e o de escolhido ficam na linha inteira, interruptor junto. */
+.item-subagente-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: 8px;
+  transition: background-color .12s;
+}
+.item-subagente-linha:hover { background: var(--surface-2); }
+.item-subagente-linha:has(> .item-subagente[aria-pressed="true"]) { background: var(--surface-3); box-shadow: inset 2px 0 0 var(--active); }
+.item-subagente-linha .item-subagente:hover,
+.item-subagente-linha .item-subagente[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.item-subagente-linha .item-subagente { overflow: hidden; padding-right: 6px; }
+/* Nome, selo e descrição nunca passam da largura do cartão: o texto longo corta com reticências. */
+.item-subagente-linha .item-subagente > * { align-self: stretch; min-width: 0; max-width: 100%; }
+.interruptor-do-subagente { margin-right: 4px; }
 /* Desligado: nome e descrição apagados; o selo e o interruptor continuam legíveis. */
 .item-subagente-desativado .item-subagente-apagavel { opacity: .5; }
 .chip-desativado,
