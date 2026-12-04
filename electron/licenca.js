@@ -234,18 +234,9 @@ function criarServicoDeLicenca({
           log("licenca", `Não foi possível decifrar a sessão guardada: ${erro.message || erro}`);
         }
       }
-      let codigo = null;
-      if (typeof dados.codigo === "string" && dados.codigo) {
-        try {
-          codigo = decifrar(dados.codigo) || null;
-        } catch (erro) {
-          log("licenca", `Não foi possível decifrar o código guardado: ${erro.message || erro}`);
-        }
-      }
       return {
         email: dados.email,
         sessao,
-        codigo,
         token: typeof dados.token === "string" ? dados.token : null,
         ultimaHoraVista: Number.isFinite(dados.ultimaHoraVista) ? dados.ultimaHoraVista : 0,
       };
@@ -254,14 +245,13 @@ function criarServicoDeLicenca({
     }
   }
 
-  function gravarArquivo({ email, sessao, codigo, token, ultimaHoraVista }) {
+  function gravarArquivo({ email, sessao, token, ultimaHoraVista }) {
     if (!arquivoDeLicenca) return;
     try {
       fs.mkdirSync(path.dirname(arquivoDeLicenca), { recursive: true });
       const dados = {
         email,
         sessao: sessao ? cifrar(sessao) : null,
-        codigo: codigo ? cifrar(codigo) : null,
         token: token || null,
         ultimaHoraVista,
       };
@@ -336,7 +326,7 @@ function criarServicoDeLicenca({
   // e-mail), confere o token recebido e grava o arquivo da sessão. Em
   // `limite-de-maquinas` nada é gasto nem gravado: a tela pergunta e reenvia
   // com substituirOutraMaquina: true.
-  async function receberEntrada(rota, corpo, email, rotulo, codigoDeAtivacao = null) {
+  async function receberEntrada(rota, corpo, email, rotulo) {
     let resposta;
     try {
       resposta = await postar(rota, corpo);
@@ -363,7 +353,6 @@ function criarServicoDeLicenca({
     gravarArquivo({
       email: normalizarEmail(json.email) || email,
       sessao: json.sessao,
-      codigo: codigoDeAtivacao,
       token: json.token,
       ultimaHoraVista: agora(),
     });
@@ -386,7 +375,7 @@ function criarServicoDeLicenca({
 
     const corpo = { email, codigo, maquina: dadosDaMaquina() };
     if (substituirOutraMaquina === true) corpo.substituirOutraMaquina = true;
-    return receberEntrada("/v1/entrar/ativar", corpo, email, "ativar", codigo);
+    return receberEntrada("/v1/entrar/ativar", corpo, email, "ativar");
   }
 
   // ── iniciarTeste (teste grátis de 7 dias, só com o e-mail) ─────────────
@@ -489,7 +478,6 @@ function criarServicoDeLicenca({
     gravarArquivo({
       email: arquivo.email,
       sessao: null,
-      codigo: arquivo.codigo,
       token: null,
       ultimaHoraVista: Math.max(arquivo.ultimaHoraVista, agora()),
     });
@@ -541,7 +529,6 @@ function criarServicoDeLicenca({
     const base = {
       conectado: false,
       email: arquivo ? arquivo.email : null,
-      codigoDeAtivacao: arquivo ? arquivo.codigo : null,
       plano: null,
       expiraEm: null,
       pagaAte: null,

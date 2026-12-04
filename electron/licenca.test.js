@@ -402,35 +402,6 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
     });
   });
 
-  describe("código de ativação guardado", () => {
-    it("grava cifrado, status devolve o código e a revalidação não o perde", async () => {
-      const servico = criar();
-      await servico.ativar({ email: "a@b.com", codigo: " orq ab12 cd34 ef56 " });
-      expect(lerArquivo().codigo).toBe(cifrado(CODIGO));
-      expect(fs.readFileSync(arquivo(), "utf8")).not.toContain(CODIGO);
-      expect(servico.status()).toMatchObject({ conectado: true, codigoDeAtivacao: CODIGO });
-
-      agoraMs = INICIO + 2 * DIA;
-      respostaDoServidor = () => resposta(200, { token: emitirToken({ expiraEm: INICIO + 9 * DIA }) });
-      await servico.validar();
-      expect(servico.status().codigoDeAtivacao).toBe(CODIGO);
-
-      respostaDoServidor = () => resposta(403, { motivo: "assinatura-inativa" });
-      await servico.validar();
-      expect(servico.status()).toMatchObject({ conectado: false, codigoDeAtivacao: CODIGO });
-    });
-
-    it("arquivo antigo sem código, ou sem arquivo, devolve null", async () => {
-      const servico = criar();
-      await conectar(servico);
-      const { codigo, ...antigo } = lerArquivo();
-      gravarArquivo(antigo);
-      expect(servico.status().codigoDeAtivacao).toBeNull();
-      fs.rmSync(arquivo());
-      expect(servico.status().codigoDeAtivacao).toBeNull();
-    });
-  });
-
   it("validar usa a sessão (decifrada) e guarda o novo token", async () => {
     const servico = criar();
     await conectar(servico);
