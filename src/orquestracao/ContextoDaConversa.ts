@@ -1,3 +1,4 @@
+import { ContaDoClaude, rotuloDaConta } from "../contas-do-claude/ContaDoClaude";
 import { Motor, MOTOR_PADRAO, rotuloDoMotor } from "./Motor";
 import { DadosDoTurno } from "./Turno";
 
@@ -30,7 +31,20 @@ const CABECALHO = [
 ].join("\n");
 
 /** Do que o contexto precisa de um turno: o `DadosDoTurno` serve. */
-export type TurnoDoContexto = Pick<DadosDoTurno, "texto" | "resposta" | "situacao" | "motivoDaFalha" | "motor">;
+export type TurnoDoContexto = Pick<DadosDoTurno, "texto" | "resposta" | "situacao" | "motivoDaFalha" | "motor" | "conta">;
+
+/**
+ * Quem "participou" da conversa: o motor e, no Claude Code, a conta. A sessão do
+ * Claude Code de uma conta não abre na outra (cada conta tem a própria pasta de
+ * configuração), então trocar de conta é trocar de participante.
+ */
+function mesmoParticipante(turno: TurnoDoContexto, motor: Motor, conta: ContaDoClaude | null): boolean {
+  const motorDoTurno = turno.motor ?? MOTOR_PADRAO;
+  if (motorDoTurno !== motor) {
+    return false;
+  }
+  return motor !== MOTOR_PADRAO || (turno.conta ?? null) === conta;
+}
 
 function cortar(texto: string, maximo: number): string {
   const aparado = texto.trim();
@@ -63,8 +77,9 @@ function resultadoDoTurno(turno: TurnoDoContexto): string {
 function descreverTurno(turno: TurnoDoContexto, numero: number): string {
   // Num agente cadastrado, o rótulo é o id dele: o domínio não lê o cadastro.
   const motor = rotuloDoMotor(turno.motor ?? MOTOR_PADRAO);
+  const conta = turno.conta === undefined || turno.conta === null ? "" : ` (conta ${rotuloDaConta(turno.conta).toLowerCase()})`;
   return [
-    `[Pedido ${numero}, atendido por ${motor}]`,
+    `[Pedido ${numero}, atendido por ${motor}${conta}]`,
     `Pedido do usuário:\n${cortar(turno.texto, MAXIMO_DO_PEDIDO_NO_CONTEXTO)}`,
     resultadoDoTurno(turno),
   ].join("\n");
@@ -81,11 +96,15 @@ function descreverTurno(turno: TurnoDoContexto, numero: number): string {
  * `historico` é a conversa em ordem; um turno ainda em andamento (o que vai
  * rodar agora) não entra.
  */
-export function contextoDaTroca(historico: readonly TurnoDoContexto[], motor: Motor): string | null {
+export function contextoDaTroca(
+  historico: readonly TurnoDoContexto[],
+  motor: Motor,
+  conta: ContaDoClaude | null = null,
+): string | null {
   const encerrados = historico.filter((turno) => turno.situacao !== "em_andamento");
   let ultimoDoMotor = -1;
   encerrados.forEach((turno, indice) => {
-    if ((turno.motor ?? MOTOR_PADRAO) === motor) {
+    if (mesmoParticipante(turno, motor, conta)) {
       ultimoDoMotor = indice;
     }
   });

@@ -259,7 +259,7 @@ export class DiagnosticadorDoClaudeNoSistema implements DiagnosticadorDoClaude {
     const marcas = new Map<string, string>();
     let ultimaEscritaMs: number | null = null;
     try {
-      const arquivos = await localizarTranscricoes(alvo.pastaDoTurno, [alvo.sessaoId], this.pastaDeConfiguracao);
+      const arquivos = await localizarTranscricoes(alvo.pastaDoTurno, [alvo.sessaoId], alvo.pastaDeConfiguracao ?? this.pastaDeConfiguracao);
       const dados = await Promise.all(
         arquivos.map(async (arquivo) => {
           try {

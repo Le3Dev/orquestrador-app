@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { CausaDaTrocaDeConta, ContaDoClaude, ContaEscolhida } from "../contas-do-claude/ContaDoClaude";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
 import { separarBlocosDeVinculo, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
@@ -10,6 +11,7 @@ import {
   ConfiguracaoDoOrquestrador,
   DadosDaConfiguracao,
 } from "./ConfiguracaoDoOrquestrador";
+import { ContasParaOsTurnos } from "./ContasParaOsTurnos";
 import { ControleDeExecucoes, PublicadorDeEventos } from "./ControleDeExecucoes";
 import { DiagnosticadorDoClaude } from "./DiagnosticoDoClaude";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
@@ -99,6 +101,12 @@ export interface DependenciasDoServico {
    * (ver ADR-55). Sem ele, o Claude Code.
    */
   motorPadrao?: Pick<ServicoDoMotorPadrao, "efetivo"> | undefined;
+  /**
+   * As contas do Claude (principal e secundária): escolhem a conta de cada
+   * turno no Claude Code e trocam de conta quando uma bate o limite de uso
+   * (ver ADR-62). Sem ele, ou sem conta conectada, vale o login padrão da máquina.
+   */
+  contasDoClaude?: ContasParaOsTurnos | undefined;
 }
 
 /** O esforço que cada papel herda da máquina quando a configuração está em "Padrão". */
@@ -162,6 +170,25 @@ interface DestinoDoTurno {
     causa: CausaDaTrocaDeMotor;
     liberaEm: string | null;
   };
+  /**
+   * A conta do Claude que atende o turno (só no Claude Code); ausente: o login
+   * padrão da máquina.
+   */
+  conta?: ContaEscolhida | null;
+  /** As contas já tentadas neste pedido, a do turno por último: a troca de conta só recorre a uma que não está aqui. */
+  contasTentadas?: readonly ContaDoClaude[];
+  /**
+   * O pedido passou de uma conta do Claude para a outra: vira o evento
+   * `conta_do_claude_trocada`, publicado antes do `turno_iniciado`. `turnoId` é
+   * o do turno que falhou; sem ele, o do turno que começa.
+   */
+  trocaDeConta?: {
+    turnoId?: string;
+    de: ContaDoClaude;
+    para: ContaDoClaude;
+    causa: CausaDaTrocaDeConta;
+    esgotadaAte: string | null;
+  };
   /** O pedido reenviado: os anexos do pedido original, já guardados; os recebidos agora vêm depois deles. */
   anexosGuardados?: readonly Anexo[];
   /** O pedido reenviado: a origem (vínculo) do pedido original, que não vem da fila desta vez. */
@@ -177,6 +204,10 @@ interface TurnoEncerrado {
   motor: Motor;
   /** Os motores já tentados neste pedido (ver `DestinoDoTurno`). */
   motoresTentados: readonly Motor[];
+  /** A conta do Claude que atendeu o turno; `null` no login padrão e nos outros motores. */
+  conta: ContaEscolhida | null;
+  /** As contas já tentadas neste pedido (ver `DestinoDoTurno`). */
+  contasTentadas: readonly ContaDoClaude[];
   /** Para a reserva reenviar o pedido a outro motor. */
   pedido: PedidoEnviado;
   /** Nula quando o turno foi concluído ou cancelado. */
@@ -662,11 +693,11 @@ export class ServicoDeOrquestracao {
     // O pedido chegou ao motor se a sessão dele existe e foi anunciada no turno
     // pausado. Turno gravado antes dessa marca (null): vale a sessão do motor.
     const pedidoNaoChegou =
-      pausado !== null && !(orquestrador.sessaoDoMotor(motor).iniciada && (pausado.sessaoIniciada ?? true));
+      pausado !== null && !(orquestrador.sessaoDoMotor(motor, pausado.conta).iniciada && (pausado.sessaoIniciada ?? true));
     const base = pedidoNaoChegou ? pausado.texto : mensagemDeContinuacao(orquestrador.worktree !== null);
     const extra = mensagem?.texto.trim() ?? "";
     const texto = extra === "" ? base : `${base}\n\nMensagem do usuário ao continuar:\n${extra}`;
-    const destino = this.destinoDoPedidoNovo(orquestrador, motor);
+    const destino = await this.destinoDoPedidoNovo(orquestrador, motor);
     return this.iniciarTurno(
       orquestrador,
       texto,
@@ -793,7 +824,7 @@ export class ServicoDeOrquestracao {
   ): Promise<MensagemEnviada> {
     const { repositorio, execucoes, anexos, gerarId, agora } = this.dependencias;
     const turnoId = gerarId();
-    const destino = destinoEscolhido ?? this.destinoDoPedidoNovo(orquestrador);
+    const destino = destinoEscolhido ?? (await this.destinoDoPedidoNovo(orquestrador));
 
     const anexosNovos = anexosRecebidos.map((recebido) =>
       Anexo.de({
@@ -812,6 +843,7 @@ export class ServicoDeOrquestracao {
       modo,
       destino.motor,
       pausaContinuada !== null,
+      destino.conta?.id ?? null,
     );
     // De quem veio o pedido (uma mensagem de vínculo): na fila, ou, no pedido reenviado a outro motor, a do original.
     const origemDoPedido = pedidoDaFila?.origem ?? destino.origem ?? null;
@@ -857,6 +889,18 @@ export class ServicoDeOrquestracao {
         para: destino.motor,
         causa,
         ...(liberaEm === null ? {} : { liberaEm }),
+      });
+    }
+    // A troca de conta do Claude também aparece antes do turno que ela abre.
+    if (destino.trocaDeConta !== undefined) {
+      const { turnoId: turnoDaTroca, de, para, causa, esgotadaAte } = destino.trocaDeConta;
+      this.publicar(orquestrador, {
+        tipo: "conta_do_claude_trocada",
+        turnoId: turnoDaTroca ?? turnoId,
+        de,
+        para,
+        causa,
+        ...(esgotadaAte === null ? {} : { esgotadaAte }),
       });
     }
     this.publicar(orquestrador, inicio);
@@ -939,20 +983,68 @@ export class ServicoDeOrquestracao {
    * anunciada com o horário em que o principal libera). `preferido` é o motor
    * em que a conversa deste pedido está (a execução de um Plano).
    */
-  private destinoDoPedidoNovo(orquestrador: Orquestrador, preferido?: Motor): DestinoDoTurno {
+  private async destinoDoPedidoNovo(orquestrador: Orquestrador, preferido?: Motor): Promise<DestinoDoTurno> {
     const instante = this.dependencias.agora();
     const { configuracao } = orquestrador;
     const principal = configuracao.motorDoOrquestrador;
     const motor = orquestrador.motorParaComecar(instante, preferido);
     const ordem = configuracao.motoresEmOrdem;
     const liberaEm = orquestrador.limiteAtivoDoMotor(principal, instante);
-    return {
+    const destino: DestinoDoTurno = {
       motor,
       motoresTentados: ordem.slice(0, ordem.indexOf(motor) + 1),
       ...(motor !== principal && liberaEm !== null
         ? { troca: { de: principal, causa: "limite_de_uso" as const, liberaEm } }
         : {}),
     };
+    return motor === "claude-code" ? this.comAContaDoPedidoNovo(orquestrador, destino, instante) : destino;
+  }
+
+  /**
+   * No Claude Code, escolhe a conta do pedido novo: a principal sempre que está
+   * livre (a volta automática, depois de a renovação passar), senão a
+   * secundária. Se a conta muda em relação à do último turno do Claude Code, a
+   * troca é anunciada (`conta_do_claude_trocada`) e o novo turno recebe o
+   * contexto do que a sessão dela não viu. Sem conta conectada, ou se a escolha
+   * falhar, o destino segue como está (o login padrão da máquina).
+   */
+  private async comAContaDoPedidoNovo(
+    orquestrador: Orquestrador,
+    destino: DestinoDoTurno,
+    instante: Date,
+  ): Promise<DestinoDoTurno> {
+    const { contasDoClaude } = this.dependencias;
+    if (contasDoClaude === undefined) {
+      return destino;
+    }
+    try {
+      const conta = await contasDoClaude.escolherParaPedidoNovo(instante);
+      if (conta === null) {
+        return destino;
+      }
+      const anterior = orquestrador.contaDoUltimoTurnoDoClaude;
+      const base: DestinoDoTurno = { ...destino, conta, contasTentadas: [conta.id] };
+      if (anterior === null || anterior === conta.id) {
+        return base;
+      }
+      const esgotadaAte = contasDoClaude.esgotadaAte(anterior, instante);
+      // Para a secundária, só se a anterior está mesmo esgotada (e não, por exemplo, desconectada).
+      if (conta.id === "secundaria" && esgotadaAte === null) {
+        return base;
+      }
+      return {
+        ...base,
+        trocaDeConta: {
+          de: anterior,
+          para: conta.id,
+          causa: conta.id === "principal" ? "principal_liberada" : "limite_de_uso",
+          esgotadaAte,
+        },
+      };
+    } catch (erro) {
+      console.warn("[orquestracao] Não foi possível escolher a conta do Claude; segue com o login padrão:", descreverErro(erro));
+      return destino;
+    }
   }
 
   /**
@@ -1016,7 +1108,7 @@ export class ServicoDeOrquestracao {
       null,
       [],
       [],
-      this.destinoDoPedidoNovo(orquestrador, motorDoPlano),
+      await this.destinoDoPedidoNovo(orquestrador, motorDoPlano),
     );
   }
 
@@ -1200,10 +1292,12 @@ export class ServicoDeOrquestracao {
     const modo = turno?.modo ?? "execucao";
     // Capturada no início: a conversa pode ser limpa (outra sessão) antes de a medição rodar.
     // A do motor do turno: a que o app gerou (Claude Code) ou a que o próprio motor criou.
-    const sessaoDoMotor = orquestrador.sessaoDoMotor(motorDoTurno);
+    // No Claude Code com contas, a sessão é a da conta do turno (a de outra conta não abre aqui).
+    const contaDoTurno = motorDoTurno === "claude-code" ? (destino.conta ?? null) : null;
+    const sessaoDoMotor = orquestrador.sessaoDoMotor(motorDoTurno, contaDoTurno?.id ?? null);
     const sessaoDoTurno = sessaoDoMotor.id;
-    // O que a sessão deste motor não viu da conversa; o turno que roda agora não conta.
-    const contextoDaTroca = orquestrador.contextoDaTroca(motorDoTurno);
+    // O que a sessão deste motor (e desta conta) não viu da conversa; o turno que roda agora não conta.
+    const contextoDaTroca = orquestrador.contextoDaTroca(motorDoTurno, contaDoTurno?.id ?? null);
     const inicioDoTurno = turno?.iniciadoEm ?? agora();
 
     // Worktree isolado por turno: se a pasta for repo git com HEAD, o turno
@@ -1226,9 +1320,17 @@ export class ServicoDeOrquestracao {
     let erro: unknown = null;
     // O resumo do diagnóstico, se a vigia encerrou o turno por silêncio.
     const travamento: { resumo: string | null } = { resumo: null };
-    const vigia = this.vigiarTurno(orquestrador, turnoId, motorDoTurno, sessaoDoTurno, pastaDoTurno.caminho, (resumo) => {
-      travamento.resumo = resumo;
-    });
+    const vigia = this.vigiarTurno(
+      orquestrador,
+      turnoId,
+      motorDoTurno,
+      sessaoDoTurno,
+      pastaDoTurno.caminho,
+      (resumo) => {
+        travamento.resumo = resumo;
+      },
+      contaDoTurno?.pastaDeConfiguracao,
+    );
     vigia?.ligar();
     if (vigia !== null) {
       this.vigias.set(orquestrador.id, vigia);
@@ -1242,6 +1344,7 @@ export class ServicoDeOrquestracao {
           sessaoIniciada: sessaoDoMotor.iniciada,
           motor: motorDoTurno,
           contextoDaTroca,
+          pastaDeConfiguracaoDoClaude: contaDoTurno?.pastaDeConfiguracao ?? null,
           texto: turno?.texto ?? "",
           configuracao: configuracaoDoTurno,
           modo,
@@ -1285,7 +1388,7 @@ export class ServicoDeOrquestracao {
       }
       this.dependencias.diagnosticador?.esquecer(orquestrador.id);
     }
-    this.guardarOQueOMotorInformou(orquestrador, motorDoTurno, resultado);
+    await this.guardarOQueOMotorInformou(orquestrador, motorDoTurno, resultado, contaDoTurno, destino.contasTentadas ?? []);
 
     // Auto-cleanup no espírito do CLI: worktree sem alterações é removido;
     // com trabalho, fica e deixa de estar "ativo" até o próximo turno.
@@ -1307,10 +1410,13 @@ export class ServicoDeOrquestracao {
         pastaDeTrabalho: pastaDoTurno.caminho,
         inicio: inicioDoTurno,
         fim: fimDoTurno,
+        pastaDeConfiguracao: contaDoTurno?.pastaDeConfiguracao,
       },
       modo,
       motor: motorDoTurno,
       motoresTentados: destino.motoresTentados,
+      conta: contaDoTurno,
+      contasTentadas: destino.contasTentadas ?? (contaDoTurno === null ? [] : [contaDoTurno.id]),
       pedido: pedidoEnviado,
       falha: null,
     };
@@ -1398,11 +1504,13 @@ export class ServicoDeOrquestracao {
    * que ele criou (para retomá-la nos turnos seguintes dele) e o estado do
    * limite de uso dele — o horário em que libera, ou nenhum se respondeu bem.
    */
-  private guardarOQueOMotorInformou(
+  private async guardarOQueOMotorInformou(
     orquestrador: Orquestrador,
     motorDoTurno: Motor,
     resultado: ResultadoDoTurno | null,
-  ): void {
+    conta: ContaEscolhida | null,
+    contasTentadas: readonly ContaDoClaude[],
+  ): Promise<void> {
     if (resultado === null) {
       return;
     }
@@ -1411,8 +1519,37 @@ export class ServicoDeOrquestracao {
     }
     if (resultado.sucesso) {
       orquestrador.liberarLimiteDoMotor(motorDoTurno);
+      if (conta !== null) {
+        await this.guardarDaConta(() => this.dependencias.contasDoClaude?.registrarRespostaBoa(conta.id));
+      }
     } else if (resultado.causa === "limite_de_uso") {
-      orquestrador.registrarLimiteDoMotor(motorDoTurno, resultado.liberaEm ?? null);
+      if (conta === null || this.dependencias.contasDoClaude === undefined) {
+        orquestrador.registrarLimiteDoMotor(motorDoTurno, resultado.liberaEm ?? null);
+        return;
+      }
+      // O limite é da conta: ela fica esgotada até renovar, e o pedido pode seguir pela outra. O Claude Code
+      // só fica no limite como motor (e a reserva assume os pedidos novos) quando TODAS as contas estão esgotadas.
+      const contas = this.dependencias.contasDoClaude;
+      await this.guardarDaConta(() => contas.registrarEsgotada(conta.id, resultado.liberaEm ?? null));
+      const instante = this.dependencias.agora();
+      let todasEsgotadas: string | null = null;
+      try {
+        todasEsgotadas = (await contas.alternativaA(conta.id, contasTentadas, instante)) === null
+          ? await contas.primeiraLiberacao(instante)
+          : null;
+      } catch (erro) {
+        console.warn("[orquestracao] Não foi possível consultar as contas do Claude:", descreverErro(erro));
+      }
+      orquestrador.registrarLimiteDoMotor(motorDoTurno, todasEsgotadas);
+    }
+  }
+
+  /** Guardar o estado de uma conta nunca derruba o fim do turno: uma falha vai só para o log. */
+  private async guardarDaConta(guardar: () => Promise<void> | undefined): Promise<void> {
+    try {
+      await guardar();
+    } catch (erro) {
+      console.warn("[orquestracao] Não foi possível guardar o estado da conta do Claude:", descreverErro(erro));
     }
   }
 
@@ -1431,13 +1568,14 @@ export class ServicoDeOrquestracao {
     sessaoId: string,
     pastaDoTurno: string,
     aoTravar: (resumo: string) => void,
+    pastaDeConfiguracao?: string,
   ): VigiaDoTurno | null {
     const { diagnosticador, agendador, preferencias, publicador, execucoes, agora } = this.dependencias;
     if (diagnosticador === undefined) {
       return null;
     }
     return new VigiaDoTurno({
-      alvo: { orquestradorId: orquestrador.id, sessaoId, pastaDoTurno, motor: motorDoTurno },
+      alvo: { orquestradorId: orquestrador.id, sessaoId, pastaDoTurno, motor: motorDoTurno, pastaDeConfiguracao },
       diagnosticador,
       agendador: agendador ?? agendadorDoRelogio,
       agora,
@@ -1476,10 +1614,74 @@ export class ServicoDeOrquestracao {
    * autorrecuperação de sempre (`decidirRecuperacao`). Nunca rejeita.
    */
   private async recuperar(orquestradorId: string, encerrado: TurnoEncerrado): Promise<void> {
+    if (await this.passarParaAOutraConta(orquestradorId, encerrado)) {
+      return;
+    }
     if (await this.passarParaOProximoMotor(orquestradorId, encerrado)) {
       return;
     }
     this.decidirRecuperacao(orquestradorId, encerrado);
+  }
+
+  /**
+   * A troca de conta do Claude: o turno falhou por limite de uso numa conta e
+   * há outra conectada, livre e ainda não tentada neste pedido; o mesmo pedido
+   * é reenviado por ela (o `conta_do_claude_trocada` sai antes do turno novo),
+   * no mesmo motor, com o contexto do que a sessão da outra conta não viu. Vem
+   * antes da reserva de motor: trocar de conta custa menos que trocar de motor.
+   * Devolve se o pedido passou para a outra conta; se não, nada foi feito.
+   */
+  private async passarParaAOutraConta(orquestradorId: string, encerrado: TurnoEncerrado): Promise<boolean> {
+    const { falha, conta } = encerrado;
+    const { contasDoClaude } = this.dependencias;
+    if (falha === null || falha.causa !== "limite_de_uso" || conta === null || contasDoClaude === undefined) {
+      return false;
+    }
+    try {
+      const orquestrador = this.dependencias.repositorio.buscarPorId(orquestradorId);
+      // Excluído, ou o usuário já abriu outro turno: o pedido é dele agora.
+      if (orquestrador === null || orquestrador.ultimoTurno?.id !== encerrado.turnoId) {
+        return false;
+      }
+      const outra = await contasDoClaude.alternativaA(conta.id, encerrado.contasTentadas, this.dependencias.agora());
+      if (outra === null) {
+        return false;
+      }
+      const { pedido } = encerrado;
+      await this.iniciarTurno(
+        orquestrador,
+        pedido.texto,
+        [],
+        pedido.modo,
+        null,
+        null,
+        pedido.itensLigados,
+        pedido.previasAbertas,
+        {
+          motor: encerrado.motor,
+          motoresTentados: encerrado.motoresTentados,
+          conta: outra,
+          contasTentadas: [...encerrado.contasTentadas, outra.id],
+          trocaDeConta: {
+            turnoId: encerrado.turnoId,
+            de: conta.id,
+            para: outra.id,
+            causa: "limite_de_uso",
+            esgotadaAte: falha.liberaEm,
+          },
+          anexosGuardados: pedido.anexos,
+          origem: pedido.origem,
+        },
+      );
+      return true;
+    } catch (erro) {
+      // Sem o novo turno, vale a reserva de motor ou a autorrecuperação.
+      console.warn(
+        `[orquestracao] Não foi possível passar o pedido do turno ${encerrado.turnoId} para a outra conta do Claude:`,
+        descreverErro(erro),
+      );
+      return false;
+    }
   }
 
   /**
@@ -1651,7 +1853,7 @@ export class ServicoDeOrquestracao {
         { deTurnoId: turnoId, tentativa },
         [],
         [],
-        { motor: agendada.motor, motoresTentados: agendada.motoresTentados },
+        this.destinoDaRetomada(orquestrador, agendada),
       );
     } catch (falha) {
       console.warn(
@@ -1674,6 +1876,20 @@ export class ServicoDeOrquestracao {
         // Sem histórico onde registrar: o aviso acima basta.
       }
     }
+  }
+
+  /**
+   * A retomada continua a sessão do turno que falhou: no mesmo motor e, no
+   * Claude Code, na mesma conta (a sessão não abre em outra).
+   */
+  private destinoDaRetomada(orquestrador: Orquestrador, agendada: RetomadaAgendada): DestinoDoTurno {
+    const destino: DestinoDoTurno = { motor: agendada.motor, motoresTentados: agendada.motoresTentados };
+    const contasDoClaude = this.dependencias.contasDoClaude;
+    const idDaConta = agendada.motor === "claude-code" ? orquestrador.contaDoTurno(agendada.turnoId) : null;
+    if (contasDoClaude === undefined || idDaConta === null) {
+      return destino;
+    }
+    return { ...destino, conta: contasDoClaude.pastaDe(idDaConta), contasTentadas: [idDaConta] };
   }
 
   /** Marca no relógio a retomada já registrada no agregado. */

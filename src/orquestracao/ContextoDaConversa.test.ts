@@ -13,6 +13,37 @@ function turno(texto: string, resposta: string, extra: Partial<TurnoDoContexto> 
   return { texto, resposta, situacao: "concluido", motivoDaFalha: null, motor: "claude-code", ...extra };
 }
 
+describe("contextoDaTroca e as contas do Claude", () => {
+  it("a sessão de uma conta não viu os turnos da outra: trocar de conta repassa a conversa", () => {
+    const historico = [
+      turno("faça A", "Feito A.", { conta: "principal" }),
+      turno("faça B", "", { situacao: "falhou", motivoDaFalha: "limite", conta: "principal" }),
+    ];
+
+    const paraASecundaria = contextoDaTroca(historico, "claude-code", "secundaria");
+    expect(paraASecundaria).toContain("[Pedido 1, atendido por Claude Code (conta principal)]");
+    expect(paraASecundaria).toContain("faça B");
+    // A própria principal já viu os dois.
+    expect(contextoDaTroca(historico, "claude-code", "principal")).toBeNull();
+  });
+
+  it("na volta à principal, só o que a secundária atendeu entra", () => {
+    const historico = [
+      turno("um", "R1", { conta: "principal" }),
+      turno("dois", "R2", { conta: "secundaria" }),
+    ];
+
+    const texto = contextoDaTroca(historico, "claude-code", "principal");
+    expect(texto).toContain("[Pedido 1, atendido por Claude Code (conta secundária)]");
+    expect(texto).not.toContain("um\n");
+  });
+
+  it("turnos de antes das contas (sem conta) são do login padrão, e não da principal", () => {
+    expect(contextoDaTroca([turno("antigo", "R")], "claude-code", "principal")).toContain("antigo");
+    expect(contextoDaTroca([turno("antigo", "R")], "claude-code")).toBeNull();
+  });
+});
+
 describe("contextoDaTroca", () => {
   it("sem turnos, ou com todos já vistos pela sessão do motor, não há contexto (null)", () => {
     expect(contextoDaTroca([], "codex")).toBeNull();
