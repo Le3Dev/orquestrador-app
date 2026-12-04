@@ -15,8 +15,10 @@ const {
   ETAPA_DEPENDENCIAS,
   ETAPA_PROCURANDO,
   INTERVALO_DA_ESPERA_MS,
+  NOME_DO_APP,
   ambienteDosComandos,
   caminhoDoAppGerado,
+  caminhoDoAppInstalado,
   contarOrquestradoresTrabalhando,
   criarEsperaDosOrquestradores,
   criarExecutorDeComandos,
@@ -24,6 +26,7 @@ const {
   fimDoLog,
   iniciarTrocaDoApp,
   lerProcessosEmExecucao,
+  nomesAceitosDoApp,
   pastaDoAppPeloExecutavel,
   pastaDoCodigoDoMac,
   remotoPreferido,
@@ -327,7 +330,25 @@ describe("serviço do Mac: verificar", () => {
     servico.verificar({ manual: true });
     await servico.emAndamento();
     expect(servico.obter().situacao).toBe("erro");
-    expect(servico.obter().mensagemDeErro).toContain(caminhoDoAppGerado(PASTA, "Orquestrador de Agentes"));
+    expect(servico.obter().mensagemDeErro).toContain(caminhoDoAppGerado(PASTA, "Go subagents"));
+  });
+
+  it("código de antes da troca de nome: aceita o app gerado com o nome antigo", async () => {
+    const antigo = caminhoDoAppGerado(PASTA, "Orquestrador de Agentes");
+    const { servico, instalacoes } = criarServicoDoMac({ existe: (caminho) => caminho === antigo });
+    servico.verificar({ manual: true });
+    await servico.emAndamento();
+    expect(servico.obter().situacao).toBe("pronta");
+    expect(servico.instalarAgora()).toBe(true);
+    expect(instalacoes).toEqual([{ appGerado: antigo }]);
+  });
+
+  it("os dois nomes gerados: fica com o novo", async () => {
+    const { servico, instalacoes } = criarServicoDoMac({ existe: () => true });
+    servico.verificar({ manual: true });
+    await servico.emAndamento();
+    servico.instalarAgora();
+    expect(instalacoes[0].appGerado).toMatch(/[\\/]mac-arm64[\\/]Go subagents\.app$/);
   });
 
   it("uma geração por vez; pronta não procura de novo", async () => {
@@ -362,7 +383,7 @@ describe("serviço do Mac: instalar", () => {
     const ordem = [];
     expect(servico.instalarAgora({ antesDeInstalar: () => ordem.push("servidor") })).toBe(true);
     expect(ordem).toEqual(["servidor"]);
-    expect(instalacoes).toEqual([{ appGerado: caminhoDoAppGerado(PASTA, "Orquestrador de Agentes") }]);
+    expect(instalacoes).toEqual([{ appGerado: caminhoDoAppGerado(PASTA, "Go subagents") }]);
     expect(servico.instalarAgora()).toBe(false);
   });
 
@@ -385,7 +406,7 @@ describe("serviço do Mac: instalar", () => {
     servico.verificar({ manual: true });
     await servico.emAndamento();
     expect(servico.instalarAoFechar()).toBe(true);
-    expect(instalacoes).toEqual([{ appGerado: caminhoDoAppGerado(PASTA, "Orquestrador de Agentes"), reabrir: false }]);
+    expect(instalacoes).toEqual([{ appGerado: caminhoDoAppGerado(PASTA, "Go subagents"), reabrir: false }]);
     expect(servico.instalarAoFechar()).toBe(false);
     expect(servico.instalarAgora()).toBe(false);
     expect(instalacoes).toHaveLength(1);
@@ -397,7 +418,7 @@ describe("serviço do Mac: instalar", () => {
     await servico.emAndamento();
     expect(servico.instalarAgora()).toBe(true);
     expect(servico.instalarAoFechar()).toBe(false);
-    expect(instalacoes).toEqual([{ appGerado: caminhoDoAppGerado(PASTA, "Orquestrador de Agentes") }]);
+    expect(instalacoes).toEqual([{ appGerado: caminhoDoAppGerado(PASTA, "Go subagents") }]);
   });
 
   it("ao fechar com a troca falhando: não lança e devolve false", async () => {
@@ -613,7 +634,7 @@ describe.skipIf(!temGit || !ehPosix)("integração com git de verdade", () => {
       const linha = [comando, ...args].join(" ");
       npm.push(linha);
       if (linha === falharEm) return Promise.resolve({ codigo: 1, saida: "falha de mentira" });
-      if (linha === "npm run dist:mac") fs.mkdirSync(caminhoDoAppGerado(opcoes.cwd, "Orquestrador de Agentes"), { recursive: true });
+      if (linha === "npm run dist:mac") fs.mkdirSync(caminhoDoAppGerado(opcoes.cwd, "Go subagents"), { recursive: true });
       return Promise.resolve({ codigo: 0, saida: "" });
     };
     const servico = criarServicoDeAtualizacaoDoMac({ pastaDoCodigo: codigo, commitDoApp: base, versaoDoApp: "0.2.2", executar });
@@ -701,11 +722,11 @@ describe("troca do app", () => {
   it("roda o script desacoplado com os argumentos certos", () => {
     const pasta = pastaTemporaria();
     const chamadas = [];
-    const { script, backup } = iniciarTrocaDoApp({
+    const { script, backup, destino } = iniciarTrocaDoApp({
       pid: 4321,
       appAtual: "/Applications/Orquestrador de Agentes.app",
-      appNovo: "/codigo/dist_electron/mac-arm64/Orquestrador de Agentes.app",
-      nomeDoApp: "Orquestrador de Agentes",
+      appNovo: "/codigo/dist_electron/mac-arm64/Go subagents.app",
+      nomeDoApp: "Go subagents",
       arquivoDeLog: path.join(pasta, "logs", "troca.log"),
       pastaTemporaria: pasta,
       agora: new Date(2026, 10, 18, 9, 5, 7),
@@ -715,7 +736,10 @@ describe("troca do app", () => {
         return filho;
       },
     });
+    // O backup leva o nome do app em uso; o destino é a mesma pasta com o nome novo.
     expect(backup).toBe(path.join(pasta, "Orquestrador de Agentes (backup 2026-11-18-090507).app"));
+    expect(destino).toBe(path.join("/Applications", "Go subagents.app"));
+    expect(destino).toMatch(/^[\\/]Applications[\\/]Go subagents\.app$/);
     // O Windows não tem bit de execução, então só confere o modo em POSIX.
     if (ehPosix) expect(fs.statSync(script).mode & 0o111).not.toBe(0);
     expect(chamadas).toEqual([
@@ -726,13 +750,42 @@ describe("troca do app", () => {
           script,
           "4321",
           "/Applications/Orquestrador de Agentes.app",
-          "/codigo/dist_electron/mac-arm64/Orquestrador de Agentes.app",
+          "/codigo/dist_electron/mac-arm64/Go subagents.app",
           backup,
+          destino,
         ],
         detached: true,
       },
       "unref",
     ]);
+  });
+
+  it("app em uso já com o nome novo: o destino é o próprio app em uso", () => {
+    const pasta = pastaTemporaria();
+    const chamadas = [];
+    const { backup, destino } = iniciarTrocaDoApp({
+      pid: 4321,
+      appAtual: "/Users/alguem/Applications/Go subagents.app",
+      appNovo: "/tmp/x/app/Go subagents.app",
+      arquivoDeLog: path.join(pasta, "logs", "troca.log"),
+      pastaTemporaria: pasta,
+      agora: new Date(2026, 10, 18, 9, 5, 7),
+      gerarProcesso: (_comando, args) => {
+        chamadas.push(args);
+        return { unref: () => {} };
+      },
+    });
+    expect(backup).toBe(path.join(pasta, "Go subagents (backup 2026-11-18-090507).app"));
+    expect(destino).toBe(path.join("/Users/alguem/Applications", "Go subagents.app"));
+    expect(destino).toMatch(/[\\/]Users[\\/]alguem[\\/]Applications[\\/]Go subagents\.app$/);
+    expect(chamadas[0].slice(-2)).toEqual([backup, destino]);
+  });
+
+  it("nomes aceitos e caminho instalado", () => {
+    expect(NOME_DO_APP).toBe("Go subagents");
+    expect(nomesAceitosDoApp()).toEqual(["Go subagents", "Orquestrador de Agentes"]);
+    expect(nomesAceitosDoApp("Go subagents")).toEqual(["Go subagents", "Orquestrador de Agentes"]);
+    expect(caminhoDoAppInstalado("/Applications/Orquestrador de Agentes.app")).toBe(path.join("/Applications", "Go subagents.app"));
   });
 
   it("reabrir false: o script recebe ORQUESTRADOR_TROCA_REABRIR=0", () => {
@@ -774,8 +827,9 @@ describe("troca do app", () => {
       return { atual, novo, backup, abertos, abrir };
     }
 
-    function rodarScript({ atual, novo, backup, abrir }, pid, extra = {}) {
-      return spawnSync("/bin/bash", [path.join(__dirname, "trocarAppDoMac.sh"), String(pid), atual, novo, backup], {
+    function rodarScript({ atual, novo, backup, abrir, destino }, pid, extra = {}) {
+      const args = [path.join(__dirname, "trocarAppDoMac.sh"), String(pid), atual, novo, backup, ...(destino ? [destino] : [])];
+      return spawnSync("/bin/bash", args, {
         env: { ...process.env, ORQUESTRADOR_TROCA_ABRIR: abrir, ...extra },
         encoding: "utf8",
         timeout: 20_000,
@@ -814,6 +868,65 @@ describe("troca do app", () => {
       expect(fs.readFileSync(path.join(caminhos.backup, "versao.txt"), "utf8")).toBe("velha");
       expect(fs.existsSync(caminhos.abertos)).toBe(false);
       expect(resultado.stdout).toContain("não reabre");
+    }, 20_000);
+
+    // O app em uso com o nome antigo; o novo fica na mesma pasta com o nome novo.
+    function montarComNomeAntigo() {
+      const caminhos = montar();
+      const pastaDosApps = path.dirname(caminhos.atual);
+      const atual = path.join(pastaDosApps, "Orquestrador de Agentes.app");
+      fs.renameSync(caminhos.atual, atual);
+      return {
+        ...caminhos,
+        atual,
+        backup: path.join(path.dirname(caminhos.backup), "Orquestrador de Agentes (backup).app"),
+        destino: path.join(pastaDosApps, "Go subagents.app"),
+      };
+    }
+
+    it("app em uso com o nome antigo: termina com Go subagents.app, sem o antigo, e abre o novo", () => {
+      const caminhos = montarComNomeAntigo();
+      const resultado = rodarScript(caminhos, 999_999);
+      expect(resultado.status).toBe(0);
+      expect(fs.readFileSync(path.join(caminhos.destino, "versao.txt"), "utf8")).toBe("nova");
+      expect(fs.existsSync(caminhos.atual)).toBe(false);
+      expect(fs.readdirSync(path.dirname(caminhos.destino))).toEqual(["Go subagents.app"]);
+      expect(fs.readFileSync(path.join(caminhos.backup, "versao.txt"), "utf8")).toBe("velha");
+      expect(fs.readFileSync(caminhos.abertos, "utf8").trim()).toBe(caminhos.destino);
+    }, 20_000);
+
+    it("nome antigo com um Go subagents.app já na pasta: o que estava lá vai para o backup", () => {
+      const caminhos = montarComNomeAntigo();
+      fs.mkdirSync(caminhos.destino, { recursive: true });
+      fs.writeFileSync(path.join(caminhos.destino, "sobra.txt"), "sobra");
+      const resultado = rodarScript(caminhos, 999_999);
+      expect(resultado.status).toBe(0);
+      expect(fs.readdirSync(caminhos.destino).sort()).toEqual(["versao.txt"]);
+      expect(fs.readdirSync(path.dirname(caminhos.destino))).toEqual(["Go subagents.app"]);
+      const outro = path.join(path.dirname(caminhos.backup), "Orquestrador de Agentes (backup) (outro).app");
+      expect(fs.readFileSync(path.join(outro, "sobra.txt"), "utf8")).toBe("sobra");
+    }, 20_000);
+
+    it("nome antigo e cópia que falha: volta tudo como estava e reabre o antigo", () => {
+      const caminhos = montarComNomeAntigo();
+      const travado = path.join(caminhos.novo, "travado.txt");
+      fs.writeFileSync(travado, "x");
+      fs.chmodSync(travado, 0o000);
+      const resultado = rodarScript(caminhos, 999_999);
+      expect(resultado.status).toBe(1);
+      expect(fs.readFileSync(path.join(caminhos.atual, "versao.txt"), "utf8")).toBe("velha");
+      expect(fs.existsSync(caminhos.destino)).toBe(false);
+      expect(fs.existsSync(caminhos.backup)).toBe(false);
+      expect(fs.readFileSync(caminhos.abertos, "utf8").trim()).toBe(caminhos.atual);
+    }, 20_000);
+
+    it("destino igual ao app em uso: igual à troca sem o quinto argumento", () => {
+      const caminhos = montar();
+      const resultado = rodarScript({ ...caminhos, destino: caminhos.atual }, 999_999);
+      expect(resultado.status).toBe(0);
+      expect(fs.readFileSync(path.join(caminhos.atual, "versao.txt"), "utf8")).toBe("nova");
+      expect(fs.readFileSync(path.join(caminhos.backup, "versao.txt"), "utf8")).toBe("velha");
+      expect(fs.readFileSync(caminhos.abertos, "utf8").trim()).toBe(caminhos.atual);
     }, 20_000);
   });
 });
@@ -935,12 +1048,19 @@ function criarBaixadorFalso({ yml = ymlDaRelease(), conteudo = null, falhaNoYml 
 
 // Executor falso dos comandos do macOS: o ditto cria o .app; o resto responde
 // pelos valores pedidos.
-function criarExecutorDoMacFalso({ versaoDoBundle = "0.2.3", drAtual = DR, satisfazDr = true, assinaturaValida = true } = {}) {
+function criarExecutorDoMacFalso({
+  versaoDoBundle = "0.2.3",
+  drAtual = DR,
+  satisfazDr = true,
+  assinaturaValida = true,
+  appsNoZip = ["Go subagents.app"],
+} = {}) {
   const linhas = [];
   const executar = async (comando, args) => {
     linhas.push([comando, ...args].join(" "));
     if (comando === "/usr/bin/ditto") {
-      fs.mkdirSync(path.join(args[3], "Orquestrador de Agentes.app", "Contents"), { recursive: true });
+      fs.mkdirSync(args[3], { recursive: true });
+      for (const app of appsNoZip) fs.mkdirSync(path.join(args[3], app, "Contents"), { recursive: true });
       return { codigo: 0, saida: "" };
     }
     if (comando === "/usr/bin/codesign" && args[0] === "-d") return { codigo: 0, saida: `Executable=${args[2]}\ndesignated => ${drAtual}\n` };
@@ -996,7 +1116,7 @@ describe("modo release: serviço", () => {
 
     const pastas = fs.readdirSync(temporaria);
     expect(pastas).toHaveLength(1);
-    const appNovo = path.join(temporaria, pastas[0], "app", "Orquestrador de Agentes.app");
+    const appNovo = path.join(temporaria, pastas[0], "app", "Go subagents.app");
     expect(executor.linhas).toEqual([
       expect.stringMatching(/^\/usr\/bin\/ditto -x -k .*Orquestrador-de-Agentes-0\.2\.3-arm64\.zip .*[\\/]app$/),
       `/usr/bin/codesign --verify --deep --strict ${appNovo}`,
@@ -1010,6 +1130,32 @@ describe("modo release: serviço", () => {
 
     expect(servico.instalarAgora()).toBe(true);
     expect(instalacoes).toEqual([{ appGerado: appNovo }]);
+  });
+
+  it.each([
+    ["só o nome antigo", ["Orquestrador de Agentes.app"], "Orquestrador de Agentes.app"],
+    ["o novo e o antigo", ["Orquestrador de Agentes.app", "Go subagents.app"], "Go subagents.app"],
+    ["o novo e outro qualquer", ["Outro.app", "Go subagents.app"], "Go subagents.app"],
+  ])("zip com %s: escolhe o .app pelo nome e confere a assinatura dele", async (_nome, appsNoZip, esperado) => {
+    const { servico, executor, temporaria, instalacoes } = criarServicoDaRelease({ executor: criarExecutorDoMacFalso({ appsNoZip }) });
+    servico.verificar({ manual: true });
+    await servico.emAndamento();
+    expect(servico.obter().situacao).toBe("pronta");
+    const appNovo = path.join(temporaria, fs.readdirSync(temporaria)[0], "app", esperado);
+    expect(executor.linhas).toContain(`/usr/bin/codesign --verify -R=${DR} ${appNovo}`);
+    servico.instalarAgora();
+    expect(instalacoes).toEqual([{ appGerado: appNovo }]);
+  });
+
+  it.each([
+    ["nenhum .app", [], 0],
+    ["dois .app desconhecidos", ["Um.app", "Outro.app"], 2],
+  ])("zip com %s: erro e nada trocado", async (_nome, appsNoZip, quantos) => {
+    const { servico, temporaria } = criarServicoDaRelease({ executor: criarExecutorDoMacFalso({ appsNoZip }) });
+    servico.verificar({ manual: true });
+    await servico.emAndamento();
+    expect(servico.obter().mensagemDeErro).toBe(`O zip da versão 0.2.3 deveria trazer um .app e trouxe ${quantos}. Nada foi trocado.`);
+    expect(fs.readdirSync(temporaria)).toEqual([]);
   });
 
   it("x64 baixa o zip x64", async () => {

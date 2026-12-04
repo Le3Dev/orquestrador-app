@@ -18,7 +18,7 @@
     "dist:win": "npm run build && electron-builder --win --publish never",
     "dist:win:teste": "npm run build && electron-builder --win --publish never -c.extraMetadata.buildDeTeste=true -c.directories.output=dist_electron_teste",
     "release:win": "npm run build && electron-builder --win --publish always",
-    "dist:mac": "node scripts/permissaoDoPty.cjs && npm run build && electron-builder --mac dir --arm64 --publish never -c.extraMetadata.repositorioDoMac=\"$PWD\" -c.extraMetadata.commitDoMac=\"$(git rev-parse HEAD)\" && codesign --force --deep --sign - \"dist_electron/mac-arm64/Orquestrador de Agentes.app\"",
+    "dist:mac": "node scripts/permissaoDoPty.cjs && npm run build && electron-builder --mac dir --arm64 --publish never -c.extraMetadata.repositorioDoMac=\"$PWD\" -c.extraMetadata.commitDoMac=\"$(git rev-parse HEAD)\" && codesign --force --deep --sign - \"dist_electron/mac-arm64/Go subagents.app\"",
     "dist:mac:release": "node scripts/permissaoDoPty.cjs && node scripts/nativosDoMac.cjs && npm run build && electron-builder --mac --publish never",
     "release:mac": "node scripts/permissaoDoPty.cjs && node scripts/nativosDoMac.cjs && npm run build && electron-builder --mac --publish always",
     "typecheck": "tsc --noEmit",
@@ -54,7 +54,7 @@
   },
   "build": {
     "appId": "com.orquestradoragentes.app",
-    "productName": "Orquestrador de Agentes",
+    "productName": "Go subagents",
     "directories": {
       "output": "dist_electron"
     },
