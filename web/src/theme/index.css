@@ -102,16 +102,8 @@
     0 34px 64px -24px color-mix(in srgb, var(--preto) 90%, transparent);
   --no-espaco: 16px;
 
-  /* Papel: o cartão claro das notas, com tinta escura (12:1 e 6:1 sobre o fundo; a barra é o
-   * terracota liso, com a tinta de --botao-texto). O erro escurece para passar em AA no claro. */
+  /* Papel: o fundo do desenho de artefato no minimapa. */
   --papel-fundo: var(--claude-claro);
-  --papel-tinta: #33332f;
-  --papel-tinta-2: #5f5e58;
-  --papel-borda: color-mix(in srgb, var(--papel-tinta) 14%, transparent);
-  --papel-veu: color-mix(in srgb, var(--papel-tinta) 8%, transparent);
-  --papel-erro: color-mix(in srgb, var(--claude-vermelho) 80%, var(--claude-escuro));
-  --papel-barra: var(--brand);
-  --papel-barra-veu: color-mix(in srgb, var(--claude-escuro) 16%, transparent);
 
   /* Fundo do canvas: a cor da tela, lisa, e a grade de pontos âmbar. */
   --grade-cor: color-mix(in srgb, var(--ambar) 18%, transparent);
@@ -1475,22 +1467,20 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 
 /* ---------------- Notas (bloco de notas no canvas) ----------------
- * Um cartão de papel claro (`--papel-*`) com tinta escura, sob uma barra de título terracota lisa
- * (`--papel-barra`), também com tinta escura. O raio, a sombra e a seleção (borda dourada e brilho)
- * são os das outras janelas. Tudo o que vai dentro (texto, lista, rodapé, alças, rolagem e os
- * controles da janela) troca as cores do tema escuro pelas do papel, no escopo da nota.
+ * A moldura do terminal (fonte, raio, bordas) num tom de papel de anotação.
  * Nada anima: a nota é estática enquanto não é arrastada. */
 
 .janela-nota {
+  --cor-da-nota: var(--warning);
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   overflow: hidden;
   border-radius: var(--raio-no);
-  background: var(--papel-fundo);
-  color: var(--papel-tinta);
-  border: 1px solid var(--papel-borda);
+  background: color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface));
+  /* Sem borda externa: transparente (o tamanho não muda); a seleção a pinta de dourado. */
+  border: 1px solid transparent;
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
   /* O recorte arredondado (overflow + raio) em volta do campo de texto, que
@@ -1516,11 +1506,12 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-shrink: 0;
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
-  background: var(--papel-barra);
-  color: var(--botao-texto);
+  background: var(--no-barra-fundo);
+  border-bottom: 1px solid color-mix(in srgb, var(--cor-da-nota) 20%, var(--no-borda));
   cursor: grab;
 }
 .barra-da-nota:active { cursor: grabbing; }
+.janela-nota-minimizada .barra-da-nota { border-bottom: 0; }
 
 .titulo-da-nota {
   min-width: 0;
@@ -1530,25 +1521,9 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   font-family: var(--fonte-titulo);
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--botao-texto);
+  color: var(--primary);
 }
 .janela-nota-minimizada .titulo-da-nota { flex-shrink: 0; max-width: 55%; }
-
-/* Na barra terracota, tudo em tinta escura: os botões-ícone, os controles da janela
- * (controles-de-janela.css) e os avisos. O hover é um véu escuro; o fechar segue vermelho. */
-.janela-nota .barra-da-nota :is(.text-muted, .text-error) { color: var(--botao-texto); }
-.barra-da-nota .botao-icone, .barra-da-nota .botao-do-no { color: var(--botao-texto); }
-.barra-da-nota .botao-icone:hover,
-.barra-da-nota .botao-icone[aria-pressed="true"],
-.barra-da-nota .botao-do-no:hover:not(:disabled) { background: var(--papel-barra-veu); color: var(--botao-texto); }
-.barra-da-nota .botao-do-no-fechar:hover:not(:disabled) { background: var(--papel-erro); color: var(--papel-fundo); }
-.barra-da-nota :is(.botao-icone, .botao-do-no, .bolinha-do-no, .alca-de-arraste):focus-visible {
-  outline: 2px solid var(--botao-texto);
-  outline-offset: 1px;
-}
-.barra-da-nota .separador-dos-controles-do-no { background: color-mix(in srgb, var(--botao-texto) 30%, transparent); }
-/* As bolinhas do Mac ganham um aro escuro: sem ele, a vermelha e a amarela somem no terracota. */
-.barra-da-nota .bolinha-do-no:not(:disabled) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--botao-texto) 45%, transparent); }
 
 .campo-do-titulo-da-nota {
   flex: 1;
@@ -1556,17 +1531,16 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--botao-texto);
-  background: var(--papel-fundo);
-  color: var(--papel-tinta);
-  caret-color: var(--papel-tinta);
+  border: 1px solid var(--active);
+  background: var(--surface-2);
+  color: var(--primary);
   font-family: var(--fonte-titulo);
   font-size: 12.5px;
   font-weight: 600;
   outline: none;
   cursor: text;
 }
-.campo-do-titulo-da-nota::placeholder { color: var(--papel-tinta-2); font-weight: 400; }
+.campo-do-titulo-da-nota::placeholder { color: var(--placeholder); font-weight: 400; }
 
 /* Minimizada: a primeira linha do texto, ao lado do título. */
 .previa-da-nota {
@@ -1577,7 +1551,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   white-space: nowrap;
   font-family: var(--fonte-mono);
   font-size: 11px;
-  color: color-mix(in srgb, var(--botao-texto) 88%, transparent);
+  color: var(--muted);
 }
 
 .texto-da-nota {
@@ -1589,30 +1563,14 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border: 0;
   outline: none;
   background: transparent;
-  color: var(--papel-tinta);
-  caret-color: var(--papel-tinta);
+  color: var(--primary);
   font-family: var(--fonte-mono);
   font-size: 12.5px;
   line-height: 1.6;
   cursor: text;
   user-select: text;
 }
-.texto-da-nota::placeholder { color: var(--papel-tinta-2); opacity: 1; }
-
-/* No papel (a janela e a tela cheia): os avisos do tema escuro passam para a tinta, o erro
- * escurece, e a barra de rolagem fica cinza-tinta sobre o claro. */
-:is(.janela-nota, .nota-em-tela-cheia) .text-muted { color: var(--papel-tinta-2); }
-:is(.janela-nota, .nota-em-tela-cheia) .text-error { color: var(--papel-erro); }
-:is(.janela-nota, .nota-em-tela-cheia) .custom-scrollbar {
-  scrollbar-color: color-mix(in srgb, var(--papel-tinta) 34%, transparent) transparent;
-}
-:is(.janela-nota, .nota-em-tela-cheia) .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--papel-tinta) 34%, transparent);
-}
-:is(.janela-nota, .nota-em-tela-cheia) .botao-de-texto:focus-visible {
-  outline: 2px solid var(--papel-tinta);
-  outline-offset: 2px;
-}
+.texto-da-nota::placeholder { color: var(--placeholder); }
 
 .rodape-da-nota {
   display: flex;
@@ -1621,7 +1579,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   gap: 2px 10px;
   flex-shrink: 0;
   padding: 4px 12px 6px;
-  border-top: 1px solid var(--papel-borda);
+  border-top: 1px solid color-mix(in srgb, var(--cor-da-nota) 18%, var(--border));
   font-family: var(--fonte-mono);
   font-size: 10.5px;
   overflow-wrap: anywhere;
@@ -1639,14 +1597,14 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   font-family: var(--fonte-mono);
   font-size: 12.5px;
   line-height: 1.6;
-  color: var(--papel-tinta);
+  color: var(--primary);
   cursor: default;
   user-select: text;
 }
-.lista-da-nota-vazia { padding: 12px 14px; color: var(--papel-tinta-2); }
+.lista-da-nota-vazia { padding: 12px 14px; color: var(--muted); }
 
 .linha-da-nota { display: flex; align-items: flex-start; gap: 4px; min-height: 1.6em; border-radius: 4px; }
-.linha-da-nota:not(.linha-da-nota-vazia):hover { background: var(--papel-veu); }
+.linha-da-nota:not(.linha-da-nota-vazia):hover { background: color-mix(in srgb, var(--cor-da-nota) 8%, transparent); }
 .texto-da-linha { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Item de checklist (`[ ]`, `[x]`): a caixa marca e salva; marcado, risca. */
@@ -1656,14 +1614,14 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 13px;
   height: 13px;
   margin: .32em 0 0;
-  accent-color: var(--papel-tinta);
+  accent-color: var(--success);
   cursor: pointer;
 }
-.item-da-nota input[type="checkbox"]:focus-visible { outline: 2px solid var(--papel-tinta); outline-offset: 1px; }
+.item-da-nota input[type="checkbox"]:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
 .item-da-nota-marcado {
-  color: var(--papel-tinta-2);
+  color: var(--muted);
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--papel-tinta-2) 70%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent);
 }
 
 /* Alça de arraste (seis pontinhos): leva uma linha, ou a nota inteira, até um
@@ -1676,21 +1634,17 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 14px;
   height: 1.6em;
   border-radius: 4px;
-  color: var(--papel-tinta);
+  color: var(--muted);
   cursor: grab;
 }
 .alca-de-arraste:active { cursor: grabbing; }
-.alca-de-arraste:hover { color: var(--papel-tinta); background: color-mix(in srgb, var(--papel-tinta) 14%, transparent); }
-.alca-de-arraste:focus-visible { outline: 2px solid var(--papel-tinta); outline-offset: 1px; }
-/* Discreta, mas ainda acima de 3:1 sobre o papel (tinta a 55%). */
-.linha-da-nota .alca-de-arraste { opacity: .55; }
+.alca-de-arraste:hover { color: var(--primary); background: color-mix(in srgb, var(--cor-da-nota) 18%, transparent); }
+.linha-da-nota .alca-de-arraste { opacity: .45; }
 .linha-da-nota:hover .alca-de-arraste { opacity: 1; }
 .alca-de-arraste[draggable="false"] { opacity: .35; cursor: default; }
-.alca-de-arraste[draggable="false"]:hover { color: var(--papel-tinta); background: transparent; }
-/* Na barra: do tamanho dos botões-ícone ao lado, na tinta da barra. */
-.alca-de-arraste-da-nota { width: 22px; height: 26px; border-radius: 6px; color: var(--botao-texto); }
-.alca-de-arraste-da-nota:hover { color: var(--botao-texto); background: var(--papel-barra-veu); }
-.alca-de-arraste-da-nota[draggable="false"]:hover { color: var(--botao-texto); background: transparent; }
+.alca-de-arraste[draggable="false"]:hover { color: var(--muted); background: transparent; }
+/* Na barra: do tamanho dos botões-ícone ao lado. */
+.alca-de-arraste-da-nota { width: 22px; height: 26px; border-radius: 6px; }
 
 /* ---------------- Artefatos (páginas HTML e documentos Markdown) ----------------
  * A moldura da nota num tom azul. A página roda num iframe isolado (sandbox
@@ -1958,15 +1912,14 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   min-height: 0;
 }
 .corpo-da-tela-cheia > .vista-nativa-da-previa { flex: 1; }
-/* A nota em tela cheia: o mesmo editor do canvas (campo ou lista e o rodapé), no mesmo papel claro.
- * A barra é a da tela cheia (escura, igual à dos outros tipos). */
+/* A nota em tela cheia: o mesmo editor do canvas (campo ou lista e o rodapé), com a cor da nota. */
 .corpo-da-tela-cheia > .nota-em-tela-cheia {
+  --cor-da-nota: var(--warning);
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  background: var(--papel-fundo);
-  color: var(--papel-tinta);
+  background: color-mix(in srgb, var(--cor-da-nota) 6%, var(--surface));
 }
 .nota-em-tela-cheia .texto-da-nota,
 .nota-em-tela-cheia .lista-da-nota { font-size: 14px; padding-left: 20px; padding-right: 20px; }
