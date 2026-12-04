@@ -669,16 +669,27 @@ describe("ConfiguracoesDoApp", () => {
       expect(lerLeitor()).toMatchObject({ visualizadorDeCodigo: true, manterBixinhosAteLimpar: true });
     });
 
-    it("Som ao receber uma pergunta: desligado por padrão; ligar grava só no front (localStorage)", async () => {
+    it("Sons da pergunta, do término e do erro: ligados por padrão; cada um desliga sozinho e grava só no front (localStorage)", async () => {
       renderizar({ abaInicial: "aparencia" });
       await esperar();
-      const som = screen.getByRole("switch", { name: "Som ao receber uma pergunta" });
-      expect(som).toHaveAttribute("aria-checked", "false");
+      const pergunta = screen.getByRole("switch", { name: "Som ao receber uma pergunta" });
+      const termino = screen.getByRole("switch", { name: "Som ao terminar um pedido" });
+      const erro = screen.getByRole("switch", { name: "Som quando um pedido falha" });
+      for (const som of [pergunta, termino, erro]) {
+        expect(som).toHaveAttribute("aria-checked", "true");
+      }
+      expect(termino).toHaveAccessibleDescription("Um acorde suave quando o Orquestrador conclui sem perguntas.");
 
-      fireEvent.click(som);
+      fireEvent.click(termino);
 
-      expect(som).toHaveAttribute("aria-checked", "true");
-      expect(lerLeitor()).toMatchObject({ somDaPergunta: true });
+      expect(termino).toHaveAttribute("aria-checked", "false");
+      expect(pergunta).toHaveAttribute("aria-checked", "true");
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: true, somDoTermino: false, somDoErro: true });
+
+      fireEvent.click(pergunta);
+      fireEvent.click(erro);
+
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: false, somDoTermino: false, somDoErro: false });
     });
 
     it("Controles das janelas: Automático por padrão; escolher grava e reflete", async () => {

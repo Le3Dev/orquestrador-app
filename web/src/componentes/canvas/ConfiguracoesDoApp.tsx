@@ -495,9 +495,21 @@ function AbaDeAparencia() {
       />
       <InterruptorDaConfiguracao
         titulo="Som ao receber uma pergunta"
-        descricao="Um aviso curto e baixo quando o Claude pergunta e espera sua resposta. Desligado por padrão."
+        descricao="Dois tons subindo quando o Claude pergunta e espera sua resposta."
         ligado={preferencias.somDaPergunta}
         aoAlternar={() => mudarPreferencias({ somDaPergunta: !preferencias.somDaPergunta })}
+      />
+      <InterruptorDaConfiguracao
+        titulo="Som ao terminar um pedido"
+        descricao="Um acorde suave quando o Orquestrador conclui sem perguntas."
+        ligado={preferencias.somDoTermino}
+        aoAlternar={() => mudarPreferencias({ somDoTermino: !preferencias.somDoTermino })}
+      />
+      <InterruptorDaConfiguracao
+        titulo="Som quando um pedido falha"
+        descricao="Dois tons descendo quando o pedido falha ou é interrompido."
+        ligado={preferencias.somDoErro}
+        aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
       />
       <SegmentadoDaConfiguracao
         titulo="Controles das janelas"

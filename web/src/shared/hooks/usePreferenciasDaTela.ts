@@ -58,9 +58,14 @@ export type PreferenciasDaTela = {
   transcricaoAberta: boolean;
   /**
    * Toca um aviso curto e baixo quando o Claude faz uma pergunta e espera resposta.
-   * Desligado (o padrão, e o valor das preferências antigas, sem o campo).
+   * Ligado (o padrão, e o valor das preferências antigas, sem o campo). Quem já
+   * gravou `false` (até quando era o padrão) segue com o valor gravado.
    */
   somDaPergunta: boolean;
+  /** Toca um acorde suave quando um pedido termina sem perguntas. Ligado (o padrão, e sem o campo). */
+  somDoTermino: boolean;
+  /** Toca dois tons descendo quando um pedido falha ou é interrompido. Ligado (o padrão, e sem o campo). */
+  somDoErro: boolean;
 };
 
 export const CHAVE_DAS_PREFERENCIAS_DA_TELA = "orquestrador.preferenciasDaTela";
@@ -80,7 +85,9 @@ const PADRAO: PreferenciasDaTela = {
   opacidadeDoChat: 1,
   alturaDaConversaDoChat: null,
   transcricaoAberta: false,
-  somDaPergunta: false,
+  somDaPergunta: true,
+  somDoTermino: true,
+  somDoErro: true,
 };
 
 /** A opacidade do chat: mínima, máxima, passo e padrão. */
@@ -150,7 +157,15 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
   }
   const registro = lido as Record<string, unknown>;
   const booleano = (
-    campo: "chatFixoNaEsquerda" | "visualizadorDeCodigo" | "manterBixinhosAteLimpar" | "minimapaVisivel" | "transcricaoAberta" | "somDaPergunta",
+    campo:
+      | "chatFixoNaEsquerda"
+      | "visualizadorDeCodigo"
+      | "manterBixinhosAteLimpar"
+      | "minimapaVisivel"
+      | "transcricaoAberta"
+      | "somDaPergunta"
+      | "somDoTermino"
+      | "somDoErro",
   ): boolean =>
     typeof registro[campo] === "boolean" ? (registro[campo] as boolean) : PADRAO[campo];
   const largura = registro.larguraDoChatFixo;
@@ -177,6 +192,8 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
         : PADRAO.opacidadeDoChat,
     transcricaoAberta: booleano("transcricaoAberta"),
     somDaPergunta: booleano("somDaPergunta"),
+    somDoTermino: booleano("somDoTermino"),
+    somDoErro: booleano("somDoErro"),
     alturaDaConversaDoChat:
       typeof registro.alturaDaConversaDoChat === "number"
         ? limitarAlturaDaConversaDoChat(registro.alturaDaConversaDoChat)
@@ -245,7 +262,9 @@ function mudar(parcial: Partial<PreferenciasDaTela>): void {
     novas.opacidadeDoChat === atuais.opacidadeDoChat &&
     novas.alturaDaConversaDoChat === atuais.alturaDaConversaDoChat &&
     novas.transcricaoAberta === atuais.transcricaoAberta &&
-    novas.somDaPergunta === atuais.somDaPergunta
+    novas.somDaPergunta === atuais.somDaPergunta &&
+    novas.somDoTermino === atuais.somDoTermino &&
+    novas.somDoErro === atuais.somDoErro
   ) {
     return;
   }
@@ -263,7 +282,7 @@ function mudar(parcial: Partial<PreferenciasDaTela>): void {
 /**
  * As preferências da tela (chat fixo, o lado e a largura dele, visualizador de
  * código, manter os bixinhos até limpar, o minimapa visível, o estilo dos
- * controles das janelas, a posição do chat no modo invisível, a opacidade do chat, a altura da conversa do chat, o painel da transcrição aberto):
+ * controles das janelas, a posição do chat no modo invisível, a opacidade do chat, a altura da conversa do chat, o painel da transcrição aberto, os sons do fim do pedido):
  * mudar num lugar reflete em todos os componentes que usam o hook e nas
  * outras abas abertas.
  */
