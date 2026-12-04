@@ -2,7 +2,8 @@ import { act, renderHook } from "@testing-library/react";
 
 import { CHAVE_DAS_PREFERENCIAS_DA_TELA, usePreferenciasDaTela } from "./usePreferenciasDaTela";
 
-const lerGuardado = () => JSON.parse(localStorage.getItem(CHAVE_DAS_PREFERENCIAS_DA_TELA) ?? "null") as unknown;
+const CHAVE_DO_MARCADOR = "orquestrador.preferenciasDaTela.somDaPerguntaLigadoUmaVez";
+const lerGuardado =() => JSON.parse(localStorage.getItem(CHAVE_DAS_PREFERENCIAS_DA_TELA) ?? "null") as unknown;
 
 describe("usePreferenciasDaTela", () => {
   afterEach(() => localStorage.clear());
@@ -18,13 +19,38 @@ describe("usePreferenciasDaTela", () => {
     expect(lerGuardado()).toMatchObject({ somDaPergunta: true, somDoTermino: false, somDoErro: false });
   });
 
-  it("um som desligado e gravado (até o somDaPergunta: false de quando era o padrão) segue desligado", () => {
+  it("registro antigo (sem o marcador) com somDaPergunta: false vira ligado uma vez e grava o marcador; os outros sons ficam como estão", () => {
+    localStorage.setItem(
+      CHAVE_DAS_PREFERENCIAS_DA_TELA,
+      JSON.stringify({ somDaPergunta: false, somDoErro: false, somDoTermino: "sim" }),
+    );
+    const { result } = renderHook(() => usePreferenciasDaTela());
+    expect(result.current.preferencias).toMatchObject({ somDaPergunta: true, somDoTermino: true, somDoErro: false });
+    expect(lerGuardado()).toMatchObject({ somDaPergunta: true, somDoErro: false });
+    expect(localStorage.getItem(CHAVE_DO_MARCADOR)).not.toBeNull();
+
+    // Depois da migração, desligar vale para sempre.
+    act(() => result.current.mudarPreferencias({ somDaPergunta: false }));
+    expect(result.current.preferencias.somDaPergunta).toBe(false);
+    const outra = renderHook(() => usePreferenciasDaTela());
+    expect(outra.result.current.preferencias.somDaPergunta).toBe(false);
+  });
+
+  it("registro com o marcador e somDaPergunta: false segue desligado", () => {
+    localStorage.setItem(CHAVE_DO_MARCADOR, "1");
     localStorage.setItem(
       CHAVE_DAS_PREFERENCIAS_DA_TELA,
       JSON.stringify({ somDaPergunta: false, somDoErro: false, somDoTermino: "sim" }),
     );
     const { result } = renderHook(() => usePreferenciasDaTela());
     expect(result.current.preferencias).toMatchObject({ somDaPergunta: false, somDoTermino: true, somDoErro: false });
+  });
+
+  it("sem registro, tudo ligado, nada gravado nas preferências e o marcador entra", () => {
+    const { result } = renderHook(() => usePreferenciasDaTela());
+    expect(result.current.preferencias).toMatchObject({ somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(localStorage.getItem(CHAVE_DAS_PREFERENCIAS_DA_TELA)).toBeNull();
+    expect(localStorage.getItem(CHAVE_DO_MARCADOR)).not.toBeNull();
   });
 
   it("sem nada guardado, os padrões: chat fixo com 360 px e os três sons ligados", () => {

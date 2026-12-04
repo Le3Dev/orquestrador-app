@@ -201,11 +201,49 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
   };
 }
 
+/**
+ * Marcador da migração que liga o som da pergunta uma única vez: o app gravava todas as
+ * preferências juntas, então quase todo registro antigo tem `somDaPergunta: false` sem que a
+ * pessoa tenha escolhido. Guardado numa chave à parte, para não entrar no registro das preferências.
+ */
+const CHAVE_DA_MIGRACAO_DO_SOM_DA_PERGUNTA = "orquestrador.preferenciasDaTela.somDaPerguntaLigadoUmaVez";
+
+/**
+ * Sem o marcador, liga o som da pergunta no registro guardado e grava o marcador; com ele, não
+ * mexe em nada (quem desligar depois continua desligado). Devolve o texto guardado já migrado.
+ */
+function migrarSomDaPergunta(bruto: string | null): string | null {
+  try {
+    if (localStorage.getItem(CHAVE_DA_MIGRACAO_DO_SOM_DA_PERGUNTA) !== null) {
+      return bruto;
+    }
+    let migrado = bruto;
+    if (bruto !== null) {
+      let lido: unknown = null;
+      try {
+        lido = JSON.parse(bruto);
+      } catch {
+        // JSON inválido: nada a migrar (vale o padrão, ligado); o marcador entra do mesmo jeito.
+      }
+      if (typeof lido === "object" && lido !== null && !Array.isArray(lido) && (lido as Record<string, unknown>).somDaPergunta === false) {
+        migrado = JSON.stringify({ ...lido, somDaPergunta: true });
+        localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, migrado);
+      }
+    }
+    localStorage.setItem(CHAVE_DA_MIGRACAO_DO_SOM_DA_PERGUNTA, "1");
+    return migrado;
+  } catch {
+    // JSON inválido ou localStorage bloqueado: segue sem migrar (o padrão já é ligado).
+    return bruto;
+  }
+}
+
 function lerPreferencias(): PreferenciasDaTela {
-  const bruto = lerBruto();
+  let bruto = lerBruto();
   if (ultimaLeitura !== null && ultimaLeitura.bruto === bruto) {
     return ultimaLeitura.valor;
   }
+  bruto = migrarSomDaPergunta(bruto);
   const valor = interpretar(bruto);
   ultimaLeitura = { bruto, valor };
   return valor;
