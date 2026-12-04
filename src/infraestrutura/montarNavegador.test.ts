@@ -23,23 +23,25 @@ describe("montarNavegador", () => {
 
   it("sobe o servidor MCP com o grupo navegador e fala com o app pela parentPort", async () => {
     const recebidas: Array<Record<string, unknown>> = [];
-    let ouvinte: ((mensagem: { data: unknown }) => void) | null = null;
+    const ouvintes: Array<(mensagem: { data: unknown }) => void> = [];
     const porta: PortaParaOProcessoPai = {
       on: (_evento, o) => {
-        ouvinte = o;
+        ouvintes.push(o);
       },
       postMessage: (mensagem) => {
         const dados = mensagem as Record<string, unknown>;
         recebidas.push(dados);
         if (dados["tipo"] !== "navegador:comando") return;
-        ouvinte?.({
-          data: {
-            tipo: "navegador:resposta",
-            id: dados["id"],
-            ok: true,
-            resultado: { url: "https://exemplo.com/", titulo: "Exemplo", mensagem: "Página aberta." },
-          },
-        });
+        for (const o of ouvintes) {
+          o({
+            data: {
+              tipo: "navegador:resposta",
+              id: dados["id"],
+              ok: true,
+              resultado: { url: "https://exemplo.com/", titulo: "Exemplo", mensagem: "Página aberta." },
+            },
+          });
+        }
       },
     };
     const montagem = montarNavegador({ portaDoProcessoPai: porta });
@@ -57,6 +59,43 @@ describe("montarNavegador", () => {
     expect(resposta.isError).toBeFalsy();
     expect(recebidas).toHaveLength(1);
     expect(recebidas[0]).toMatchObject({ tipo: "navegador:comando", orquestradorId: "orq-1", comando: { tipo: "abrir" } });
+  });
+
+  it("registra o grupo computador, ligado só quando o turno pede, e fala com o app por computador:comando", async () => {
+    const recebidas: Array<Record<string, unknown>> = [];
+    const ouvintes: Array<(mensagem: { data: unknown }) => void> = [];
+    const porta: PortaParaOProcessoPai = {
+      on: (_evento, o) => {
+        ouvintes.push(o);
+      },
+      postMessage: (mensagem) => {
+        const dados = mensagem as Record<string, unknown>;
+        recebidas.push(dados);
+        if (dados["tipo"] !== "computador:comando") return;
+        for (const o of ouvintes) o({ data: { tipo: "computador:resposta", id: dados["id"], ok: true, resultado: { ok: true } } });
+      },
+    };
+    const montagem = montarNavegador({ portaDoProcessoPai: porta });
+    abertos.push(() => montagem.encerrar());
+    await montagem.iniciar();
+    const registro = montagem.servidorMcp.registrarTurno({ orquestradorId: "orq-1", ferramentas: { computador: true } });
+    const configuracao = configuracaoMcpParaClaudeCode(registro).mcpServers.orquestrador;
+    const mcp = new Client({ name: "teste", version: "1.0.0" });
+    await mcp.connect(new StreamableHTTPClientTransport(new URL(configuracao.url), { requestInit: { headers: configuracao.headers } }));
+    abertos.push(async () => {
+      await mcp.close();
+      registro.encerrar();
+    });
+
+    expect((await mcp.listTools()).tools).toHaveLength(8);
+    const resposta = await mcp.callTool({ name: "computador_clicar", arguments: { x: 10, y: 20 } });
+
+    expect(resposta.isError).toBeFalsy();
+    expect(recebidas[0]).toMatchObject({
+      tipo: "computador:comando",
+      orquestradorId: "orq-1",
+      comando: { acao: "clicar", x: 10, y: 20, botao: "esquerdo", duplo: false },
+    });
   });
 
   it("sem parentPort (fora do app), a ferramenta responde que só funciona no desktop", async () => {

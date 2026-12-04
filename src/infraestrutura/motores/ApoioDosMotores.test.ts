@@ -11,6 +11,7 @@ import { abrirTurnoNoServidorMcp, FERRAMENTAS_DO_APP_NO_TURNO, PonteParaOServido
 
 function pedido(opcoes: {
   navegadorDoAgente: boolean;
+  controleDoComputador?: boolean;
   nivel?: NivelDePermissao;
   modo?: ModoDoTurno;
   motorDosSubagentes?: "claude-code" | "codex" | "copilot";
@@ -38,6 +39,7 @@ function pedido(opcoes: {
       quantidadeDeSubagentes: { modo: "automatica", limite: 2 },
       nivelDePermissao: opcoes.nivel ?? "edicao_e_comandos",
       navegadorDoAgente: opcoes.navegadorDoAgente,
+      ...(opcoes.controleDoComputador === undefined ? {} : { controleDoComputador: opcoes.controleDoComputador }),
     }),
   };
 }
@@ -47,6 +49,7 @@ describe("FERRAMENTAS_DO_APP_NO_TURNO", () => {
     expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: true }))).toEqual({
       delegar_subtarefas: false,
       navegador: true,
+      computador: false,
     });
     expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: false }))).toMatchObject({ navegador: false });
     expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: true, nivel: "edicao" }))).toMatchObject({
@@ -60,14 +63,22 @@ describe("FERRAMENTAS_DO_APP_NO_TURNO", () => {
     });
   });
 
+  it("liga o controle do computador só com a opção ligada, em Editar e rodar comandos e fora do planejamento", () => {
+    const ligada = { navegadorDoAgente: false, controleDoComputador: true };
+    expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido(ligada))).toMatchObject({ computador: true, navegador: false });
+    expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: false }))).toMatchObject({ computador: false });
+    expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ ...ligada, nivel: "edicao" }))).toMatchObject({ computador: false });
+    expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ ...ligada, modo: "planejamento" }))).toMatchObject({ computador: false });
+  });
+
   it("liga a delegação de subtarefas quando o motor não lança subagentes sozinho, e só então", () => {
     expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: false }))).toMatchObject({ delegar_subtarefas: false });
     expect(
       FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: false, motorDosSubagentes: "codex" })),
-    ).toEqual({ delegar_subtarefas: true, navegador: false });
+    ).toEqual({ delegar_subtarefas: true, navegador: false, computador: false });
     expect(
       FERRAMENTAS_DO_APP_NO_TURNO(pedido({ navegadorDoAgente: true, motorDosSubagentes: "copilot" })),
-    ).toEqual({ delegar_subtarefas: true, navegador: true });
+    ).toEqual({ delegar_subtarefas: true, navegador: true, computador: false });
   });
 });
 

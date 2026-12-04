@@ -113,7 +113,7 @@ describe("CamposDaConfiguracao", () => {
     // artefatos online, o navegador do agente e compactar conversas longas.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
   });
 
   describe("permissão", () => {
@@ -794,6 +794,53 @@ describe("CamposDaConfiguracao", () => {
     });
   });
 
+  describe("controle do computador", () => {
+    afterEach(() => {
+      delete (window as unknown as { electron?: unknown }).electron;
+    });
+
+    it("começa desligado e liga e desliga só o próprio campo, mandando o nome exato da configuração", () => {
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Permitir controle do computador" });
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: true });
+
+      fireEvent.click(screen.getByRole("switch", { name: "Permitir controle do computador" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
+    });
+
+    it("explica o que o agente faz, o que pede aprovação e o atalho de emergência", () => {
+      renderizar({ controleDoComputador: true });
+
+      expect(screen.getByRole("switch", { name: "Permitir controle do computador" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getAllByText(/Ctrl\+Alt\+Esc/).length).toBeGreaterThan(0);
+    });
+
+    it("lista os apps liberados do app desktop e remove um deles", async () => {
+      const removerApp = vi.fn(async () => ["calc"]);
+      (window as unknown as { electron: unknown }).electron = {
+        desktop: true,
+        computadorDoAgente: { appsLiberados: async () => ["bloco de notas", "calc"], removerApp },
+      };
+      renderizar({ controleDoComputador: true });
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remover bloco de notas dos apps liberados" }));
+
+      expect(removerApp).toHaveBeenCalledWith("bloco de notas");
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remover bloco de notas dos apps liberados" })).not.toBeInTheDocument(),
+      );
+      expect(screen.getByRole("button", { name: "Remover calc dos apps liberados" })).toBeInTheDocument();
+    });
+
+    it("sem o app desktop, não mostra lista de apps", () => {
+      renderizar({ controleDoComputador: true });
+
+      expect(screen.queryByText(/Apps liberados/)).not.toBeInTheDocument();
+    });
+  });
   describe("navegador do agente", () => {
     it("começa desligado e liga e desliga só o próprio campo, mandando o nome exato da configuração", () => {
       const { aoMudar } = renderizar();

@@ -77,6 +77,7 @@ import { montarArtefatos, pastaDeEntradaDosArtefatos } from "./infraestrutura/mo
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/FerramentasDoNavegador";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
+import { NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR } from "./infraestrutura/mcp/FerramentasDoComputador";
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
 import { procurarExecutavel } from "./infraestrutura/motores/ExecutavelDoCli";
 import { caminhosDosMotoresDoAmbiente, montarMotores } from "./infraestrutura/motores/montarMotores";
@@ -310,7 +311,7 @@ async function iniciar(): Promise<void> {
   // registra a delegação de subtarefas; o navegador entra pelo `ferramentasDoTurno`.
   const fachadaDoClaudeCode = new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador);
   const caminhosDosMotores = caminhosDosMotoresDoAmbiente(process.env, configuracao.caminhoDoClaudeCode);
-  const ferramentasDoApp = [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR];
+  const ferramentasDoApp = [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR, ...NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR];
   const motores = montarMotores({
     motorClaudeCode: new MotorClaudeCodeCli(
       fachadaDoClaudeCode,

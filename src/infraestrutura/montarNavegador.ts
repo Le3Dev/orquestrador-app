@@ -1,4 +1,10 @@
+import { ServicoDoComputador } from "../computador/ServicoDoComputador";
 import { ServicoDoNavegador } from "../navegador/ServicoDoNavegador";
+import { ControleDoComputadorPeloElectron } from "./computador/ControleDoComputadorPeloElectron";
+import {
+  NOME_DO_GRUPO_DO_COMPUTADOR,
+  criarGrupoDeFerramentasDoComputador,
+} from "./mcp/FerramentasDoComputador";
 import {
   NOME_DO_GRUPO_DO_NAVEGADOR,
   criarGrupoDeFerramentasDoNavegador,
@@ -37,11 +43,19 @@ export function montarNavegador(opcoes: OpcoesDaMontagemDoNavegador): MontagemDo
   const servidorMcp = new ServidorMcpDoApp(opcoes.versao === undefined ? {} : { versao: opcoes.versao });
   servidorMcp.registrarGrupoDeFerramentas(NOME_DO_GRUPO_DO_NAVEGADOR, criarGrupoDeFerramentasDoNavegador(servico));
 
+  // Controle do computador (tela, mouse, teclado): grupo `computador`, ligado por turno.
+  const controleDoComputador = new ControleDoComputadorPeloElectron({ porta: opcoes.portaDoProcessoPai });
+  servidorMcp.registrarGrupoDeFerramentas(
+    NOME_DO_GRUPO_DO_COMPUTADOR,
+    criarGrupoDeFerramentasDoComputador(new ServicoDoComputador(controleDoComputador)),
+  );
+
   return {
     servidorMcp,
     iniciar: () => servidorMcp.iniciar(),
     encerrar: async () => {
       controle.encerrar();
+      controleDoComputador.encerrar();
       await servidorMcp.encerrar();
     },
   };

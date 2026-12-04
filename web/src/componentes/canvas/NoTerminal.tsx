@@ -318,7 +318,9 @@ function camposAlterados(antes: DadosDaConfiguracao, depois: DadosDaConfiguracao
               ? motorDoCampo(antes, campo) === motorDoCampo(depois, campo)
               : campo === "navegadorDoAgente"
                 ? (antes.navegadorDoAgente ?? false) === (depois.navegadorDoAgente ?? false)
-                : antes[campo] === depois[campo];
+                : campo === "controleDoComputador"
+                  ? (antes.controleDoComputador ?? false) === (depois.controleDoComputador ?? false)
+                  : antes[campo] === depois[campo];
     if (!igual) {
       Object.assign(alterados, { [campo]: depois[campo] });
     }
@@ -691,6 +693,7 @@ function useConfiguracaoEstavel(atual: DadosDaConfiguracao): DadosDaConfiguracao
   const motorDoOrquestrador = motorDoOrquestradorDe(atual);
   const motorDosSubagentes = motorDosSubagentesDe(atual);
   const navegadorDoAgente = atual.navegadorDoAgente === true;
+  const controleDoComputador = atual.controleDoComputador === true;
   // A reserva é uma lista: a chave de texto a mantém estável enquanto o conteúdo não muda.
   const reserva = ordemDeReservaDe(atual).join(",");
   const { modo, limite } = atual.quantidadeDeSubagentes;
@@ -704,6 +707,7 @@ function useConfiguracaoEstavel(atual: DadosDaConfiguracao): DadosDaConfiguracao
       esforcoDosSubagentes,
       ordemDeReserva: reserva.split(",").filter(ehMotor),
       navegadorDoAgente,
+      controleDoComputador,
       quantidadeDeSubagentes: { modo, limite },
       nivelDePermissao,
       permitirCommitEPush,
@@ -719,6 +723,7 @@ function useConfiguracaoEstavel(atual: DadosDaConfiguracao): DadosDaConfiguracao
       esforcoDosSubagentes,
       reserva,
       navegadorDoAgente,
+      controleDoComputador,
       modo,
       limite,
       nivelDePermissao,
