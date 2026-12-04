@@ -1176,11 +1176,14 @@ describe("CanvasDeOrquestradores · minimapa", () => {
     expect(mostrar).toHaveAttribute("aria-pressed", "false");
     expect(mostrar).toHaveAttribute("title", "Mostrar minimapa");
     expect(document.querySelector(".react-flow__minimap")).toBeNull();
+    expect(screen.queryByTestId("zoom-do-minimapa")).toBeNull();
 
     fireEvent.click(mostrar);
     const esconder = await screen.findByRole("button", { name: "Esconder minimapa" });
     expect(esconder).toHaveAttribute("aria-pressed", "true");
     expect(document.querySelector(".react-flow__minimap")).not.toBeNull();
+    // Com o minimapa, a porcentagem de zoom do canvas, no canto dele.
+    expect(screen.getByTestId("zoom-do-minimapa").textContent).toMatch(/^\d+%$/);
     expect(JSON.parse(localStorage.getItem("orquestrador.preferenciasDaTela") ?? "null")).toMatchObject({
       minimapaVisivel: true,
     });

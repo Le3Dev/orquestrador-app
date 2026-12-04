@@ -57,6 +57,7 @@ import {
 import { ancoraDeChegadaDoVinculo } from "../../shared/canvas/vinculos";
 import { useNota } from "../../shared/canvas/notas";
 import { lerPedidoArrastado, temPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
+import { trechoDaNotificacao } from "../../shared/canvas/notificacaoDoPedido";
 import { registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
 import { useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
 import { recuoDoTopoDaTelaCheia } from "../../shared/canvas/telaCheia";
@@ -68,7 +69,7 @@ import {
   type SubagenteNaTela,
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
-import { perguntaPendenteDoTurno, useAvisoDaPergunta } from "../../shared/hooks/useAvisoDaPergunta";
+import { avisoDoFimDoTurno, perguntaPendenteDoTurno, useAvisoDoTurno } from "../../shared/hooks/useAvisoDoTurno";
 import { usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
 import { mesmoConteudo, useReaproveitado } from "../../shared/hooks/useReaproveitado";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
@@ -1211,10 +1212,16 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const cancelando = cancelamentoPedido && (trabalhando || pausado);
   const alternandoPausa = pausaPedidaQuando === pausado;
   const piscando = usePiscarNaEntrega(ultimoTurno?.subagentes ?? SEM_SUBAGENTES, conectado);
-  // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço e o som opcional.
+  // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço.
   const perguntaPendente = perguntaPendenteDoTurno(ultimoTurno);
   const { preferencias: preferenciasDaTela } = usePreferenciasDaTela();
-  const aviso = useAvisoDaPergunta(perguntaPendente, preferenciasDaTela.somDaPergunta);
+  // Uma vez por pedido terminado ao vivo, o som dele (pergunta, término ou erro) e a notificação do
+  // computador (o app desktop só mostra com a janela fora de foco), cada um se ligado nas Configurações.
+  const aviso = useAvisoDoTurno(avisoDoFimDoTurno(ultimoTurno), preferenciasDaTela, (tipo) => ({
+    orquestradorId,
+    nome,
+    trecho: ultimoTurno === undefined ? "" : trechoDaNotificacao(ultimoTurno, tipo),
+  }));
 
   // A fila vem do resumo do servidor, corrigida pelos eventos (ver `filaDePedidos`).
   const fila = useReaproveitado<readonly DadosDoPedidoNaFila[]>(

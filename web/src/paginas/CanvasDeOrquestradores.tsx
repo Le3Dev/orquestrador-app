@@ -56,6 +56,7 @@ import { NavegadorDePastas } from "../componentes/canvas/NavegadorDePastas";
 import { NoRascunho } from "../componentes/canvas/NoRascunho";
 import { NoShell } from "../componentes/canvas/NoShell";
 import { NoTerminal } from "../componentes/canvas/NoTerminal";
+import { ZoomDoMinimapa } from "../componentes/canvas/ZoomDoMinimapa";
 import { type AbaDasConfiguracoes, ConfiguracoesDoApp } from "../componentes/canvas/ConfiguracoesDoApp";
 import {
   type AvisoDaLigacao,
@@ -195,6 +196,7 @@ import {
   telasSelecionadas,
 } from "../shared/canvas/nos";
 import { ProvedorDasNotas } from "../shared/canvas/notas";
+import { ponteDasNotificacoes } from "../shared/canvas/notificacaoDoPedido";
 import { apiDoNavegadorDoAgente, fecharNavegadorDoAgente } from "../shared/canvas/ponteDoNavegador";
 import {
   type AcoesDosShells,
@@ -364,6 +366,12 @@ function viewportEmCemPorCento(atual: Viewport, largura: number, altura: number)
     zoom: 1,
   };
 }
+
+/**
+ * O raio dos blocos do minimapa, em unidades do canvas (o minimapa reduz tudo junto): maior que os
+ * 20 px da janela, para o canto ainda ler como redondo depois de reduzido.
+ */
+const RAIO_DO_BLOCO_NO_MINIMAPA = 40;
 
 /** A classe de cada nó no minimapa; o terminal de um Orquestrador trabalhando também brilha. */
 function classeNoMinimapa(no: NoDoCanvas, trabalhando: ReadonlySet<string>): string {
@@ -1345,6 +1353,19 @@ function Canvas() {
     [focar, posicaoNoCentroVisivel, reservarVaga, setNos],
   );
 
+  // Clique na notificação do fim do pedido (app desktop): o app já trouxe a janela; aqui o
+  // terminal do Orquestrador fica selecionado e a câmera vai até ele (fechado, ele reabre). Um
+  // Orquestrador que não existe mais (excluído depois do aviso) só deixa a janela à frente.
+  useEffect(
+    () =>
+      ponteDasNotificacoes()?.aoAbrirOrquestrador(({ orquestradorId }) => {
+        if (orquestradoresAtuais.current?.some((orquestrador) => orquestrador.id === orquestradorId) === true) {
+          abrirTerminal(orquestradorId);
+        }
+      }),
+    [abrirTerminal],
+  );
+
   const fecharTerminal = useCallback(
     (orquestradorId: string) => setNos((atuais) => semTerminal(atuais, orquestradorId)),
     [setNos],
@@ -2273,13 +2294,17 @@ function Canvas() {
     return (
       <>
         {minimapaVisivel && (
-          <MiniMap<NoDoCanvas>
-            position="bottom-right"
-            className="minimapa-do-canvas"
-            pannable
-            zoomable
-            nodeClassName={classeDoMinimapa}
-          />
+          <>
+            <MiniMap<NoDoCanvas>
+              position="bottom-right"
+              className="minimapa-do-canvas"
+              pannable
+              zoomable
+              nodeClassName={classeDoMinimapa}
+              nodeBorderRadius={RAIO_DO_BLOCO_NO_MINIMAPA}
+            />
+            <ZoomDoMinimapa />
+          </>
         )}
         <Controls
           position="bottom-right"

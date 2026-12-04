@@ -51,6 +51,10 @@
 //      rotinas ativas e as execuções aguardando aprovação ("rotinas:informar-
 //      situacao"), que viram notificação do Windows; o clique nela pede à tela o
 //      painel das rotinas ("rotinas:abrir-painel").
+//   9. Notificação do fim do pedido (electron/notificacaoDoPedido.js), Mac e
+//      Windows: a tela avisa ("notificacoes:fim-do-pedido") e o app mostra só
+//      com a janela fora de foco; o clique pede o Orquestrador à tela
+//      ("notificacoes:abrir-orquestrador").
 //
 // Janela principal: titleBarStyle 'hidden' SEM titleBarOverlay — no Windows a
 // barra e os botões nativos somem ("otherwise no window controls will be
@@ -137,6 +141,7 @@ const { importarHistorico, localizarHistoricoAntigo } = require("./importacaoDoH
 const { criarVistasDaPrevia } = require("./vistaDaPrevia");
 const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
 const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
+const { CANAL_FIM_DO_PEDIDO, criarNotificacaoDoPedido } = require("./notificacaoDoPedido");
 const { baixarModelo, pastaDosModelos } = require("./modelosDaTranscricao");
 const {
   ARGUMENTO_DA_TRANSCRICAO_NATIVA,
@@ -1211,6 +1216,34 @@ const bandeja = criarBandeja({
 ipcMain.handle("rotinas:informar-situacao", (evento, situacao) => {
   exigirJanelaPrincipal(evento);
   bandeja.informarSituacao(situacao);
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// Notificação do fim do pedido (electron/notificacaoDoPedido.js): a tela avisa
+// quando um pedido de Orquestrador termina, pergunta ou falha; o app notifica só
+// com a janela principal fora de foco e fora do modo invisível, uma vez por
+// pedido. O clique traz a janela e pede à tela o Orquestrador.
+// ──────────────────────────────────────────────────────────────────────────
+const notificacaoDoPedido = criarNotificacaoDoPedido({
+  Notification,
+  nomeDoApp: config.nomeExibido,
+  obterJanela: () => janelaPrincipal,
+  abrirJanela: () => {
+    abrirConformeEstado().catch((erro) => registrarNoLog("app", `Não foi possível abrir a janela: ${erro.message || erro}`));
+  },
+  // No modo invisível a notificação apareceria numa tela compartilhada.
+  silenciar: () => modoInvisivel !== null,
+  // No Mac, focar a janela não ativa o app que está atrás de outro.
+  trazerAppParaFrente: () => {
+    if (mac.ehMac) app.focus({ steal: true });
+  },
+  registrar: (texto) => registrarNoLog("app", texto),
+});
+
+// Só a janela principal avisa: { chave, orquestradorId, tipo, nome, trecho } (conferido em normalizarAviso).
+ipcMain.handle(CANAL_FIM_DO_PEDIDO, (evento, dados) => {
+  exigirJanelaPrincipal(evento);
+  return notificacaoDoPedido.avisar(dados);
 });
 
 // ──────────────────────────────────────────────────────────────────────────
