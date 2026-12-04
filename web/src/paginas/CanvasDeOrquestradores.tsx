@@ -56,6 +56,7 @@ import { NavegadorDePastas } from "../componentes/canvas/NavegadorDePastas";
 import { NoRascunho } from "../componentes/canvas/NoRascunho";
 import { NoShell } from "../componentes/canvas/NoShell";
 import { NoTerminal } from "../componentes/canvas/NoTerminal";
+import { ZoomDoMinimapa } from "../componentes/canvas/ZoomDoMinimapa";
 import { type AbaDasConfiguracoes, ConfiguracoesDoApp } from "../componentes/canvas/ConfiguracoesDoApp";
 import {
   type AvisoDaLigacao,
@@ -364,6 +365,12 @@ function viewportEmCemPorCento(atual: Viewport, largura: number, altura: number)
     zoom: 1,
   };
 }
+
+/**
+ * O raio dos blocos do minimapa, em unidades do canvas (o minimapa reduz tudo junto): maior que os
+ * 20 px da janela, para o canto ainda ler como redondo depois de reduzido.
+ */
+const RAIO_DO_BLOCO_NO_MINIMAPA = 40;
 
 /** A classe de cada nó no minimapa; o terminal de um Orquestrador trabalhando também brilha. */
 function classeNoMinimapa(no: NoDoCanvas, trabalhando: ReadonlySet<string>): string {
@@ -2273,13 +2280,17 @@ function Canvas() {
     return (
       <>
         {minimapaVisivel && (
-          <MiniMap<NoDoCanvas>
-            position="bottom-right"
-            className="minimapa-do-canvas"
-            pannable
-            zoomable
-            nodeClassName={classeDoMinimapa}
-          />
+          <>
+            <MiniMap<NoDoCanvas>
+              position="bottom-right"
+              className="minimapa-do-canvas"
+              pannable
+              zoomable
+              nodeClassName={classeDoMinimapa}
+              nodeBorderRadius={RAIO_DO_BLOCO_NO_MINIMAPA}
+            />
+            <ZoomDoMinimapa />
+          </>
         )}
         <Controls
           position="bottom-right"
