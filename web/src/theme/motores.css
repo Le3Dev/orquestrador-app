@@ -31,6 +31,11 @@
 .linha-do-motor-do-turno { display: flex; align-items: center; gap: 6px; margin-left: 18px; }
 .selo-do-motor-do-turno { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, var(--border)); }
 
+.selo-da-conta-do-turno { color: var(--secondary); }
+.contas-do-claude { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.contas-do-claude .cfgapp-titulo { margin: 4px 0 0; }
+.aviso-de-troca-de-motor > .btn { margin-left: auto; }
+
 /* O pedido continuou em outro motor: o limite de uso ou a sobrecarga do principal. */
 .aviso-de-troca-de-motor {
   display: flex;

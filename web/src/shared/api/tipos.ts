@@ -45,6 +45,11 @@ export interface SituacaoDaContaDoClaude {
   esgotadaAte: string | null;
 }
 
+/** `GET /api/contas-do-claude`: sempre as duas contas, a principal primeiro. */
+export interface ListagemDeContasDoClaude {
+  contas: SituacaoDaContaDoClaude[];
+}
+
 /**
  * Um motor como `GET /api/motores` (e `POST /api/motores/:motor/testar`) o descreve: quem é, se o CLI está
  * instalado, a versão, se há login e o que fazer quando não está pronto.

@@ -34,6 +34,7 @@ import type { AgenteAcp, DadosDoAgenteAcp, ModeloProntoDeAgente, SituacaoDoMotor
 import { type AcoesDosShells, useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
 import { motoresDoCatalogo, registrarMotor, registrarMotores } from "../../shared/catalogoDosMotores";
 import "../../theme/motores.css";
+import { SecaoContasDoClaude } from "./SecaoContasDoClaude";
 
 /*
  * A aba "Agentes de IA" das Configurações: um cartão por motor (os embutidos e os agentes ACP cadastrados), com o
@@ -930,6 +931,8 @@ export function AbaDosAgentes() {
         Os motores que rodam seus Orquestradores e Subagentes. Entre uma vez em cada um neste computador; qualquer CLI
         que fale ACP também pode virar um motor.
       </p>
+
+      <SecaoContasDoClaude />
 
       <div className="agentes-de-ia-cabecalho">
         <h3 className="cfgapp-titulo" id={`${id}-embutidos`}>

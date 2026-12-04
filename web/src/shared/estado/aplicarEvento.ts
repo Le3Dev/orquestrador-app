@@ -1,6 +1,8 @@
 import type {
   CausaDaRecuperacao,
+  CausaDaTrocaDeConta,
   CausaDaTrocaDeMotor,
+  ContaDoClaude,
   ComunicacaoDoVinculo,
   DadosDaConfiguracao,
   DadosDaPausa,
@@ -140,6 +142,20 @@ export interface TurnoNaTela {
    * motor principal. Nula, ou ausente, sem troca.
    */
   trocaDeMotor?: TrocaDeMotorNaTela | null;
+  /** A conta do Claude (principal ou secundária) que atende o turno (`turno_iniciado`); ausente: o login padrão. */
+  contaDoClaude?: ContaDoClaude;
+  /** A última troca de conta do Claude do turno (`conta_do_claude_trocada`). Nula, ou ausente, sem troca. */
+  trocaDeConta?: TrocaDeContaNaTela | null;
+}
+
+/** O evento `conta_do_claude_trocada` do turno, como a tela o mostra (`em` é a hora do evento). */
+export interface TrocaDeContaNaTela {
+  de: ContaDoClaude;
+  para: ContaDoClaude;
+  causa: CausaDaTrocaDeConta;
+  /** Até quando `de` está esgotada (ISO), se o limite informou. */
+  esgotadaAte?: string;
+  em: string;
 }
 
 /** O evento `motor_trocado` do turno, como a tela o mostra (`em` é a hora do evento). */
@@ -575,6 +591,19 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
         },
       });
 
+    // O aviso da transcrição: o pedido segue na outra conta do Claude. A troca mais recente vale.
+    case "conta_do_claude_trocada":
+      return (turno) => ({
+        ...turno,
+        trocaDeConta: {
+          de: evento.de,
+          para: evento.para,
+          causa: evento.causa,
+          ...(evento.esgotadaAte === undefined ? {} : { esgotadaAte: evento.esgotadaAte }),
+          em: evento.em,
+        },
+      });
+
     default:
       return null;
   }
@@ -711,6 +740,8 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
     // do que já começa no motor de reserva.
     case "motor_trocado":
       return { origem: "orquestrador", tipo: "sistema", texto: textoDaTrocaDeMotor(evento) };
+    case "conta_do_claude_trocada":
+      return { origem: "orquestrador", tipo: "sistema", texto: textoDaTrocaDeConta(evento) };
     default:
       return null;
   }
@@ -728,6 +759,20 @@ export function textoDaTrocaDeMotor(troca: Pick<TrocaDeMotorNaTela, "de" | "para
   }
   const libera = troca.liberaEm === undefined ? "" : ` (libera às ${horaDaRetomada(troca.liberaEm, troca.em)})`;
   return `Trocou para ${para}: limite do ${de} atingido${libera}`;
+}
+
+const ROTULO_DA_CONTA: Readonly<Record<ContaDoClaude, string>> = { principal: "principal", secundaria: "secundária" };
+
+/**
+ * O que a tela diz de uma troca de conta do Claude. Ex.: "Conta principal no limite até 15:00 — continuando na
+ * secundária"; ao voltar, "Limite da principal renovou — voltando para ela". Sem horário, não há "até".
+ */
+export function textoDaTrocaDeConta(troca: Pick<TrocaDeContaNaTela, "de" | "para" | "causa" | "esgotadaAte" | "em">): string {
+  if (troca.causa === "principal_liberada") {
+    return "Limite da principal renovou — voltando para ela";
+  }
+  const ate = troca.esgotadaAte === undefined ? "" : ` até ${horaDaRetomada(troca.esgotadaAte, troca.em)}`;
+  return `Conta ${ROTULO_DA_CONTA[troca.de]} no limite${ate} — continuando na ${ROTULO_DA_CONTA[troca.para]}`;
 }
 
 /**
@@ -819,6 +864,9 @@ function novoTurno(evento: Extract<EventoRegistrado, { tipo: "turno_iniciado" }>
     // Os pedidos gravados antes dos outros motores rodaram no Claude Code.
     motor: evento.motor ?? MOTOR_PADRAO,
     trocaDeMotor: null,
+    // Os pedidos gravados antes das contas do Claude rodaram no login padrão da máquina.
+    ...(evento.contaDoClaude === undefined ? {} : { contaDoClaude: evento.contaDoClaude }),
+    trocaDeConta: null,
   };
 }
 
