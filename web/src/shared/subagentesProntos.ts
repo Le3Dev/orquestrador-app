@@ -8,6 +8,11 @@ export function nomeDeSubagente(texto: string): string {
     .replace(/[^a-z0-9-]/g, "");
 }
 
+/** Ligado na biblioteca; sem o campo (salvo antes da opção), vale ligado. */
+export function subagenteAtivo(subagente: { ativo?: boolean }): boolean {
+  return subagente.ativo !== false;
+}
+
 const ouvintesDaBiblioteca = new Set<() => void>();
 
 /**

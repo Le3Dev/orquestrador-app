@@ -55,6 +55,63 @@ describe("PainelDeSubagentes", () => {
     expect(salvar()).toBeDisabled();
   });
 
+  it("o interruptor desliga o subagente: cartão apagado, selo Desativado, aviso de cancelamento e salva ativo false", async () => {
+    const alterar = vi
+      .spyOn(api, "alterarPreferencias")
+      .mockResolvedValue({ instrucoesPadrao: "Use pt-BR.", subagentesProntos: [] });
+    const { aoFechar } = await abrir();
+    const interruptor = within(lista()).getByRole("switch", { name: "Ativar revisor" });
+
+    expect(interruptor).toHaveAttribute("aria-checked", "true");
+    expect(salvar()).toBeDisabled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    fireEvent.click(interruptor);
+
+    expect(interruptor).toHaveAttribute("aria-checked", "false");
+    expect(item(/revisor/)).toHaveClass("item-subagente-desativado");
+    expect(item(/revisor/)).toHaveTextContent("Desativado");
+    expect(item(/revisor/)).not.toHaveTextContent("sonnet");
+    expect(screen.getByRole("status")).toHaveTextContent("Ao salvar, o que revisor estiver rodando agora será cancelado.");
+
+    fireEvent.click(within(lista()).getByRole("switch", { name: "Ativar testador" }));
+    expect(screen.getByRole("status")).toHaveTextContent("o que revisor e testador estiverem rodando");
+
+    fireEvent.click(salvar());
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled());
+    expect(alterar).toHaveBeenCalledWith({
+      subagentesProntos: [
+        { ...revisor, ativo: false },
+        { ...testador, ativo: false },
+      ],
+    });
+  });
+
+  it("um desligado salvo abre desligado, sem aviso, e religar salva ativo true", async () => {
+    const alterar = vi
+      .spyOn(api, "alterarPreferencias")
+      .mockResolvedValue({ instrucoesPadrao: "Use pt-BR.", subagentesProntos: [] });
+    await abrir([{ ...revisor, ativo: false }, testador]);
+    const interruptor = within(lista()).getByRole("switch", { name: "Ativar revisor" });
+
+    expect(interruptor).toHaveAttribute("aria-checked", "false");
+    expect(item(/revisor/)).toHaveTextContent("Desativado");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(salvar()).toBeDisabled();
+
+    fireEvent.click(interruptor);
+    fireEvent.click(salvar());
+
+    await waitFor(() =>
+      expect(alterar).toHaveBeenCalledWith({
+        subagentesProntos: [
+          { ...revisor, ativo: true },
+          { ...testador, ativo: true },
+        ],
+      }),
+    );
+  });
+
   it("cada campo tem a sua dica", async () => {
     await abrir();
 
@@ -84,8 +141,8 @@ describe("PainelDeSubagentes", () => {
     await waitFor(() => expect(aoFechar).toHaveBeenCalled());
     expect(alterar).toHaveBeenCalledWith({
       subagentesProntos: [
-        revisor,
-        { nome: "testador-de-acao", descricao: "Rodar testes.", prompt: "Rode npm test.", modelo: "haiku" },
+        { ...revisor, ativo: true },
+        { nome: "testador-de-acao", descricao: "Rodar testes.", prompt: "Rode npm test.", modelo: "haiku", ativo: true },
       ],
     });
     expect(aoSalvar).toHaveBeenCalled();

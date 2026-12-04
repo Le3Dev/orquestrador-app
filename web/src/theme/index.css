@@ -4339,6 +4339,14 @@ html.modo-invisivel .barra-de-titulo * {
   line-height: 16px;
 }
 .item-subagente[aria-pressed="true"] .chip-de-modelo { background: var(--surface-2); }
+/* O interruptor fica sobre o canto direito do cartão (botão dentro de botão não vale). */
+.item-subagente-linha { position: relative; }
+.item-subagente-linha .item-subagente { padding-right: 42px; }
+.interruptor-do-subagente { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+/* Desligado: nome e descrição apagados; o selo e o interruptor continuam legíveis. */
+.item-subagente-desativado .item-subagente-apagavel { opacity: .5; }
+.chip-desativado,
+.item-subagente[aria-pressed="true"] .chip-desativado { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
 .ponto-pendente { width: 6px; height: 6px; background: var(--warning); }
 
 .subagentes-editor {
