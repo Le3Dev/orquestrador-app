@@ -66,6 +66,11 @@ export type PreferenciasDaTela = {
   somDoTermino: boolean;
   /** Toca dois tons descendo quando um pedido falha ou é interrompido. Ligado (o padrão, e sem o campo). */
   somDoErro: boolean;
+  /**
+   * Notificação do sistema quando um pedido termina, pergunta ou falha com o app em segundo
+   * plano (só no app desktop). Ligada (o padrão, e sem o campo).
+   */
+  notificacaoNoComputador: boolean;
 };
 
 export const CHAVE_DAS_PREFERENCIAS_DA_TELA = "orquestrador.preferenciasDaTela";
@@ -88,6 +93,7 @@ const PADRAO: PreferenciasDaTela = {
   somDaPergunta: true,
   somDoTermino: true,
   somDoErro: true,
+  notificacaoNoComputador: true,
 };
 
 /** A opacidade do chat: mínima, máxima, passo e padrão. */
@@ -165,7 +171,8 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
       | "transcricaoAberta"
       | "somDaPergunta"
       | "somDoTermino"
-      | "somDoErro",
+      | "somDoErro"
+      | "notificacaoNoComputador",
   ): boolean =>
     typeof registro[campo] === "boolean" ? (registro[campo] as boolean) : PADRAO[campo];
   const largura = registro.larguraDoChatFixo;
@@ -194,6 +201,7 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
     somDaPergunta: booleano("somDaPergunta"),
     somDoTermino: booleano("somDoTermino"),
     somDoErro: booleano("somDoErro"),
+    notificacaoNoComputador: booleano("notificacaoNoComputador"),
     alturaDaConversaDoChat:
       typeof registro.alturaDaConversaDoChat === "number"
         ? limitarAlturaDaConversaDoChat(registro.alturaDaConversaDoChat)
@@ -302,7 +310,8 @@ function mudar(parcial: Partial<PreferenciasDaTela>): void {
     novas.transcricaoAberta === atuais.transcricaoAberta &&
     novas.somDaPergunta === atuais.somDaPergunta &&
     novas.somDoTermino === atuais.somDoTermino &&
-    novas.somDoErro === atuais.somDoErro
+    novas.somDoErro === atuais.somDoErro &&
+    novas.notificacaoNoComputador === atuais.notificacaoNoComputador
   ) {
     return;
   }

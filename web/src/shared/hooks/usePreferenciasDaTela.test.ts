@@ -19,6 +19,19 @@ describe("usePreferenciasDaTela", () => {
     expect(lerGuardado()).toMatchObject({ somDaPergunta: true, somDoTermino: false, somDoErro: false });
   });
 
+  it("a notificação no computador começa ligada (também sem o campo), grava sozinha e valor de outro tipo vale o padrão", () => {
+    localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, JSON.stringify({ somDoErro: false }));
+    const { result, rerender } = renderHook(() => usePreferenciasDaTela());
+    expect(result.current.preferencias.notificacaoNoComputador).toBe(true);
+
+    act(() => result.current.mudarPreferencias({ notificacaoNoComputador: false }));
+    expect(lerGuardado()).toMatchObject({ notificacaoNoComputador: false, somDoErro: false });
+
+    localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, JSON.stringify({ notificacaoNoComputador: "não" }));
+    rerender();
+    expect(result.current.preferencias.notificacaoNoComputador).toBe(true);
+  });
+
   it("registro antigo (sem o marcador) com somDaPergunta: false vira ligado uma vez e grava o marcador; os outros sons ficam como estão", () => {
     localStorage.setItem(
       CHAVE_DAS_PREFERENCIAS_DA_TELA,
@@ -56,7 +69,7 @@ describe("usePreferenciasDaTela", () => {
   it("sem nada guardado, os padrões: chat fixo com 360 px e os três sons ligados", () => {
     const { result } = renderHook(() => usePreferenciasDaTela());
 
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
     expect(localStorage.getItem(CHAVE_DAS_PREFERENCIAS_DA_TELA)).toBeNull();
   });
 
@@ -66,30 +79,30 @@ describe("usePreferenciasDaTela", () => {
     act(() => result.current.mudarPreferencias({ visualizadorDeCodigo: true }));
     act(() => result.current.mudarPreferencias({ chatFixoNaEsquerda: true }));
 
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
-    expect(lerGuardado()).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
+    expect(lerGuardado()).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
     unmount();
 
     const outra = renderHook(() => usePreferenciasDaTela());
-    expect(outra.result.current.preferencias).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(outra.result.current.preferencias).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
   });
 
   it("JSON inválido, outro formato ou campo de outro tipo valem o padrão (campo a campo)", () => {
     localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, "{não é json");
     const { result, rerender } = renderHook(() => usePreferenciasDaTela());
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
 
     localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, "[true]");
     rerender();
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
 
     localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, JSON.stringify({ chatFixoNaEsquerda: "sim", visualizadorDeCodigo: true }));
     rerender();
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
 
     // Mudar a partir de um valor inválido grava um JSON válido.
     act(() => result.current.mudarPreferencias({ chatFixoNaEsquerda: true }));
-    expect(lerGuardado()).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(lerGuardado()).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
   });
 
   it("a largura do chat fixo: tipo errado vale o padrão; fora de 280 a 640, é limitada ao intervalo", () => {
@@ -135,8 +148,9 @@ describe("usePreferenciasDaTela", () => {
       somDaPergunta: true,
       somDoTermino: true,
       somDoErro: true,
+      notificacaoNoComputador: true,
     });
-    expect(lerGuardado()).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 480, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(lerGuardado()).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 480, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
 
     act(() => result.current.mudarPreferencias({ larguraDoChatFixo: 9999 }));
     expect(result.current.preferencias.larguraDoChatFixo).toBe(640);
@@ -175,6 +189,7 @@ describe("usePreferenciasDaTela", () => {
       somDaPergunta: true,
       somDoTermino: true,
       somDoErro: true,
+      notificacaoNoComputador: true,
     });
 
     // Gravar o mesmo lado não grava de novo.
@@ -355,7 +370,7 @@ describe("usePreferenciasDaTela", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: CHAVE_DAS_PREFERENCIAS_DA_TELA }));
     });
 
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: true, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: true, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
 
     // Outra aba limpou tudo (key nula): volta ao padrão.
     act(() => {
@@ -363,6 +378,6 @@ describe("usePreferenciasDaTela", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: null }));
     });
 
-    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true });
+    expect(result.current.preferencias).toEqual({ chatFixoNaEsquerda: false, ladoDoChatFixo: "esquerda", visualizadorDeCodigo: false, larguraDoChatFixo: 360, manterBixinhosAteLimpar: false, minimapaVisivel: false, controlesDasJanelas: "automatico", chatNoModoInvisivel: null, opacidadeDoChat: 1, alturaDaConversaDoChat: null, transcricaoAberta: false, somDaPergunta: true, somDoTermino: true, somDoErro: true, notificacaoNoComputador: true });
   });
 });

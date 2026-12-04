@@ -8,6 +8,8 @@ vi.mock("../canvas/somDaPergunta", () => ({
   tocarSomDoTermino: som.termino,
   tocarSomDoErro: som.erro,
 }));
+const notificacao = vi.hoisted(() => ({ avisar: vi.fn() }));
+vi.mock("../canvas/notificacaoDoPedido", () => ({ avisarFimDoPedido: notificacao.avisar }));
 
 const AGORA = "2026-10-28T12:00:00Z";
 const TODOS_LIGADOS = { somDaPergunta: true, somDoTermino: true, somDoErro: true };
@@ -138,5 +140,61 @@ describe("useAvisoDoTurno", () => {
     expect(som.termino).not.toHaveBeenCalled();
     expect(som.erro).not.toHaveBeenCalled();
     expect(result.current.balancando).toBe(false);
+  });
+
+  describe("notificação no computador", () => {
+    const ler = (tipo: SomDoTurno) => ({ orquestradorId: "o1", nome: "Marca", trecho: `trecho de ${tipo}` });
+
+    beforeEach(() => notificacao.avisar.mockClear());
+
+    it("ligada, pede a notificação uma vez por pedido, com o tipo e o trecho, mesmo com o som desligado", () => {
+      const lerContado = vi.fn(ler);
+      const sons = { somDaPergunta: false, somDoTermino: false, somDoErro: false, notificacaoNoComputador: true };
+      const { rerender } = renderHook(({ chave }) => useAvisoDoTurno({ chave, som: "erro", aoVivo: true }, sons, lerContado), {
+        initialProps: { chave: "t1" },
+      });
+      rerender({ chave: "t1" });
+
+      expect(som.erro).not.toHaveBeenCalled();
+      expect(lerContado).toHaveBeenCalledTimes(1);
+      expect(notificacao.avisar).toHaveBeenCalledTimes(1);
+      expect(notificacao.avisar).toHaveBeenCalledWith({
+        chave: "t1",
+        tipo: "erro",
+        orquestradorId: "o1",
+        nome: "Marca",
+        trecho: "trecho de erro",
+      });
+
+      rerender({ chave: "t2" });
+      expect(notificacao.avisar).toHaveBeenCalledTimes(2);
+    });
+
+    it("desligada, sem o campo ou sem `lerNotificacao`: não pede", () => {
+      renderHook(() =>
+        useAvisoDoTurno({ chave: "t1", som: "termino", aoVivo: true }, { ...TODOS_LIGADOS, notificacaoNoComputador: false }, ler),
+      );
+      renderHook(() => useAvisoDoTurno({ chave: "t2", som: "termino", aoVivo: true }, TODOS_LIGADOS, ler));
+      renderHook(() =>
+        useAvisoDoTurno({ chave: "t3", som: "termino", aoVivo: true }, { ...TODOS_LIGADOS, notificacaoNoComputador: true }),
+      );
+
+      expect(notificacao.avisar).not.toHaveBeenCalled();
+      expect(som.termino).toHaveBeenCalledTimes(3);
+    });
+
+    it("histórico não notifica; ligar depois do fim também não", () => {
+      renderHook(() =>
+        useAvisoDoTurno({ chave: "t1", som: "pergunta", aoVivo: false }, { ...TODOS_LIGADOS, notificacaoNoComputador: true }, ler),
+      );
+      const { rerender } = renderHook(
+        ({ ligada }) =>
+          useAvisoDoTurno({ chave: "t2", som: "termino", aoVivo: true }, { ...TODOS_LIGADOS, notificacaoNoComputador: ligada }, ler),
+        { initialProps: { ligada: false } },
+      );
+      rerender({ ligada: true });
+
+      expect(notificacao.avisar).not.toHaveBeenCalled();
+    });
   });
 });

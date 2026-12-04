@@ -692,6 +692,21 @@ describe("ConfiguracoesDoApp", () => {
       expect(lerLeitor()).toMatchObject({ somDaPergunta: false, somDoTermino: false, somDoErro: false });
     });
 
+    it("Notificação no computador: ligada por padrão, independente dos sons; desligar grava", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const notificacao = screen.getByRole("switch", { name: "Notificação no computador" });
+      expect(notificacao).toHaveAttribute("aria-checked", "true");
+      expect(notificacao).toHaveAccessibleDescription(
+        "Avisa quando um pedido termina, pergunta ou falha com o app em segundo plano.",
+      );
+
+      fireEvent.click(notificacao);
+
+      expect(notificacao).toHaveAttribute("aria-checked", "false");
+      expect(lerLeitor()).toMatchObject({ notificacaoNoComputador: false, somDaPergunta: true, somDoTermino: true });
+    });
+
     it("Controles das janelas: Automático por padrão; escolher grava e reflete", async () => {
       renderizar({ abaInicial: "aparencia" });
       await esperar();

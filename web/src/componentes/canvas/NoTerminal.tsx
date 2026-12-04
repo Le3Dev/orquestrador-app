@@ -57,6 +57,7 @@ import {
 import { ancoraDeChegadaDoVinculo } from "../../shared/canvas/vinculos";
 import { useNota } from "../../shared/canvas/notas";
 import { lerPedidoArrastado, temPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
+import { trechoDaNotificacao } from "../../shared/canvas/notificacaoDoPedido";
 import { registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
 import { useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
 import { recuoDoTopoDaTelaCheia } from "../../shared/canvas/telaCheia";
@@ -1214,8 +1215,13 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço.
   const perguntaPendente = perguntaPendenteDoTurno(ultimoTurno);
   const { preferencias: preferenciasDaTela } = usePreferenciasDaTela();
-  // Uma vez por pedido terminado ao vivo, o som dele (pergunta, término ou erro), se ligado nas Configurações.
-  const aviso = useAvisoDoTurno(avisoDoFimDoTurno(ultimoTurno), preferenciasDaTela);
+  // Uma vez por pedido terminado ao vivo, o som dele (pergunta, término ou erro) e a notificação do
+  // computador (o app desktop só mostra com a janela fora de foco), cada um se ligado nas Configurações.
+  const aviso = useAvisoDoTurno(avisoDoFimDoTurno(ultimoTurno), preferenciasDaTela, (tipo) => ({
+    orquestradorId,
+    nome,
+    trecho: ultimoTurno === undefined ? "" : trechoDaNotificacao(ultimoTurno, tipo),
+  }));
 
   // A fila vem do resumo do servidor, corrigida pelos eventos (ver `filaDePedidos`).
   const fila = useReaproveitado<readonly DadosDoPedidoNaFila[]>(

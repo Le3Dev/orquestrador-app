@@ -511,6 +511,12 @@ function AbaDeAparencia() {
         ligado={preferencias.somDoErro}
         aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
       />
+      <InterruptorDaConfiguracao
+        titulo="Notificação no computador"
+        descricao="Avisa quando um pedido termina, pergunta ou falha com o app em segundo plano."
+        ligado={preferencias.notificacaoNoComputador}
+        aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
+      />
       <SegmentadoDaConfiguracao
         titulo="Controles das janelas"
         descricao="Como as janelas do canvas desenham fechar, minimizar e ampliar."

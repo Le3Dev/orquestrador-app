@@ -18,6 +18,8 @@
 //     ao app as rotinas ativas e as execuções aguardando aprovação; aoPedirPainel
 //     avisa quando o usuário clica na notificação de aprovação. O main só aceita
 //     da janela principal.
+//   - notificacoes: notificação do sistema quando um pedido termina, pergunta ou
+//     falha (electron/notificacaoDoPedido.js); o clique pede o Orquestrador à tela.
 //   - primeiraAbertura: usado só pela tela electron/primeiraAbertura.html; o
 //     main recusa essas chamadas vindas de qualquer outra janela.
 
@@ -264,6 +266,32 @@ contextBridge.exposeInMainWorld("electron", {
       const ouvinte = () => callback();
       ipcRenderer.on("rotinas:abrir-painel", ouvinte);
       return () => ipcRenderer.removeListener("rotinas:abrir-painel", ouvinte);
+    },
+  },
+
+  // Notificação do fim do pedido (electron/notificacaoDoPedido.js). Só a janela principal fala com o app.
+  notificacoes: {
+    // { chave (id do pedido), orquestradorId, tipo: "termino" | "pergunta" | "erro", nome, trecho }: o app
+    // notifica só com a janela fora de foco, uma vez por chave. Resolve true se a notificação apareceu.
+    avisarFimDoPedido: (aviso) => {
+      const dados = aviso !== null && typeof aviso === "object" ? aviso : {};
+      const texto = (valor) => (typeof valor === "string" ? valor : "");
+      return ipcRenderer
+        .invoke("notificacoes:fim-do-pedido", {
+          chave: texto(dados.chave),
+          orquestradorId: texto(dados.orquestradorId),
+          tipo: texto(dados.tipo),
+          nome: texto(dados.nome),
+          trecho: texto(dados.trecho),
+        })
+        .then(Boolean);
+    },
+    // O usuário clicou na notificação: { orquestradorId } para a tela enquadrar. Devolve o cancelamento.
+    aoAbrirOrquestrador: (callback) => {
+      const ouvinte = (_evento, dados) =>
+        callback({ orquestradorId: dados !== null && typeof dados === "object" ? String(dados.orquestradorId) : "" });
+      ipcRenderer.on("notificacoes:abrir-orquestrador", ouvinte);
+      return () => ipcRenderer.removeListener("notificacoes:abrir-orquestrador", ouvinte);
     },
   },
 

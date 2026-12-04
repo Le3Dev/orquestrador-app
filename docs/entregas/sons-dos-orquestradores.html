@@ -16,7 +16,7 @@ a{color:#ff7a1a}
 @media (max-width:760px){.par{grid-template-columns:1fr}}
 </style></head><body>
 <h1>Sons dos orquestradores: término, erro e pergunta</h1>
-<p class="sub">Branch <code>feature/sons-dos-orquestradores</code>, criada a partir da <code>upstream/main</code> (<code>c2200a2</code>), em 04/12/2026. Sem commit: os arquivos estão prontos para o Pedro commitar. Testado numa cópia isolada do app (pasta de dados em <code>/tmp</code>, <code>--use-mock-keychain</code>), já encerrada.</p>
+<p class="sub">Branch <code>feature/sons-dos-orquestradores</code>, criada a partir da <code>upstream/main</code> (<code>c2200a2</code>), em 04/12/2026. Sem commit: os arquivos estão prontos para o Pedro commitar. Testado numa cópia isolada do app (pasta de dados em <code>/tmp</code>, <code>--use-mock-keychain</code>); depois da notificação ela foi reaberta com o código novo e ficou aberta para o teste.</p>
 
 <h2>Resumo</h2>
 <div class="card"><ul>
@@ -60,11 +60,11 @@ let ctx;function tocar(n){ctx??=new AudioContext();const t=ctx.currentTime;for(c
 <tr><td><code>web/src/shared/canvas/somDaPergunta.ts:29, 34, 40</code></td><td>Tons da pergunta, do término e do erro</td></tr>
 <tr><td><code>web/src/shared/canvas/somDaPergunta.ts:50</code></td><td><code>tocar()</code>: o Web Audio e a trava de 1 s</td></tr>
 <tr><td><code>web/src/shared/canvas/somDaPergunta.ts:86, 91, 96</code></td><td><code>tocarSomDaPergunta</code>, <code>tocarSomDoTermino</code>, <code>tocarSomDoErro</code></td></tr>
-<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:42</code></td><td><code>somDoFimDoTurno</code>: a decisão da tabela acima</td></tr>
-<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:53</code></td><td><code>avisoDoFimDoTurno</code>: o som do último turno e se é ao vivo</td></tr>
-<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:73</code></td><td><code>useAvisoDoTurno</code>: toca uma vez e balança só na pergunta (antes <code>useAvisoDaPergunta.ts</code>, renomeado)</td></tr>
-<tr><td><code>web/src/shared/hooks/usePreferenciasDaTela.ts:66, 68, 88</code></td><td><code>somDoTermino</code>, <code>somDoErro</code> e os padrões ligados</td></tr>
-<tr><td><code>web/src/componentes/canvas/NoTerminal.tsx:1218</code></td><td>O gatilho, no terminal de cada orquestrador</td></tr>
+<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:43</code></td><td><code>somDoFimDoTurno</code>: a decisão da tabela acima</td></tr>
+<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:54</code></td><td><code>avisoDoFimDoTurno</code>: o som do último turno e se é ao vivo</td></tr>
+<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:82</code></td><td><code>useAvisoDoTurno</code>: toca uma vez e balança só na pergunta (antes <code>useAvisoDaPergunta.ts</code>, renomeado)</td></tr>
+<tr><td><code>web/src/shared/hooks/usePreferenciasDaTela.ts:66, 68, 93</code></td><td><code>somDoTermino</code>, <code>somDoErro</code> e os padrões ligados</td></tr>
+<tr><td><code>web/src/componentes/canvas/NoTerminal.tsx:1220</code></td><td>O gatilho, no terminal de cada orquestrador</td></tr>
 <tr><td><code>web/src/componentes/canvas/ConfiguracoesDoApp.tsx:497, 503, 509</code></td><td>Os três interruptores</td></tr>
 </table>
 
@@ -76,17 +76,47 @@ let ctx;function tocar(n){ctx??=new AudioContext();const t=ctx.currentTime;for(c
 
 <h2>Preferência antiga gravada (item 3)</h2>
 <div class="aviso">
-<p><code>mudar()</code> (<code>usePreferenciasDaTela.ts:247</code>) grava o objeto inteiro (<code>:271</code>), com todos os campos. Então quem já mudou qualquer preferência da tela (posição do chat, minimapa, opacidade, a transcrição...) tem <code>somDaPergunta: false</code> gravado, mesmo sem nunca ter tocado no som, porque era o padrão. Como pedido, a escolha salva foi mantida: para essas pessoas o som da pergunta continua desligado; término e erro (campos novos, ausentes) entram ligados. Conferido na cópia de teste (print da direita).</p>
+<p><code>mudar()</code> (<code>usePreferenciasDaTela.ts:293</code>) grava o objeto inteiro (<code>:318</code>), com todos os campos. Então quem já mudou qualquer preferência da tela (posição do chat, minimapa, opacidade, a transcrição...) tem <code>somDaPergunta: false</code> gravado, mesmo sem nunca ter tocado no som, porque era o padrão. Como pedido, a escolha salva foi mantida: para essas pessoas o som da pergunta continua desligado; término e erro (campos novos, ausentes) entram ligados. Conferido na cópia de teste (print da direita).</p>
 <p>Se quiser que todos ouçam a pergunta, dá para ignorar o <code>false</code> antigo uma vez (por exemplo, com um campo de versão nas preferências). Não fiz, porque não dá para distinguir quem desligou de propósito.</p>
 </div>
 
 <h2>Orquestrador minimizado ou fora da tela (item 4)</h2>
 <div class="card"><ul>
-<li>O <code>&lt;ReactFlow&gt;</code> (<code>CanvasDeOrquestradores.tsx:2458</code>) não usa <code>onlyRenderVisibleElements</code>: todo nó é montado, dentro ou fora da área visível.</li>
+<li>O <code>&lt;ReactFlow&gt;</code> (<code>CanvasDeOrquestradores.tsx:2472</code>) não usa <code>onlyRenderVisibleElements</code>: todo nó é montado, dentro ou fora da área visível.</li>
 <li>Minimizar só muda a altura e uma classe (<code>NoTerminal.tsx:1124</code> e <code>:1176</code>); o <code>NoTerminal</code> continua montado e lendo a conversa.</li>
-<li>As conversas ao vivo existem só para quem tem terminal no canvas (<code>idsNoCanvas</code>, <code>CanvasDeOrquestradores.tsx:574</code>). Fechar o terminal fecha a conexão: aí não há evento nem som, nem em outro lugar.</li>
+<li>As conversas ao vivo existem só para quem tem terminal no canvas (<code>idsNoCanvas</code>, <code>CanvasDeOrquestradores.tsx:575</code>). Fechar o terminal fecha a conexão: aí não há evento nem som, nem em outro lugar.</li>
 <li>Conclusão: o gatilho no <code>NoTerminal</code> cobre todos os casos com conversa ao vivo; não movi nada, e não há som duplicado (um hook por terminal, uma chave por turno).</li>
 </ul></div>
+
+<h2>Notificação no computador</h2>
+<div class="card"><ul>
+<li><b>Regra:</b> quando um pedido de orquestrador termina (<code>concluido</code>), pergunta (<code>concluido</code> com perguntas) ou falha (<code>falhou</code>/<code>interrompido</code>), o app mostra uma notificação do sistema, <b>só com a janela do app fora de foco</b> (minimizada, escondida na bandeja, atrás de outro app). Cancelado e pausado ficam em silêncio, como nos sons.</li>
+<li>Mesmo gatilho dos sons: uma vez por pedido, só no fim ao vivo (nunca no histórico), e independente dos sons estarem ligados. Interruptor próprio, <b>Notificação no computador</b>, ligado por padrão.</li>
+<li><b>Título:</b> o nome do orquestrador (sem nome, o nome do app). <b>Texto:</b> "Terminou", "Tem uma pergunta para você" ou "O pedido falhou", seguido de ": " e do começo da resposta (até 100 caracteres, numa linha, sem os blocos <code>pergunta-do-app</code>/<code>previa-do-app</code>, sem cercas de código nem marcas de Markdown). Na falha, o motivo da falha vem antes da resposta.</li>
+<li><b>Clique:</b> restaura (se minimizada), mostra e foca a janela; no Mac também ativa o app (<code>app.focus({ steal: true })</code>). Depois a tela seleciona o terminal do orquestrador e leva a câmera até ele (o mesmo <code>abrirTerminal</code> da Doca e da paleta; se o terminal foi fechado, reabre). Orquestrador excluído no meio do caminho: só a janela vem para frente.</li>
+<li><b>Foco conferido no main</b> (<code>BrowserWindow</code> visível, não minimizada e <code>isFocused()</code>), não com <code>document.hasFocus()</code> na tela: com a vista nativa da Prévia ou do navegador do agente focada, a página perde o foco mesmo com o app à frente, e só o main sabe se a janela está escondida na bandeja.</li>
+<li><b>Sem duplicata:</b> a tela avisa uma vez por turno e o main ainda lembra os últimos 200 ids de pedido (mesmo os que ficaram em silêncio por foco), então um terminal remontado não notifica de novo.</li>
+<li><b>Validação no main:</b> só a janela principal pode avisar (<code>exigirJanelaPrincipal</code>); chave e id até 200 caracteres, tipo numa lista fechada, nome cortado em 80 e trecho em 100; o texto do tipo é escrito no main, não vem da tela.</li>
+<li><b>Modo invisível:</b> sem notificação enquanto ele está ligado, porque ela apareceria numa tela compartilhada.</li>
+</ul></div>
+<table>
+<tr><th>Arquivo:linha</th><th>O quê</th></tr>
+<tr><td><code>electron/notificacaoDoPedido.js:51</code></td><td><code>normalizarAviso</code>: confere o que veio da tela</td></tr>
+<tr><td><code>electron/notificacaoDoPedido.js:67</code></td><td><code>textoDaNotificacao</code>: "Terminou: ..."</td></tr>
+<tr><td><code>electron/notificacaoDoPedido.js:101, 112, 131</code></td><td><code>janelaEmFoco</code>, <code>abrirOrquestrador</code> (o clique) e <code>avisar</code> (foco, modo invisível, duplicata, <code>Notification</code>)</td></tr>
+<tr><td><code>electron/main.js:1225, 1242</code></td><td>A instância e o canal <code>notificacoes:fim-do-pedido</code></td></tr>
+<tr><td><code>electron/preload.js:273</code></td><td><code>window.electron.notificacoes</code>: <code>avisarFimDoPedido</code> e <code>aoAbrirOrquestrador</code></td></tr>
+<tr><td><code>web/src/shared/canvas/notificacaoDoPedido.ts:31, 52, 65</code></td><td>A ponte, <code>trechoDaNotificacao</code> e <code>avisarFimDoPedido</code> (fora do Electron não faz nada)</td></tr>
+<tr><td><code>web/src/shared/hooks/useAvisoDoTurno.ts:82, 114</code></td><td>O hook ganhou <code>lerNotificacao</code> (lida só no fim do pedido) e pede a notificação</td></tr>
+<tr><td><code>web/src/componentes/canvas/NoTerminal.tsx:1220</code></td><td>O gatilho passa nome, id e trecho</td></tr>
+<tr><td><code>web/src/paginas/CanvasDeOrquestradores.tsx:1354</code></td><td>O clique enquadra o orquestrador</td></tr>
+<tr><td><code>web/src/shared/hooks/usePreferenciasDaTela.ts:73, 96</code></td><td><code>notificacaoNoComputador</code>, ligada por padrão (a migração do <code>somDaPergunta</code> não mudou)</td></tr>
+<tr><td><code>web/src/componentes/canvas/ConfiguracoesDoApp.tsx:514</code></td><td>O interruptor, depois dos três sons</td></tr>
+</table>
+<div class="aviso">
+<p><b>Mac:</b> no app instalado a notificação sai com o nome e o ícone do app; na cópia de teste (Electron de desenvolvimento) ela sai como "Electron". Na primeira vez o macOS pode pedir permissão ou guardar a notificação na Central sem banner: conferir em Ajustes do Sistema, Notificações. Com "Não perturbe"/Foco ativo, o sistema segura o banner.</p>
+<p><b>Windows:</b> usa o <code>app.setAppUserModelId</code> que o app já define (<code>main.js</code>, no <code>ready</code>); sem ele o toast não aparece. Fora do app instalado (Electron puro) o Windows pode não mostrar o toast. O Assistente de foco também segura o banner.</p>
+</div>
 
 <h2>Testes e validação</h2>
 <table>
@@ -96,6 +126,11 @@ let ctx;function tocar(n){ctx??=new AudioContext();const t=ctx.currentTime;for(c
 <tr><td><code>npm run lint</code> (web)</td><td><span class="tag ok">ok</span>sem erros</td></tr>
 <tr><td><code>npm run build</code> (web)</td><td><span class="tag ok">ok</span>só o aviso de chunk grande que já existia</td></tr>
 <tr><td>Cópia isolada (Electron, <code>--use-mock-keychain</code>, dados em <code>/tmp</code>)</td><td><span class="tag ok">ok</span>três interruptores ligados; preferência antiga respeitada; <code>AudioContext</code> disponível e "running". Cópia encerrada no fim.</td></tr>
+<tr><td>Notificação: <code>vitest run --maxWorkers=1</code> em <code>electron/notificacaoDoPedido.test.js</code> e <code>electron/bandeja.test.js</code></td><td><span class="tag ok">ok</span>2 arquivos, 47 testes passando</td></tr>
+<tr><td>Notificação: notificacaoDoPedido (tela), useAvisoDoTurno, usePreferenciasDaTela, ConfiguracoesDoApp, PainelDeConfiguracoesDoApp</td><td><span class="tag ok">ok</span>5 arquivos, 101 testes passando</td></tr>
+<tr><td>Notificação: <code>NoTerminal.test.tsx</code> e <code>CanvasDeOrquestradores.test.tsx</code></td><td><span class="tag pend">antiga</span>208 passando, as mesmas 3 de "pausa do orquestrador" falhando; conferido que falham também sem a mudança</td></tr>
+<tr><td>Notificação: <code>npm run lint</code> e <code>npm run build</code> (web)</td><td><span class="tag ok">ok</span>sem erros; só o aviso de chunk grande antigo</td></tr>
+<tr><td>Notificação: cópia isolada reaberta com o código novo</td><td><span class="tag pend">parcial</span>o app subiu com o módulo novo e o canal registrado, sem erro no log; a notificação real não foi disparada (exige um pedido real do Claude Code com a janela fora de foco). Fica aberta para o Pedro testar.</td></tr>
 </table>
 <p>Testes novos: a decisão por situação (8 casos), o fim do turno ao vivo e no histórico, um toque por turno, só a pergunta balança, cada som obedece ao seu interruptor, os tons de cada som e a trava de 1 s, os padrões ligados e a preferência antiga mantida.</p>
 
@@ -104,5 +139,7 @@ let ctx;function tocar(n){ctx??=new AudioContext();const t=ctx.currentTime;for(c
 <li>Não ouvi um fim de pedido real na cópia: exigiria rodar o Claude Code num orquestrador. A decisão e o toque estão cobertos pelos testes; o áudio do Electron foi conferido.</li>
 <li>Herdado da regra de antes: reabrir o terminal (ou o app) até 2 min depois de um pedido terminar toca o aviso de novo, porque o fim ainda conta como ao vivo.</li>
 <li>Com dois fins em menos de 1 s, toca só o primeiro, mesmo que o segundo seja de outro tipo (por exemplo, término e depois erro).</li>
+<li>Notificação: não vi o banner real na cópia (sem pedido real); a regra, o foco, a duplicata, a validação e o clique estão cobertos pelos testes com o Electron simulado.</li>
+<li>Notificação: o interruptor aparece também com a tela aberta no navegador, onde não faz nada (lá não existe a ponte do Electron).</li>
 </ul>
 </body></html>
