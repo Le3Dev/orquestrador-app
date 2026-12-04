@@ -105,7 +105,9 @@ describe("lerSvg", () => {
   });
 });
 
-describe("pixelsDoIcone", () => {
+// A rasterização por superamostragem leva vários segundos por ícone; no runner
+// do CI (windows-latest) passa dos 5 s padrão do Vitest.
+describe("pixelsDoIcone", { timeout: 120_000 }, () => {
   it("o desenho inteiro (Mac) tem a margem transparente, o quadro em gradiente, o visor e os olhos", () => {
     const tamanho = 128;
     const rgba = pixelsDoIcone(tamanho);
