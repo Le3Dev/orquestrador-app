@@ -37,6 +37,11 @@ export interface DadosDoSubagentePronto {
   /** A especialidade, somada às regras fixas de todo subagente. */
   prompt: string;
   modelo: ModeloDoSubagentePronto;
+  /**
+   * Desligado pelo usuário: some dos Orquestradores e do chat rápido, e o que
+   * estiver rodando dele é cancelado. Ausente (arquivo antigo, entrada) vale `true`.
+   */
+  ativo: boolean;
 }
 
 function invalido(mensagem: string): never {
@@ -75,11 +80,16 @@ function subagenteValido(valor: unknown, posicao: number): DadosDoSubagentePront
   if (modelo !== "herdar" && !ehModeloClaude(modelo)) {
     invalido(`Modelo do subagente "${nome}" inválido.`);
   }
+  const ativo = dados.ativo ?? true;
+  if (typeof ativo !== "boolean") {
+    invalido(`O campo "ativo" do subagente "${nome}" deve ser verdadeiro ou falso.`);
+  }
   return {
     nome,
     descricao: textoObrigatorio(dados.descricao, `a descrição de "${nome}"`, TAMANHO_MAXIMO_DA_DESCRICAO, true),
     prompt: textoObrigatorio(dados.prompt, `o prompt de "${nome}"`, TAMANHO_MAXIMO_DO_PROMPT, false),
     modelo,
+    ativo,
   };
 }
 
@@ -138,18 +148,44 @@ export function selecaoDeSubagentesProntosValida(valor: unknown): SelecaoDeSubag
   return unicos;
 }
 
-/** Os subagentes da biblioteca que a seleção deixa o Orquestrador receber, na ordem da biblioteca. */
+/** Os subagentes ligados da biblioteca, na ordem dela: os únicos que os Orquestradores e o chat rápido veem. */
+export function subagentesProntosAtivos(
+  biblioteca: readonly DadosDoSubagentePronto[],
+): readonly DadosDoSubagentePronto[] {
+  return biblioteca.filter((subagente) => subagente.ativo);
+}
+
+/** Se o subagente está na biblioteca e desligado. Fora dela (nunca existiu ou apagado) não conta como desligado. */
+export function subagenteProntoDesligado(biblioteca: readonly DadosDoSubagentePronto[], nome: string): boolean {
+  return biblioteca.some((subagente) => subagente.nome === nome && !subagente.ativo);
+}
+
+/** Os nomes que estavam ligados `antes` e estão desligados `depois`: o que precisa ser cancelado na hora. */
+export function subagentesProntosRecemDesligados(
+  antes: readonly DadosDoSubagentePronto[],
+  depois: readonly DadosDoSubagentePronto[],
+): string[] {
+  return antes
+    .filter((subagente) => subagente.ativo && subagenteProntoDesligado(depois, subagente.nome))
+    .map((subagente) => subagente.nome);
+}
+
+/**
+ * Os subagentes da biblioteca que a seleção deixa o Orquestrador receber, na
+ * ordem da biblioteca. Os desligados nunca entram, qualquer que seja a seleção.
+ */
 export function subagentesProntosSelecionados(
   biblioteca: readonly DadosDoSubagentePronto[],
   selecao: SelecaoDeSubagentesProntos,
 ): readonly DadosDoSubagentePronto[] {
+  const ativos = subagentesProntosAtivos(biblioteca);
   if (selecao === "todos") {
-    return biblioteca;
+    return ativos;
   }
   if (selecao === "nenhum") {
     return [];
   }
-  return biblioteca.filter((subagente) => selecao.includes(subagente.nome));
+  return ativos.filter((subagente) => selecao.includes(subagente.nome));
 }
 
 /** O modelo com que o subagente roda num Orquestrador. */

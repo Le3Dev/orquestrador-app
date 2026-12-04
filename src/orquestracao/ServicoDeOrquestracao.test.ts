@@ -1480,7 +1480,7 @@ describe("ServicoDeOrquestracao", () => {
     });
 
     it("o pedido leva os subagentes prontos capturados quando o turno começou", async () => {
-      const revisor = { nome: "revisor", descricao: "Revisa.", prompt: "Aponte bugs.", modelo: "herdar" as const };
+      const revisor = { nome: "revisor", descricao: "Revisa.", prompt: "Aponte bugs.", modelo: "herdar" as const, ativo: true };
       const orquestrador = await criar();
       expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([]);
 
@@ -1494,7 +1494,7 @@ describe("ServicoDeOrquestracao", () => {
     });
 
     it("o pedido leva só os subagentes prontos que a configuração escolhe", async () => {
-      const pronto = (nome: string) => ({ nome, descricao: `Faz ${nome}.`, prompt: "x", modelo: "herdar" as const });
+      const pronto = (nome: string) => ({ nome, descricao: `Faz ${nome}.`, prompt: "x", modelo: "herdar" as const, ativo: true });
       const [revisor, testador, documentador] = [pronto("revisor"), pronto("testador"), pronto("documentador")];
       preferencias.preferencias = PreferenciasGlobais.de({ subagentesProntos: [revisor, testador, documentador] });
       const orquestrador = await criar();
@@ -1511,6 +1511,14 @@ describe("ServicoDeOrquestracao", () => {
 
       await servico.alterarConfiguracao(orquestrador.id, { subagentesProntos: "todos" });
       expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([revisor, testador, documentador]);
+
+      // Desligado pelo usuário: fica fora do pedido, mesmo escolhido.
+      preferencias.preferencias = PreferenciasGlobais.de({
+        subagentesProntos: [revisor, { ...testador, ativo: false }, documentador],
+      });
+      expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([revisor, documentador]);
+      await servico.alterarConfiguracao(orquestrador.id, { subagentesProntos: ["testador"] });
+      expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([]);
       preferencias.preferencias = PreferenciasGlobais.vazias();
     });
 

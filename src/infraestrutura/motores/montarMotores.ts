@@ -77,6 +77,8 @@ export interface OpcoesDeMontarMotores {
   ferramentasDoApp?: readonly string[] | undefined;
   /** Quais grupos do servidor MCP o turno liga; padrão: a delegação quando o motor precisa dela. */
   ferramentasDoTurno?: FerramentasDoAppNoTurno | undefined;
+  /** Se o subagente pronto está desligado agora (a biblioteca atual); a delegação recusa os desligados. */
+  subagenteDesligado?: ((nome: string) => boolean) | undefined;
   gerarId?: (() => string) | undefined;
   /** Para testes: como o catálogo consulta os CLIs. */
   executarComando?: ExecutorDeComandoCurto | undefined;
@@ -109,6 +111,13 @@ export interface MotoresMontados {
   aquecer(): void;
   /** Solta o que o catálogo guardou. O servidor MCP, que o chamador possui, não é encerrado aqui. */
   encerrar(): Promise<void>;
+  /**
+   * Cancela as subtarefas em andamento destes subagentes prontos lançadas pela
+   * delegação do app (`delegar_subtarefas`). Os subagentes nativos do Claude
+   * Code (`--agents`) rodam dentro do processo do turno e não são alcançados.
+   * Devolve quantas cancelou.
+   */
+  cancelarSubagentesProntos(nomes: readonly string[]): number;
 }
 
 /**
@@ -179,14 +188,13 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
       ? {}
       : { "claude-code": new SubtarefaNoClaudeCode(opcoes.fachadaClaudeCode, plataforma) }),
   };
-  opcoes.servidorMcp.registrarGrupoDeFerramentas(
-    NOME_DO_GRUPO_DE_DELEGACAO,
-    criarGrupoDeFerramentasDeDelegacao({
-      turnos,
-      executor: new ExecutorDeSubtarefas(executores, motorDoAgente),
-      ...(opcoes.gerarId === undefined ? {} : { gerarId: opcoes.gerarId }),
-    }),
-  );
+  const delegacao = criarGrupoDeFerramentasDeDelegacao({
+    turnos,
+    executor: new ExecutorDeSubtarefas(executores, motorDoAgente),
+    ...(opcoes.subagenteDesligado === undefined ? {} : { subagenteDesligado: opcoes.subagenteDesligado }),
+    ...(opcoes.gerarId === undefined ? {} : { gerarId: opcoes.gerarId }),
+  });
+  opcoes.servidorMcp.registrarGrupoDeFerramentas(NOME_DO_GRUPO_DE_DELEGACAO, delegacao);
 
   const catalogo = new CatalogoDeMotores({
     caminhos,
@@ -219,6 +227,9 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     },
     async encerrar() {
       catalogo.invalidar();
+    },
+    cancelarSubagentesProntos(nomes) {
+      return delegacao.cancelarSubagentes(nomes);
     },
   };
 }

@@ -410,6 +410,7 @@ describe("regras de rapidez nas instruções do Subagente (ADR-39)", () => {
     descricao: "Revisa o código.",
     prompt: "Revise com rigor.",
     modelo: "herdar",
+    ativo: true,
   } as const;
 
   it.each<[string, string]>([

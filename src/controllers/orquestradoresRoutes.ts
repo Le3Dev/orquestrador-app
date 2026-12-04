@@ -47,6 +47,7 @@ import { RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrques
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
 import { EsforcoHerdadoDosPapeis, ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
 import { comMotorPadrao, ComMotores } from "../orquestracao/ServicoDoMotorPadrao";
+import { subagentesProntosRecemDesligados } from "../orquestracao/SubagentesProntos";
 import { UsoDeTokens } from "../orquestracao/UsoDeTokens";
 import { esquemaDasPreviasAbertas } from "../previas/PreviaDoApp";
 import { enviarAnexo, esquemaDosAnexosDaMensagem } from "./anexosHttp";
@@ -72,6 +73,11 @@ interface Dependencias {
    * (`ServicoDoMotorPadrao.efetivo`, ver ADR-55). Padrão: o Claude Code.
    */
   motorPadrao?: () => Promise<Motor>;
+  /**
+   * Chamado depois de salvar preferências que desligam subagentes prontos, com
+   * os nomes recém-desligados: cancela na hora o que estiver rodando deles.
+   */
+  aoDesligarSubagentesProntos?: (nomes: readonly string[]) => void;
 }
 
 /**
@@ -280,6 +286,8 @@ const esquemaDoSubagentePronto = z.object({
   descricao: z.string({ error: "A descrição do subagente pronto deve ser um texto." }),
   prompt: z.string({ error: "O prompt do subagente pronto deve ser um texto." }),
   modelo: z.string({ error: "Modelo do subagente pronto inválido." }).optional(),
+  // Ausente vale ligado (`subagentesProntosValidos`).
+  ativo: z.boolean({ error: 'O campo "ativo" do subagente pronto deve ser verdadeiro ou falso.' }).optional(),
 });
 
 /**
@@ -564,6 +572,7 @@ export function criarOrquestradoresRoutes({
   plataforma = "unix",
   motorExiste = ehMotorEmbutido,
   motorPadrao = async () => MOTOR_PADRAO,
+  aoDesligarSubagentesProntos = () => undefined,
 }: Dependencias): Router {
   const rotas = Router();
   const resumo = (orquestrador: Orquestrador) =>
@@ -681,6 +690,8 @@ export function criarOrquestradoresRoutes({
   /**
    * Só os campos enviados mudam. Vale a partir do próximo pedido de cada
    * Orquestrador; o `motorPadrao`, a partir do próximo Orquestrador criado.
+   * Desligar um subagente pronto vale na hora: o que estiver rodando dele é
+   * cancelado (`aoDesligarSubagentesProntos`).
    */
   rotas.patch(
     "/preferencias",
@@ -689,8 +700,13 @@ export function criarOrquestradoresRoutes({
       if (typeof alteracoes.motorPadrao === "string" && !motorExiste(alteracoes.motorPadrao)) {
         throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${alteracoes.motorPadrao}.`);
       }
-      const novas = preferencias.atuais().com(alteracoes);
+      const antes = preferencias.atuais();
+      const novas = antes.com(alteracoes);
       await preferencias.salvar(novas);
+      const desligados = subagentesProntosRecemDesligados(antes.subagentesProntos, novas.subagentesProntos);
+      if (desligados.length > 0) {
+        aoDesligarSubagentesProntos(desligados);
+      }
       resposta.json(novas.paraDados());
     }),
   );
