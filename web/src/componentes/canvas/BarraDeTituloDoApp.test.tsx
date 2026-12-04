@@ -33,7 +33,7 @@ describe("BarraDeTituloDoApp", () => {
     const { barra } = renderizar();
 
     expect(barra).toHaveClass("barra-de-titulo");
-    expect(barra).not.toHaveTextContent("Orquestrador de Agentes");
+    expect(barra).not.toHaveTextContent("Go subagents");
     expect(within(barra).queryByRole("button", { name: /Buscar/ })).not.toBeInTheDocument();
     expect(within(barra).queryByRole("button", { name: "Configurações" })).not.toBeInTheDocument();
     expect(within(barra).queryByTestId("status-do-canvas")).not.toBeInTheDocument();

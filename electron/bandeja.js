@@ -76,7 +76,7 @@ function resumoDasRotinas({ ativas, aguardandoAprovacao }) {
   return partes;
 }
 
-/** "Orquestrador de Agentes · 2 rotinas ativas · 1 aguardando aprovação" (o texto ao passar o mouse no ícone). */
+/** "Go subagents · 2 rotinas ativas · 1 aguardando aprovação" (o texto ao passar o mouse no ícone). */
 function dicaDoIcone(nomeDoApp, situacao) {
   return [nomeDoApp, ...resumoDasRotinas(situacao)].join(" · ");
 }

@@ -96,7 +96,7 @@ describe("IlhaDoNome", () => {
 
     const ilha = screen.getByTestId("ilha-do-nome");
     expect(ilha).toHaveClass("ilha");
-    expect(within(ilha).getByRole("heading", { name: "Orquestrador de Agentes" })).toBeInTheDocument();
+    expect(within(ilha).getByRole("heading", { name: "Go subagents" })).toBeInTheDocument();
     expect(ilha.querySelector(".divisor-da-ilha")).not.toBeNull();
     // Não arrasta nem move o canvas por baixo.
     expect(ilha).toHaveClass("nodrag", "nopan", "nowheel");

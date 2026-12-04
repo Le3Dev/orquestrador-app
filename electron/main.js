@@ -895,7 +895,7 @@ function abrirNoNavegador(url) {
 // No Mac todas usam as bolinhas nativas (mac.ajustarOpcoesDaJanela).
 function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } = {}) {
   const janela = new BrowserWindow(mac.ajustarOpcoesDaJanela({
-    title: TITULO_DA_COPIA_DE_TESTE || config.productName,
+    title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
     // A principal é transparente desde a criação (o Windows não aceita mudar
     // depois); o fundo opaco do modo normal vem do CSS.
     ...(transparente ? { transparent: true, backgroundColor: "#00000000" } : { backgroundColor: COR_BARRA }),
@@ -948,7 +948,7 @@ const telaDeCarregamento = criarTelaDeCarregamento({
       fullscreenable: false,
       center: true,
       skipTaskbar: false,
-      title: TITULO_DA_COPIA_DE_TESTE || config.productName,
+      title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
       backgroundColor: COR_BARRA,
       icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
@@ -1115,7 +1115,7 @@ function avisarDoTesteGratis() {
     if (ultimo === hoje) return;
     const dias = st.diasRestantesDoTeste ?? 0;
     const aviso = new Notification({
-      title: config.productName,
+      title: config.nomeExibido,
       body: `Teste grátis: faltam ${dias} ${dias === 1 ? "dia" : "dias"}. Clique para assinar.`,
     });
     aviso.on("click", () => {
@@ -1192,7 +1192,7 @@ const bandeja = criarBandeja({
   Notification,
   nativeImage,
   caminhoDoIcone: path.join(__dirname, "icones", "icone.ico"),
-  nomeDoApp: config.productName,
+  nomeDoApp: config.nomeExibido,
   // O login item abriria o Electron puro (sem o app) fora do app instalado, e o build de teste não pode se autoiniciar.
   inicioComOWindowsDisponivel: app.isPackaged && !BUILD_DE_TESTE,
   obterJanela: () => janelaPrincipal,
@@ -1924,7 +1924,7 @@ if (!conseguiuLock) {
     if (process.platform === "win32") app.setAppUserModelId(config.appId);
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V
     // funcionarem: volta só com o essencial (fora dele menuDoApp devolve null).
-    Menu.setApplicationMenu(mac.menuDoApp(Menu, config.productName));
+    Menu.setApplicationMenu(mac.menuDoApp(Menu, config.nomeExibido));
     // Logo de cara: a licença (rede), o servidor local e a página demoram e o usuário acharia que não abriu.
     telaDeCarregamento.abrir();
     // Antes de subir o servidor e da primeira abertura (que procura o `claude`).
@@ -1966,7 +1966,7 @@ if (!conseguiuLock) {
       PORTA = await escolherPorta();
     } catch (erro) {
       telaDeCarregamento.fechar();
-      dialog.showErrorBox(config.productName, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
+      dialog.showErrorBox(config.nomeExibido, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
       app.quit();
       return;
     }
@@ -1975,7 +1975,7 @@ if (!conseguiuLock) {
     } catch (erro) {
       registrarNoLog("app", `Falha ao abrir o app: ${erro.message || erro}`);
       telaDeCarregamento.fechar();
-      dialog.showErrorBox(config.productName, `Não foi possível abrir o app: ${erro.message || erro}`);
+      dialog.showErrorBox(config.nomeExibido, `Não foi possível abrir o app: ${erro.message || erro}`);
       app.quit();
       return;
     }

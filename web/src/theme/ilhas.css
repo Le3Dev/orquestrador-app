@@ -120,9 +120,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 /* Mac desktop: as bolinhas nativas (x 16, 52 de largura, centro em y 40) ficam à esquerda da ilha do nome. */
 .coluna-da-ilha-esquerda-mac { left: 84px; max-width: calc(100% - 100px); }
 .ilha-do-nome { position: relative; padding: 5px 5px 5px 10px; flex-shrink: 0; }
-.nome-do-app { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.nome-do-app h1 { font-size: 13px; color: var(--caption); }
-.icone-do-app { display: inline-flex; color: var(--active); }
+/* O logotipo oficial na altura mínima de uso (24 px); o nome para leitor de tela vem num sr-only. */
+.nome-do-app { display: inline-flex; align-items: center; margin: 0; white-space: nowrap; }
+.logotipo-do-app, .mascote-do-app { display: block; height: 24px; width: auto; user-select: none; }
+.mascote-do-app { display: none; }
 .divisor-da-ilha { width: 1px; height: 20px; margin: 0 4px; background: var(--border-forte); flex-shrink: 0; }
 .ancora-do-menu-novo { display: flex; }
 .botao-novo {
@@ -534,9 +535,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .status-do-sistema .rotulo-completo { display: inline; }
 .status-do-sistema .rotulo-curto { display: none; }
 
-/* Janelas estreitas: a ilha esquerda perde o nome e a da direita, o texto do contador. */
+/* Janelas estreitas: a ilha esquerda fica só com o mascote e a da direita perde o texto do contador. */
 @media (width < 1100px) {
-  .nome-do-app h1, .texto-do-contador { display: none; }
+  .logotipo-do-app, .texto-do-contador { display: none; }
+  .mascote-do-app { display: block; }
 }
 @media (width < 700px) {
   .texto-do-anel { display: none; }

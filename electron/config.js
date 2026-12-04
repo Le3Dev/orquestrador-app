@@ -83,8 +83,12 @@ MCowBQYDK2VwAyEA2bMOgo/zV0BtkwKyCwPOdEvghP4naXtcpEDjwTIa5tU=
   intervaloDeRevalidacaoMs: 24 * 60 * 60 * 1000,
 
   // Identidade do app desktop (também usada pelo electron-builder).
+  // productName e appId continuam os antigos: deles dependem a pasta de dados,
+  // o atualizador e o app já instalado. O que o usuário lê (títulos de janela,
+  // menu do Mac, bandeja, notificações, caixas de erro) usa nomeExibido.
   appId: "com.orquestradoragentes.app",
   productName: "Orquestrador de Agentes",
+  nomeExibido: "Go subagents",
 
   // A porta do servidor local não é mais fixa: o main.js escolhe uma porta
   // livre em 127.0.0.1 a cada abertura (ou usa a env PORTA, se existir).

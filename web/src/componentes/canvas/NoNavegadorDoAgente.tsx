@@ -21,7 +21,7 @@ import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 import "../../theme/navegador-do-agente.css";
 
 export const MENSAGEM_SEM_O_APP_DESKTOP =
-  "O navegador do agente só funciona no aplicativo desktop. Abra o Orquestrador de Agentes pelo aplicativo para ver e controlar o navegador.";
+  "O navegador do agente só funciona no aplicativo desktop. Abra o Go subagents pelo aplicativo para ver e controlar o navegador.";
 export const MENSAGEM_SEM_NAVEGADOR_ABERTO =
   "O navegador ainda não foi aberto. O agente o abre sozinho quando precisar de um site.";
 

@@ -113,7 +113,7 @@ function montar(opcoes = {}) {
     Notification,
     nativeImage,
     caminhoDoIcone: "C:/app/electron/icones/icone.ico",
-    nomeDoApp: "Orquestrador de Agentes",
+    nomeDoApp: "Go subagents",
     plataforma: opcoes.plataforma ?? "win32",
     argumentos: opcoes.argumentos ?? ["app.exe"],
     inicioComOWindowsDisponivel: opcoes.inicioComOWindowsDisponivel ?? true,
@@ -139,7 +139,7 @@ describe("ícone e menu", () => {
 
     expect(icones).toHaveLength(1);
     expect(icones[0].imagem.caminho).toBe("C:/app/electron/icones/icone.ico");
-    expect(icones[0].dica).toBe("Orquestrador de Agentes");
+    expect(icones[0].dica).toBe("Go subagents");
     expect(itensDoMenu(icones[0]).filter((item) => item.type !== "separator").map((item) => item.label)).toEqual([
       "Abrir",
       "Iniciar com o Windows",
@@ -203,7 +203,7 @@ describe("ícone e menu", () => {
 
     bandeja.informarSituacao({ ativas: 2, aguardandoAprovacao: 1, pendentes: [{ id: "e1", rotina: "Relatório" }] });
 
-    expect(icones[0].dica).toBe("Orquestrador de Agentes · 2 rotinas ativas · 1 aguardando aprovação");
+    expect(icones[0].dica).toBe("Go subagents · 2 rotinas ativas · 1 aguardando aprovação");
     expect(itemDoMenu(icones[0], "2 rotinas ativas")).toMatchObject({ enabled: false });
   });
 
@@ -332,7 +332,7 @@ describe("fechar a janela", () => {
 
     expect(notificacoes).toHaveLength(1);
     expect(notificacoes[0].mostrada).toBe(true);
-    expect(notificacoes[0].dados.title).toBe("Orquestrador de Agentes continua aberto");
+    expect(notificacoes[0].dados.title).toBe("Go subagents continua aberto");
     expect(notificacoes[0].dados.body).toBe(MENSAGEM_DO_AVISO_DE_SEGUNDO_PLANO);
     expect(notificacoes[0].dados.body).toContain("bandeja");
     expect(notificacoes[0].dados.body).toContain("Sair");
@@ -424,7 +424,7 @@ describe("notificação de aprovação", () => {
 
     expect(notificacoes).toHaveLength(1);
     expect(notificacoes[0].mostrada).toBe(true);
-    expect(notificacoes[0].dados).toEqual({ title: "Orquestrador de Agentes", body: "Rotina Relatório da manhã aguarda sua aprovação" });
+    expect(notificacoes[0].dados).toEqual({ title: "Go subagents", body: "Rotina Relatório da manhã aguarda sua aprovação" });
   });
 
   it("não repete a notificação da mesma execução, e avisa a nova quando ela aparece", () => {

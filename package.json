@@ -88,6 +88,7 @@
     "afterPack": "scripts/assinarMac.cjs",
     "win": {
       "icon": "electron/icones/icone.ico",
+      "artifactName": "Go-subagents-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -118,7 +119,7 @@
           ]
         }
       ],
-      "artifactName": "Orquestrador-de-Agentes-${version}-${arch}.${ext}",
+      "artifactName": "Go-subagents-${version}-${arch}.${ext}",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala."
       }
@@ -131,8 +132,12 @@
         "releaseType": "release"
       }
     ],
+    "dmg": {
+      "title": "Go subagents ${version}"
+    },
     "nsis": {
       "oneClick": false,
+      "uninstallDisplayName": "Go subagents",
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "installerIcon": "electron/icones/icone.ico",

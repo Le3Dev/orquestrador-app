@@ -104,8 +104,8 @@ describe("acessoSoPeloApp", () => {
     expect(resposta.headers.get("cache-control")).toBe("no-store");
     expect(resposta.headers.get("content-type")).toMatch(/text\/html/);
     const corpo = await resposta.text();
-    expect(corpo).toContain("<title>Orquestrador de Agentes</title>");
-    expect(corpo).toContain("O Orquestrador de Agentes roda só no aplicativo.");
+    expect(corpo).toContain("<title>Go subagents</title>");
+    expect(corpo).toContain("O Go subagents roda só no aplicativo.");
     expect(corpo).not.toContain("Baixe o aplicativo");
     expect(corpo).not.toContain("<script");
     expect(corpo).not.toContain(CHAVE);

@@ -191,6 +191,16 @@ describe("CanvasDeOrquestradores · chat rápido", () => {
     expect(screen.getByRole("button", { name: /Modelo: Sonnet 5\.5, esforço médio/ })).toBeInTheDocument();
   });
 
+  it("o quadro do canvas vazio mostra o mascote feliz como decoração, sem nome para o leitor de tela", async () => {
+    render(<CanvasDeOrquestradores />);
+    await screen.findByRole("textbox", { name: "Pergunta para o Claude" });
+
+    const mascote = screen.getByTestId("mascote-do-canvas-vazio");
+    expect(mascote).toHaveAttribute("aria-hidden", "true");
+    expect(mascote.querySelector("img.mascote-quicando")).toHaveAttribute("alt", "");
+    expect(screen.queryByRole("img", { name: /Go subagents/i })).not.toBeInTheDocument();
+  });
+
   it("o quadro do canvas vazio fica abaixo do chat: dentro do React Flow, na camada 4, antes do painel do chat", async () => {
     render(<CanvasDeOrquestradores />);
 

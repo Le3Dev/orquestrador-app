@@ -56,7 +56,7 @@ export function execucaoDoCodex(
     dono,
     informacoesDoCliente: {
       nome: "orquestrador-de-agentes",
-      titulo: "Orquestrador de Agentes",
+      titulo: "Go subagents",
       versao: dependencias.versaoDoApp ?? "1.0.0",
     },
   };

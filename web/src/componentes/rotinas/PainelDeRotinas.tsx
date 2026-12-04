@@ -95,7 +95,7 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
           <div className="alert alert-warning flex flex-col gap-2">
             <strong className="font-titulo text-[13px] text-primary">Rotinas indisponíveis</strong>
             <span>
-              Não foi possível carregar as rotinas{erro !== null ? `: ${erro}` : "."} O resto do Orquestrador segue funcionando;
+              Não foi possível carregar as rotinas{erro !== null ? `: ${erro}` : "."} O resto do Go subagents segue funcionando;
               a tela tenta de novo sozinha.
             </span>
             <span>
