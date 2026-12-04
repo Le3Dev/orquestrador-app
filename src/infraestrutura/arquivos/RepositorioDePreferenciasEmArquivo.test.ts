@@ -35,7 +35,7 @@ describe("RepositorioDePreferenciasEmArquivo", () => {
 
   it("salva, vale na hora e reabre igual", async () => {
     const repositorio = await RepositorioDePreferenciasEmArquivo.abrir(pasta);
-    const revisor = { nome: "revisor", descricao: "Revisa código.", prompt: "Aponte bugs.", modelo: "sonnet" as const };
+    const revisor = { nome: "revisor", descricao: "Revisa código.", prompt: "Aponte bugs.", modelo: "sonnet" as const, ativo: true };
     await repositorio.salvar(
       PreferenciasGlobais.de({
         instrucoesPadrao: "Linha 1\nLinha 2 com \"aspas\" e {{x}}",

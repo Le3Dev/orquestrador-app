@@ -438,6 +438,33 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, subagentesProntos: ["revisor", "testador"] });
     });
 
+    it("desligado na biblioteca aparece cinza, sem marcar, e fica fora do Escolher", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({
+        instrucoesPadrao: "",
+        subagentesProntos: [pronto("revisor"), { ...pronto("testador"), ativo: false }],
+      });
+      const { aoMudar } = renderizar();
+      await act(async () => Promise.resolve());
+
+      fireEvent.click(within(grupo()).getByRole("radio", { name: "Escolher" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, subagentesProntos: ["revisor"] });
+    });
+
+    it("um desligado já escolhido fica desmarcado e desabilitado, com a dica", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({
+        instrucoesPadrao: "",
+        subagentesProntos: [pronto("revisor"), { ...pronto("testador"), ativo: false }],
+      });
+      renderizar({ subagentesProntos: ["revisor", "testador"] });
+      await screen.findByRole("group", { name: "Subagentes prontos escolhidos" });
+
+      const testador = within(caixas()).getByRole("checkbox", { name: "testador" });
+      expect(testador).toBeDisabled();
+      expect(testador).not.toBeChecked();
+      expect(testador).toHaveAccessibleDescription("Desativado na biblioteca");
+      expect(within(caixas()).getByRole("checkbox", { name: "revisor" })).toBeEnabled();
+    });
+
     it("sem nenhum subagente pronto criado, avisa no lugar das caixas", async () => {
       comBiblioteca([]);
       renderizar({ subagentesProntos: [] });

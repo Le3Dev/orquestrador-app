@@ -98,6 +98,8 @@ describe("rotas de orquestradores — modo de planejamento", () => {
   let preferencias: PreferenciasEmMemoria;
   let explorador: ExploradorDePastas;
   let ids = 0;
+  /** Os nomes recebidos por `aoDesligarSubagentesProntos`, a cada PATCH que desliga algum. */
+  const desligamentos: Array<readonly string[]> = [];
 
   beforeAll(async () => {
     repositorio = new RepositorioEmMemoria();
@@ -133,6 +135,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         anexos,
         preferencias,
         pastaRaiz: raiz,
+        aoDesligarSubagentesProntos: (nomes) => desligamentos.push(nomes),
       }),
     );
     servidor = aplicacao.listen(0, "127.0.0.1");
@@ -1185,7 +1188,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(resposta.status).toBe(200);
       expect(await resposta.json()).toEqual({
         instrucoesPadrao: "",
-        subagentesProntos: [{ ...revisor, modelo: "herdar" }],
+        subagentesProntos: [{ ...revisor, modelo: "herdar", ativo: true }],
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
         motorPadrao: null,
@@ -1195,6 +1198,32 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         await requisitar("POST", "/previa-do-prompt", { configuracao: orquestrador.configuracao.paraDados() })
       ).json()) as { mensagem: string };
       expect(previa.mensagem).toContain('  - "revisor": Revisa código.');
+    });
+
+    it("PATCH /preferencias desliga um subagente pronto: some da prévia e o desligamento é avisado uma vez", async () => {
+      desligamentos.length = 0;
+      const pronto = (nome: string, ativo?: boolean) => ({ nome, descricao: `Faz ${nome}.`, prompt: "x", ...(ativo === undefined ? {} : { ativo }) });
+      await requisitar("PATCH", "/preferencias", { subagentesProntos: [pronto("revisor"), pronto("testador")] });
+      expect(desligamentos).toEqual([]);
+
+      const resposta = await requisitar("PATCH", "/preferencias", { subagentesProntos: [pronto("revisor", false), pronto("testador")] });
+      expect(resposta.status).toBe(200);
+      expect(((await resposta.json()) as { subagentesProntos: Array<{ ativo: boolean }> }).subagentesProntos.map((s) => s.ativo)).toEqual([
+        false,
+        true,
+      ]);
+      expect(desligamentos).toEqual([["revisor"]]);
+      const previa = (await (
+        await requisitar("POST", "/previa-do-prompt", { configuracao: { ...configuracaoBasica, subagentesProntos: ["revisor", "testador"] } })
+      ).json()) as { mensagem: string };
+      expect(previa.mensagem).toContain('  - "testador": Faz testador.');
+      expect(previa.mensagem).not.toContain('"revisor"');
+
+      // Continuar desligado ou mudar outro campo não avisa de novo.
+      await requisitar("PATCH", "/preferencias", { instrucoesPadrao: "Curto." });
+      expect(desligamentos).toEqual([["revisor"]]);
+      expect(preferencias.atuais().subagentesProntos[0]?.ativo).toBe(false);
+      expect((await requisitar("PATCH", "/preferencias", { subagentesProntos: [{ ...pronto("revisor"), ativo: "sim" }] })).status).toBe(400);
     });
 
     it("o POST e o PATCH aceitam a escolha dos subagentes prontos, e a prévia segue a escolha", async () => {

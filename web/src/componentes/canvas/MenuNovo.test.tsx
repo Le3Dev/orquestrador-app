@@ -476,6 +476,23 @@ describe("MenuNovo", () => {
       expect(nomes.slice(-2)).toEqual(["Novo subagente", "Gerenciar subagentes"]);
     });
 
+    it("mostra o desativado apagado, com selo, e conta só os ativos", () => {
+      montar({
+        subagentes: [
+          { nome: "revisor-de-codigo", descricao: "Revisa um diff e aponta riscos.", prompt: "…", modelo: "sonnet" },
+          { nome: "redator", descricao: "Escreve textos curtos.", prompt: "…", modelo: "haiku", ativo: false },
+        ],
+      });
+      fireEvent.click(botao());
+      fireEvent.click(item(/^Subagentes/));
+
+      const submenu = screen.getByRole("menu", { name: "Subagentes" });
+      expect(submenu).toHaveTextContent("1 subagente pronto");
+      const desligado = within(submenu).getByRole("menuitem", { name: "redator (desativado): Escreve textos curtos." });
+      expect(desligado).toHaveTextContent("Desativado");
+      expect(within(submenu).getByRole("menuitem", { name: "revisor-de-codigo: Revisa um diff e aponta riscos." })).not.toHaveTextContent("Desativado");
+    });
+
     it.each(["Novo subagente", "Gerenciar subagentes", "redator: Escreve textos curtos."])(
       "%s abre o painel de subagentes prontos e fecha o menu",
       (rotulo) => {

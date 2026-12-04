@@ -25,6 +25,7 @@ import {
 } from "../shared/hooks/useDadosDaConfiguracao";
 import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../shared/instrucoes";
 import { comPredefinicao } from "../shared/modelos";
+import { subagenteAtivo } from "../shared/subagentesProntos";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./canvas/LinhasDaConfiguracao";
 import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./canvas/LinhasDosMotores";
 import { QuantidadeDeSubagentes } from "./canvas/QuantidadeDeSubagentes";
@@ -113,7 +114,7 @@ export function CamposDaConfiguracao({
     aoMudar({ ...valor, [campo]: novo });
   }
 
-  /** "Escolher" começa do que ele recebe hoje: todos marcados, ou nenhum. */
+  /** "Escolher" começa do que ele recebe hoje: todos os ligados marcados, ou nenhum. */
   function mudarModoDosProntos(modo: ModoDosProntos): void {
     if (modo === modoDosProntos) {
       return;
@@ -122,7 +123,10 @@ export function CamposDaConfiguracao({
       mudar("subagentesProntos", modo);
       return;
     }
-    mudar("subagentesProntos", prontos === "todos" ? (biblioteca ?? []).map((subagente) => subagente.nome) : []);
+    mudar(
+      "subagentesProntos",
+      prontos === "todos" ? (biblioteca ?? []).filter(subagenteAtivo).map((subagente) => subagente.nome) : [],
+    );
   }
 
   /** Marca ou desmarca um; a lista sai na ordem da biblioteca e sem nomes que já não existem. */
@@ -244,16 +248,26 @@ export function CamposDaConfiguracao({
             Array.isArray(prontos) &&
             biblioteca !== null && (
               <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1" role="group" aria-label="Subagentes prontos escolhidos">
-                {biblioteca.map((subagente) => (
-                  <label key={subagente.nome} className="flex min-w-0 items-center gap-1.5 text-[12.5px]" title={subagente.descricao}>
-                    <input
-                      type="checkbox"
-                      checked={prontos.includes(subagente.nome)}
-                      onChange={(evento) => alternarPronto(subagente.nome, evento.target.checked)}
-                    />
-                    <span className="mono truncate">{subagente.nome}</span>
-                  </label>
-                ))}
+                {biblioteca.map((subagente) => {
+                  // Desligado na biblioteca: fica à vista, cinza e sem marcar; a escolha dele volta se for religado.
+                  const ativo = subagenteAtivo(subagente);
+                  return (
+                    <label
+                      key={subagente.nome}
+                      className={`flex min-w-0 items-center gap-1.5 text-[12.5px] ${ativo ? "" : "cursor-not-allowed text-muted"}`}
+                      title={ativo ? subagente.descricao : "Desativado na biblioteca"}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={ativo && prontos.includes(subagente.nome)}
+                        disabled={!ativo}
+                        title={ativo ? undefined : "Desativado na biblioteca"}
+                        onChange={(evento) => alternarPronto(subagente.nome, evento.target.checked)}
+                      />
+                      <span className="mono truncate">{subagente.nome}</span>
+                    </label>
+                  );
+                })}
               </div>
             )
           )}

@@ -173,6 +173,11 @@ export interface DadosDoSubagentePronto {
   /** A especialidade, somada às regras de todo subagente. */
   prompt: string;
   modelo: ModeloDoSubagentePronto;
+  /**
+   * Desligado na biblioteca: some dos orquestradores e do chat rápido, e o
+   * servidor cancela o que estiver rodando dele. Ausente vale ligado.
+   */
+  ativo?: boolean;
 }
 
 /** Limites dos subagentes prontos, como o servidor confere. */

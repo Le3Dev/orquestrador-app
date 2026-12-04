@@ -9,7 +9,7 @@ import {
   type ModeloDoSubagentePronto,
 } from "../../shared/api/tipos";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
-import { nomeDeSubagente } from "../../shared/subagentesProntos";
+import { nomeDeSubagente, subagenteAtivo } from "../../shared/subagentesProntos";
 import { Dica } from "../Dica";
 import { IconeFechar, IconePessoas } from "../Icones";
 
@@ -28,8 +28,15 @@ interface SubagenteEmEdicao extends DadosDoSubagentePronto {
   chave: string;
 }
 
-function semChave({ nome, descricao, prompt, modelo }: SubagenteEmEdicao): DadosDoSubagentePronto {
-  return { nome, descricao, prompt, modelo };
+/** Como vai para o servidor: sem a chave e com `ativo` sempre presente (os salvos antes da opção vêm sem ele). */
+function semChave(subagente: DadosDoSubagentePronto): DadosDoSubagentePronto {
+  const { nome, descricao, prompt, modelo } = subagente;
+  return { nome, descricao, prompt, modelo, ativo: subagenteAtivo(subagente) };
+}
+
+/** "a", "a e b", "a, b e c". */
+function emLista(nomes: readonly string[]): string {
+  return nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 }
 
 /**
@@ -190,11 +197,9 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
       .lerPreferencias()
       .then((preferencias) => {
         if (atual) {
-          const lista = preferencias.subagentesProntos.map((subagente, indice) => ({
-            ...subagente,
-            chave: `salvo-${indice}`,
-          }));
-          setSalvos(preferencias.subagentesProntos);
+          const salvosAgora = preferencias.subagentesProntos.map(semChave);
+          const lista = salvosAgora.map((subagente, indice) => ({ ...subagente, chave: `salvo-${indice}` }));
+          setSalvos(salvosAgora);
           setSubagentes(lista);
           setEscolhido(lista[0]?.chave ?? null);
         }
@@ -238,10 +243,15 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
   const problemas = new Map(subagentes.map((subagente) => [subagente.chave, problemaDo(subagente, subagentes)]));
   const algumProblema = [...problemas.values()].some((problema) => problema !== null);
   const alterado = salvos !== null && JSON.stringify(subagentes.map(semChave)) !== JSON.stringify(salvos);
+  // Os que estavam ligados e ficam desligados ao salvar: o servidor cancela o que estiver rodando deles.
+  const desligando = subagentes
+    .filter((subagente) => !subagenteAtivo(subagente))
+    .filter((subagente) => salvos?.some((salvo) => salvo.nome === subagente.nome && subagenteAtivo(salvo)) === true)
+    .map((subagente) => subagente.nome);
 
   function novo(): void {
     const chave = `novo-${proximaChave.current++}`;
-    setSubagentes((atuais) => [...atuais, { chave, nome: "", descricao: "", prompt: "", modelo: "herdar" }]);
+    setSubagentes((atuais) => [...atuais, { chave, nome: "", descricao: "", prompt: "", modelo: "herdar", ativo: true }]);
     focarNoNome.current = true;
     setEscolhido(chave);
   }
@@ -249,6 +259,14 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
   function alterar(alteracao: Partial<DadosDoSubagentePronto>): void {
     setSubagentes((atuais) =>
       atuais.map((subagente) => (subagente.chave === escolhido ? { ...subagente, ...alteracao } : subagente)),
+    );
+  }
+
+  function alternarAtivo(chave: string): void {
+    setSubagentes((atuais) =>
+      atuais.map((subagente) =>
+        subagente.chave === chave ? { ...subagente, ativo: !subagenteAtivo(subagente) } : subagente,
+      ),
     );
   }
 
@@ -265,7 +283,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
     setSalvando(true);
     try {
       const preferencias = await api.alterarPreferencias({ subagentesProntos: subagentes.map(semChave) });
-      setSalvos(preferencias.subagentesProntos);
+      setSalvos(preferencias.subagentesProntos.map(semChave));
       aoSalvar();
       aoFechar();
     } catch (falha) {
@@ -311,26 +329,45 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
             <ul className="custom-scrollbar" aria-label="Lista de subagentes">
               {subagentes.map((subagente) => {
                 const modelo = MODELOS.find((opcao) => opcao.valor === subagente.modelo) ?? MODELOS[0];
+                const ativo = subagenteAtivo(subagente);
+                const nomeVisivel = subagente.nome === "" ? "sem-nome" : subagente.nome;
                 return (
-                  <li key={subagente.chave}>
+                  <li key={subagente.chave} className="item-subagente-linha">
                     <button
                       type="button"
-                      className="item-subagente"
+                      className={`item-subagente ${ativo ? "" : "item-subagente-desativado"}`}
                       aria-pressed={subagente.chave === escolhido}
                       onClick={() => setEscolhido(subagente.chave)}
                     >
                       <span className="flex items-center gap-1.5">
-                        <span className={`mono truncate ${subagente.nome === "" ? "text-muted italic" : "text-primary"}`}>
-                          {subagente.nome === "" ? "sem-nome" : subagente.nome}
+                        <span
+                          className={`mono item-subagente-apagavel truncate ${subagente.nome === "" ? "text-muted italic" : "text-primary"}`}
+                        >
+                          {nomeVisivel}
                         </span>
                         {problemas.get(subagente.chave) !== null && (
                           <span className="ponto-de-status ponto-pendente" title={problemas.get(subagente.chave) ?? undefined} />
                         )}
-                        <span className="chip-de-modelo ml-auto">{modelo?.curto}</span>
+                        {ativo ? (
+                          <span className="chip-de-modelo ml-auto">{modelo?.curto}</span>
+                        ) : (
+                          <span className="chip-de-modelo chip-desativado ml-auto">Desativado</span>
+                        )}
                       </span>
-                      <span className="truncate text-[11.5px] text-muted">
+                      <span className="item-subagente-apagavel truncate text-[11.5px] text-muted">
                         {subagente.descricao.trim() === "" ? "Descreva quando usar" : subagente.descricao}
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      className="interruptor interruptor-do-subagente"
+                      aria-checked={ativo}
+                      aria-label={`${ativo ? "Desativar" : "Ativar"} ${nomeVisivel}`}
+                      title={ativo ? "Ligado: os orquestradores podem chamar" : "Desligado: nenhum orquestrador chama"}
+                      onClick={() => alternarAtivo(subagente.chave)}
+                    >
+                      <span className="interruptor-trilho" aria-hidden="true" />
                     </button>
                   </li>
                 );
@@ -371,6 +408,11 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
         </div>
       )}
 
+      {desligando.length > 0 && (
+        <div className="alert alert-warning mx-4 mb-1" role="status">
+          Ao salvar, o que {emLista(desligando.map((nome) => `o ${nome}`))} {desligando.length > 1 ? "estiverem" : "estiver"} rodando agora será cancelado.
+        </div>
+      )}
       {salvos !== null && erro !== null && <div className="alert alert-error mx-4 mb-1">{erro}</div>}
       <div className="painel-da-barra-rodape">
         <span className="mr-auto text-support">Rodam com as mesmas permissões do orquestrador que os chamar.</span>

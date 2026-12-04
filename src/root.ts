@@ -96,6 +96,7 @@ import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
 import { ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
+import { subagenteProntoDesligado, subagentesProntosAtivos } from "./orquestracao/SubagentesProntos";
 import { agendadorDoRelogio } from "./orquestracao/VigiaDoTurno";
 import { CatalogoDePlugins, criarExecutorDoClaude } from "./plugins/CatalogoDePlugins";
 import { PendentesEmArquivo } from "./plugins/PendentesDePlugins";
@@ -330,6 +331,8 @@ async function iniciar(): Promise<void> {
     ferramentasDoTurno: FERRAMENTAS_DO_APP_NO_TURNO,
     // Lidos do repositório a cada turno: cadastrar ou editar um agente não exige reiniciar.
     agentes: repositorioDeAgentes,
+    // A biblioteca atual, a cada chamada: desligar um subagente pronto vale no meio do turno.
+    subagenteDesligado: (nome) => subagenteProntoDesligado(preferencias.atuais().subagentesProntos, nome),
   });
 
   // Motor padrão dos novos Orquestradores (ADR-55): a preferência global e, pela porta, o catálogo dos motores
@@ -422,10 +425,14 @@ async function iniciar(): Promise<void> {
         };
       }),
   };
-  // Adaptador: o chat vê os subagentes prontos sem o prompt, lidos a cada pergunta.
+  // Adaptador: o chat vê os subagentes prontos ligados, sem o prompt, lidos a cada pergunta.
   const subagentesDoChat: SubagentesDoChat = {
     listarSubagentesProntos: async () =>
-      preferencias.atuais().subagentesProntos.map(({ nome, descricao, modelo }) => ({ nome, descricao, modelo })),
+      subagentesProntosAtivos(preferencias.atuais().subagentesProntos).map(({ nome, descricao, modelo }) => ({
+        nome,
+        descricao,
+        modelo,
+      })),
   };
   // Chat rápido, melhoria de prompt e escuta em qualquer motor (ADR-56): um roteador por porta escolhe a
   // implementação pelo motor a cada chamada. Os CLIs são procurados e os agentes cadastrados lidos a cada
@@ -578,6 +585,12 @@ async function iniciar(): Promise<void> {
         plataforma,
         motorExiste: (motor) => agentes.existe(motor),
         motorPadrao: () => motorPadrao.efetivo(),
+        aoDesligarSubagentesProntos: (nomes) => {
+          const cancelados = motores.cancelarSubagentesProntos(nomes);
+          if (cancelados > 0) {
+            console.log(`[orquestracao] Desligado(s) ${nomes.join(", ")}: ${cancelados} subtarefa(s) cancelada(s).`);
+          }
+        },
       }),
     );
     // Painel de alterações do worktree: só leitura, sobre o mesmo repositório dos Orquestradores.
