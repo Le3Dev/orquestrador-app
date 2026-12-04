@@ -195,6 +195,7 @@ import {
   telasSelecionadas,
 } from "../shared/canvas/nos";
 import { ProvedorDasNotas } from "../shared/canvas/notas";
+import { ponteDasNotificacoes } from "../shared/canvas/notificacaoDoPedido";
 import { apiDoNavegadorDoAgente, fecharNavegadorDoAgente } from "../shared/canvas/ponteDoNavegador";
 import {
   type AcoesDosShells,
@@ -1343,6 +1344,19 @@ function Canvas() {
       focar(orquestradorId);
     },
     [focar, posicaoNoCentroVisivel, reservarVaga, setNos],
+  );
+
+  // Clique na notificação do fim do pedido (app desktop): o app já trouxe a janela; aqui o
+  // terminal do Orquestrador fica selecionado e a câmera vai até ele (fechado, ele reabre). Um
+  // Orquestrador que não existe mais (excluído depois do aviso) só deixa a janela à frente.
+  useEffect(
+    () =>
+      ponteDasNotificacoes()?.aoAbrirOrquestrador(({ orquestradorId }) => {
+        if (orquestradoresAtuais.current?.some((orquestrador) => orquestrador.id === orquestradorId) === true) {
+          abrirTerminal(orquestradorId);
+        }
+      }),
+    [abrirTerminal],
   );
 
   const fecharTerminal = useCallback(

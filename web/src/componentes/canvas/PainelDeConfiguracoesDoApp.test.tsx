@@ -130,7 +130,10 @@ describe("PainelDeConfiguracoesDoApp", () => {
       opacidadeDoChat: 1,
       alturaDaConversaDoChat: null,
       transcricaoAberta: false,
-      somDaPergunta: false,
+      somDaPergunta: true,
+      somDoTermino: true,
+      somDoErro: true,
+      notificacaoNoComputador: true,
     });
 
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Chat fixo" }));
