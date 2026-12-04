@@ -60,7 +60,7 @@ describe("PainelDeSubagentes", () => {
       .spyOn(api, "alterarPreferencias")
       .mockResolvedValue({ instrucoesPadrao: "Use pt-BR.", subagentesProntos: [] });
     const { aoFechar } = await abrir();
-    const interruptor = within(lista()).getByRole("switch", { name: "Ativar revisor" });
+    const interruptor = within(lista()).getByRole("switch", { name: "Desativar revisor" });
 
     expect(interruptor).toHaveAttribute("aria-checked", "true");
     expect(salvar()).toBeDisabled();
@@ -69,13 +69,14 @@ describe("PainelDeSubagentes", () => {
     fireEvent.click(interruptor);
 
     expect(interruptor).toHaveAttribute("aria-checked", "false");
+    expect(interruptor).toHaveAccessibleName("Ativar revisor");
     expect(item(/revisor/)).toHaveClass("item-subagente-desativado");
     expect(item(/revisor/)).toHaveTextContent("Desativado");
     expect(item(/revisor/)).not.toHaveTextContent("sonnet");
-    expect(screen.getByRole("status")).toHaveTextContent("Ao salvar, o que revisor estiver rodando agora será cancelado.");
+    expect(screen.getByRole("status")).toHaveTextContent("Ao salvar, o que o revisor estiver rodando agora será cancelado.");
 
-    fireEvent.click(within(lista()).getByRole("switch", { name: "Ativar testador" }));
-    expect(screen.getByRole("status")).toHaveTextContent("o que revisor e testador estiverem rodando");
+    fireEvent.click(within(lista()).getByRole("switch", { name: "Desativar testador" }));
+    expect(screen.getByRole("status")).toHaveTextContent("o que o revisor e o testador estiverem rodando");
 
     fireEvent.click(salvar());
     await waitFor(() => expect(aoFechar).toHaveBeenCalled());

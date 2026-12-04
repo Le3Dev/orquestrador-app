@@ -363,7 +363,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                       role="switch"
                       className="interruptor interruptor-do-subagente"
                       aria-checked={ativo}
-                      aria-label={`Ativar ${nomeVisivel}`}
+                      aria-label={`${ativo ? "Desativar" : "Ativar"} ${nomeVisivel}`}
                       title={ativo ? "Ligado: os orquestradores podem chamar" : "Desligado: nenhum orquestrador chama"}
                       onClick={() => alternarAtivo(subagente.chave)}
                     >
@@ -410,7 +410,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
 
       {desligando.length > 0 && (
         <div className="alert alert-warning mx-4 mb-1" role="status">
-          Ao salvar, o que {emLista(desligando)} {desligando.length > 1 ? "estiverem" : "estiver"} rodando agora será cancelado.
+          Ao salvar, o que {emLista(desligando.map((nome) => `o ${nome}`))} {desligando.length > 1 ? "estiverem" : "estiver"} rodando agora será cancelado.
         </div>
       )}
       {salvos !== null && erro !== null && <div className="alert alert-error mx-4 mb-1">{erro}</div>}
