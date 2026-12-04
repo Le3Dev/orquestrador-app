@@ -173,8 +173,8 @@ export const TAMANHO_DO_RASCUNHO = { largura: 760, altura: 720 } as const;
 export const TAMANHO_DO_BIXINHO = { largura: 150, altura: 170 } as const;
 export const TAMANHO_DA_NOTA = { largura: 320, altura: 280 } as const;
 export const TAMANHO_MINIMO_DA_NOTA = { largura: 220, altura: 140 } as const;
-/** Altura da nota minimizada: só a barra de título (38px) e a borda. */
-export const ALTURA_DA_NOTA_MINIMIZADA = 40;
+/** Altura da nota minimizada: só a barra de título (44px) e a borda. */
+export const ALTURA_DA_NOTA_MINIMIZADA = 46;
 export const TAMANHO_DA_PREVIA = { largura: 720, altura: 520 } as const;
 export const TAMANHO_MINIMO_DA_PREVIA = { largura: 360, altura: 240 } as const;
 /** A prévia minimizada também fica só com a barra de título, da mesma altura da nota. */
