@@ -3,6 +3,7 @@ import { type CSSProperties, memo, type ReactNode, useEffect, useState } from "r
 /** Pedidos cuja síntese já se montou animada nesta sessão: remontar o componente não repete a entrada. */
 const sintesesJaAnimadas = new Set<string>();
 
+import { pedirTelaDasContasDoClaude } from "../../shared/abrirContasDoClaude";
 import { ehAnexoDeImagem } from "../../shared/anexos";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { DadosDaConfiguracao, NomeDaPredefinicao, SinalDeVida } from "../../shared/api/tipos";
@@ -13,8 +14,10 @@ import {
   type LinhaDoLog,
   type RecuperacaoNaTela,
   SEM_AVISOS_DA_CONVERSA_NOVA,
+  textoDaTrocaDeConta,
   textoDaTrocaDeMotor,
   type TipoDeLinhaDoLog,
+  type TrocaDeContaNaTela,
   type TrocaDeMotorNaTela,
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
@@ -274,6 +277,24 @@ function AvisoDeTrocaDeMotor({ troca }: { troca: TrocaDeMotorNaTela }) {
   );
 }
 
+/**
+ * O pedido passou de uma conta do Claude para a outra (ou voltou para a principal). Com o limite batido, o atalho
+ * abre as contas: dá para conferir o login da secundária ou conectar outra.
+ */
+function AvisoDeTrocaDeConta({ troca }: { troca: TrocaDeContaNaTela }) {
+  return (
+    <div className="aviso-de-troca-de-motor" role="status" aria-label="Troca de conta do Claude">
+      <IconeAlerta tamanho={13} />
+      <span className="min-w-0 texto-longo">{textoDaTrocaDeConta(troca)}</span>
+      {troca.causa === "limite_de_uso" && (
+        <button type="button" className="btn btn-sm btn-ghost shrink-0" onClick={pedirTelaDasContasDoClaude}>
+          Contas do Claude
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** O app esgotou as tentativas: o diagnóstico e o que o usuário pode fazer. */
 function CartaoDeDesistencia({ recuperacao }: { recuperacao: RecuperacaoNaTela }) {
   return (
@@ -417,7 +438,20 @@ const Turno = memo(function Turno({
           </span>
         </div>
       )}
+      {/* A conta que atendeu o pedido: só nos pedidos que o app roteou pelas contas do Claude. */}
+      {turno.contaDoClaude !== undefined && (
+        <div className="linha-do-motor-do-turno">
+          <span
+            className="chip selo-da-conta-do-turno"
+            data-testid="selo-da-conta"
+            title={`Este pedido foi atendido pela conta ${turno.contaDoClaude === "principal" ? "principal" : "secundária"} do Claude`}
+          >
+            Conta {turno.contaDoClaude === "principal" ? "principal" : "secundária"}
+          </span>
+        </div>
+      )}
       {turno.trocaDeMotor != null && <AvisoDeTrocaDeMotor troca={turno.trocaDeMotor} />}
+      {turno.trocaDeConta != null && <AvisoDeTrocaDeConta troca={turno.trocaDeConta} />}
       {logTecnico ? (
         <div className="flex flex-col">
           {linhas.map((linha) => (

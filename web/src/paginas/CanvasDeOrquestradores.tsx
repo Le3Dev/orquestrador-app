@@ -71,6 +71,7 @@ import { type ControleDaPaleta, PaletaDeComandos } from "../componentes/canvas/P
 import { rodandoNoDesktop, rodandoNoMac } from "../shared/ponteDoDesktop";
 import { AvisoDeConexao, ErroDoCanvas, RotinasDoCanvas, StatusDoCanvas } from "../componentes/canvas/PaineisDoCanvas";
 import type { AbaDoPainelDeSkills } from "../componentes/canvas/PainelDeSkills";
+import { EVENTO_PARA_ABRIR_AS_CONTAS } from "../shared/abrirContasDoClaude";
 import { api, ErroDaApi, mensagemDeErro } from "../shared/api/cliente";
 import type { ResumoDoArtefato } from "../shared/api/artefatos";
 import type { DadosDaSkill, DadosDoSubagentePronto, ResumoDoOrquestrador } from "../shared/api/tipos";
@@ -1999,6 +2000,12 @@ function Canvas() {
   }, []);
   const fecharConfiguracoes = useCallback(() => setConfiguracoes(null), []);
   const verSistema = useCallback(() => abrirConfiguracoes("sistema"), [abrirConfiguracoes]);
+  // O atalho do aviso de troca de conta do Claude (dentro de um nó) abre as contas, na aba Agentes de IA.
+  useEffect(() => {
+    const abrirContas = () => abrirConfiguracoes("agentes");
+    window.addEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, abrirContas);
+    return () => window.removeEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, abrirContas);
+  }, [abrirConfiguracoes]);
   // A barra de desenho (o "Desenhar" dos controles); o desenho em si é da `CamadaDeDesenho`.
   const [desenhoAberto, setDesenhoAberto] = useState(false);
   const alternarDesenho = useCallback(() => setDesenhoAberto((aberto) => !aberto), []);

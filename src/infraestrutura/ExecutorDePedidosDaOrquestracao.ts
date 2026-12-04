@@ -79,7 +79,8 @@ function pausaAFila(evento: EventoRegistrado): boolean {
 /**
  * Acompanha UM pedido de uma Rotina num Orquestrador, do envio ao fim do
  * turno, pelos eventos do Orquestrador. Segue o pedido mesmo quando o app o
- * continua em outro turno: a reserva de motor (`motor_trocado`) e a retomada
+ * continua em outro turno: a reserva de motor (`motor_trocado`), a troca de
+ * conta do Claude (`conta_do_claude_trocada`) e a retomada
  * automática (`recuperacao_do_turno`). Resolve uma vez, com o resultado.
  */
 class AcompanhamentoDoPedido {
@@ -208,6 +209,7 @@ class AcompanhamentoDoPedido {
         this.aoIniciarTurno(evento.turnoId, evento.retomada?.deTurnoId ?? null);
         return;
       case "motor_trocado":
+      case "conta_do_claude_trocada":
         if (this.emAnalise?.turnoId === evento.turnoId) {
           this.emAnalise.continuacao = "troca";
           this.cancelarEspera();

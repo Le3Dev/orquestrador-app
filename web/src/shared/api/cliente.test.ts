@@ -30,6 +30,20 @@ describe("api", () => {
     expect(buscar).toHaveBeenCalledWith("/api/motores", expect.anything());
   });
 
+  it("as contas do Claude: lê a lista, abre o login e sai pela rota da conta", async () => {
+    const buscar = vi.fn<Buscar>(async (url) =>
+      url.endsWith("/entrar") ? respostaJson({ conta: "secundaria", iniciado: true }, 202) : respostaJson({ contas: [] }),
+    );
+    vi.stubGlobal("fetch", buscar);
+
+    await api.listarContasDoClaude();
+    expect(buscar).toHaveBeenLastCalledWith("/api/contas-do-claude", expect.anything());
+    await expect(api.entrarNaContaDoClaude("secundaria")).resolves.toEqual({ conta: "secundaria", iniciado: true });
+    expect(buscar).toHaveBeenLastCalledWith("/api/contas-do-claude/secundaria/entrar", expect.objectContaining({ method: "POST" }));
+    await api.sairDaContaDoClaude("principal");
+    expect(buscar).toHaveBeenLastCalledWith("/api/contas-do-claude/principal/sair", expect.objectContaining({ method: "POST" }));
+  });
+
   it("testarMotor faz POST na rota do motor (com o id codificado) e devolve a situação dele", async () => {
     const qwen = {
       motor: "agente qwen",

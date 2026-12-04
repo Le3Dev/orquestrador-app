@@ -2,6 +2,12 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
+import {
+  AutenticacaoDoClaude,
+  RepositorioDeContasDoClaude,
+  ServicoDeContasDoClaude,
+} from "../contas-do-claude/ServicoDeContasDoClaude";
 import { CongeladorDeProcessos, ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { Anexo } from "./Anexo";
 import { ArmazemDeAnexos } from "./ArmazemDeAnexos";
@@ -2931,6 +2937,231 @@ describe("ServicoDeOrquestracao e a reserva de motores", () => {
     expect(iniciados().at(-1)).toMatchObject({ motor: "codex", retomada: { deTurnoId: turnoId } });
   });
 });
+
+/** Repositório das contas do Claude em memória, com as pastas fixas `/contas/<conta>`. */
+class RepositorioDeContasEmMemoria implements RepositorioDeContasDoClaude {
+  readonly esgotadas = new Map<ContaDoClaude, string>();
+  pastaDeConfiguracao = (conta: ContaDoClaude): string => `/contas/${conta}`;
+  esgotadaAte = (conta: ContaDoClaude): string | null => this.esgotadas.get(conta) ?? null;
+  async registrarEsgotada(conta: ContaDoClaude, ate: string): Promise<void> {
+    this.esgotadas.set(conta, ate);
+  }
+  async limparEsgotada(conta: ContaDoClaude): Promise<void> {
+    this.esgotadas.delete(conta);
+  }
+}
+
+describe("ServicoDeOrquestracao e as contas do Claude (ADR-62)", () => {
+  let repositorio: RepositorioEmMemoria;
+  let motor: MotorRoteirizado;
+  let relogio: RelogioFalso;
+  let contas: RepositorioDeContasEmMemoria;
+  let conectadas: Set<ContaDoClaude>;
+  let servico: ServicoDeOrquestracao;
+  let ids: number;
+
+  const comReserva: DadosDaConfiguracao = { ...configuracao, ordemDeReserva: ["codex"] };
+
+  beforeEach(() => {
+    repositorio = new RepositorioEmMemoria();
+    motor = new MotorRoteirizado();
+    relogio = new RelogioFalso();
+    contas = new RepositorioDeContasEmMemoria();
+    conectadas = new Set<ContaDoClaude>(["principal", "secundaria"]);
+    ids = 0;
+    const autenticacao: AutenticacaoDoClaude = {
+      status: async (pasta) => ({
+        conectada: conectadas.has(pasta.endsWith("principal") ? "principal" : "secundaria"),
+        email: null,
+        plano: null,
+      }),
+      iniciarLogin: async () => undefined,
+      sair: async () => undefined,
+    };
+    servico = new ServicoDeOrquestracao({
+      repositorio,
+      motor,
+      execucoes: new ControleDeExecucoesEmMemoria(),
+      publicador: { publicar: () => undefined, sinalizar: () => undefined },
+      anexos: new ArmazemEmMemoria(),
+      worktrees: new GerenciadorDeWorktreesFalso(),
+      pastaDeArtefatos: (orquestradorId) => `/dados/artefatos/entrada/orquestradores/${orquestradorId}`,
+      preferencias: new PreferenciasEmMemoria(),
+      gerarId: () => `id${++ids}`,
+      agora: relogio.agora,
+      agendador: relogio,
+      contasDoClaude: new ServicoDeContasDoClaude(autenticacao, contas, relogio.agora),
+    });
+  });
+
+  async function criar(dados: DadosDaConfiguracao = comReserva): Promise<Orquestrador> {
+    return servico.criarOrquestrador({
+      nome: "Painel",
+      pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "painel"),
+      configuracao: dados,
+    });
+  }
+
+  const eventosDo = (tipo: string): EventoRegistrado[] => repositorio.eventos.filter((evento) => evento.tipo === tipo);
+  const liberaEm = (minutos: number): string => new Date(relogio.agoraMs + minutos * MINUTO).toISOString();
+  const pastas = (): Array<string | null | undefined> => motor.pedidos.map((pedido) => pedido.pastaDeConfiguracaoDoClaude);
+  async function esperarTurnos(orquestrador: Orquestrador, total: number): Promise<void> {
+    await vi.waitFor(() => {
+      expect(orquestrador.totalDeTurnos).toBe(total);
+      expect(orquestrador.turnoEmAndamento).toBeNull();
+    });
+  }
+  async function enviar(orquestrador: Orquestrador, texto: string): Promise<MensagemEnviada> {
+    const enviada = await servico.enviarMensagem(orquestrador.id, texto);
+    await enviada.recuperacao;
+    return enviada;
+  }
+
+  it("passa a pasta da conta principal ao motor (CLAUDE_CONFIG_DIR) e registra a conta que atendeu o turno", async () => {
+    const orquestrador = await criar(configuracao);
+    motor.roteiro = [SUCESSO, SUCESSO];
+
+    await (await enviar(orquestrador, "um")).conclusao;
+    await (await enviar(orquestrador, "dois")).conclusao;
+
+    expect(pastas()).toEqual(["/contas/principal", "/contas/principal"]);
+    expect(motor.pedidos.map((pedido) => [pedido.sessaoIniciada, pedido.contextoDaTroca])).toEqual([
+      [false, null],
+      [true, null],
+    ]);
+    expect(eventosDo("turno_iniciado")).toMatchObject([{ contaDoClaude: "principal" }, { contaDoClaude: "principal" }]);
+    expect(orquestrador.paraDados().turnos.map((turno) => turno.conta)).toEqual(["principal", "principal"]);
+    expect(eventosDo("conta_do_claude_trocada")).toEqual([]);
+  });
+
+  it("limite de uso na principal: marca a conta esgotada e continua o MESMO pedido na secundária, com o contexto", async () => {
+    const orquestrador = await criar();
+    const libera = liberaEm(120);
+    motor.roteiro = [falhaPor("limite_de_uso", libera), SUCESSO];
+
+    const primeiro = await enviar(orquestrador, "faça o painel");
+    await esperarTurnos(orquestrador, 2);
+
+    expect(repositorio.eventos.map((evento) => evento.tipo).filter((tipo) => tipo !== "consumo_do_turno_medido")).toEqual([
+      "turno_iniciado",
+      "sessao_iniciada",
+      "turno_falhou",
+      "conta_do_claude_trocada",
+      "turno_iniciado",
+      "sessao_iniciada",
+      "turno_concluido",
+    ]);
+    expect(eventosDo("conta_do_claude_trocada")).toMatchObject([
+      { turnoId: primeiro.turnoId, de: "principal", para: "secundaria", causa: "limite_de_uso", esgotadaAte: libera },
+    ]);
+    // Mesmo motor: não houve reserva de motor.
+    expect(eventosDo("motor_trocado")).toEqual([]);
+    expect(pastas()).toEqual(["/contas/principal", "/contas/secundaria"]);
+    expect(contas.esgotadas.get("principal")).toBe(libera);
+    expect(eventosDo("turno_iniciado")).toMatchObject([{ contaDoClaude: "principal" }, { contaDoClaude: "secundaria" }]);
+
+    // A sessão da principal não abre na secundária: sessão nova, com a conversa repassada.
+    const [naPrincipal, naSecundaria] = motor.pedidos;
+    expect(naPrincipal).toMatchObject({ motor: "claude-code", sessaoIniciada: false, contextoDaTroca: null });
+    expect(naSecundaria).toMatchObject({ motor: "claude-code", texto: "faça o painel", sessaoIniciada: false });
+    expect(naSecundaria?.contextoDaTroca).toContain("[Pedido 1, atendido por Claude Code (conta principal)]");
+    expect(naSecundaria?.contextoDaTroca).toContain("o turno falhou (falhou: limite_de_uso)");
+    // Com a secundária livre, o Claude Code não fica no limite como motor.
+    expect(orquestrador.liberaEmDoMotor("claude-code")).toBeNull();
+  });
+
+  it("volta automática: no pedido novo, com a renovação da principal vencida, volta a ela repassando o que a sessão dela não viu", async () => {
+    const orquestrador = await criar();
+    motor.roteiro = [falhaPor("limite_de_uso", liberaEm(120)), SUCESSO, SUCESSO, SUCESSO];
+    await enviar(orquestrador, "um");
+    await esperarTurnos(orquestrador, 2);
+
+    // Ainda esgotada: o pedido novo segue na secundária, sem aviso de troca (já estava nela).
+    await (await enviar(orquestrador, "dois")).conclusao;
+    expect(pastas()).toEqual(["/contas/principal", "/contas/secundaria", "/contas/secundaria"]);
+    expect(motor.pedidos[2]).toMatchObject({ sessaoIniciada: true, contextoDaTroca: null });
+    expect(eventosDo("conta_do_claude_trocada")).toHaveLength(1);
+
+    await relogio.avancar(121 * MINUTO);
+    const terceiro = await enviar(orquestrador, "três");
+    await terceiro.conclusao;
+
+    expect(pastas().at(-1)).toBe("/contas/principal");
+    const volta = eventosDo("conta_do_claude_trocada").at(-1);
+    expect(volta).toMatchObject({ turnoId: terceiro.turnoId, de: "secundaria", para: "principal", causa: "principal_liberada" });
+    expect(volta).not.toHaveProperty("esgotadaAte");
+    const naVolta = motor.pedidos.at(-1);
+    // A sessão da principal existe (o primeiro turno a anunciou): retoma; e recebe o que ela não viu.
+    expect(naVolta).toMatchObject({ sessaoIniciada: true });
+    expect(naVolta?.contextoDaTroca).toContain("[Pedido 2, atendido por Claude Code (conta secundária)]");
+    expect(naVolta?.contextoDaTroca).toContain("dois");
+    // Respondeu bem: o limite guardado da principal some.
+    expect(contas.esgotadas.has("principal")).toBe(false);
+  });
+
+  it("sem horário de renovação: usa a secundária neste pedido e tenta a principal de novo no seguinte", async () => {
+    const orquestrador = await criar();
+    motor.roteiro = [falhaPor("limite_de_uso"), SUCESSO, SUCESSO];
+
+    await enviar(orquestrador, "um");
+    await esperarTurnos(orquestrador, 2);
+    expect(eventosDo("conta_do_claude_trocada")).toMatchObject([{ de: "principal", para: "secundaria" }]);
+    expect(contas.esgotadas.size).toBe(0);
+
+    await (await enviar(orquestrador, "dois")).conclusao;
+    expect(pastas()).toEqual(["/contas/principal", "/contas/secundaria", "/contas/principal"]);
+  });
+
+  it("sem conta livre: as duas esgotadas, o pedido segue para o próximo motor da reserva e o Claude Code fica no limite", async () => {
+    const orquestrador = await criar();
+    const primeira = liberaEm(60);
+    motor.roteiro = [falhaPor("limite_de_uso", primeira), falhaPor("limite_de_uso", liberaEm(120)), SUCESSO];
+
+    await (await servico.enviarMensagem(orquestrador.id, "faça o painel")).recuperacao;
+    await vi.waitFor(() => expect(motor.pedidos).toHaveLength(2));
+    await vi.waitFor(async () => {
+      await esvaziar();
+      expect(motor.pedidos).toHaveLength(3);
+    });
+    await esperarTurnos(orquestrador, 3);
+
+    expect(motor.pedidos.map((pedido) => pedido.motor)).toEqual(["claude-code", "claude-code", "codex"]);
+    expect(pastas()).toEqual(["/contas/principal", "/contas/secundaria", null]);
+    expect(eventosDo("conta_do_claude_trocada")).toHaveLength(1);
+    expect(eventosDo("motor_trocado")).toMatchObject([{ de: "claude-code", para: "codex", causa: "limite_de_uso" }]);
+    // O Claude Code só fica no limite quando TODAS as contas esgotaram: vale a renovação mais próxima.
+    expect(orquestrador.liberaEmDoMotor("claude-code")).toBe(primeira);
+    expect(motor.pedidos[2]?.contextoDaTroca).toContain("faça o painel");
+  });
+
+  it("sem conta conectada: nada muda (login padrão, sem CLAUDE_CONFIG_DIR) e o limite vai direto à reserva de motor", async () => {
+    conectadas.clear();
+    const orquestrador = await criar();
+    motor.roteiro = [falhaPor("limite_de_uso", liberaEm(60)), SUCESSO];
+
+    await enviar(orquestrador, "faça o painel");
+    await esperarTurnos(orquestrador, 2);
+
+    expect(pastas()).toEqual([null, null]);
+    expect(motor.pedidos.map((pedido) => pedido.motor)).toEqual(["claude-code", "codex"]);
+    expect(eventosDo("conta_do_claude_trocada")).toEqual([]);
+    expect(eventosDo("turno_iniciado").every((evento) => !("contaDoClaude" in evento))).toBe(true);
+    expect(orquestrador.paraDados().turnos.some((turno) => "conta" in turno)).toBe(false);
+    expect(orquestrador.sessaoIniciada).toBe(true);
+  });
+
+  it("só a secundária conectada: ela atende os pedidos, sem aviso de troca", async () => {
+    conectadas.delete("principal");
+    const orquestrador = await criar(configuracao);
+    motor.roteiro = [SUCESSO];
+
+    await (await enviar(orquestrador, "um")).conclusao;
+
+    expect(pastas()).toEqual(["/contas/secundaria"]);
+    expect(eventosDo("conta_do_claude_trocada")).toEqual([]);
+  });
+});
+
 /** Congelador falso: registra as chamadas; `podeCongelar` falso imita o Windows (ou nenhum processo vivo). */
 class CongeladorFalso implements CongeladorDeProcessos {
   podeCongelar = true;

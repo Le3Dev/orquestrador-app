@@ -53,6 +53,8 @@ export interface AlvoDoDiagnostico {
   pastaDoTurno: string;
   /** O motor do turno. Ausente: o Claude Code. */
   motor?: Motor;
+  /** Pasta de configuração da conta do Claude do turno, onde ficam as transcrições dela; ausente: a padrão. */
+  pastaDeConfiguracao?: string | undefined;
 }
 
 /**

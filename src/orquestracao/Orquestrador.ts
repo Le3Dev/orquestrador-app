@@ -6,6 +6,7 @@ import {
   DadosDaConfiguracao,
 } from "./ConfiguracaoDoOrquestrador";
 import { ConsumoDoTurno } from "./ConsumoDoTurno";
+import { ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
 import { contextoDaTroca as montarContextoDaTroca } from "./ContextoDaConversa";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { CausaDaRecuperacao, EventoDeOrquestracao, EventoDoMotor, UsoDoTurno } from "./EventoDeOrquestracao";
@@ -293,9 +294,15 @@ export class Orquestrador {
    * gerado pelo app. Nos outros, o que o próprio motor criou; sem sessão ainda,
    * `id` vazio e `iniciada` falsa: o próximo turno dele cria uma.
    */
-  sessaoDoMotor(motor: Motor): { id: string; iniciada: boolean } {
+  sessaoDoMotor(motor: Motor, conta: ContaDoClaude | null = null): { id: string; iniciada: boolean } {
     if (motor === "claude-code") {
-      return { id: this.sessaoAtual, iniciada: this.sessaoJaIniciada };
+      // Cada conta do Claude tem a própria pasta de configuração: a sessão de uma não abre na outra. A conta
+      // só tem a sessão se algum turno dela chegou a anunciá-la; o login padrão segue a marca de sempre.
+      const iniciada =
+        conta === null
+          ? this.sessaoJaIniciada
+          : this.turnos.some((turno) => turno.conta === conta && turno.sessaoIniciada === true);
+      return { id: this.sessaoAtual, iniciada };
     }
     const id = this.sessoesDosOutrosMotores[motor];
     return id === undefined ? { id: "", iniciada: false } : { id, iniciada: true };
@@ -369,7 +376,7 @@ export class Orquestrador {
    * sem perder o fio (ver `contextoDaTroca`). Um turno em andamento não entra:
    * é o pedido que vai rodar agora.
    */
-  contextoDaTroca(motor: Motor): string | null {
+  contextoDaTroca(motor: Motor, conta: ContaDoClaude | null = null): string | null {
     return montarContextoDaTroca(
       this.turnos.map((turno) => ({
         texto: turno.texto,
@@ -377,9 +384,21 @@ export class Orquestrador {
         situacao: turno.situacao,
         motivoDaFalha: turno.motivoDaFalha,
         motor: turno.motor,
+        conta: turno.conta,
       })),
       motor,
+      conta,
     );
+  }
+
+  /** A conta do Claude do último turno que rodou no Claude Code; `null` se foi o login padrão ou não houve. */
+  get contaDoUltimoTurnoDoClaude(): ContaDoClaude | null {
+    return [...this.turnos].reverse().find((turno) => turno.motor === "claude-code")?.conta ?? null;
+  }
+
+  /** A conta do Claude que atendeu o turno; `null` no login padrão, em outro motor ou sem o turno. */
+  contaDoTurno(turnoId: string): ContaDoClaude | null {
+    return this.turnos.find((turno) => turno.id === turnoId)?.conta ?? null;
   }
 
   get criadoEm(): Date {
@@ -649,6 +668,8 @@ export class Orquestrador {
     motor: Motor = this.configuracaoAtual.motorDoOrquestrador,
     /** O turno continua a pausa (ver ADR-51): só ele começa com o Orquestrador pausado, e a pausa sai. */
     continuandoPausa = false,
+    /** A conta do Claude que atende o turno (só vale no Claude Code); `null`: o login padrão da máquina. */
+    conta: ContaDoClaude | null = null,
   ): EventoDeOrquestracao {
     const mensagem = texto.trim();
     if (mensagem === "") {
@@ -681,7 +702,8 @@ export class Orquestrador {
       this.pausaAtual = null;
     }
     const dadosDosAnexos = anexos.map((anexo) => anexo.paraDados());
-    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor));
+    const contaDoTurno = motor === "claude-code" ? conta : null;
+    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno));
     // Seja a própria retomada ou um pedido do usuário, a marcada deixa de valer.
     this.retomadaAtual = null;
     return {
@@ -692,6 +714,7 @@ export class Orquestrador {
       anexos: dadosDosAnexos,
       modo,
       motor,
+      ...(contaDoTurno === null ? {} : { contaDoClaude: contaDoTurno }),
     };
   }
 
@@ -729,9 +752,13 @@ export class Orquestrador {
    */
   registrarDoMotor(turnoId: string, evento: EventoDoMotor): EventoDeOrquestracao {
     if (evento.tipo === "sessao_iniciada") {
-      const motor = this.turnos.find((turno) => turno.id === turnoId)?.motor ?? MOTOR_PADRAO;
+      const turnoDoEvento = this.turnos.find((turno) => turno.id === turnoId);
+      const motor = turnoDoEvento?.motor ?? MOTOR_PADRAO;
       if (motor === "claude-code") {
-        this.sessaoJaIniciada = true;
+        // Numa conta do Claude a sessão nasce na pasta da conta (marcada no próprio turno), não no login padrão.
+        if (turnoDoEvento?.conta === null || turnoDoEvento?.conta === undefined) {
+          this.sessaoJaIniciada = true;
+        }
       } else if (evento.sessaoDoMotor !== undefined) {
         this.registrarSessaoDoMotor(motor, evento.sessaoDoMotor);
       }

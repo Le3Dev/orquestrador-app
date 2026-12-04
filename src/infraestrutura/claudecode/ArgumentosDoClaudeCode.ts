@@ -665,6 +665,11 @@ export function limitarSaidaDoBash(ambiente: NodeJS.ProcessEnv): NodeJS.ProcessE
  */
 export function montarAmbiente(base: NodeJS.ProcessEnv, pedido: PedidoDeTurno): NodeJS.ProcessEnv {
   const ambiente = ambienteSemSessaoPai(base);
+  // A conta do Claude do turno (principal ou secundária): o login e as sessões dela ficam nesta pasta.
+  const pastaDaConta = pedido.pastaDeConfiguracaoDoClaude;
+  if (pastaDaConta !== undefined && pastaDaConta !== null && pastaDaConta !== "") {
+    ambiente.CLAUDE_CONFIG_DIR = pastaDaConta;
+  }
   const { esforcoDoOrquestrador, esforcoDosSubagentes } = pedido.configuracao;
   if (esforcoDoOrquestrador !== "padrao" || esforcoDosSubagentes !== "padrao") {
     delete ambiente[VARIAVEL_DE_ESFORCO];

@@ -88,6 +88,10 @@ const cartao = (nome: string) => screen.getByRole("article", { name: nome });
 const esperar = () => act(async () => undefined);
 
 describe("AbaDosAgentes", () => {
+  beforeEach(() => {
+    // As contas do Claude (seção no topo da aba) têm testes próprios; aqui só não podem atrapalhar os dos motores.
+    vi.spyOn(api, "listarContasDoClaude").mockResolvedValue({ contas: [] });
+  });
   afterEach(() => {
     restaurarCatalogoDosMotores();
     vi.restoreAllMocks();

@@ -540,6 +540,45 @@ describe("ExecutorDePedidosDaOrquestracao", () => {
       expect(await resultado).toEqual({ situacao: "concluido", resposta: "o Codex terminou" });
     });
 
+    it("a troca de conta do Claude: segue o pedido pelo turno da outra conta", async () => {
+      const daConta = (id: "principal" | "secundaria") => ({ id, pastaDeConfiguracao: `/contas/${id}` });
+      servico = new ServicoDeOrquestracao({
+        repositorio,
+        motor,
+        execucoes: new ControleDeExecucoesEmMemoria(),
+        publicador: { publicar: (id, evento) => void canal.publicar(id, evento), sinalizar: () => undefined },
+        anexos: new ArmazemEmMemoria(),
+        worktrees: new GerenciadorDeWorktreesFalso(),
+        pastaDeArtefatos: (orquestradorId) => `/dados/artefatos/entrada/orquestradores/${orquestradorId}`,
+        preferencias: new PreferenciasEmMemoria(),
+        gerarId: () => `id${++ids}`,
+        agora: () => new Date("2026-10-28T12:00:00Z"),
+        agendador: relogio,
+        contasDoClaude: {
+          escolherParaPedidoNovo: async () => daConta("principal"),
+          pastaDe: daConta,
+          esgotadaAte: () => null,
+          registrarEsgotada: async () => undefined,
+          registrarRespostaBoa: async () => undefined,
+          alternativaA: async (_conta, tentadas) => (tentadas.includes("secundaria") ? null : daConta("secundaria")),
+          primeiraLiberacao: async () => null,
+        },
+      });
+      executor = new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal, temporizador: relogio });
+      const orquestrador = await criar();
+      const resultado = executarPedido(orquestrador.id, "o pedido");
+      await aguardar();
+
+      motor.terminar({ sucesso: false, motivo: "Limite de uso atingido.", causa: "limite_de_uso", uso: null });
+      await aguardar();
+      expect(motor.pedidos.map((pedido) => pedido.pastaDeConfiguracaoDoClaude)).toEqual(["/contas/principal", "/contas/secundaria"]);
+      // A espera pela decisão do app foi cancelada pela troca de conta: nada a vencer.
+      relogio.disparar();
+      motor.terminar(sucesso("a secundária terminou"));
+
+      expect(await resultado).toEqual({ situacao: "concluido", resposta: "a secundária terminou" });
+    });
+
     it("a falha do motor de reserva, sem nada mais a tentar, encerra a etapa", async () => {
       const orquestrador = await criar({ ordemDeReserva: ["codex"] });
       const resultado = executarPedido(orquestrador.id, "o pedido");

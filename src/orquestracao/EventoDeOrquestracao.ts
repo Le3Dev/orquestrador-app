@@ -1,3 +1,4 @@
+import { CausaDaTrocaDeConta, ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
 import { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { DadosDoAnexo } from "./Anexo";
 import { DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
@@ -131,6 +132,11 @@ export type EventoDeTurno =
        * outros motores: vale `claude-code`.
        */
       motor?: Motor;
+      /**
+       * A conta do Claude (principal ou secundária) que atende o turno, quando
+       * há contas conectadas. Ausente: o login padrão da máquina, ou outro motor.
+       */
+      contaDoClaude?: ContaDoClaude;
     }
   | {
       tipo: "turno_concluido";
@@ -205,6 +211,24 @@ export type EventoDeTurno =
       causa: CausaDaTrocaDeMotor;
       /** Quando o limite de `de` libera (ISO), se o motor informou. Ausente sem horário. */
       liberaEm?: string;
+    }
+  /**
+   * O pedido passou de uma conta do Claude para a outra (o motor é o mesmo, o
+   * Claude Code). Duas situações: a conta `de` bateu o limite de uso no turno
+   * `turnoId` e o app reenvia o mesmo pedido pela outra, com o contexto da
+   * conversa (um turno novo vem logo depois); ou um pedido novo começa em outra
+   * conta (`causa` "limite_de_uso": a anterior ainda está esgotada;
+   * "principal_liberada": a principal voltou) e `turnoId` é o do turno que começou.
+   */
+  | {
+      tipo: "conta_do_claude_trocada";
+      /** A conta que ficou para trás. */
+      de: ContaDoClaude;
+      /** A conta que assume o pedido. */
+      para: ContaDoClaude;
+      causa: CausaDaTrocaDeConta;
+      /** Até quando `de` está esgotada (ISO), se o limite informou. Ausente sem horário. */
+      esgotadaAte?: string;
     };
 
 /** Uma entrega bem-sucedida entre dois Orquestradores vinculados (ver `comunicacao_do_vinculo`). */
