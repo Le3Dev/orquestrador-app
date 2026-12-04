@@ -63,16 +63,19 @@ function normalizarAviso(dados) {
   };
 }
 
-/** O corpo da notificação: "Terminou: começo da resposta" (só o tipo, sem trecho). */
-function textoDaNotificacao(tipo, trecho) {
-  const rotulo = TEXTO_DO_TIPO[tipo];
+/**
+ * O corpo da notificação: "Marca: Terminou: começo da resposta". Sem nome do Orquestrador,
+ * começa pelo tipo; sem trecho, termina no tipo.
+ */
+function textoDaNotificacao(tipo, trecho, nome = "") {
+  const rotulo = nome ? `${nome}: ${TEXTO_DO_TIPO[tipo]}` : TEXTO_DO_TIPO[tipo];
   return trecho ? `${rotulo}: ${trecho}` : rotulo;
 }
 
 /**
  * @param {object} opcoes
  * @param {Function} opcoes.Notification `Notification` do Electron.
- * @param {string} opcoes.nomeDoApp O título quando o Orquestrador não tem nome.
+ * @param {string} opcoes.nomeDoApp O título de toda notificação (o nome exibido do app).
  * @param {() => object | null} opcoes.obterJanela A janela principal, ou null.
  * @param {() => void} opcoes.abrirJanela Reabre a janela principal quando ela não existe mais.
  * @param {() => boolean} [opcoes.silenciar] true enquanto nenhuma notificação deve aparecer (modo invisível).
@@ -137,8 +140,8 @@ function criarNotificacaoDoPedido({
       try {
         if (!Notification.isSupported()) return false;
         const notificacao = new Notification({
-          title: aviso.nome || nomeDoApp,
-          body: textoDaNotificacao(aviso.tipo, aviso.trecho),
+          title: nomeDoApp,
+          body: textoDaNotificacao(aviso.tipo, aviso.trecho, aviso.nome),
         });
         notificacoes.add(notificacao);
         notificacao.on("click", () => {

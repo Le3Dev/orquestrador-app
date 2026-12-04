@@ -90,25 +90,30 @@ describe("normalizarAviso", () => {
 });
 
 describe("textoDaNotificacao", () => {
-  it("o texto do tipo e o começo da resposta", () => {
+  it("o nome do Orquestrador, o texto do tipo e o começo da resposta", () => {
+    expect(textoDaNotificacao("termino", "Feito.", "Marca")).toBe("Marca: Terminou: Feito.");
+    expect(textoDaNotificacao("pergunta", "Qual cor?", "Marca")).toBe("Marca: Tem uma pergunta para você: Qual cor?");
+    expect(textoDaNotificacao("erro", "", "Marca")).toBe("Marca: O pedido falhou");
+  });
+
+  it("sem nome do Orquestrador, começa pelo tipo", () => {
     expect(textoDaNotificacao("termino", "Feito.")).toBe("Terminou: Feito.");
-    expect(textoDaNotificacao("pergunta", "Qual cor?")).toBe("Tem uma pergunta para você: Qual cor?");
-    expect(textoDaNotificacao("erro", "")).toBe("O pedido falhou");
+    expect(textoDaNotificacao("erro", "", "")).toBe("O pedido falhou");
   });
 });
 
 describe("criarNotificacaoDoPedido", () => {
-  it("com a janela fora de foco, notifica com o nome do Orquestrador e o texto", () => {
+  it("com a janela fora de foco, notifica com o nome do app no título e o do Orquestrador no texto", () => {
     const { notificador, mostradas } = montar();
     expect(notificador.avisar(AVISO)).toBe(true);
     expect(mostradas).toHaveLength(1);
-    expect(mostradas[0].conteudo).toEqual({ title: "Marca", body: "Terminou: Pronto, revisei os ícones." });
+    expect(mostradas[0].conteudo).toEqual({ title: "Go subagents", body: "Marca: Terminou: Pronto, revisei os ícones." });
   });
 
-  it("sem nome, o título é o nome do app", () => {
+  it("sem nome do Orquestrador, o título segue o nome do app e o texto começa pelo tipo", () => {
     const { notificador, mostradas } = montar();
-    notificador.avisar({ ...AVISO, nome: "  " });
-    expect(mostradas[0].conteudo.title).toBe("Go subagents");
+    notificador.avisar({ ...AVISO, tipo: "pergunta", nome: "  " });
+    expect(mostradas[0].conteudo).toEqual({ title: "Go subagents", body: "Tem uma pergunta para você: Pronto, revisei os ícones." });
   });
 
   it("janela em foco não notifica; minimizada, escondida ou sem foco notifica", () => {
