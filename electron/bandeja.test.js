@@ -7,12 +7,47 @@ const {
   ARGUMENTO_DE_INICIO_NA_BANDEJA,
   CANAL_ABRIR_PAINEL_DE_ROTINAS,
   MENSAGEM_DO_AVISO_DE_SEGUNDO_PLANO,
+  caminhosAntigosDoExecutavel,
   criarArquivoDeEstado,
   criarBandeja,
   dicaDoIcone,
   normalizarSituacao,
   textoDaAprovacao,
 } = require("./bandeja");
+
+const PASTA_INSTALADA = "C:\\Users\\ana\\AppData\\Local\\Programs\\Orquestrador de Agentes";
+const EXE_NOVO = `${PASTA_INSTALADA}\\Go subagents.exe`;
+const EXE_ANTIGO = `${PASTA_INSTALADA}\\Orquestrador de Agentes.exe`;
+const AUMI = "com.orquestradoragentes.app";
+
+/**
+ * O `app` com o HKCU\...\Run trocado por um Map, imitando o Electron no Windows
+ * (shell/browser/browser_win.cc): o valor se chama `name` ou o AppUserModelId;
+ * `openAtLogin` lê só o valor do AppUserModelId e compara caminho e argumentos;
+ * `launchItems` acha as entradas pelo caminho do .exe, sem olhar o nome.
+ */
+function appComRegistroFalso(entradas = {}, exeAtual = EXE_NOVO) {
+  const run = new Map(Object.entries(entradas));
+  const igual = (a, b) => a.toLowerCase() === b.toLowerCase();
+  return {
+    run,
+    getLoginItemSettings: vi.fn(({ path = exeAtual, args = [] } = {}) => {
+      const doApp = run.get(AUMI);
+      const launchItems = [...run.entries()]
+        .filter(([, valor]) => igual(valor.path, path))
+        .map(([name, valor]) => ({ name, path: valor.path, args: valor.args, scope: "user", enabled: valor.enabled }));
+      return {
+        openAtLogin: Boolean(doApp) && igual(doApp.path, path) && doApp.args.join(" ") === args.join(" "),
+        executableWillLaunchAtLogin: launchItems.some((item) => item.enabled),
+        launchItems,
+      };
+    }),
+    setLoginItemSettings: vi.fn(({ openAtLogin, path = exeAtual, args = [], enabled = true, name = AUMI }) => {
+      if (openAtLogin) run.set(name, { path, args, enabled });
+      else run.delete(name);
+    }),
+  };
+}
 
 function criarJanelaFalsa() {
   const janela = {
@@ -49,7 +84,7 @@ function montar(opcoes = {}) {
   const notificacoes = [];
   const estado = { ...opcoes.estado };
   const suporte = { notificacao: opcoes.notificacaoSuportada !== false };
-  const app = {
+  const app = opcoes.app ?? {
     setLoginItemSettings: vi.fn(),
     getLoginItemSettings: vi.fn(() => opcoes.loginAtual ?? { openAtLogin: false }),
   };
@@ -117,6 +152,7 @@ function montar(opcoes = {}) {
     plataforma: opcoes.plataforma ?? "win32",
     argumentos: opcoes.argumentos ?? ["app.exe"],
     inicioComOWindowsDisponivel: opcoes.inicioComOWindowsDisponivel ?? true,
+    caminhoDoExecutavel: opcoes.caminhoDoExecutavel ?? EXE_NOVO,
     obterJanela: () => janela,
     abrirJanela,
     sair,
@@ -279,6 +315,111 @@ describe("Iniciar com o Windows", () => {
     expect(montar({ argumentos: ["app.exe"] }).bandeja.iniciadoNaBandeja()).toBe(false);
     // Fora do Windows a bandeja não existe: o argumento não pode deixar a janela escondida sem como voltar.
     expect(montar({ argumentos: ["app.exe", "--na-bandeja"], plataforma: "linux" }).bandeja.iniciadoNaBandeja()).toBe(false);
+  });
+});
+
+describe("Iniciar com o Windows depois da troca de nome do app", () => {
+  const entradaAntiga = (enabled = true) => ({ [AUMI]: { path: EXE_ANTIGO, args: ["--na-bandeja"], enabled } });
+
+  it("quem tinha ligado no .exe antigo continua ligado: a entrada passa para o .exe atual, e o menu mostra marcado", () => {
+    const app = appComRegistroFalso(entradaAntiga());
+    const { bandeja, icones, registrar } = montar({ app });
+    // Antes: o Windows abriria um .exe que não existe mais, e o app novo se veria desligado.
+    expect(bandeja.iniciarComOWindows()).toBe(false);
+
+    bandeja.iniciar();
+
+    expect([...app.run.entries()]).toEqual([[AUMI, { path: EXE_NOVO, args: ["--na-bandeja"], enabled: true }]]);
+    expect(itemDoMenu(icones[0], "Iniciar com o Windows").checked).toBe(true);
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("religado"));
+  });
+
+  it("é idempotente: abrir de novo não regrava nada", () => {
+    const app = appComRegistroFalso(entradaAntiga());
+    montar({ app }).bandeja.iniciar();
+    app.setLoginItemSettings.mockClear();
+
+    const segunda = montar({ app });
+    expect(segunda.bandeja.religarInicioDoNomeAntigo()).toBe(false);
+    segunda.bandeja.iniciar();
+
+    expect(app.setLoginItemSettings).not.toHaveBeenCalled();
+    expect(app.run.get(AUMI).path).toBe(EXE_NOVO);
+  });
+
+  it("desligado no Gerenciador de Tarefas continua desligado depois de religar", () => {
+    const app = appComRegistroFalso(entradaAntiga(false));
+
+    montar({ app }).bandeja.iniciar();
+
+    expect(app.run.get(AUMI)).toEqual({ path: EXE_NOVO, args: ["--na-bandeja"], enabled: false });
+  });
+
+  it("entrada antiga com outro nome de valor ou sem o argumento da bandeja também é trocada, e só ela sai", () => {
+    const app = appComRegistroFalso({
+      "electron.app.Orquestrador de Agentes": { path: EXE_ANTIGO, args: [], enabled: true },
+      OutroApp: { path: "C:\\Outro\\outro.exe", args: [], enabled: true },
+    });
+
+    montar({ app }).bandeja.iniciar();
+
+    expect(Object.fromEntries(app.run)).toEqual({
+      OutroApp: { path: "C:\\Outro\\outro.exe", args: [], enabled: true },
+      [AUMI]: { path: EXE_NOVO, args: ["--na-bandeja"], enabled: true },
+    });
+  });
+
+  it("acha o .exe antigo na pasta antiga mesmo quando o app novo foi instalado em outra pasta", () => {
+    const exeEmPastaNova = "C:\\Users\\ana\\AppData\\Local\\Programs\\Go subagents\\Go subagents.exe";
+    const app = appComRegistroFalso(
+      { [AUMI]: { path: "C:\\Users\\ana\\AppData\\Local\\Programs\\Orquestrador de Agentes\\Orquestrador de Agentes.exe", args: ["--na-bandeja"], enabled: true } },
+      exeEmPastaNova,
+    );
+
+    montar({ app, caminhoDoExecutavel: exeEmPastaNova }).bandeja.iniciar();
+
+    expect(app.run.get(AUMI).path).toBe(exeEmPastaNova);
+  });
+
+  it("sem entrada antiga (nunca ligou, ou já desligou) não grava nada", () => {
+    const app = appComRegistroFalso();
+    montar({ app }).bandeja.iniciar();
+    expect(app.setLoginItemSettings).not.toHaveBeenCalled();
+    expect(app.run.size).toBe(0);
+  });
+
+  it("fora do app instalado, no Mac e no Linux não mexe no registro", () => {
+    for (const opcoes of [{ inicioComOWindowsDisponivel: false }, { plataforma: "darwin" }, { plataforma: "linux" }]) {
+      const app = appComRegistroFalso(entradaAntiga());
+      const { bandeja } = montar({ app, ...opcoes });
+      bandeja.iniciar();
+      expect(bandeja.religarInicioDoNomeAntigo()).toBe(false);
+      expect(app.getLoginItemSettings).not.toHaveBeenCalled();
+      expect(app.setLoginItemSettings).not.toHaveBeenCalled();
+    }
+  });
+
+  it("falha do registro vai para o log e o ícone é criado mesmo assim", () => {
+    const app = appComRegistroFalso(entradaAntiga());
+    app.setLoginItemSettings.mockImplementation(() => {
+      throw new Error("acesso negado");
+    });
+    const { bandeja, icones, registrar } = montar({ app });
+
+    expect(() => bandeja.iniciar()).not.toThrow();
+    expect(icones).toHaveLength(1);
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("acesso negado"));
+  });
+
+  it("caminhosAntigosDoExecutavel: mesma pasta, pasta de cima e a pasta padrão antiga, sem repetir o .exe atual", () => {
+    expect(caminhosAntigosDoExecutavel(EXE_NOVO)).toEqual([
+      EXE_ANTIGO,
+      "C:\\Users\\ana\\AppData\\Local\\Programs\\Orquestrador de Agentes.exe",
+    ]);
+    expect(caminhosAntigosDoExecutavel(`${PASTA_INSTALADA}\\Go subagents\\Go subagents.exe`)).toContain(EXE_ANTIGO);
+    // Ainda com o nome antigo (antes da release) nada é "antigo".
+    expect(caminhosAntigosDoExecutavel(EXE_ANTIGO)).not.toContain(EXE_ANTIGO);
+    expect(caminhosAntigosDoExecutavel("")).toEqual([]);
   });
 });
 

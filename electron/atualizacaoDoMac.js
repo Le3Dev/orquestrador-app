@@ -21,7 +21,9 @@
 //      (npm run dist:mac). Concluído → "pronta".
 //   3. Instalar: um script desacoplado (trocarAppDoMac.sh) espera o app
 //      fechar, guarda o .app atual num backup na pasta temporária, copia o novo
-//      com `ditto` e o abre; o app encerra o servidor e sai. Fechar o app com
+//      com `ditto` para a mesma pasta com o nome novo ("Go subagents.app"; um
+//      "Orquestrador de Agentes.app" em uso vai para o backup e não fica para
+//      trás) e o abre; o app encerra o servidor e sai. Fechar o app com
 //      a versão em "pronta" (ou "aguardando") também troca, sem reabrir.
 // Verificação automática como no Windows (~10 s depois da janela e a cada
 // 4 h). Um erro na busca automática (sem internet, pasta com alterações) só vai
@@ -86,6 +88,12 @@ const MAXIMO_DE_REDIRECIONAMENTOS = 5;
 const LIMITE_DO_YML = 1024 * 1024;
 const TEMPO_DA_EXTRACAO_MS = 10 * 60_000;
 const TEMPO_DO_CODESIGN_MS = 5 * 60_000;
+
+// Nome do app (build.productName). O antigo ainda vale: o app instalado segue
+// "Orquestrador de Agentes.app" até a primeira troca, e um build gerado de um
+// código mais antigo traz o nome antigo. A troca sempre termina no nome novo.
+const NOME_DO_APP = "Go subagents";
+const NOMES_ANTIGOS_DO_APP = Object.freeze(["Orquestrador de Agentes"]);
 
 const TEMPO_DO_GIT_MS = 2 * 60_000;
 const TEMPO_DAS_DEPENDENCIAS_MS = 20 * 60_000;
@@ -264,6 +272,29 @@ function ehRepositorioGit(pasta) {
 
 function caminhoDoAppGerado(pastaDoCodigo, nomeDoApp) {
   return path.join(pastaDoCodigo, "dist_electron", "mac-arm64", `${nomeDoApp}.app`);
+}
+
+// O nome novo primeiro e depois os antigos, sem repetir.
+function nomesAceitosDoApp(nomeDoApp = NOME_DO_APP) {
+  return [...new Set([nomeDoApp, NOME_DO_APP, ...NOMES_ANTIGOS_DO_APP])];
+}
+
+// Onde o app fica depois da troca: a pasta do app em uso, com o nome novo
+// ("/Applications/Orquestrador de Agentes.app" → "/Applications/Go subagents.app").
+function caminhoDoAppInstalado(appAtual, nomeDoApp = NOME_DO_APP) {
+  return path.join(path.dirname(appAtual), `${nomeDoApp}.app`);
+}
+
+// O .app extraído do zip: pelo nome novo, depois pelos antigos; sem nenhum
+// deles, o único .app que vier (a assinatura é conferida do mesmo jeito).
+// null se não houver um .app só para escolher.
+function escolherAppExtraido(nomes, nomeDoApp = NOME_DO_APP) {
+  const apps = (Array.isArray(nomes) ? nomes : []).filter((nome) => String(nome).endsWith(".app"));
+  const conhecido = nomesAceitosDoApp(nomeDoApp)
+    .map((nome) => `${nome}.app`)
+    .find((nome) => apps.includes(nome));
+  if (conhecido) return conhecido;
+  return apps.length === 1 ? apps[0] : null;
 }
 
 // O ".app" que contém o executável (process.execPath), ou null.
@@ -577,11 +608,13 @@ const ARQUIVOS_DE_VERDADE = Object.freeze({
 // Copia o trocarAppDoMac.sh para a pasta temporária (de dentro do app.asar o
 // bash não o leria) e o roda desacoplado: sobrevive ao app fechando.
 // reabrir: false → troca sem abrir o app depois (o usuário fechou o app).
+// O app novo fica na pasta do app em uso com o nome novo (destino); se o app em
+// uso tinha o nome antigo, ele vai para o backup e não fica para trás.
 function iniciarTrocaDoApp({
   pid,
   appAtual,
   appNovo,
-  nomeDoApp,
+  nomeDoApp = NOME_DO_APP,
   arquivoDeLog,
   reabrir = true,
   pastaTemporaria = os.tmpdir(),
@@ -589,13 +622,14 @@ function iniciarTrocaDoApp({
   gerarProcesso = spawn,
   ambiente = ambienteDosComandos(process.env),
 }) {
-  const backup = caminhoDoBackup(pastaTemporaria, nomeDoApp, agora);
+  const backup = caminhoDoBackup(pastaTemporaria, path.basename(appAtual, ".app"), agora);
+  const destino = caminhoDoAppInstalado(appAtual, nomeDoApp);
   const script = path.join(pastaTemporaria, `orquestrador-troca-do-app-${carimboDeData(agora)}.sh`);
   fs.writeFileSync(script, fs.readFileSync(path.join(__dirname, "trocarAppDoMac.sh"), "utf8"), { encoding: "utf8", mode: 0o755 });
   fs.mkdirSync(path.dirname(arquivoDeLog), { recursive: true });
   const saida = fs.openSync(arquivoDeLog, "a");
   try {
-    const filho = gerarProcesso("/usr/bin/nohup", ["/bin/bash", script, String(pid), appAtual, appNovo, backup], {
+    const filho = gerarProcesso("/usr/bin/nohup", ["/bin/bash", script, String(pid), appAtual, appNovo, backup, destino], {
       detached: true,
       stdio: ["ignore", saida, saida],
       env: reabrir ? ambiente : { ...ambiente, ORQUESTRADOR_TROCA_REABRIR: "0" },
@@ -604,7 +638,7 @@ function iniciarTrocaDoApp({
   } finally {
     fs.closeSync(saida);
   }
-  return { script, backup };
+  return { script, backup, destino };
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -791,7 +825,7 @@ function criarServicoDeAtualizacaoDoMac({
   pastaDoCodigo,
   commitDoApp = null,
   versaoDoApp,
-  nomeDoApp = "Orquestrador de Agentes",
+  nomeDoApp = NOME_DO_APP,
   executar,
   instalarApp = instalacaoIndisponivel,
   existe = fs.existsSync,
@@ -803,7 +837,9 @@ function criarServicoDeAtualizacaoDoMac({
 } = {}) {
   const ligado = Boolean(ativo && pastaDoCodigo && typeof executar === "function");
   let commitBase = typeof commitDoApp === "string" && commitDoApp.trim() ? commitDoApp.trim() : null;
-  const appGerado = ligado ? caminhoDoAppGerado(pastaDoCodigo, nomeDoApp) : null;
+  // O nome novo primeiro; o antigo se o código gerado ainda for de antes da troca de nome.
+  const appsGerados = ligado ? nomesAceitosDoApp(nomeDoApp).map((nome) => caminhoDoAppGerado(pastaDoCodigo, nome)) : [];
+  const appGerado = ligado ? appsGerados[0] : null;
   const ondeEstaOLog = arquivoDoLog ? ` Log completo: ${arquivoDoLog}` : "";
   const registrarSeguro = registroSeguro(registrar);
 
@@ -830,7 +866,7 @@ function criarServicoDeAtualizacaoDoMac({
     );
   }
 
-  async function rodarCiclo(meu, { definir, ajustarVersaoAtual }) {
+  async function rodarCiclo(meu, { definir, ajustarVersaoAtual, definirAppNovo }) {
     const remoto = remotoPreferido((await git(["remote"])).saida);
     if (!remoto) throw new ErroDaAtualizacao(`A pasta ${pastaDoCodigo} não tem o remoto "upstream" nem o "origin".`);
     const buscar = await git(["fetch", remoto, "main"], { aceitarFalha: true });
@@ -885,12 +921,14 @@ function criarServicoDeAtualizacaoDoMac({
 
     definir({ situacao: "baixando", versaoNova, etapa: ETAPA_APP });
     await etapa(ETAPA_APP, "npm", ["run", "dist:mac"], TEMPO_DA_GERACAO_MS);
-    if (!existe(appGerado)) {
+    const gerado = appsGerados.find((caminho) => existe(caminho));
+    if (!gerado) {
       throw new ErroDaAtualizacao(`O npm run dist:mac terminou, mas o app gerado não apareceu em ${appGerado}.${ondeEstaOLog}`, {
         sempre: true,
       });
     }
-    registrarSeguro(`Versão ${versaoNova} gerada em ${appGerado}: instala ao reiniciar pelo botão.`);
+    definirAppNovo(gerado);
+    registrarSeguro(`Versão ${versaoNova} gerada em ${gerado}: instala ao reiniciar pelo botão.`);
     definir({ situacao: "pronta", versaoNova });
   }
 
@@ -919,6 +957,7 @@ function criarServicoDeAtualizacaoDoMacPorRelease({
   appAtual,
   urlBase,
   arquitetura = process.arch,
+  nomeDoApp = NOME_DO_APP,
   baixador = null,
   executar,
   arquivos = ARQUIVOS_DE_VERDADE,
@@ -1029,11 +1068,13 @@ function criarServicoDeAtualizacaoDoMacPorRelease({
         throw recusar(`Não foi possível extrair a versão ${versaoNova} (${fimDoLog(extracao.saida, 3, 300) || "ditto falhou"}).${ondeEstaOLog}`);
       }
       arquivos.remover(destino);
-      const apps = arquivos.listar(extraido).filter((nome) => nome.endsWith(".app"));
-      if (apps.length !== 1) {
+      const nomes = arquivos.listar(extraido);
+      const escolhido = escolherAppExtraido(nomes, nomeDoApp);
+      if (!escolhido) {
+        const apps = nomes.filter((nome) => nome.endsWith(".app"));
         throw recusar(`O zip da versão ${versaoNova} deveria trazer um .app e trouxe ${apps.length}.`);
       }
-      const appNovo = path.join(extraido, apps[0]);
+      const appNovo = path.join(extraido, escolhido);
       await validarApp(appNovo, versaoNova);
 
       // Sem a quarentena o Gatekeeper não pede liberação de novo nos Ajustes.
@@ -1227,9 +1268,12 @@ module.exports = {
   ETAPA_PROCURANDO,
   HOSTS_DO_GITHUB,
   INTERVALO_DA_ESPERA_MS,
+  NOME_DO_APP,
+  NOMES_ANTIGOS_DO_APP,
   PUBLICACAO_PADRAO,
   ambienteDosComandos,
   caminhoDoAppGerado,
+  caminhoDoAppInstalado,
   caminhoDoBackup,
   commitCurto,
   compararVersoes,
@@ -1241,6 +1285,7 @@ module.exports = {
   criarServicoDeAtualizacaoDoMac,
   criarServicoDeAtualizacaoDoMacPorRelease,
   ehRepositorioGit,
+  escolherAppExtraido,
   escolherZipDaArquitetura,
   fimDoLog,
   iniciarTrocaDoApp,
@@ -1248,6 +1293,7 @@ module.exports = {
   lerProcessosEmExecucao,
   lerPublicacaoDoMac,
   modoDaAtualizacaoDoMac,
+  nomesAceitosDoApp,
   pastaDoAppPeloExecutavel,
   pastaDoCodigoDoMac,
   pidVivo,

@@ -778,6 +778,7 @@ function prepararAtualizacaoDoMac(aoMudar) {
       appAtual: pastaDoAppPeloExecutavel(process.execPath),
       urlBase,
       arquitetura: process.arch,
+      nomeDoApp: config.productName,
       executar: criarExecutorDeComandos({ arquivoDeLog: arquivoDoLogDaAtualizacaoDoMac() }),
       arquivoDoLog: arquivoDoLogDaAtualizacaoDoMac(),
       instalarApp: trocarAppDoMac,
@@ -804,7 +805,7 @@ function prepararAtualizacaoDoMac(aoMudar) {
 function trocarAppDoMac({ appGerado, reabrir = true }) {
   const appAtual = pastaDoAppPeloExecutavel(process.execPath);
   if (!appAtual) throw new Error(`não achei o .app em ${process.execPath}`);
-  const { backup } = iniciarTrocaDoApp({
+  const { backup, destino } = iniciarTrocaDoApp({
     pid: process.pid,
     appAtual,
     appNovo: appGerado,
@@ -814,7 +815,8 @@ function trocarAppDoMac({ appGerado, reabrir = true }) {
   });
   registrarNoLog(
     "atualizacao",
-    `Trocando ${appAtual} pela versão nova em ${appGerado} (backup em ${backup}); ${reabrir ? "o app fecha agora e reabre" : "sem reabrir"}.`,
+    `Trocando ${appAtual} pela versão nova em ${appGerado}, instalada em ${destino} (backup em ${backup}); ` +
+      `${reabrir ? "o app fecha agora e reabre" : "sem reabrir"}.`,
   );
   if (reabrir) setImmediate(() => app.quit());
 }

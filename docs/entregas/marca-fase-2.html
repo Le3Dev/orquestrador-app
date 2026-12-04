@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Marca Go subagents: fase 2, o nome do app no sistema</title>
+<style>
+body{font:15px/1.6 -apple-system,system-ui,sans-serif;background:#141210;color:#eee;max-width:980px;margin:0 auto;padding:32px 24px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:30px 0 8px;color:#ff7a1a}h3{font-size:15px;margin:18px 0 6px}.sub{color:#aaa}
+.card{background:#1f1c19;border:1px solid #333;border-radius:12px;padding:14px 18px;margin:12px 0}
+code{background:#2a2622;padding:1px 5px;border-radius:4px;font-size:13px}li{margin:4px 0}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;margin-right:6px}.ok{background:#1f4d2e}.pend{background:#4a3c14}.ruim{background:#5a1f1f}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}th,td{border:1px solid #333;padding:6px 8px;text-align:left;vertical-align:top}th{background:#2a2622}
+.par{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+pre{background:#2a2622;padding:10px 12px;border-radius:8px;font-size:12.5px;overflow-x:auto;white-space:pre-wrap}
+.aviso{border-left:3px solid #ff7a1a;padding:6px 12px;background:#1f1c19;border-radius:0 8px 8px 0}
+ol.passos li{margin:6px 0}
+a{color:#ff7a1a}
+@media (max-width:760px){.par{grid-template-columns:1fr}}
+</style></head><body>
+<h1>Marca Go subagents: fase 2, o nome do app no sistema</h1>
+<p class="sub">Branch <code>feature/marca-fase-2-nome-do-app</code> (commits <code>a9fc559</code> e <code>47f7004</code>, mais o include <code>build/installer.nsh</code>), versão 0.2.2, em 04/12/2026. Testes feitos no Mac do Pedro, em pastas de teste em <code>/tmp</code>, sem tocar no app instalado, na pasta de dados real nem no Chaveiro.</p>
+
+<h2>Resumo</h2>
+<div class="card">
+<ul>
+<li><span class="tag ok">ok</span>Instalador do Windows compila com o <code>installer.nsh</code>: <code>Go-subagents-Setup-0.2.2.exe</code> (91 MB), makensis com <code>-WX</code> (aviso vira erro) sem falha.</li>
+<li><span class="tag ok">ok</span>Mac empacotado: <code>Go subagents.app</code>, bundle id <code>com.gosubagents.app</code>, Helpers "Go subagents Helper*", abriu com dados isolados e o servidor respondeu.</li>
+<li><span class="tag ok">ok</span>Troca real "Orquestrador de Agentes.app" → "Go subagents.app" numa pasta de teste: sobrou só o app novo, o antigo foi para o backup.</li>
+<li><span class="tag ok">ok</span>Chaveiro, appId do Windows, pasta de dados e licença continuam os mesmos: nada se perde.</li>
+<li><span class="tag pend">atenção</span>Quem já tem o app antigo vê o nome novo só na segunda atualização (Mac, modo release). No modo git do Mac, rodar o <code>atualizar-app-mac.command</code> uma vez.</li>
+<li><span class="tag pend">atenção</span>Windows: atalho fixado na barra de tarefas precisa ser fixado de novo.</li>
+</ul>
+</div>
+
+<h2>O que muda</h2>
+<table>
+<tr><th>Onde</th><th>Antes</th><th>Depois</th></tr>
+<tr><td>Mac: nome do .app (Finder, Aplicativos)</td><td>Orquestrador de Agentes.app</td><td>Go subagents.app</td></tr>
+<tr><td>Mac: barra de menus, Dock, Cmd+Tab, Monitor de Atividade</td><td>Orquestrador de Agentes</td><td>Go subagents (CFBundleName, CFBundleDisplayName e executável)</td></tr>
+<tr><td>Mac: processos auxiliares</td><td>Orquestrador de Agentes Helper*</td><td>Go subagents Helper, Helper (GPU), Helper (Renderer), Helper (Plugin)</td></tr>
+<tr><td>Windows: executável</td><td>Orquestrador de Agentes.exe</td><td>Go subagents.exe</td></tr>
+<tr><td>Windows: instalador</td><td>já era Go-subagents-Setup (fase 1)</td><td>Go-subagents-Setup-&lt;versão&gt;.exe</td></tr>
+<tr><td>Windows: atalhos da Área de Trabalho e do Menu Iniciar</td><td>Orquestrador de Agentes.lnk</td><td>Go subagents.lnk (os antigos são apagados)</td></tr>
+<tr><td>Windows: Aplicativos instalados</td><td>Orquestrador de Agentes</td><td>Go subagents (a mesma entrada, não uma segunda)</td></tr>
+</table>
+
+<h2>O que fica igual, e por quê</h2>
+<table>
+<tr><th>Item</th><th>Valor congelado</th><th>Por que importa</th></tr>
+<tr><td>Chaveiro do Mac (cofre da licença)</td><td><code>orquestrador-agentes-app Safe Storage</code></td><td>O Electron nomeia o item como "&lt;nome do app&gt; Safe Storage", e o nome do app vem do <code>package.json</code> que vai dentro do <code>app.asar</code>: <code>productName</code> se houver, senão <code>name</code>. O <code>productName</code> "Go subagents" fica só em <code>build</code> (configuração do electron-builder) e não entra no pacote. Conferido no <code>app.asar</code> gerado: <code>name: orquestrador-agentes-app</code>, sem <code>productName</code>. A sessão cifrada da licença continua legível.</td></tr>
+<tr><td>appId do Windows</td><td><code>com.orquestradoragentes.app</code></td><td>Dele saem o GUID da instalação (<code>7b845422-c0c5-572f-962d-f1dabe2fa79d</code>, o mesmo de antes), a chave do desinstalador e o valor do "Iniciar com o Windows". Por isso a atualização cai em cima da instalação existente, com uma entrada só.</td></tr>
+<tr><td>Bundle id do Mac</td><td><code>com.gosubagents.app</code></td><td>Já era o da fase 1. Mantém a permissão do microfone entre as versões assinadas com o mesmo certificado.</td></tr>
+<tr><td>Pasta de dados</td><td>Mac: <code>~/Library/Application Support/Orquestrador de Agentes</code><br>Windows: <code>%APPDATA%\Orquestrador de Agentes</code></td><td>Fixada no código (<code>electron/main.js</code>, <code>NOME_DA_PASTA_DE_DADOS</code>), independente do nome do app. Histórico, preferências, porta e licença continuam no mesmo lugar.</td></tr>
+<tr><td>Pasta de instalação do Windows</td><td>a que já existe</td><td>A atualização reaproveita o caminho gravado no registro; o app novo fica na pasta antiga.</td></tr>
+</table>
+
+<h2>Como fica a troca no Mac</h2>
+<div class="card">
+<p>O atualizador (<code>electron/atualizacaoDoMac.js</code>) copia o <code>trocarAppDoMac.sh</code> para a pasta temporária e o roda desacoplado com cinco argumentos: pid do app, app em uso, app novo, backup e destino. O destino é a mesma pasta do app em uso com o nome novo. Com o destino diferente do app em uso, o antigo vai para o backup e não fica para trás.</p>
+<pre>/Applications/Orquestrador de Agentes.app  →  backup em $TMPDIR/Orquestrador de Agentes (backup &lt;data&gt;).app
+dist_electron/mac-arm64/Go subagents.app   →  /Applications/Go subagents.app</pre>
+<p class="aviso"><b>Limite.</b> Quem tem o app antigo atualiza com o código antigo, que troca no mesmo lugar. Na 1ª atualização o app novo chega ainda dentro de "Orquestrador de Agentes.app" (por dentro já é Go subagents: barra de menus e Dock mudam). O nome do .app no Finder muda na atualização seguinte, já feita pelo código novo.<br>
+<b>Modo git</b> (o app gerado com <code>npm run dist:mac</code>, caso do Pedro): o código antigo procura "Orquestrador de Agentes.app" na saída do build, que agora se chama "Go subagents.app". Rode o <code>atualizar-app-mac.command</code> uma vez: ele troca o antigo pelo novo e, dali em diante, o botão de atualizar volta a funcionar.</p>
+</div>
+
+<h2>Como fica no Windows</h2>
+<div class="card">
+<ul>
+<li><b>Pasta de instalação</b> continua a antiga (por exemplo <code>%LOCALAPPDATA%\Programs\Orquestrador de Agentes</code>); dentro dela passa a existir <code>Go subagents.exe</code>.</li>
+<li><b>Atalhos antigos</b>: o desinstalador antigo, chamado pela atualização, apaga <code>Orquestrador de Agentes.lnk</code>. Se ele não rodar, o <code>build/installer.nsh</code> apaga os .lnk com o nome antigo na Área de Trabalho e no Menu Iniciar (só eles).</li>
+<li><b>Atalho fixado na barra de tarefas</b> aponta para o .exe antigo, que some: fixe de novo.</li>
+<li><b>Iniciar com o Windows</b>: na primeira abertura, a bandeja (<code>electron/bandeja.js</code>) apaga a entrada que apontava para o .exe antigo e religa para o .exe novo, mantendo ligado ou desligado como estava.</li>
+<li><b>Instalação manual por cima</b> (rodar o Setup e escolher a pasta antiga): o instalador acrescenta o nome do produto e cria a pasta aninhada <code>...\Orquestrador de Agentes\Go subagents</code>. Funciona, mas é feio; prefira a atualização automática.</li>
+</ul>
+</div>
+
+<h2>Passo a passo</h2>
+<div class="par">
+<div class="card">
+<h3>Pedro (Mac)</h3>
+<ol class="passos">
+<li>Backup antes: feche o app e copie <code>~/Library/Application Support/Orquestrador de Agentes</code> para fora (ex.: Área de Trabalho).</li>
+<li>Puxe a branch na pasta do repositório e rode o <code>atualizar-app-mac.command</code> (dois cliques no Finder) uma vez.</li>
+<li>Confira: em Aplicativos existe só <code>Go subagents.app</code>; a barra de menus e o Dock dizem Go subagents.</li>
+<li>Abra: histórico, preferências e licença aparecem como antes (o Chaveiro pode pedir a senha uma vez se o app for outra assinatura ad hoc; escolha "Sempre permitir").</li>
+<li>Se o microfone do ditado parar, libere de novo em Ajustes do Sistema, Privacidade, Microfone.</li>
+</ol>
+</div>
+<div class="card">
+<h3>Leandro (Windows)</h3>
+<ol class="passos">
+<li>Backup antes: feche o app pela bandeja e copie <code>%APPDATA%\Orquestrador de Agentes</code> para fora.</li>
+<li>Deixe a atualização automática instalar a release (ou rode o Setup novo).</li>
+<li>Confira depois da release:
+<ul>
+<li>pasta de instalação: a mesma de antes, com <code>Go subagents.exe</code>;</li>
+<li>Área de Trabalho e Menu Iniciar: só <code>Go subagents.lnk</code>, nenhum <code>Orquestrador de Agentes.lnk</code>;</li>
+<li>Configurações, Aplicativos instalados: uma entrada só, "Go subagents";</li>
+<li><code>regedit</code> em <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>: valor <code>com.orquestradoragentes.app</code> apontando para o <code>Go subagents.exe</code> novo;</li>
+<li>bandeja: "Iniciar com o Windows" marcado (se estava antes);</li>
+<li>barra de tarefas: fixar o app de novo.</li>
+</ul></li>
+</ol>
+</div>
+</div>
+
+<h2>Como voltar atrás</h2>
+<div class="card">
+<ul>
+<li><b>Mac</b>: feche o app, apague <code>/Applications/Go subagents.app</code> e devolva o backup (<code>$TMPDIR/Orquestrador de Agentes (backup &lt;data&gt;).app</code>) para Aplicativos com o nome <code>Orquestrador de Agentes.app</code>. O <code>$TMPDIR</code> é limpo pelo macOS com o tempo; sem o backup, instale a versão anterior da release. Os dados não mudam de lugar.</li>
+<li><b>Windows</b>: instale o Setup da versão anterior por cima. Como o appId é o mesmo, ele cai na mesma entrada e na mesma pasta. Depois religue "Iniciar com o Windows" pela bandeja, se preciso.</li>
+<li>Se algo der errado com os dados, feche o app e restaure a cópia de backup da pasta de dados.</li>
+</ul>
+</div>
+
+<h2>Testes feitos</h2>
+
+<h3>1. Instalador do Windows (NSIS) gerado no Mac <span class="tag ok">compilou</span></h3>
+<p><code>npx electron-builder --win nsis --x64 --publish never</code>, saída em pasta de teste. O electron-builder baixou o Electron win32, o wine e o NSIS 3.0.4.1, sem assinatura.</p>
+<pre>• building        target=nsis file=.../Go-subagents-Setup-0.2.2.exe archs=x64 oneClick=false perMachine=false
+• spawning        command=.../nsis-3.0.4.1/mac/makensis -WX -INPUTCHARSET UTF8 -DAPP_ID=com.orquestradoragentes.app ...
+Output: ".../Go-subagents-Setup-0.2.2.exe"
+Install code:                  47174 / 205786 bytes
+saída=0       Go-subagents-Setup-0.2.2.exe  95 165 785 bytes</pre>
+<p>Script gerado (com <code>DEBUG=electron-builder</code>, em <code>builder-debug.yml</code>) mostra o include, e as definições confirmam o que fica igual:</p>
+<pre>!addincludedir ".../orquestrador-app-marca/build"
+!include ".../orquestrador-app-marca/build/installer.nsh"
+
+APP_ID: 'com.orquestradoragentes.app'
+APP_GUID: '7b845422-c0c5-572f-962d-f1dabe2fa79d'
+UNINSTALL_APP_KEY: '7b845422-c0c5-572f-962d-f1dabe2fa79d'
+PRODUCT_NAME: 'Go subagents'      SHORTCUT_NAME: 'Go subagents'
+APP_PACKAGE_NAME: 'orquestrador-agentes-app'</pre>
+<p>Prova extra do <code>!if</code> do include, com o mesmo makensis e um .nsi mínimo que só insere <code>customInstall</code>:</p>
+<pre>SHORTCUT_NAME="Go subagents"             → saída 0, Install code 1086 bytes (apaga os .lnk antigos)
+SHORTCUT_NAME="Orquestrador de Agentes"  → saída 0, Install code  494 bytes (bloco pulado)</pre>
+<p>O <code>installer.nsh</code> não precisou de correção.</p>
+
+<h3>2. Mac empacotado <span class="tag ok">abriu</span></h3>
+<p><code>npm run dist:mac</code> (saída 0) gerou <code>dist_electron/mac-arm64/Go subagents.app</code>, assinado ad hoc.</p>
+<pre>$ plutil -p "Go subagents.app/Contents/Info.plist"
+  "CFBundleDisplayName" => "Go subagents"
+  "CFBundleExecutable" => "Go subagents"
+  "CFBundleIdentifier" => "com.gosubagents.app"
+  "CFBundleName" => "Go subagents"
+  "CFBundleShortVersionString" => "0.2.2"
+$ ls Contents/Frameworks
+Go subagents Helper (GPU).app   Go subagents Helper (Plugin).app
+Go subagents Helper (Renderer).app   Go subagents Helper.app   (+ frameworks do Electron)
+$ codesign -dv   Identifier=com.gosubagents.app  Signature=adhoc
+$ asar extract-file app.asar package.json
+  name: 'orquestrador-agentes-app', productName: undefined</pre>
+<p>Para abrir sem tocar na pasta de dados real: o app instalado normal ignora <code>ORQUESTRADOR_PASTA_DO_USUARIO</code> de propósito. Por isso a abertura foi feita numa segunda cópia empacotada igual, com <code>buildDeTeste: true</code>, numa pasta de teste, pelo binário (sem <code>open</code>), com <code>--use-mock-keychain</code>:</p>
+<pre>ORQUESTRADOR_PASTA_DO_USUARIO=/tmp/teste-fase2-dados ".../Go subagents.app/Contents/MacOS/Go subagents" --use-mock-keychain
+após 20 s: processo vivo, com os 4 Helpers "Go subagents Helper*"
+[app] Porta do servidor escolhida para esta instalação: 58029.
+[app] servidor em http://127.0.0.1:58029 (pid 47157)
+[servidor] Orquestrador de agentes em http://localhost:58029
+curl na porta 58029 → 403 (esperado: o servidor só atende o app)
+kill → app e servidor encerrados</pre>
+
+<h3>3. Troca real no Mac, em pasta de teste <span class="tag ok">ok</span></h3>
+<p>Em <code>/tmp/teste-fase2-apps/Applications</code>, uma cópia da build nomeada <code>Orquestrador de Agentes.app</code>, com um arquivo marcador. A troca foi disparada pela própria função do atualizador (<code>iniciarTrocaDoApp</code>), que monta os cinco argumentos; o pid era um <code>sleep 3</code> fazendo o papel do app fechando, e o "reabrir" foi trocado por <code>echo</code> (variável <code>ORQUESTRADOR_TROCA_ABRIR</code>, feita para testes).</p>
+<pre>backup:  /tmp/teste-fase2-tmp/Orquestrador de Agentes (backup 2026-12-04-094643).app
+destino: /tmp/teste-fase2-apps/Applications/Go subagents.app
+
+log da troca:
+troca do app: esperando o pid 47882 fechar.
+App trocado e instalado em .../Applications/Go subagents.app (backup do anterior em
+.../Orquestrador de Agentes (backup 2026-12-04-094643).app). Abrindo a versão nova.
+/tmp/teste-fase2-apps/Applications/Go subagents.app      ← o que seria aberto
+
+pasta depois:  Go subagents.app            (só ele)
+backup:        tem o marcador "app antigo"; o app novo não tem
+app novo:      CFBundleIdentifier com.gosubagents.app, codesign --verify --deep ok</pre>
+
+<p class="sub">Tudo o que foi criado em <code>/tmp</code> para estes testes foi apagado no fim.</p>
+</body></html>
