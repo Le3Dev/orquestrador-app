@@ -42,7 +42,7 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  height: 38px;
+  height: 44px;
   padding: 0 6px 0 12px;
   border-radius: 11px 11px 0 0;
   background: color-mix(in srgb, var(--cor-do-navegador) 12%, var(--surface-2));
@@ -50,7 +50,7 @@
   cursor: grab;
 }
 .barra-do-navegador:active { cursor: grabbing; }
-/* A barra tem 38px, como a da nota: minimizada, a janela é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+/* A barra tem 44px, como a da nota: minimizada, a janela é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
 .janela-navegador-minimizada .barra-do-navegador { border-bottom: 0; border-radius: 11px; }
 .barra-do-navegador > svg { margin-right: 4px; }
 .barra-do-navegador .botao-icone { width: 28px; height: 28px; }
