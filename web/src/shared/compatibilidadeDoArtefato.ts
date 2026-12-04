@@ -14,6 +14,13 @@
  * `<dialog>`): enviar de verdade recarregaria o `srcdoc` do zero, e a política
  * (`form-action 'none'`) já não deixa nada sair para a rede.
  *
+ * Avisos: sem `allow-modals` o `alert()` não mostra nada. O script troca o
+ * `window.alert` por um aviso desenhado na própria página, que não trava nada:
+ * fica numa sombra (shadow DOM: o CSS da página não entra nem sai), a mensagem entra
+ * como texto, fecha no OK ou no Esc, e avisos seguidos esperam numa fila. Se o
+ * `<body>` ainda não existe, o aviso vai no `<html>`. `confirm` e `prompt` seguem
+ * como o navegador os deixa (devolvem `false` e `null` na hora).
+ *
  * `<base href="about:srcdoc">` (`BASE_DA_PAGINA`) acerta os endereços relativos:
  * sem ele, o documento `srcdoc` herda o endereço do app como base, e um link
  * `#secao` vira "endereço do app#secao" e tira o quadro da página.
@@ -80,6 +87,88 @@ export const SCRIPT_DE_COMPATIBILIDADE = `(function () {
     var metodo = (quem && quem.getAttribute("formmethod")) || (evento.target && evento.target.getAttribute && evento.target.getAttribute("method")) || "";
     if (!evento.defaultPrevented && String(metodo).toLowerCase() !== "dialog") { evento.preventDefault(); }
   });
+  var fila = [];
+  var hospedeiro = null;
+  var partes = null;
+  function montarAviso() {
+    var pai = document.body || document.documentElement;
+    if (!pai) { return false; }
+    if (!hospedeiro) {
+      hospedeiro = document.createElement("subagentes-aviso-da-pagina");
+      var raiz = hospedeiro.attachShadow ? hospedeiro.attachShadow({ mode: "open" }) : hospedeiro;
+      var estilo = document.createElement("style");
+      estilo.textContent =
+        ":host{all:initial!important;position:fixed!important;inset:16px 16px auto 16px!important;z-index:2147483647!important;display:flex!important;justify-content:center!important;pointer-events:none!important}" +
+        ".caixa{pointer-events:auto;box-sizing:border-box;width:100%;max-width:420px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;gap:12px;padding:16px;" +
+        "background:#201c18;color:#faf9f5;border:1px solid rgba(250,249,245,.2);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);" +
+        "font:14px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;text-align:left}" +
+        ".titulo{margin:0;font-size:12px;font-weight:600;color:#b0aea5}" +
+        ".mensagem{margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}" +
+        ".rodape{display:flex;align-items:center;justify-content:flex-end;gap:12px}" +
+        ".fila{margin-right:auto;font-size:12px;color:#9a988f}" +
+        "button{font:inherit;font-weight:600;min-width:72px;padding:6px 16px;border-radius:8px;border:1px solid rgba(250,249,245,.2);background:#362f29;color:#faf9f5;cursor:pointer}" +
+        "button:hover{background:#2a2520}button:focus-visible{outline:2px solid #d97757;outline-offset:2px}";
+      var caixa = document.createElement("div");
+      caixa.className = "caixa";
+      caixa.setAttribute("role", "alertdialog");
+      caixa.setAttribute("aria-modal", "false");
+      var titulo = document.createElement("p");
+      titulo.className = "titulo";
+      titulo.id = "titulo";
+      titulo.textContent = "Aviso da página";
+      var mensagem = document.createElement("p");
+      mensagem.className = "mensagem";
+      mensagem.id = "mensagem";
+      caixa.setAttribute("aria-labelledby", "titulo");
+      caixa.setAttribute("aria-describedby", "mensagem");
+      var rodape = document.createElement("div");
+      rodape.className = "rodape";
+      var contagem = document.createElement("span");
+      contagem.className = "fila";
+      var botao = document.createElement("button");
+      botao.type = "button";
+      botao.textContent = "OK";
+      botao.addEventListener("click", fecharAviso);
+      rodape.appendChild(contagem);
+      rodape.appendChild(botao);
+      caixa.appendChild(titulo);
+      caixa.appendChild(mensagem);
+      caixa.appendChild(rodape);
+      raiz.appendChild(estilo);
+      raiz.appendChild(caixa);
+      partes = { mensagem: mensagem, contagem: contagem, botao: botao };
+    }
+    if (hospedeiro.parentNode !== pai) { pai.appendChild(hospedeiro); }
+    return true;
+  }
+  function mostrarAviso() {
+    if (!fila.length) {
+      if (hospedeiro && hospedeiro.parentNode) { hospedeiro.parentNode.removeChild(hospedeiro); }
+      return;
+    }
+    if (!montarAviso()) { return; }
+    partes.mensagem.textContent = fila[0];
+    var restantes = fila.length - 1;
+    partes.contagem.textContent = restantes ? (restantes === 1 ? "Mais 1 aviso" : "Mais " + restantes + " avisos") : "";
+    if (typeof document.hasFocus === "function" && document.hasFocus()) {
+      try { partes.botao.focus({ preventScroll: true }); } catch (erro) {}
+    }
+  }
+  function fecharAviso() {
+    fila.shift();
+    mostrarAviso();
+  }
+  document.addEventListener("keydown", function (evento) {
+    if (!fila.length || evento.key !== "Escape") { return; }
+    evento.preventDefault();
+    evento.stopPropagation();
+    fecharAviso();
+  }, true);
+  document.addEventListener("DOMContentLoaded", function () { if (fila.length) { mostrarAviso(); } });
+  window.alert = function (mensagem) {
+    fila.push(arguments.length ? String(mensagem) : "");
+    mostrarAviso();
+  };
 })();`;
 
 /** `<script>` de compatibilidade: vai antes dos outros scripts injetados, no começo do HTML. */

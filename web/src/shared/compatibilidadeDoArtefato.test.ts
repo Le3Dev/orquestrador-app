@@ -19,9 +19,8 @@ describe("SCRIPT_DE_COMPATIBILIDADE", () => {
     });
   }
 
-  function rodar({ isolado = true } = {}) {
+  function rodar({ isolado = true, documento = { addEventListener: () => {} } as object } = {}) {
     const ouvintes: Record<string, OuvinteDeEnvio[]> = {};
-    const documento = {};
     const janela: Record<string, unknown> = {
       document: documento,
       addEventListener: (nome: string, ouvinte: OuvinteDeEnvio) => {
@@ -125,6 +124,93 @@ describe("SCRIPT_DE_COMPATIBILIDADE", () => {
     expect(enviar({ metodo: "dialog" })).not.toHaveBeenCalled();
     expect(enviar({ metodo: "DIALOG" })).not.toHaveBeenCalled();
     expect(enviar({ doBotao: "dialog" })).not.toHaveBeenCalled();
+  });
+
+  describe("window.alert vira um aviso na própria página", () => {
+    function comPagina({ semBody = false } = {}) {
+      const pagina = document.implementation.createHTMLDocument("Artefato");
+      if (semBody) {
+        pagina.documentElement.removeChild(pagina.body);
+      }
+      const { janela } = rodar({ isolado: false, documento: pagina });
+      const alerta = janela.alert as (mensagem?: unknown) => void;
+      const hospedeiro = () => pagina.querySelector("subagentes-aviso-da-pagina");
+      const sombra = () => hospedeiro()?.shadowRoot ?? null;
+      const mensagem = () => sombra()?.querySelector(".mensagem")?.textContent ?? null;
+      const contagem = () => sombra()?.querySelector(".fila")?.textContent ?? null;
+      const ok = () => sombra()!.querySelector("button")!;
+      const esc = () => pagina.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      return { pagina, alerta, hospedeiro, sombra, mensagem, contagem, ok, esc };
+    }
+
+    it("mostra a mensagem num aviso com OK, sem travar quem chamou, e fecha no OK", () => {
+      const { pagina, alerta, hospedeiro, sombra, mensagem, ok } = comPagina();
+      expect(alerta("Salvo com sucesso")).toBeUndefined();
+
+      expect(hospedeiro()?.parentNode).toBe(pagina.body);
+      expect(sombra()?.querySelector('[role="alertdialog"]')).not.toBeNull();
+      expect(mensagem()).toBe("Salvo com sucesso");
+      expect(ok().textContent).toBe("OK");
+
+      ok().click();
+      expect(hospedeiro()).toBeNull();
+    });
+
+    it("a mensagem entra como texto, nunca como HTML, e o estilo fica isolado na sombra", () => {
+      const { pagina, alerta, sombra, mensagem } = comPagina();
+      alerta('<img src=x onerror="alert(1)"><b>negrito</b>');
+      expect(mensagem()).toBe('<img src=x onerror="alert(1)"><b>negrito</b>');
+      expect(sombra()?.querySelector("img, b")).toBeNull();
+      // O CSS do aviso mora na sombra: nada de <style> novo no documento da página.
+      expect(pagina.querySelectorAll("style")).toHaveLength(0);
+      expect(sombra()?.querySelector("style")?.textContent).toContain(":host");
+    });
+
+    it("avisos seguidos esperam na fila, sem perder mensagem, e o Esc fecha um por vez", () => {
+      const { alerta, hospedeiro, mensagem, contagem, ok, esc } = comPagina();
+      alerta("primeiro");
+      alerta(2);
+      alerta();
+      expect(mensagem()).toBe("primeiro");
+      expect(contagem()).toBe("Mais 2 avisos");
+
+      esc();
+      expect(mensagem()).toBe("2");
+      expect(contagem()).toBe("Mais 1 aviso");
+
+      ok().click();
+      expect(mensagem()).toBe("");
+      expect(contagem()).toBe("");
+
+      esc();
+      expect(hospedeiro()).toBeNull();
+    });
+
+    it("o Esc só é tomado com um aviso aberto", () => {
+      const { pagina, alerta } = comPagina();
+      const daPagina = vi.fn();
+      pagina.addEventListener("keydown", daPagina);
+      const tecla = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+      expect(pagina.dispatchEvent(tecla())).toBe(true);
+      expect(daPagina).toHaveBeenCalledOnce();
+
+      alerta("aberto");
+      expect(pagina.dispatchEvent(tecla())).toBe(false);
+      expect(daPagina).toHaveBeenCalledOnce();
+    });
+
+    it("chamado antes do <body> existir, o aviso aparece no <html> e vai para o <body> depois", () => {
+      const { pagina, alerta, hospedeiro, mensagem } = comPagina({ semBody: true });
+      alerta("cedo");
+      expect(hospedeiro()?.parentNode).toBe(pagina.documentElement);
+      expect(mensagem()).toBe("cedo");
+
+      pagina.documentElement.appendChild(pagina.createElement("body"));
+      pagina.dispatchEvent(new Event("DOMContentLoaded"));
+      expect(hospedeiro()?.parentNode).toBe(pagina.body);
+      expect(mensagem()).toBe("cedo");
+    });
   });
 });
 
