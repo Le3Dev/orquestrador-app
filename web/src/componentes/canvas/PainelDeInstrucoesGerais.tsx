@@ -7,7 +7,7 @@ import {
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
   TAMANHO_MAXIMO_DO_NOME_DO_PERFIL,
 } from "../../shared/api/tipos";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import { CampoDeInstrucoes } from "../CampoDeInstrucoes";
 import { Dica } from "../Dica";
 
@@ -167,7 +167,6 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
           <>
             <CampoDeInstrucoes
               rotulo="Instruções gerais"
-              ajuda={`Valem a partir do próximo pedido de cada orquestrador. ${DICA_DAS_VARIAVEIS}`}
               placeholder="Ex.: Responda sempre em português, com tópicos curtos."
               valor={instrucoes}
               aoMudar={setInstrucoes}
@@ -181,19 +180,16 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
             />
 
             <section className="flex flex-col gap-3 border-t border-border pt-3" aria-labelledby={idDosPerfis}>
-              <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5">
-                  <h3 id={idDosPerfis} className="label">
-                    Perfis de instruções
-                  </h3>
-                  <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
-                    Aparecem em &quot;Aplicar perfil…&quot;, junto das instruções de cada orquestrador (na engrenagem do
-                    terminal e na criação). Aplicar copia o texto para as instruções dele: editar ou apagar o perfil
-                    depois não muda quem já o usou.
-                  </Dica>
-                </span>
-                <span className="text-support">Instruções que você usa em mais de um orquestrador, para aplicar sem copiar.</span>
-              </div>
+              <span className="flex items-center gap-1.5">
+                <h3 id={idDosPerfis} className="label">
+                  Perfis de instruções
+                </h3>
+                <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
+                  Aparecem em &quot;Aplicar perfil…&quot;, junto das instruções de cada orquestrador (na engrenagem do
+                  terminal e na criação). Aplicar copia o texto para as instruções dele: editar ou apagar o perfil
+                  depois não muda quem já o usou.
+                </Dica>
+              </span>
 
               {perfis.map((perfil, indice) => {
                 const problema = problemas.get(perfil.chave) ?? null;
@@ -219,7 +215,6 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
                     </div>
                     <CampoDeInstrucoes
                       rotulo="Texto do perfil"
-                      ajuda={DICA_DAS_VARIAVEIS}
                       placeholder="Ex.: Use Jest nos testes e rode o lint antes de concluir."
                       valor={perfil.texto}
                       aoMudar={(texto) => alterarPerfil(perfil.chave, { texto })}
