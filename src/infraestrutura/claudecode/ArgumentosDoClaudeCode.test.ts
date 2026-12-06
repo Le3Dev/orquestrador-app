@@ -31,7 +31,7 @@ import {
   nivelDeEsforcoDosSubagentes,
 } from "./ArgumentosDoClaudeCode";
 
-const PRONTO = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const };
+const PRONTO = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const, ativo: true };
 
 const arquivos = {
   agentes: "agentes.json",
@@ -430,7 +430,7 @@ describe("definicaoDosAgentes", () => {
   });
 
   describe("subagentes prontos", () => {
-    const revisor = { nome: "revisor", descricao: "Revisa código.", prompt: "Aponte bugs.", modelo: "herdar" as const };
+    const revisor = { nome: "revisor", descricao: "Revisa código.", prompt: "Aponte bugs.", modelo: "herdar" as const, ativo: true };
     const comProntos = (
       base: PedidoDeTurno,
       subagentesProntos = [revisor, { ...revisor, nome: "testador", modelo: "opus" as const }],
@@ -513,6 +513,13 @@ describe("montarAmbiente", () => {
 
     expect(ambiente.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
     expect(ambiente.BASH_MAX_OUTPUT_LENGTH).toBe("15000");
+  });
+
+  it("com Compactar conversas longas ligada, grava a janela de 400 mil tokens", () => {
+    const base = pedido(false);
+    const ligada = { ...base, configuracao: base.configuracao.com({ compactarConversasLongas: true }) };
+
+    expect(montarAmbiente({ PATH: "x" }, ligada).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("400000");
   });
 
   it("respeita BASH_MAX_OUTPUT_LENGTH herdado do ambiente", () => {
@@ -656,7 +663,7 @@ describe("esforço de raciocínio", () => {
 });
 
 describe("esforço ultracode", () => {
-  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const };
+  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const, ativo: true };
   const ultracode = (esforcoDosSubagentes: EsforcoDeRaciocinio = "padrao", nivel: NivelDePermissao = "edicao_e_comandos") =>
     pedido(false, nivel, "execucao", false, { esforcoDoOrquestrador: "ultracode", esforcoDosSubagentes });
 
@@ -755,7 +762,7 @@ describe("esforço ultracode", () => {
 
 describe("artefatos online no claude.ai", () => {
   const ONLINE = ["Artifact", "ArtifactCheck", "ArtifactData"];
-  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const };
+  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const, ativo: true };
   const comOpcao = (nivel: NivelDePermissao = "edicao_e_comandos", modo: ModoDoTurno = "execucao"): PedidoDeTurno => {
     const base = pedido(false, nivel, modo);
     return { ...base, configuracao: base.configuracao.com({ permitirArtefatosOnline: true }) };

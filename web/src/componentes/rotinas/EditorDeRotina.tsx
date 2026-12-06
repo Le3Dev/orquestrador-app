@@ -394,7 +394,7 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
           <span className="rotulo-de-campo">
             Quando
             <Dica sobre="Quando" titulo="Quando a rotina roda sozinha.">
-              A rotina só roda com o Orquestrador aberto (ou escondido na bandeja do Windows). Se a hora passar com ele
+              A rotina só roda com o Go subagents aberto (ou escondido na bandeja do Windows). Se a hora passar com ele
               fechado, vale a opção "Se perder a hora".
             </Dica>
           </span>

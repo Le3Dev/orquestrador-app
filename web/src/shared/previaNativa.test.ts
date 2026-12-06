@@ -5,6 +5,7 @@ import {
   ehEnderecoLocal,
   ehHostLocal,
   hostDaOrigem,
+  intersecaoComAVista,
   LADO_MINIMO_DA_VISTA_PX,
   mesmoRetangulo,
   mesmoTamanho,
@@ -280,6 +281,33 @@ describe("pontosDeAmostra", () => {
       expect(y).toBeLessThan(500);
     }
     expect(pontos[4]).toEqual({ x: 300, y: 350 });
+  });
+});
+
+describe("intersecaoComAVista", () => {
+  const vista = { x: 0, y: 40, largura: 700, altura: 400, zoom: 1 };
+
+  it("uma ilha a 15 px da borda, fora de todos os pontos de amostra, cai dentro da vista", () => {
+    const ilha = { left: 16, top: 56, width: 200, height: 42 };
+    const pontos = pontosDeAmostra(vista);
+    expect(
+      pontos.some(({ x, y }) => x >= ilha.left && x <= ilha.left + ilha.width && y >= ilha.top && y <= ilha.top + ilha.height),
+    ).toBe(false);
+
+    expect(intersecaoComAVista(vista, ilha)).toEqual(ilha);
+  });
+
+  it("corta a caixa pela vista e só conta sobreposição de mais de meio pixel", () => {
+    expect(intersecaoComAVista(vista, { left: 650, top: 420, width: 100, height: 100 })).toEqual({
+      left: 650,
+      top: 420,
+      width: 50,
+      height: 20,
+    });
+    // Encostada na borda (o painel logo acima do canvas) e por meio pixel: não cobre.
+    expect(intersecaoComAVista(vista, { left: 0, top: 0, width: 300, height: 40 })).toBeNull();
+    expect(intersecaoComAVista(vista, { left: 699.5, top: 100, width: 50, height: 50 })).toBeNull();
+    expect(intersecaoComAVista(vista, { left: 800, top: 100, width: 50, height: 50 })).toBeNull();
   });
 });
 

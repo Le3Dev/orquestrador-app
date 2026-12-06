@@ -29,28 +29,40 @@
 .controles-do-no-mac:hover .bolinha-do-no svg, .controles-do-no-mac:focus-within .bolinha-do-no svg { opacity: 1; }
 .bolinha-do-no:active { filter: brightness(.82); }
 .bolinha-do-no:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.bolinha-do-no:disabled { background: var(--surface-3); cursor: not-allowed; }
+/* Desabilitada (ex.: a tela cheia da prévia sem endereço ou fora do ar), continua à vista: cinza com
+ * contorno, como no Mac. Só com o fundo da barra (surface-3), sumia e parecia faltar. */
+.bolinha-do-no:disabled {
+  background: color-mix(in srgb, var(--muted) 50%, var(--surface-2));
+  box-shadow: inset 0 0 0 1px var(--muted);
+  cursor: not-allowed;
+}
 .bolinha-do-no:disabled svg { opacity: 0; }
 
 /* ---------------- Windows e Linux: botões à direita ---------------- */
 
 .controles-do-no-windows { gap: 2px; margin-left: 2px; }
-.separador-dos-controles-do-no { width: 1px; height: 16px; margin: 0 4px 0 2px; flex-shrink: 0; background: var(--border-forte); }
+.separador-dos-controles-do-no { width: 1px; height: 18px; margin: 0 4px 0 2px; flex-shrink: 0; background: var(--border-forte); }
 .botao-do-no {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 26px;
+  width: 34px;
+  height: 30px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-button);
+  border-radius: var(--raio-controle);
   background: transparent;
   color: var(--secondary);
   cursor: pointer;
-  transition: background-color .12s ease, color .12s ease;
+  transition: background-color .12s ease, color .12s ease, transform var(--tempo-de-surgir) var(--curva-de-mola);
 }
-.botao-do-no:hover:not(:disabled) { background: var(--surface-3); color: var(--primary); }
-.botao-do-no-fechar:hover:not(:disabled) { background: var(--error); color: var(--primary); }
+/* Pílula com véu claro no hover (visual Aurora); o fechar continua vermelho. */
+.botao-do-no:hover:not(:disabled) { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.botao-do-no-fechar:hover:not(:disabled) { background: color-mix(in srgb, var(--claude-vermelho) 65%, transparent); color: var(--claude-claro); }
+.botao-do-no:active:not(:disabled) { transform: scale(.92); }
 .botao-do-no:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
 .botao-do-no:disabled { opacity: .45; cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  .botao-do-no { transition: none; }
+  .botao-do-no:active:not(:disabled) { transform: none; }
+}

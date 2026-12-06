@@ -58,9 +58,19 @@ export type PreferenciasDaTela = {
   transcricaoAberta: boolean;
   /**
    * Toca um aviso curto e baixo quando o Claude faz uma pergunta e espera resposta.
-   * Desligado (o padrão, e o valor das preferências antigas, sem o campo).
+   * Ligado (o padrão, e o valor das preferências antigas, sem o campo). Quem já
+   * gravou `false` (até quando era o padrão) segue com o valor gravado.
    */
   somDaPergunta: boolean;
+  /** Toca um acorde suave quando um pedido termina sem perguntas. Ligado (o padrão, e sem o campo). */
+  somDoTermino: boolean;
+  /** Toca dois tons descendo quando um pedido falha ou é interrompido. Ligado (o padrão, e sem o campo). */
+  somDoErro: boolean;
+  /**
+   * Notificação do sistema quando um pedido termina, pergunta ou falha com o app em segundo
+   * plano (só no app desktop). Ligada (o padrão, e sem o campo).
+   */
+  notificacaoNoComputador: boolean;
 };
 
 export const CHAVE_DAS_PREFERENCIAS_DA_TELA = "orquestrador.preferenciasDaTela";
@@ -80,7 +90,10 @@ const PADRAO: PreferenciasDaTela = {
   opacidadeDoChat: 1,
   alturaDaConversaDoChat: null,
   transcricaoAberta: false,
-  somDaPergunta: false,
+  somDaPergunta: true,
+  somDoTermino: true,
+  somDoErro: true,
+  notificacaoNoComputador: true,
 };
 
 /** A opacidade do chat: mínima, máxima, passo e padrão. */
@@ -150,7 +163,16 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
   }
   const registro = lido as Record<string, unknown>;
   const booleano = (
-    campo: "chatFixoNaEsquerda" | "visualizadorDeCodigo" | "manterBixinhosAteLimpar" | "minimapaVisivel" | "transcricaoAberta" | "somDaPergunta",
+    campo:
+      | "chatFixoNaEsquerda"
+      | "visualizadorDeCodigo"
+      | "manterBixinhosAteLimpar"
+      | "minimapaVisivel"
+      | "transcricaoAberta"
+      | "somDaPergunta"
+      | "somDoTermino"
+      | "somDoErro"
+      | "notificacaoNoComputador",
   ): boolean =>
     typeof registro[campo] === "boolean" ? (registro[campo] as boolean) : PADRAO[campo];
   const largura = registro.larguraDoChatFixo;
@@ -177,6 +199,9 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
         : PADRAO.opacidadeDoChat,
     transcricaoAberta: booleano("transcricaoAberta"),
     somDaPergunta: booleano("somDaPergunta"),
+    somDoTermino: booleano("somDoTermino"),
+    somDoErro: booleano("somDoErro"),
+    notificacaoNoComputador: booleano("notificacaoNoComputador"),
     alturaDaConversaDoChat:
       typeof registro.alturaDaConversaDoChat === "number"
         ? limitarAlturaDaConversaDoChat(registro.alturaDaConversaDoChat)
@@ -184,11 +209,49 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
   };
 }
 
+/**
+ * Marcador da migração que liga o som da pergunta uma única vez: o app gravava todas as
+ * preferências juntas, então quase todo registro antigo tem `somDaPergunta: false` sem que a
+ * pessoa tenha escolhido. Guardado numa chave à parte, para não entrar no registro das preferências.
+ */
+const CHAVE_DA_MIGRACAO_DO_SOM_DA_PERGUNTA = "orquestrador.preferenciasDaTela.somDaPerguntaLigadoUmaVez";
+
+/**
+ * Sem o marcador, liga o som da pergunta no registro guardado e grava o marcador; com ele, não
+ * mexe em nada (quem desligar depois continua desligado). Devolve o texto guardado já migrado.
+ */
+function migrarSomDaPergunta(bruto: string | null): string | null {
+  try {
+    if (localStorage.getItem(CHAVE_DA_MIGRACAO_DO_SOM_DA_PERGUNTA) !== null) {
+      return bruto;
+    }
+    let migrado = bruto;
+    if (bruto !== null) {
+      let lido: unknown = null;
+      try {
+        lido = JSON.parse(bruto);
+      } catch {
+        // JSON inválido: nada a migrar (vale o padrão, ligado); o marcador entra do mesmo jeito.
+      }
+      if (typeof lido === "object" && lido !== null && !Array.isArray(lido) && (lido as Record<string, unknown>).somDaPergunta === false) {
+        migrado = JSON.stringify({ ...lido, somDaPergunta: true });
+        localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, migrado);
+      }
+    }
+    localStorage.setItem(CHAVE_DA_MIGRACAO_DO_SOM_DA_PERGUNTA, "1");
+    return migrado;
+  } catch {
+    // JSON inválido ou localStorage bloqueado: segue sem migrar (o padrão já é ligado).
+    return bruto;
+  }
+}
+
 function lerPreferencias(): PreferenciasDaTela {
-  const bruto = lerBruto();
+  let bruto = lerBruto();
   if (ultimaLeitura !== null && ultimaLeitura.bruto === bruto) {
     return ultimaLeitura.valor;
   }
+  bruto = migrarSomDaPergunta(bruto);
   const valor = interpretar(bruto);
   ultimaLeitura = { bruto, valor };
   return valor;
@@ -245,7 +308,10 @@ function mudar(parcial: Partial<PreferenciasDaTela>): void {
     novas.opacidadeDoChat === atuais.opacidadeDoChat &&
     novas.alturaDaConversaDoChat === atuais.alturaDaConversaDoChat &&
     novas.transcricaoAberta === atuais.transcricaoAberta &&
-    novas.somDaPergunta === atuais.somDaPergunta
+    novas.somDaPergunta === atuais.somDaPergunta &&
+    novas.somDoTermino === atuais.somDoTermino &&
+    novas.somDoErro === atuais.somDoErro &&
+    novas.notificacaoNoComputador === atuais.notificacaoNoComputador
   ) {
     return;
   }
@@ -263,7 +329,7 @@ function mudar(parcial: Partial<PreferenciasDaTela>): void {
 /**
  * As preferências da tela (chat fixo, o lado e a largura dele, visualizador de
  * código, manter os bixinhos até limpar, o minimapa visível, o estilo dos
- * controles das janelas, a posição do chat no modo invisível, a opacidade do chat, a altura da conversa do chat, o painel da transcrição aberto):
+ * controles das janelas, a posição do chat no modo invisível, a opacidade do chat, a altura da conversa do chat, o painel da transcrição aberto, os sons do fim do pedido):
  * mudar num lugar reflete em todos os componentes que usam o hook e nas
  * outras abas abertas.
  */

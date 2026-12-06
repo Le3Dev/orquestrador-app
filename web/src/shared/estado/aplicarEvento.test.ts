@@ -698,6 +698,24 @@ describe("aplicarEvento", () => {
       expect(turno?.log.at(-1)?.texto).toMatch(/^plano proposto · aguardando aprovação · /);
     });
 
+    it("um motor que não informa os tokens não vira \"0 tokens\" na linha de fim", () => {
+      const [turno] = reproduzir(
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "oi", configuracao, motor: "qwen-code" },
+          {
+            tipo: "turno_concluido",
+            turnoId: "t1",
+            resposta: "feito",
+            uso: { duracaoMs: 2_000, tokensDeEntrada: 0, tokensDeSaida: 0, subagentesLancados: 0 },
+            planoPendente: false,
+          },
+        ]),
+      ).turnos;
+
+      expect(turno?.log.at(-1)?.texto).toMatch(/^síntese entregue · .* · uso de tokens não informado$/);
+      expect(turno?.uso).toMatchObject({ tokensDeEntrada: 0, tokensDeSaida: 0 });
+    });
+
     it("com o campo informado, vale o que o servidor diz", () => {
       const [execucao, planejamento] = reproduzir(
         registrar([
@@ -1078,7 +1096,7 @@ describe("aplicarEvento", () => {
       expect(textosDoLog(estado)?.slice(1)).toEqual([
         ["erro", "travado: sem saída há 5 min, sem CPU · encerrado (tentativa 1 de 2)"],
         ["erro", "falhou · O Claude ficou em silêncio."],
-        ["sistema", "retoma às 14:32 (Claude em silêncio) · tentativa 1 de 2"],
+        ["sistema", "retoma às 14:32 (agente em silêncio) · tentativa 1 de 2"],
       ]);
       expect(estado.turnos[0]?.recuperacao).toEqual({
         etapa: "aguardando",

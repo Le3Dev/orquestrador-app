@@ -13,6 +13,9 @@ import {
   MAXIMO_DE_SUBAGENTES_PRONTOS,
   modeloDoSubagentePronto,
   selecaoDeSubagentesProntosValida,
+  subagenteProntoDesligado,
+  subagentesProntosAtivos,
+  subagentesProntosRecemDesligados,
   subagentesProntosSelecionados,
   subagentesProntosValidos,
 } from "./SubagentesProntos";
@@ -22,6 +25,7 @@ const revisor: DadosDoSubagentePronto = {
   descricao: "Revisa código procurando bugs.",
   prompt: "Aponte bugs com arquivo e linha.",
   modelo: "sonnet",
+  ativo: true,
 };
 
 const configuracao = ConfiguracaoDoOrquestrador.de({
@@ -47,11 +51,24 @@ describe("subagentesProntosValidos", () => {
     expect(subagentesProntosValidos(null)).toEqual([]);
   });
 
-  it("normaliza: descrição numa linha, prompt aparado, modelo ausente vale herdar", () => {
+  it("normaliza: descrição numa linha, prompt aparado, modelo ausente vale herdar, ativo ausente vale ligado", () => {
     const [subagente] = subagentesProntosValidos([
       { nome: " revisor ", descricao: "Revisa\n  código.", prompt: "  Linha 1\r\nLinha 2  \n\n\n" },
     ]);
-    expect(subagente).toEqual({ nome: "revisor", descricao: "Revisa código.", prompt: "Linha 1\nLinha 2", modelo: "herdar" });
+    expect(subagente).toEqual({
+      nome: "revisor",
+      descricao: "Revisa código.",
+      prompt: "Linha 1\nLinha 2",
+      modelo: "herdar",
+      ativo: true,
+    });
+  });
+
+  it("guarda ativo falso e recusa ativo que não é verdadeiro ou falso", () => {
+    expect(subagentesProntosValidos([{ ...revisor, ativo: false }])[0]?.ativo).toBe(false);
+    expect(mensagemDe(() => subagentesProntosValidos([{ ...revisor, ativo: "não" }]))).toBe(
+      'O campo "ativo" do subagente "revisor" deve ser verdadeiro ou falso.',
+    );
   });
 
   it.each([
@@ -102,6 +119,35 @@ describe("subagentes prontos escolhidos para um orquestrador", () => {
     expect(subagentesProntosSelecionados(biblioteca, "nenhum")).toEqual([]);
     expect(subagentesProntosSelecionados(biblioteca, ["testador", "apagado"])).toEqual([testador]);
     expect(subagentesProntosSelecionados(biblioteca, ["testador", "revisor"])).toEqual([revisor, testador]);
+  });
+
+  it("desligado não entra em nenhuma seleção, nem na mensagem do pedido", () => {
+    const desligado = { ...testador, ativo: false };
+    const comDesligado = [revisor, desligado];
+
+    expect(subagentesProntosAtivos(comDesligado)).toEqual([revisor]);
+    expect(subagentesProntosSelecionados(comDesligado, "todos")).toEqual([revisor]);
+    expect(subagentesProntosSelecionados(comDesligado, ["testador"])).toEqual([]);
+    const mensagem = mensagemParaOOrquestrador(
+      "oi", configuracao, [], "execucao", null, null, false, subagentesProntosSelecionados(comDesligado, "todos"),
+    );
+    expect(mensagem).toContain('  - "revisor"');
+    expect(mensagem).not.toContain('"testador"');
+  });
+
+  it("desligado e recém-desligado: só conta quem está na biblioteca", () => {
+    const desligado = { ...testador, ativo: false };
+
+    expect(subagenteProntoDesligado([revisor, desligado], "testador")).toBe(true);
+    expect(subagenteProntoDesligado([revisor, desligado], "revisor")).toBe(false);
+    expect(subagenteProntoDesligado([revisor], "apagado")).toBe(false);
+    // Ligado antes e desligado depois; já desligado ou apagado não entra.
+    expect(subagentesProntosRecemDesligados([revisor, testador], [{ ...revisor, ativo: false }, desligado])).toEqual([
+      "revisor",
+      "testador",
+    ]);
+    expect(subagentesProntosRecemDesligados([revisor, desligado], [revisor, desligado])).toEqual([]);
+    expect(subagentesProntosRecemDesligados([revisor, testador], [revisor])).toEqual([]);
   });
 
   it("nenhum tira o bloco dos subagentes prontos da mensagem; a lista só traz os escolhidos", () => {
@@ -174,6 +220,15 @@ describe("PreferenciasGlobais.subagentesProntos", () => {
       subagentesProntos: [],
       perfisDeInstrucoes: [],
       autorrecuperacao: true,
+      motorPadrao: null,
     });
+  });
+
+  it("preserva o ativo ao alterar outro campo; arquivo antigo sem o campo lê ligado", () => {
+    const desligado = PreferenciasGlobais.vazias().com({ subagentesProntos: [{ ...revisor, ativo: false }] });
+    expect(desligado.com({ instrucoesPadrao: "Y" }).paraDados().subagentesProntos).toEqual([{ ...revisor, ativo: false }]);
+
+    const { ativo: _ativo, ...semAtivo } = revisor;
+    expect(PreferenciasGlobais.de({ subagentesProntos: [semAtivo as DadosDoSubagentePronto] }).subagentesProntos).toEqual([revisor]);
   });
 });

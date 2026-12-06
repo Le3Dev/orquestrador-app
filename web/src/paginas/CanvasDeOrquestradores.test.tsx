@@ -191,6 +191,16 @@ describe("CanvasDeOrquestradores · chat rápido", () => {
     expect(screen.getByRole("button", { name: /Modelo: Sonnet 5\.5, esforço médio/ })).toBeInTheDocument();
   });
 
+  it("o quadro do canvas vazio mostra o mascote feliz como decoração, sem nome para o leitor de tela", async () => {
+    render(<CanvasDeOrquestradores />);
+    await screen.findByRole("textbox", { name: "Pergunta para o Claude" });
+
+    const mascote = screen.getByTestId("mascote-do-canvas-vazio");
+    expect(mascote).toHaveAttribute("aria-hidden", "true");
+    expect(mascote.querySelector("img.mascote-quicando")).toHaveAttribute("alt", "");
+    expect(screen.queryByRole("img", { name: /Go subagents/i })).not.toBeInTheDocument();
+  });
+
   it("o quadro do canvas vazio fica abaixo do chat: dentro do React Flow, na camada 4, antes do painel do chat", async () => {
     render(<CanvasDeOrquestradores />);
 
@@ -1166,11 +1176,14 @@ describe("CanvasDeOrquestradores · minimapa", () => {
     expect(mostrar).toHaveAttribute("aria-pressed", "false");
     expect(mostrar).toHaveAttribute("title", "Mostrar minimapa");
     expect(document.querySelector(".react-flow__minimap")).toBeNull();
+    expect(screen.queryByTestId("zoom-do-minimapa")).toBeNull();
 
     fireEvent.click(mostrar);
     const esconder = await screen.findByRole("button", { name: "Esconder minimapa" });
     expect(esconder).toHaveAttribute("aria-pressed", "true");
     expect(document.querySelector(".react-flow__minimap")).not.toBeNull();
+    // Com o minimapa, a porcentagem de zoom do canvas, no canto dele.
+    expect(screen.getByTestId("zoom-do-minimapa").textContent).toMatch(/^\d+%$/);
     expect(JSON.parse(localStorage.getItem("orquestrador.preferenciasDaTela") ?? "null")).toMatchObject({
       minimapaVisivel: true,
     });
@@ -1563,16 +1576,69 @@ describe("CanvasDeOrquestradores · zoom e barra de título", () => {
     const css = readFileSync(resolve(__dirname, "../theme/ilhas.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const regra = /\.faixa-de-arrasto\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(regra).toMatch(/height:\s*36px/);
-    expect(regra).toMatch(/-webkit-app-region:\s*drag/);
+    // Regressão: a faixa NÃO arrasta a janela (arrastaria a janela ao puxar o canvas); só as ilhas arrastam.
+    expect(regra).toMatch(/-webkit-app-region:\s*no-drag/);
+    expect(regra).not.toMatch(/-webkit-app-region:\s*drag/);
+    expect(css).toMatch(/html\.janela-maximizada\s+\.ilha-arrasta\s*\{\s*-webkit-app-region:\s*no-drag/);
     expect(regra).toMatch(/background:\s*transparent/);
     expect(regra).toMatch(/border:\s*0/);
     expect(regra).toMatch(/box-shadow:\s*none/);
+    // Fora do Mac (sem plataforma ou Windows) o <html> não ganha a classe que liga o arrasto da faixa.
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
     unmount();
 
     delete janelaComPonte.electron;
     render(<CanvasDeOrquestradores />);
     await screen.findByTestId("ilha-do-nome");
     expect(screen.queryByTestId("faixa-de-arrasto")).not.toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+  });
+
+  it("no Mac a faixa do topo volta a arrastar a janela, também com zoom, atrás das ilhas e sem deslocar nada", async () => {
+    janelaComPonte.electron = {
+      desktop: true,
+      plataforma: "darwin",
+      janela: {
+        minimizar: vi.fn(),
+        maximizar: vi.fn(),
+        fechar: vi.fn(),
+        estaMaximizada: vi.fn().mockResolvedValue(true),
+        aoMudarMaximizada: vi.fn(() => () => undefined),
+      },
+    };
+    const { unmount } = render(<CanvasDeOrquestradores />);
+    await screen.findByTestId("ilha-do-nome");
+    const faixa = screen.getByTestId("faixa-de-arrasto");
+    expect(document.documentElement).toHaveClass("janela-no-mac");
+    await waitFor(() => expect(document.documentElement).toHaveClass("janela-maximizada"));
+    // Atrás de tudo: vem antes no DOM, e as ilhas (z-index 6) e os menus a recortam com no-drag.
+    expect(faixa.compareDocumentPosition(screen.getByTestId("ilha-do-nome")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const css = readFileSync(resolve(__dirname, "../theme/ilhas.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const [fora = "", telaCheia = ""] = css.split(/@media \(display-mode: fullscreen\)/);
+    expect(fora).toMatch(/html\.janela-no-mac \.faixa-de-arrasto\s*\{\s*-webkit-app-region:\s*drag;\s*pointer-events:\s*auto;\s*\}/);
+    // Maximizada (zoom) no Mac, as ilhas seguem arrastando; a regra do Windows fica como estava.
+    expect(fora).toMatch(/html\.janela-no-mac\.janela-maximizada \.ilha-arrasta\s*\{\s*-webkit-app-region:\s*drag;\s*\}/);
+    expect(fora).toMatch(/html\.janela-maximizada \.ilha-arrasta\s*\{\s*-webkit-app-region:\s*no-drag;\s*\}/);
+    // Em tela cheia, nem no Mac.
+    expect(telaCheia).toMatch(/html\.janela-no-mac \.faixa-de-arrasto\s*\{\s*-webkit-app-region:\s*no-drag;\s*pointer-events:\s*none;\s*\}/);
+    expect(telaCheia).toMatch(/html\.janela-no-mac\.janela-maximizada \.ilha-arrasta\s*\{\s*-webkit-app-region:\s*no-drag;\s*\}/);
+    // Nada desloca: a faixa é fixa e sobreposta, e as regras do Mac só mexem no arrasto e no clique.
+    const regra = /\.faixa-de-arrasto\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(regra).toMatch(/position:\s*fixed/);
+    expect(regra).not.toMatch(/(?:padding|margin)\s*:/);
+    const doMac = [...css.matchAll(/[^{}]*janela-no-mac[^{}]*\{([^}]*)\}/g)].map(([, corpo = ""]) => corpo);
+    expect(doMac.length).toBe(4);
+    for (const corpo of doMac) {
+      const propriedades = [...corpo.matchAll(/([\w-]+)\s*:/g)].map(([, nome]) => nome);
+      expect(propriedades.every((nome) => nome === "-webkit-app-region" || nome === "pointer-events")).toBe(true);
+    }
+    // O modo invisível continua escondendo a faixa.
+    expect(css).toMatch(/html\.modo-invisivel \.faixa-de-arrasto\s*\{\s*display:\s*none;\s*\}/);
+
+    unmount();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+    expect(document.documentElement).not.toHaveClass("janela-maximizada");
   });
 
   it("o fundo opaco da tela fica no #root, nunca no html nem no body (no macOS ele prende na janela)", () => {
@@ -2330,7 +2396,7 @@ describe("CanvasDeOrquestradores · terminais (shell)", () => {
     expect(await within(dialogo).findByDisplayValue("/projetos/app")).toHaveAccessibleName("Caminho da pasta");
     fireEvent.click(within(dialogo).getByRole("button", { name: /usar esta pasta/ }));
 
-    await screen.findByRole("button", { name: "Fechar este terminal" });
+    await screen.findByRole("button", { name: "Fechar o terminal" });
     expect(criar).toHaveBeenCalledWith({ pasta: "/projetos/app", colunas: 80, linhas: 24 });
     await waitFor(() =>
       expect(Object.values(lerLayout().shells)).toEqual([
@@ -2338,7 +2404,14 @@ describe("CanvasDeOrquestradores · terminais (shell)", () => {
       ]),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Fechar este terminal" }));
+    // Minimizar recolhe o bloco sem encerrar o shell, e fica no layout.
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o terminal" }));
+    await waitFor(() => expect(Object.values(lerLayout().shells)).toEqual([expect.objectContaining({ minimizada: true })]));
+    expect(encerrar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Restaurar o terminal" }));
+    await waitFor(() => expect(Object.values(lerLayout().shells)[0]).not.toHaveProperty("minimizada"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Fechar o terminal" }));
     expect(encerrar).toHaveBeenCalledWith("t1");
     await waitFor(() => expect(lerLayout().shells).toEqual({}));
   });
@@ -2678,10 +2751,37 @@ describe("CanvasDeOrquestradores · bolinha de ligação do terminal", () => {
     fireEvent.keyDown(bolinha, { key: "Enter" });
     fireEvent.keyDown(bolinha, { key: "ArrowDown" });
     expect(within(noNaTela("o1")).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
-    expect(within(noNaTela("o1")).getByRole("status")).toHaveTextContent("nota Compras");
+    expect(noNaTela("o1").querySelector(".bolinha-de-ligacao-anuncio")).toHaveTextContent("nota Compras");
     fireEvent.keyDown(bolinha, { key: "Enter" });
 
     expect(await within(noNaTela("o1")).findByRole("button", { name: "Desligar a nota Compras" })).toBeInTheDocument();
     expect(criar).not.toHaveBeenCalled();
+  });
+
+  it("soltar uma janela em outra que não é orquestrador avisa que elas se ligam a um orquestrador", async () => {
+    vi.spyOn(api, "listarNotas").mockResolvedValue([nota("n1", { titulo: "Compras" }), nota("n2", { titulo: "Ideias" })]);
+    render(<CanvasDeOrquestradores />);
+    await screen.findByText("Ideias");
+    const props = simulados.propsDoFluxo;
+    // O arraste mostra a linha tracejada própria (que acende as janelas que aceitam).
+    expect(props?.connectionLineComponent).toBeTruthy();
+    const terminar = props?.onConnectEnd as (evento: MouseEvent, estado: Record<string, unknown>) => void;
+
+    // Válida, ou solta no vazio: sem aviso.
+    act(() => terminar(new MouseEvent("mouseup"), { isValid: true, fromNode: { id: "nota:n1" }, toNode: { id: "o1" } }));
+    act(() => terminar(new MouseEvent("mouseup"), { isValid: false, fromNode: { id: "nota:n1" }, toNode: null }));
+    expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument();
+
+    act(() => terminar(new MouseEvent("mouseup"), { isValid: false, fromNode: { id: "nota:n1" }, toNode: { id: "nota:n2" } }));
+    // Sai como notificação no canto superior direito, não na faixa de erro do canvas.
+    const regiao = await screen.findByRole("region", { name: "Notificações" });
+    const aviso = within(regiao).getByRole("status");
+    expect(aviso).toHaveTextContent("Ligação não feita");
+    expect(aviso).toHaveTextContent("Janelas se ligam a um orquestrador, não entre si.");
+
+    fireEvent.click(within(aviso).getByRole("button", { name: "Fechar aviso" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument(),
+    );
   });
 });

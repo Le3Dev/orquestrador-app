@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -194,7 +195,7 @@ interface Props {
  * Continua editável durante o trabalho: aí o Enter põe o pedido na fila (com
  * o modo; anexos não entram), que sai sozinha quando o pedido atual termina
  * bem. "/clear" sozinho começa uma conversa nova (Tab completa o comando). O
- * Pausado, o botão Pausar vira Continuar e o Enter envia normalmente (o
+ * Pausado, o Enter envia normalmente (o
  * servidor tira da pausa e manda junto). O microfone dita o pedido por voz. O ✨ reescreve o pedido para ficar mais
  * claro (não envia; "desfazer" volta o texto) e só fica livre sem pedido rodando.
  *
@@ -222,14 +223,9 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   aoLimparConversa,
   aoCancelar,
   pausado = false,
-  alternandoPausa = false,
-  aoPausar,
-  aoContinuar,
   textoInicial = "",
 }: Props) {
   const [texto, setTexto] = useState(textoInicial);
-  // Nasceu com texto: o campo já abre na altura dele.
-  const [nasceuComTexto] = useState(textoInicial !== "");
   const [enviando, setEnviando] = useState(false);
   // Tentou pôr anexos na fila; some quando eles saem ou o pedido acaba.
   const [avisoDosAnexos, setAvisoDosAnexos] = useState(false);
@@ -252,17 +248,39 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
 
   const ajustarAltura = useCallback((): void => {
     const elemento = campo.current;
-    if (elemento !== null) {
-      elemento.style.height = "auto";
-      elemento.style.height = `${Math.min(elemento.scrollHeight, ALTURA_MAXIMA)}px`;
+    if (elemento === null) {
+      return;
     }
+    if (elemento.value === "") {
+      // Vazio: o scrollHeight conta o placeholder quebrado em várias linhas; volta à altura de 1 linha.
+      elemento.style.height = "";
+      return;
+    }
+    elemento.style.height = "auto";
+    elemento.style.height = `${Math.min(elemento.scrollHeight, ALTURA_MAXIMA)}px`;
   }, [campo]);
 
+  // Toda mudança de texto (enviar, enfileirar, Esc, /clear, ditado, melhoria) reajusta a altura.
+  useLayoutEffect(() => {
+    ajustarAltura();
+  }, [texto, ajustarAltura]);
+
+  // A largura do nó muda a quebra de linha: reajusta ao redimensionar.
   useEffect(() => {
-    if (nasceuComTexto) {
-      ajustarAltura();
+    const elemento = campo.current;
+    if (elemento === null || typeof ResizeObserver === "undefined") {
+      return undefined;
     }
-  }, [nasceuComTexto, ajustarAltura]);
+    let largura = elemento.clientWidth;
+    const observador = new ResizeObserver(() => {
+      if (elemento.clientWidth !== largura) {
+        largura = elemento.clientWidth;
+        ajustarAltura();
+      }
+    });
+    observador.observe(elemento);
+    return () => observador.disconnect();
+  }, [campo, ajustarAltura]);
 
   useImperativeHandle(
     controle,
@@ -494,33 +512,6 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
         >
           <IconeAnexo />
         </button>
-        {/* Só o ícone (⏸ / ▶), quadrado e da altura do cancelar; o nome vem do aria-label. */}
-        {comPedido &&
-          (pausado ? (
-            <button
-              type="button"
-              className="btn btn-sm btn-outline botao-de-pausa"
-              title="Continuar orquestrador"
-              aria-label="Continuar orquestrador"
-              aria-busy={alternandoPausa}
-              onClick={aoContinuar}
-              disabled={alternandoPausa || cancelando || desconectado}
-            >
-              <span aria-hidden="true">▶</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-sm btn-outline botao-de-pausa"
-              title="Pausar orquestrador"
-              aria-label="Pausar orquestrador"
-              aria-busy={alternandoPausa}
-              onClick={aoPausar}
-              disabled={alternandoPausa || cancelando || desconectado}
-            >
-              <span aria-hidden="true">⏸</span>
-            </button>
-          ))}
         {comPedido && (
           <button
             type="button"

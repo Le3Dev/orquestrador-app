@@ -14,6 +14,9 @@ concurrency:
 jobs:
   publicar:
     runs-on: windows-latest
+    # A versão calculada aqui é reaproveitada pelo job do Mac (mesma release).
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
     steps:
       - name: Checkout (com tags, para calcular a versão)
         uses: actions/checkout@v4
@@ -52,3 +55,94 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run release:win
+
+  # Mac: roda depois do Windows, que já criou a release v<versão> no GitHub
+  # (electron-builder, provider github, tag com prefixo "v"). Aqui só gera o
+  # dmg e o zip (arm64 e x64) e anexa os arquivos a essa release.
+  # Se este job falhar (ex.: secrets ausentes), o Windows já foi publicado.
+  publicar-mac:
+    runs-on: macos-latest
+    needs: publicar
+    steps:
+      # Falha cedo, antes de instalar nada, se o certificado não foi cadastrado.
+      - name: Conferir secrets do certificado
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_SENHA: ${{ secrets.MAC_CERT_SENHA }}
+        run: |
+          faltando=""
+          [ -n "$MAC_CERT_P12_BASE64" ] || faltando="$faltando MAC_CERT_P12_BASE64"
+          [ -n "$MAC_CERT_SENHA" ] || faltando="$faltando MAC_CERT_SENHA"
+          if [ -n "$faltando" ]; then
+            echo "::error::Secrets ausentes:$faltando. Cadastre em Settings > Secrets and variables > Actions para gerar o build do Mac."
+            exit 1
+          fi
+          echo "Secrets do certificado presentes."
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependências (raiz)
+        run: npm ci
+
+      - name: Instalar dependências (web)
+        run: npm --prefix web ci
+
+      # Mesma versão do job do Windows, aplicada só no runner.
+      - name: Aplicar versão
+        env:
+          V: ${{ needs.publicar.outputs.versao }}
+        run: |
+          if [ -z "$V" ]; then
+            echo "::error::O job publicar não expôs a versão."
+            exit 1
+          fi
+          npm version "$V" --no-git-tag-version --allow-same-version
+          echo "Versão a publicar: $V"
+
+      # Typecheck e testes já rodaram no job do Windows.
+      # A assinatura acontece no afterPack (scripts/assinarMac.cjs).
+      - name: Compilar (dmg e zip, arm64 e x64)
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_SENHA: ${{ secrets.MAC_CERT_SENHA }}
+        run: npm run dist:mac:release
+
+      # Deixa no log o designated requirement de cada .app (só o certificado
+      # público aparece, nada do .p12 nem da senha).
+      - name: Mostrar o designated requirement
+        run: |
+          for app in dist_electron/mac*/*.app; do
+            echo "== $app"
+            codesign -d -r- "$app"
+          done
+
+      # Anexa à release criada pelo Windows. --clobber substitui arquivos de
+      # uma tentativa anterior com a mesma versão.
+      - name: Publicar na release do GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ needs.publicar.outputs.versao }}
+        run: |
+          cd dist_electron
+          shopt -s nullglob
+          arquivos=(*-"$V"-*.dmg *-"$V"-*.zip *-"$V"-*.blockmap latest-mac.yml)
+          for obrigatorio in "Go-subagents-$V-arm64.dmg" "Go-subagents-$V-arm64.zip" \
+                             "Go-subagents-$V-x64.dmg" "Go-subagents-$V-x64.zip" latest-mac.yml; do
+            if [ ! -f "$obrigatorio" ]; then
+              echo "::error::Artefato ausente em dist_electron: $obrigatorio"
+              exit 1
+            fi
+          done
+          # Cópias com nome fixo para o botão do site, que aponta sempre para
+          # .../releases/latest/download/<nome> e baixa a versão mais nova.
+          cp "Go-subagents-$V-arm64.dmg" go-subagents-mac-chip-apple.dmg
+          cp "Go-subagents-$V-x64.dmg" go-subagents-mac-intel.dmg
+          arquivos+=(go-subagents-mac-chip-apple.dmg go-subagents-mac-intel.dmg)
+          ls -la "${arquivos[@]}"
+          gh release upload "v$V" "${arquivos[@]}" --clobber --repo "${{ github.repository }}"

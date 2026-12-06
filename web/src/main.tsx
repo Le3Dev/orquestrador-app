@@ -13,6 +13,7 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@xyflow/react/dist/style.css";
 
 import { CanvasDeOrquestradores } from "./paginas/CanvasDeOrquestradores";
+import { carregarCatalogoDosMotores } from "./shared/catalogoDosMotores";
 // Depois do CSS do React Flow, para o tema sobrescrever as cores dele.
 import "./theme/index.css";
 
@@ -21,6 +22,9 @@ const raiz = document.getElementById("root");
 if (raiz === null) {
   throw new Error("Elemento #root não encontrado no index.html.");
 }
+
+// Os nomes dos motores (inclusive dos agentes ACP cadastrados) chegam logo, antes do histórico dos terminais.
+void carregarCatalogoDosMotores();
 
 createRoot(raiz).render(
   <StrictMode>

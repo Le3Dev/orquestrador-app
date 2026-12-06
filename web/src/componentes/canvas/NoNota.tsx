@@ -10,8 +10,9 @@ import { escreverPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
 import { alternarItem, linhasDaNota } from "../../shared/checklistDaNota";
 import { type SituacaoDoSalvamento, useEdicaoDaNota } from "../../shared/hooks/useEdicaoDaNota";
 import { rodandoNoDesktop } from "../../shared/ponteDoDesktop";
-import { IconeAlerta } from "../Icones";
+import { IconeAlerta, IconeDocumento } from "../Icones";
 import { ControlesDoNo } from "./ControlesDoNo";
+import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 
 export const CONFIRMACAO_PARA_APAGAR = "Apagar esta nota? Isso não pode ser desfeito.";
 const TAMANHO_MAXIMO_DO_TITULO = 120;
@@ -27,19 +28,6 @@ function primeiraLinha(texto: string): string {
   );
 }
 
-function IconeLixeira() {
-  return (
-    <svg width={13} height={13} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4.5 7h15M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v6M14 11v6"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function IconeLista() {
   return (
@@ -166,7 +154,8 @@ const RedimensionadorDaNota = memo(function RedimensionadorDaNota({ visivel }: {
 
 /**
  * Uma nota no canvas: um bloco de notas que se arrasta pela barra de título,
- * se redimensiona pelas bordas quando selecionado e se minimiza à barra.
+ * se redimensiona pelas bordas quando selecionado, se minimiza à barra e se
+ * amplia em tela cheia (o mesmo editor, num modal). Fechar apaga a nota.
  *
  * Como no terminal, aqui fica só a moldura (o React Flow re-renderiza o nó a
  * cada quadro do arraste); o conteúdo está na `JanelaDaNota`, memorizada.
@@ -215,14 +204,12 @@ function IndicadorDeSalvamento({
   situacao: SituacaoDoSalvamento;
   aoTentarDeNovo: () => void;
 }) {
-  if (situacao === "erro") {
-    return (
-      <button type="button" className="botao-de-texto text-error nodrag" onClick={aoTentarDeNovo}>
-        erro ao salvar — tentar de novo
-      </button>
-    );
-  }
-  return <span className="text-muted">{situacao === "salvo" ? "salvo" : "salvando…"}</span>;
+  if (situacao !== "erro") return null;
+  return (
+    <button type="button" className="botao-de-texto text-error nodrag" onClick={aoTentarDeNovo}>
+      erro ao salvar — tentar de novo
+    </button>
+  );
 }
 
 /** Campo do título, aberto no clique duplo. Enter confirma; Esc desiste. */
@@ -279,6 +266,8 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
   const [modo, setModo] = useState<ModoDaNota>("editar");
   const [apagando, setApagando] = useState(false);
   const [erroAoApagar, setErroAoApagar] = useState<string | null>(null);
+  // Em tela cheia, o editor (o mesmo estado, o mesmo texto) sai do canvas e vai para o modal.
+  const [ampliada, setAmpliada] = useState(false);
   const campo = useRef<HTMLTextAreaElement>(null);
 
   // Recém-criada pelo "+ notas": já dá para escrever.
@@ -317,6 +306,15 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
     };
   }, [gravacaoPendente, salvarAgora]);
 
+  // Na tela cheia, já dá para escrever: o foco vai ao campo depois de o modal focar a si mesmo.
+  useEffect(() => {
+    if (!ampliada) {
+      return;
+    }
+    const quadro = requestAnimationFrame(() => campo.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(quadro);
+  }, [ampliada]);
+
   /** Marcar ou desmarcar um item reescreve o texto e salva na hora, como ao perder o foco. */
   function alternarItemDaLista(indiceDaLinha: number): void {
     const novo = alternarItem(edicao.texto, indiceDaLinha);
@@ -333,8 +331,12 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
     setEditandoTitulo(false);
   }
 
+  /** O fechar da nota: apaga. Só pergunta antes quando há texto a perder, como o rascunho. */
   async function apagar(): Promise<void> {
-    if (!window.confirm(CONFIRMACAO_PARA_APAGAR)) {
+    if (apagando) {
+      return;
+    }
+    if (edicao.texto.trim() !== "" && !window.confirm(CONFIRMACAO_PARA_APAGAR)) {
       return;
     }
     setErroAoApagar(null);
@@ -355,12 +357,57 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
 
   const problema = edicao.situacao === "erro" ? `Erro ao salvar: ${edicao.erro ?? ""}` : erroAoApagar;
 
-  // A nota só minimiza: apagar (a lixeira) é outra ação, e ela não tem tela cheia nem um "fechar" que a tire do canvas sem apagar.
+  // A nota não tem um "fechar" que a tire do canvas sem apagar: o fechar é o apagar (a lixeira saiu da barra).
   const controlesDaJanela = {
     objeto: "a nota",
-    aoMinimizar: () => acoes.minimizarOuRestaurar(notaId),
+    aoFechar: () => void apagar(),
+    dicaDoFechar: "Fechar a nota (apaga a nota)",
+    aoMinimizar: () => {
+      setAmpliada(false);
+      acoes.minimizarOuRestaurar(notaId);
+    },
     minimizada,
+    aoAmpliar: () => setAmpliada(!ampliada),
+    ampliada,
   };
+
+  const botaoDoModo = (
+    <button
+      type="button"
+      className="botao-icone nodrag"
+      title={modo === "editar" ? "Ver como lista (marcar itens e arrastar linhas)" : "Editar o texto"}
+      aria-label={modo === "editar" ? "Ver como lista" : "Editar o texto"}
+      onClick={() => setModo(modo === "editar" ? "lista" : "editar")}
+    >
+      {modo === "editar" ? <IconeLista /> : <IconeEditar />}
+    </button>
+  );
+
+  const corpoDaNota = (
+    <>
+      {modo === "editar" ? (
+        <textarea
+          ref={campo}
+          className="texto-da-nota custom-scrollbar nodrag nowheel nopan"
+          aria-label="Texto da nota"
+          placeholder="Escreva aqui…"
+          value={edicao.texto}
+          maxLength={TAMANHO_MAXIMO_DO_TEXTO}
+          onChange={(evento) => edicao.mudarTexto(evento.target.value)}
+          onBlur={edicao.salvarAgora}
+        />
+      ) : (
+        <ListaDaNota texto={edicao.texto} notaId={notaId} aoAlternar={alternarItemDaLista} />
+      )}
+      {(edicao.situacao === "erro" || erroAoApagar !== null) && (
+        <div className="rodape-da-nota">
+          <IndicadorDeSalvamento situacao={edicao.situacao} aoTentarDeNovo={edicao.salvarAgora} />
+          {edicao.situacao === "erro" && edicao.erro !== null && <span className="text-error">{edicao.erro}</span>}
+          {erroAoApagar !== null && <span className="text-error">{erroAoApagar}</span>}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className={`janela-nota ${minimizada ? "janela-nota-minimizada" : ""}`}>
@@ -390,15 +437,7 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
               rotulo="Arrastar a nota inteira como pedido"
               className="alca-de-arraste-da-nota"
             />
-            <button
-              type="button"
-              className="botao-icone nodrag"
-              title={modo === "editar" ? "Ver como lista (marcar itens e arrastar linhas)" : "Editar o texto"}
-              aria-label={modo === "editar" ? "Ver como lista" : "Editar o texto"}
-              onClick={() => setModo(modo === "editar" ? "lista" : "editar")}
-            >
-              {modo === "editar" ? <IconeLista /> : <IconeEditar />}
-            </button>
+            {!ampliada && botaoDoModo}
           </>
         )}
         {/* Minimizada, o rodapé some: o problema aparece aqui, e clicar restaura a nota para resolvê-lo. */}
@@ -413,41 +452,21 @@ function ConteudoDoEditor({ inicial, minimizada }: PropsDoEditor) {
             <IconeAlerta tamanho={16} />
           </button>
         )}
-        <button
-          type="button"
-          className="botao-icone botao-icone-perigo nodrag"
-          title="Apagar a nota"
-          aria-label="Apagar a nota"
-          disabled={apagando}
-          onClick={() => void apagar()}
-        >
-          <IconeLixeira />
-        </button>
         <ControlesDoNo lado="fim" {...controlesDaJanela} />
       </div>
 
-      {!minimizada && (
-        <>
-          {modo === "editar" ? (
-            <textarea
-              ref={campo}
-              className="texto-da-nota custom-scrollbar nodrag nowheel nopan"
-              aria-label="Texto da nota"
-              placeholder="Escreva aqui…"
-              value={edicao.texto}
-              maxLength={TAMANHO_MAXIMO_DO_TEXTO}
-              onChange={(evento) => edicao.mudarTexto(evento.target.value)}
-              onBlur={edicao.salvarAgora}
-            />
-          ) : (
-            <ListaDaNota texto={edicao.texto} notaId={notaId} aoAlternar={alternarItemDaLista} />
-          )}
-          <div className="rodape-da-nota">
-            <IndicadorDeSalvamento situacao={edicao.situacao} aoTentarDeNovo={edicao.salvarAgora} />
-            {edicao.situacao === "erro" && edicao.erro !== null && <span className="text-error">{edicao.erro}</span>}
-            {erroAoApagar !== null && <span className="text-error">{erroAoApagar}</span>}
-          </div>
-        </>
+      {!minimizada &&
+        (ampliada ? <p className="grid flex-1 place-items-center mono text-muted">Aberta em tela cheia.</p> : corpoDaNota)}
+
+      {ampliada && (
+        <JanelaEmTelaCheia
+          titulo={edicao.titulo || "Sem título"}
+          icone={<IconeDocumento tamanho={14} className="shrink-0 text-warning" />}
+          acoes={botaoDoModo}
+          aoFechar={() => setAmpliada(false)}
+        >
+          <div className="nota-em-tela-cheia">{corpoDaNota}</div>
+        </JanelaEmTelaCheia>
       )}
     </div>
   );

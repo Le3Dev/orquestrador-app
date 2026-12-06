@@ -104,8 +104,8 @@ describe("acessoSoPeloApp", () => {
     expect(resposta.headers.get("cache-control")).toBe("no-store");
     expect(resposta.headers.get("content-type")).toMatch(/text\/html/);
     const corpo = await resposta.text();
-    expect(corpo).toContain("<title>Orquestrador de Agentes</title>");
-    expect(corpo).toContain("O Orquestrador de Agentes roda só no aplicativo.");
+    expect(corpo).toContain("<title>Go subagents</title>");
+    expect(corpo).toContain("O Go subagents roda só no aplicativo.");
     expect(corpo).not.toContain("Baixe o aplicativo");
     expect(corpo).not.toContain("<script");
     expect(corpo).not.toContain(CHAVE);
@@ -202,6 +202,30 @@ describe("montarAplicacao", () => {
     } finally {
       await rm(pastaDaTela, { recursive: true, force: true });
     }
+  });
+
+  it("JSON malformado no corpo de qualquer rota: 400 em JSON no formato do app, sem a pilha nem caminhos", async () => {
+    let rotaChamada = false;
+    const aplicacao = montarAplicacao({ ...base, chaveDeAcesso: CHAVE, permitirNavegador: true }, (rotas) => {
+      rotas.post("/api/coisa", (_requisicao, resposta) => {
+        rotaChamada = true;
+        resposta.json({ ok: true });
+      });
+    });
+    const url = await subir(aplicacao);
+
+    const resposta = await fetch(`${url}/api/coisa`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/html" },
+      body: "{ não é json",
+    });
+
+    expect(resposta.status).toBe(400);
+    expect(resposta.headers.get("content-type")).toMatch(/application\/json/);
+    const corpo = await resposta.text();
+    expect(JSON.parse(corpo)).toEqual({ erro: "Corpo da requisição inválido: JSON malformado." });
+    expect(corpo).not.toMatch(/SyntaxError|node_modules|at /);
+    expect(rotaChamada).toBe(false);
   });
 
   it("com a liberação do navegador, não há trava mesmo com chave", async () => {

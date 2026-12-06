@@ -25,7 +25,8 @@ import { useAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import "../../theme/recuperacao-do-turno.css";
 import "../../theme/motores.css";
 import "../../theme/animacao-sintese.css";
-import { nomeCurtoDoMotor, rotuloDoMotor } from "../../shared/modelos";
+import { MOTOR_PADRAO } from "../../shared/modelos";
+import { useMotoresDoCatalogo, useRotuloDoMotor } from "../../shared/catalogoDosMotores";
 import {
   descreverConfiguracao,
   formatarDuracao,
@@ -40,7 +41,7 @@ import { IconeAlerta, IconeCoracao, IconeOrquestrador } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
-import { CustoDoTurno } from "./CustoDoTurno";
+import { CustoDoTurno, UsoForaDoClaude } from "./CustoDoTurno";
 import { FichasDaSintese } from "./FichasDaSintese";
 import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
 import { IconeConcluido, IconeErro, IconeFala, IconeNascimento, IconeSistema } from "./iconesDoTerminal";
@@ -111,7 +112,7 @@ function AvisoDeSuspeita({ aviso, semRetomada = false }: { aviso: string; semRet
 
 /**
  * O texto do sinal de vida: o diagnóstico do servidor, quando há, ou o tempo de
- * silêncio. `motor` é o nome curto de quem executa o turno ("Claude", "Codex" ou "Copilot").
+ * silêncio. `motor` é o nome curto de quem executa o turno ("Claude", "Codex" ou o nome de um agente ACP).
  */
 function TextoDoSinal({ vida, motor }: { vida: EstadoDeVida; motor: string }) {
   if (vida.diagnostico?.situacao === "trabalhando") {
@@ -148,7 +149,7 @@ function SinalDoTurno({ turno, sinal }: { turno: TurnoNaTela; sinal: SinalDeVida
   const agora = useRelogio(true);
   const vida = estadoDeVida(turno, sinal, agora);
   // Os turnos gravados antes dos outros motores não trazem o motor: rodaram no Claude Code.
-  const motor = nomeCurtoDoMotor(turno.motor ?? "claude-code");
+  const motor = useRotuloDoMotor(turno.motor ?? MOTOR_PADRAO, true);
   const icone = vida.preocupante ? <IconeAlerta tamanho={12} className="inline-block align-[-1px]" /> : <IconeCoracao className="inline-block align-[-1px]" />;
 
   return (
@@ -263,6 +264,8 @@ function CartaoDeRetomada({
  * quem assumiu e por quê. Ex.: "Trocou para Codex: limite do Claude atingido (libera às 14:30)".
  */
 function AvisoDeTrocaDeMotor({ troca }: { troca: TrocaDeMotorNaTela }) {
+  // Os nomes vêm do catálogo: o de um agente cadastrado pode chegar depois do evento.
+  useMotoresDoCatalogo();
   return (
     <div className="aviso-de-troca-de-motor" role="status" aria-label="Troca de motor">
       <IconeAlerta tamanho={13} />
@@ -342,7 +345,8 @@ const Turno = memo(function Turno({
   const linhas = emAndamento ? turno.log : turno.log.filter((linha) => linha.tipo !== "ferramenta");
   const recuperacao = turno.recuperacao ?? null;
   const retomada = turno.retomada ?? null;
-  const motor = turno.motor ?? "claude-code";
+  const motor = turno.motor ?? MOTOR_PADRAO;
+  const rotuloDoMotorDoTurno = useRotuloDoMotor(motor);
   // Como o sinal de vida, o progresso só interessa enquanto o pedido roda.
   const tarefas = emAndamento ? (turno.tarefas ?? []) : [];
   // O papel de cada Subagente do pedido, para o nome na origem das linhas.
@@ -402,14 +406,14 @@ const Turno = memo(function Turno({
         </div>
       )}
       {/* O motor só aparece quando não é o Claude Code (o padrão): quem executou o pedido. */}
-      {motor !== "claude-code" && (
+      {motor !== MOTOR_PADRAO && (
         <div className="linha-do-motor-do-turno">
           <span
             className="chip selo-do-motor-do-turno"
             data-testid="selo-do-motor"
-            title={`Este pedido rodou no ${rotuloDoMotor(motor)}`}
+            title={`Este pedido rodou no ${rotuloDoMotorDoTurno}`}
           >
-            {rotuloDoMotor(motor)}
+            {rotuloDoMotorDoTurno}
           </span>
         </div>
       )}
@@ -499,6 +503,8 @@ const Turno = memo(function Turno({
       {recuperacao?.etapa === "desistiu" && <CartaoDeDesistencia recuperacao={recuperacao} />}
       {/* O consumo é medido depois do fim do pedido; até lá, nada aparece. */}
       {turno.consumo !== undefined && turno.consumo !== null && <CustoDoTurno consumo={turno.consumo} />}
+      {/* Fora do Claude Code não há índice de custo: os tokens que o CLI informou, ou que ele não informou. */}
+      {motor !== MOTOR_PADRAO && turno.uso !== null && <UsoForaDoClaude uso={turno.uso} motor={motor} />}
     </div>
   );
 });

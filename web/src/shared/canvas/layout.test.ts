@@ -51,6 +51,7 @@ import {
   novaNota,
   novaPrevia,
   novoNavegador,
+  novoNoDeArtefato,
   novoShell,
   novoTerminal,
   sincronizarNotas,
@@ -147,6 +148,39 @@ describe("posicoesLivresDosBixinhos", () => {
     expect(livres(posicoes, [...obstaculos, terminal])).toBe(true);
     expect(posicoes.map((posicao) => posicao.x)).toEqual(padrao.map((posicao) => posicao.x));
     expect(Math.min(...posicoes.map((posicao) => posicao.y))).toBe(600 + 500 + MARGEM_DOS_BIXINHOS);
+  });
+
+  it("com os lados bloqueados só na altura do topo do terminal, fica ao lado, mais abaixo, em vez de descer", () => {
+    const obstaculos: Retangulo[] = [
+      { x: 0, y: 600, largura: 600, altura: 500 },
+      { x: 650, y: -300, largura: 600, altura: 400 },
+      { x: -1250, y: -300, largura: 1200, altura: 400 },
+      { x: -100, y: -1000, largura: 800, altura: 900 },
+    ];
+
+    const posicoes = posicoesLivresDosBixinhos(3, terminal, obstaculos);
+
+    expect(livres(posicoes, [...obstaculos, terminal])).toBe(true);
+    const topo = Math.min(...posicoes.map((posicao) => posicao.y));
+    expect(topo).toBeLessThan(600);
+    expect(topo).toBeGreaterThan(0);
+    const dentroDaFaixaDoTerminal = posicoes.every((posicao) => posicao.x >= terminal.largura || posicao.x + TAMANHO_DO_BIXINHO.largura <= 0);
+    expect(dentroDaFaixaDoTerminal).toBe(true);
+  });
+
+  it("com embaixo centralizado bloqueado mas livre deslocado, fica embaixo, deslocado", () => {
+    const obstaculos: Retangulo[] = [
+      { x: 0, y: 600, largura: 300, altura: 500 },
+      { x: 650, y: -1000, largura: 600, altura: 1500 },
+      { x: -1250, y: -1000, largura: 1200, altura: 2000 },
+      { x: -100, y: -1000, largura: 800, altura: 900 },
+    ];
+
+    const posicoes = posicoesLivresDosBixinhos(3, terminal, obstaculos);
+
+    expect(livres(posicoes, [...obstaculos, terminal])).toBe(true);
+    expect(posicoes.map((posicao) => posicao.y)).toEqual(padrao.map((posicao) => posicao.y));
+    expect(posicoes[0]?.x).not.toBe(padrao[0]?.x);
   });
 
   it("respeita a folga: um obstáculo a menos da margem do grupo já o tira do padrão", () => {
@@ -705,6 +739,22 @@ describe("shells no layout", () => {
     expect(s2).toMatchObject({ position: { x: 800, y: 0 }, width: TAMANHO_DO_SHELL.largura });
   });
 
+  it("minimizado: grava a altura do shell aberto e volta minimizado; aberto, sem o campo", () => {
+    const aberto = { ...novoShell("s1", { x: 0, y: 0 }, { terminalId: "t1", pasta: "/p", orquestradorId: null }, 640, 400), height: 410 };
+    const minimizado = minimizarOuRestaurar(aberto);
+    expect(minimizado).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 410 } });
+
+    salvarLayout(layoutDosNos([minimizado], null));
+    expect(lerLayout().shells.s1).toEqual({ x: 0, y: 0, largura: 640, altura: 410, terminalId: "t1", pasta: "/p", orquestradorId: null, minimizada: true });
+
+    const volta = nosDoLayout(lerLayout()).filter(ehShell)[0];
+    expect(volta).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 410 } });
+    expect(volta === undefined ? null : minimizarOuRestaurar(volta)).toMatchObject({ height: 410, data: { minimizada: false } });
+
+    salvarLayout(layoutDosNos([aberto], null));
+    expect(lerLayout().shells.s1).not.toHaveProperty("minimizada");
+  });
+
   it("um layout antigo, sem shells, vale como nenhum shell", () => {
     const antigo = JSON.stringify({ terminais: {}, previas: {} });
 
@@ -726,6 +776,37 @@ describe("shells no layout", () => {
       bom: { x: 0, y: 0, largura: 640, altura: 400, terminalId: "t1", pasta: "/p", orquestradorId: null },
     });
     expect(interpretarLayout(JSON.stringify({ shells: 5 })).shells).toEqual({});
+  });
+});
+
+describe("artefato e navegador do agente minimizados no layout", () => {
+  afterEach(() => localStorage.clear());
+
+  it("gravam a altura da janela aberta e voltam minimizados; abertos, sem o campo, como nos layouts antigos", () => {
+    const artefato = minimizarOuRestaurar({ ...novoNoDeArtefato("a1", { x: 0, y: 0 }, 640, 480), height: 470 });
+    const navegador = minimizarOuRestaurar(novoNavegador("o1", { x: 700, y: 0 }, 800, 600));
+    expect(artefato).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { artefatoId: "a1", minimizada: true, alturaAberta: 470 } });
+
+    salvarLayout(layoutDosNos([artefato, navegador], null));
+    const lido = lerLayout();
+    expect(lido.artefatos).toEqual({ a1: { x: 0, y: 0, largura: 640, altura: 470, minimizada: true } });
+    expect(lido.navegadores).toEqual({ o1: { x: 700, y: 0, largura: 800, altura: 600, minimizada: true } });
+
+    const volta = nosDoLayout(lido);
+    expect(volta.find((no) => no.id === "artefato:a1")).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 470 } });
+    const navegadorDeVolta = volta.filter(ehNavegador)[0];
+    expect(navegadorDeVolta).toMatchObject({ height: ALTURA_DA_NOTA_MINIMIZADA, data: { minimizada: true, alturaAberta: 600 } });
+    expect(navegadorDeVolta === undefined ? null : minimizarOuRestaurar(navegadorDeVolta)).toMatchObject({ height: 600, data: { minimizada: false } });
+
+    salvarLayout(layoutDosNos([novoNoDeArtefato("a1", { x: 0, y: 0 }), novoNavegador("o1", { x: 700, y: 0 })], null));
+    expect(lerLayout().artefatos.a1).not.toHaveProperty("minimizada");
+    expect(lerLayout().navegadores?.o1).not.toHaveProperty("minimizada");
+  });
+
+  it("um valor que não é true em `minimizada` vale como aberta", () => {
+    const texto = JSON.stringify({ artefatos: { a1: { x: 0, y: 0, largura: 640, altura: 480, minimizada: "sim" } } });
+
+    expect(interpretarLayout(texto).artefatos).toEqual({ a1: { x: 0, y: 0, largura: 640, altura: 480 } });
   });
 });
 

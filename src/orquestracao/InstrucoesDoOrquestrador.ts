@@ -50,20 +50,21 @@ const MARCA_DOS_ITENS_LIGADOS = "itens-ligados";
 const MARCA_DO_CONTEXTO_DA_TROCA = "contexto-da-troca";
 
 /** O que o usuário pode ligar a um Orquestrador no canvas (uma linha do item até o terminal). */
-export const TIPOS_DE_ITEM_LIGADO = ["nota", "previa", "artefato"] as const;
+export const TIPOS_DE_ITEM_LIGADO = ["nota", "previa", "artefato", "shell", "navegador"] as const;
 export type TipoDeItemLigado = (typeof TIPOS_DE_ITEM_LIGADO)[number];
 
 /** Quantos itens ligados um pedido leva, no máximo. */
-export const MAXIMO_DE_ITENS_LIGADOS = 10;
+export const MAXIMO_DE_ITENS_LIGADOS = 30;
 export const TAMANHO_MAXIMO_DO_TITULO_LIGADO = 200;
-/** O texto de uma nota ligada: a tela corta antes disso, com o aviso do corte. */
+/** O texto de uma nota ou a saída de um shell ligado: a tela corta antes disso, com o aviso do corte. */
 export const TAMANHO_MAXIMO_DO_CONTEUDO_LIGADO = 4_000;
 export const TAMANHO_MAXIMO_DO_ENDERECO_LIGADO = 2_000;
 
 /**
  * Um item que o usuário ligou ao Orquestrador no canvas e que vai como
- * contexto no pedido: a nota com o texto, a prévia com o endereço, o artefato
- * com o caminho do arquivo (sem o conteúdo).
+ * contexto no pedido: a nota com o texto, a prévia e o navegador do agente com
+ * o endereço, o artefato com o caminho do arquivo (sem o conteúdo) e o shell
+ * com a pasta (`caminho`) e as últimas linhas da saída (`conteudo`).
  */
 export interface ItemLigado {
   tipo: TipoDeItemLigado;
@@ -77,6 +78,8 @@ const ROTULO_DO_ITEM_LIGADO: Readonly<Record<TipoDeItemLigado, string>> = {
   nota: "Nota",
   previa: "Prévia ao vivo",
   artefato: "Artefato",
+  shell: "Shell",
+  navegador: "Navegador do agente",
 };
 
 /** Como começa a mensagem que aprova um Plano (`mensagemDeAprovacaoDoPlano`). */
@@ -151,12 +154,19 @@ function linhaDaDelegacaoPeloApp(configuracao: ConfiguracaoDoOrquestrador): stri
 
 /**
  * Quem faz o quê no pedido: o Orquestrador sempre faz o trivial dentro do
- * nível e delega o resto (ADR-28). Ele nunca edita arquivos do projeto.
+ * nível e delega o resto (ADR-28). Só edita o projeto quando o nível libera a
+ * edição e a alteração inteira do pedido cabe em um único arquivo.
  */
 function regrasDeDelegacao(nivel: NivelDePermissao): string[] {
+  // Só os níveis com edição (e fora do planejamento, que chega aqui como `leitura`) deixam o Orquestrador editar.
+  const regraDeEdicao =
+    nivel === "leitura"
+      ? "Você não edita arquivos (exceto artefatos)."
+      : "Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto, faça-a você mesmo, sem subagente; com 2 ou mais arquivos, delegue (exceto artefatos, que você grava).";
   return [
     `- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL[nivel]}. Cada subagente custa dezenas de milhares de tokens.`,
-    `- Delegue a "${NOME_DO_SUBAGENTE}" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho. Uma área ou feature por subagente: nunca várias features numa subtarefa só. Você não edita arquivos (exceto artefatos).`,
+    "- Leia por trecho (Grep e Read com offset e limit), nunca um arquivo grande inteiro (ex.: README): o que você lê fica no contexto e é relido em todos os pedidos seguintes.",
+    `- Delegue a "${NOME_DO_SUBAGENTE}" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho. Uma área ou feature por subagente: nunca várias features numa subtarefa só. ${regraDeEdicao}`,
     "- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas; confira só com comandos curtos, como `git diff --stat`.",
   ];
 }
@@ -274,7 +284,7 @@ function regrasDaPrevia(): string[] {
  */
 function regrasDePedidosGrandes(): string[] {
   return [
-    `- Pedidos grandes (mais de ~3 arquivos, contratos, dados, arquitetura ou ambiguidade): NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, sem o marcador.`,
+    `- Pedidos com contratos (APIs públicas), dados (migração, esquema, produção), arquitetura ou ambiguidade real: NÃO execute. Investigue só lendo e responda com um PLANO (objetivo; subtarefas por subagente com os arquivos, sem dois no mesmo arquivo; ordem; riscos; perguntas), terminando com a linha ${MARCADOR_DE_PLANO}; o usuário aprova, ajusta ou descarta. Pedido claro (mesmo com vários arquivos), pequeno ou mensagem iniciada por "${INICIO_DA_APROVACAO}": execute direto, delegando, sem o marcador.`,
   ];
 }
 
@@ -298,12 +308,12 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
     "Você é o ORQUESTRADOR desta conversa. Seu papel é coordenar: entender o pedido, dividir o trabalho, delegar o que valer a pena e entregar a síntese.",
     "",
     "Regras:",
-    `1. Coordene. Faça você mesmo o trivial quando o bloco <${MARCA_DA_CONFIGURACAO}> permitir; delegue a subagentes "${NOME_DO_SUBAGENTE}" quando valer a pena, em subtarefas independentes. Nunca edite arquivos você mesmo: toda alteração no projeto vai para um subagente. A exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica), que não são arquivos do projeto.`,
+    `1. Coordene. Faça você mesmo o trivial quando o bloco <${MARCA_DA_CONFIGURACAO}> permitir; delegue a subagentes "${NOME_DO_SUBAGENTE}" quando valer a pena, em subtarefas independentes. Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único que o bloco permitir. Outra exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica), que não são arquivos do projeto.`,
     `2. Cada mensagem do usuário começa com um bloco <${MARCA_DA_CONFIGURACAO}> com as regras de delegação, a quantidade de subagentes e as permissões daquele pedido. Siga sempre o bloco mais recente — ele prevalece sobre estas regras — e não o comente na resposta.`,
     regraDeParalelismo,
-    `4. Cada subtarefa deve ser autocontida: diga ao subagente o objetivo, os arquivos e pastas relevantes (caminhos absolutos dentro de ${pasta.caminho}), o que ele pode ou não alterar e o formato da resposta esperada.`,
+    `4. Cada subtarefa deve ser autocontida e enxuta: diga ao subagente, em poucas linhas, o objetivo, os arquivos e pastas relevantes (caminhos absolutos dentro de ${pasta.caminho}), o que ele pode ou não alterar e os critérios de aceite; não reescreva o plano inteiro nem cole código pronto. Peça um relatório curto: arquivos alterados, resultado dos testes e pendências.`,
     "5. Nunca deixe dois subagentes alterarem o mesmo arquivo.",
-    "6. Ao terminar, responda ao usuário com uma síntese: o que foi feito, o resultado de cada subagente (se houver) e o que ficou pendente.",
+    "6. Ao terminar, responda ao usuário com uma síntese, sem repetir os relatórios dos subagentes: o que foi feito, o resultado (testes) e o que ficou pendente.",
     `7. Perguntas simples sobre o que já foi feito nesta conversa podem ser respondidas diretamente, sem subagentes; o que mais você pode fazer sem delegar é o que o bloco <${MARCA_DA_CONFIGURACAO}> permitir.`,
     "",
     `Pasta de trabalho: ${pasta.caminho}`,
@@ -311,23 +321,29 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
   ].join("\n");
 }
 
-/** As linhas de um item ligado: o tipo e o título, e o endereço, o arquivo ou o texto (recuado). */
+/**
+ * As linhas de um item ligado: o tipo e o título, e o endereço, o arquivo ou a
+ * pasta, e o texto ou a saída do shell (recuados).
+ */
 function linhasDoItemLigado(item: ItemLigado): string[] {
-  // O título e o texto vêm do usuário: entram como dado, sem poder fechar os blocos antes da hora.
+  // Título, texto, endereço e a saída do terminal vêm de fora: entram como dado, sem poder fechar os blocos antes da hora.
   const desarmar = (texto: string) => desarmarMarcas(texto, [MARCA_DOS_ITENS_LIGADOS, MARCA_DA_CONFIGURACAO]);
+  const shell = item.tipo === "shell";
   const titulo = item.titulo.trim() === "" ? "sem título" : desarmar(item.titulo.trim());
   const linhas = [`- ${ROTULO_DO_ITEM_LIGADO[item.tipo]} "${titulo}"`];
   if (item.url !== undefined && item.url !== "") {
-    linhas.push(`  Endereço: ${item.url}`);
+    linhas.push(`  Endereço: ${desarmar(item.url)}`);
   }
   if (item.caminho !== undefined && item.caminho !== "") {
-    linhas.push(`  Arquivo (leia se precisar do conteúdo): ${item.caminho}`);
+    const rotulo = shell ? "Pasta" : "Arquivo (leia se precisar do conteúdo)";
+    linhas.push(`  ${rotulo}: ${desarmar(item.caminho)}`);
   }
   if (item.conteudo !== undefined) {
+    const [rotulo, vazio] = shell ? ["Últimas linhas da saída", "(vazia)"] : ["Texto", "(vazio)"];
     linhas.push(
       ...(item.conteudo.trim() === ""
-        ? ["  Texto: (vazio)"]
-        : ["  Texto:", ...desarmar(item.conteudo).split(/\r?\n/).map((linha) => `    ${linha}`)]),
+        ? [`  ${rotulo}: ${vazio}`]
+        : [`  ${rotulo}:`, ...desarmar(item.conteudo).split(/\r?\n/).map((linha) => `    ${linha}`)]),
     );
   }
   return linhas;

@@ -4,7 +4,7 @@
 // contextIsolation ligado, a página só enxerga o que for exposto aqui.
 // Exposto em window.electron:
 //   - janela: controles min/max/fechar (barra de título customizada).
-//   - licenca: pedirCodigo/entrar/sair/status e links (assinar/portal) da tela de entrada.
+//   - licenca: ativar/iniciarTeste/sair/status e links (assinar/portal) da tela de entrada.
 //   - configuracao: ler a configuração local e abrir a janela de ajustes.
 //   - atualizacao: estado da atualização automática (obter/verificar), instalar
 //     a versão já baixada (instalarAgora, só da janela principal e só na
@@ -18,6 +18,8 @@
 //     ao app as rotinas ativas e as execuções aguardando aprovação; aoPedirPainel
 //     avisa quando o usuário clica na notificação de aprovação. O main só aceita
 //     da janela principal.
+//   - notificacoes: notificação do sistema quando um pedido termina, pergunta ou
+//     falha (electron/notificacaoDoPedido.js); o clique pede o Orquestrador à tela.
 //   - primeiraAbertura: usado só pela tela electron/primeiraAbertura.html; o
 //     main recusa essas chamadas vindas de qualquer outra janela.
 
@@ -52,6 +54,12 @@ contextBridge.exposeInMainWorld("electron", {
   },
 
   licenca: {
+    // { email, codigo (ORQ-XXXX-XXXX-XXXX), substituirOutraMaquina? }: cliente que pagou.
+    ativar: (dados) => ipcRenderer.invoke("licenca:ativar", dados),
+    // Teste grátis de 7 dias, só com o e-mail. Desligado por config.testeGratis
+    // (recusa com motivo "teste-desativado", sem chamar a rede).
+    iniciarTeste: (email) => ipcRenderer.invoke("licenca:iniciar-teste", email),
+    // Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em licenca.js).
     pedirCodigo: (email) => ipcRenderer.invoke("licenca:pedir-codigo", email),
     // { email, codigo, substituirOutraMaquina? }
     entrar: (dados) => ipcRenderer.invoke("licenca:entrar", dados),
@@ -261,10 +269,39 @@ contextBridge.exposeInMainWorld("electron", {
     },
   },
 
+  // Notificação do fim do pedido (electron/notificacaoDoPedido.js). Só a janela principal fala com o app.
+  notificacoes: {
+    // { chave (id do pedido), orquestradorId, tipo: "termino" | "pergunta" | "erro", nome, trecho }: o app
+    // notifica só com a janela fora de foco, uma vez por chave. Resolve true se a notificação apareceu.
+    avisarFimDoPedido: (aviso) => {
+      const dados = aviso !== null && typeof aviso === "object" ? aviso : {};
+      const texto = (valor) => (typeof valor === "string" ? valor : "");
+      return ipcRenderer
+        .invoke("notificacoes:fim-do-pedido", {
+          chave: texto(dados.chave),
+          orquestradorId: texto(dados.orquestradorId),
+          tipo: texto(dados.tipo),
+          nome: texto(dados.nome),
+          trecho: texto(dados.trecho),
+        })
+        .then(Boolean);
+    },
+    // O usuário clicou na notificação: { orquestradorId } para a tela enquadrar. Devolve o cancelamento.
+    aoAbrirOrquestrador: (callback) => {
+      const ouvinte = (_evento, dados) =>
+        callback({ orquestradorId: dados !== null && typeof dados === "object" ? String(dados.orquestradorId) : "" });
+      ipcRenderer.on("notificacoes:abrir-orquestrador", ouvinte);
+      return () => ipcRenderer.removeListener("notificacoes:abrir-orquestrador", ouvinte);
+    },
+  },
+
   primeiraAbertura: {
     carregar: () => ipcRenderer.invoke("primeira-abertura:carregar"),
     escolherPasta: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-pasta", atual),
     escolherClaudeCode: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-claude-code", atual),
+    escolherCodex: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-codex", atual),
+    escolherCopilot: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-copilot", atual),
+    escolherGemini: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-gemini", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
 });

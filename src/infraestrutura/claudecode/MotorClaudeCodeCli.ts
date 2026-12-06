@@ -45,7 +45,12 @@ export async function prepararPastaDeArtefatos(pasta: string): Promise<string> {
 /** Intervalo mínimo entre dois avisos de `aoReceberLinha`. */
 export const INTERVALO_DOS_AVISOS_DE_LINHA_MS = 1_000;
 
-export const MOTIVO_DO_SILENCIO = "Encerrado pela autorrecuperação: sem notícias do Claude.";
+/** O motivo da falha de um turno que a vigia encerrou, com o nome do motor ("sem notícias do Codex."). */
+export function motivoDoSilencio(nomeDoMotor: string): string {
+  return `Encerrado pela autorrecuperação: sem notícias do ${nomeDoMotor}.`;
+}
+
+export const MOTIVO_DO_SILENCIO = motivoDoSilencio("Claude");
 
 /** Chama `aviso` na primeira vez e depois no máximo uma vez a cada `intervaloMs`. */
 export function limitarAvisos(aviso: () => void, intervaloMs: number, agora: () => number = Date.now): () => void {

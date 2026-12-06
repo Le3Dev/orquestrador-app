@@ -3,12 +3,13 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
-import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, MOTIVO_DO_SILENCIO, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
+import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, motivoDoSilencio, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "../claudecode/SondaDeEnderecoLocal";
 import { NOME_DO_SERVIDOR_MCP, RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import {
@@ -24,7 +25,7 @@ import { ConferenciaDeEnderecos, DetectorDeEnderecosLocais } from "../motores/De
 import { falhaDoMotor } from "../motores/ClassificadorDeFalhasDosMotores";
 import { ErroJsonRpc, ProcessoEncerradoError } from "../motores/ProcessoJsonRpc";
 import { ContextoDePermissao, contextoDePermissaoDoPedido, decidirPermissao } from "../motores/PoliticaDePermissao";
-import { promptComRegras, promptDaSubtarefa } from "../motores/PromptDoTurno";
+import { MARCA_DAS_REGRAS_DO_ORQUESTRADOR, promptComRegras, promptDaSubtarefa } from "../motores/PromptDoTurno";
 import { RegistroDeTurnosDoApp } from "../motores/RegistroDeTurnosDoApp";
 import {
   ConversorParaSubagente,
@@ -33,7 +34,7 @@ import {
   ResultadoDaSubtarefa,
 } from "../motores/SubtarefaDoApp";
 import { AcompanhamentoDeProcessos } from "../sistema/RastreadorDeProcessosDeixados";
-import { RegistroDeProcessos } from "../sistema/RegistroDeProcessos";
+import { nomeDoExecutavel, RegistroDeProcessos } from "../sistema/RegistroDeProcessos";
 import {
   acaoDaChamada,
   AdaptadorDeEventosAcp,
@@ -52,6 +53,32 @@ import { PerfilAcp } from "./PerfilAcp";
 
 /** Quanto esperar o agente reagir ao `session/cancel` antes de derrubar o processo. */
 export const ESPERA_DO_CANCELAMENTO_MS = 3_000;
+
+/** Marca do aviso que vai às regras quando o agente fica sem as ferramentas do app. */
+export const MARCA_DO_AVISO_SEM_FERRAMENTAS_DO_APP = "sem-ferramentas-do-app";
+
+/**
+ * O aviso de um agente cadastrado que não anunciou `mcpCapabilities.http`: as
+ * ferramentas do app (a delegação e o navegador) não chegam a ele, então ele faz
+ * as tarefas ele mesmo, sem subagentes.
+ */
+export const AVISO_SEM_FERRAMENTAS_DO_APP = [
+  `<${MARCA_DO_AVISO_SEM_FERRAMENTAS_DO_APP}>`,
+  `Este agente não recebe as ferramentas do app (o servidor MCP "orquestrador": ${FERRAMENTA_DE_DELEGACAO} e o navegador), porque não anunciou suporte a servidores MCP por HTTP no ACP.`,
+  `Ignore as regras acima sobre delegar subtarefas a subagentes e sobre o navegador: faça você mesmo todas as tarefas do pedido, dentro do nível de permissão, e não chame ${FERRAMENTA_DE_DELEGACAO}.`,
+  `</${MARCA_DO_AVISO_SEM_FERRAMENTAS_DO_APP}>`,
+].join("\n");
+
+/** O prompt com o aviso logo depois das regras do Orquestrador (ou no início, se elas não estiverem marcadas). */
+export function comAvisoSemFerramentasDoApp(texto: string): string {
+  const fim = `</${MARCA_DAS_REGRAS_DO_ORQUESTRADOR}>`;
+  const indice = texto.indexOf(fim);
+  if (indice === -1) {
+    return `${AVISO_SEM_FERRAMENTAS_DO_APP}\n\n${texto}`;
+  }
+  const corte = indice + fim.length;
+  return `${texto.slice(0, corte)}\n${AVISO_SEM_FERRAMENTAS_DO_APP}${texto.slice(corte)}`;
+}
 
 export interface DependenciasDoMotorAcp {
   perfil: PerfilAcp;
@@ -73,6 +100,8 @@ interface ParametrosDaSessao {
   pedido: PedidoDeTurno;
   contexto: ContextoDePermissao;
   modelo: string;
+  /** O esforço do papel que vale neste motor (`padrao`: o do próprio CLI). */
+  esforco: EsforcoDeRaciocinio;
   texto: string;
   imagens: readonly ImagemParaAcp[];
   /** A sessão a retomar; nulo abre uma nova. */
@@ -80,6 +109,8 @@ interface ParametrosDaSessao {
   servidoresMcp: readonly ServidorMcpParaAcp[];
   /** Argumentos a mais para o CLI (o arquivo de configuração do MCP do app). */
   argumentosExtras?: readonly string[];
+  /** O servidor MCP do app, para o perfil que o passa por arquivo de configuração (`configuracaoPorArquivo`). */
+  servidorDoApp?: { nome: string; url: string; token: string };
   dono: { orquestradorId: string; sessaoId: string };
   aoObservar: (evento: EventoDoMotor) => void;
   sinal: AbortSignal;
@@ -91,8 +122,9 @@ function ehFaltaDeLoginNoTexto(texto: string): boolean {
 }
 
 /**
- * `MotorDeAgentes` sobre um CLI que fala o Agent Client Protocol (hoje o GitHub
- * Copilot CLI): um processo `copilot --acp` por turno, com o login do usuário.
+ * `MotorDeAgentes` sobre um CLI que fala o Agent Client Protocol (o GitHub
+ * Copilot CLI, o Gemini CLI e os agentes ACP cadastrados pelo usuário, cada um
+ * com o seu `PerfilAcp`): um processo por turno, com o login do usuário.
  *
  * O ACP não tem prompt de sistema: as regras do Orquestrador e o bloco
  * `<configuracao-do-pedido>` vão no texto do `session/prompt` (`promptComRegras`),
@@ -154,9 +186,12 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       );
       let servidoresMcp: ServidorMcpParaAcp[] = [];
       let argumentosDoMcp: string[] = [];
+      let servidorDoApp: { nome: string; url: string; token: string } | undefined;
       if (registroMcp !== null) {
         const porArquivo = this.perfil.mcpPorArquivo;
-        if (porArquivo === undefined) {
+        if (this.perfil.configuracaoPorArquivo !== undefined) {
+          servidorDoApp = { nome: NOME_DO_SERVIDOR_MCP, url: registroMcp.url, token: registroMcp.token };
+        } else if (porArquivo === undefined) {
           servidoresMcp = [paraServidorMcp(registroMcp)];
         } else {
           // O token vai num arquivo só do dono, apagado no fim do turno.
@@ -177,11 +212,13 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
         pedido,
         contexto: contextoDePermissaoDoPedido(pedido),
         modelo: pedido.configuracao.modeloDoOrquestrador,
+        esforco: pedido.configuracao.esforcoDoOrquestradorNo(this.perfil.motor),
         texto: promptComRegras(pedido, this.plataforma),
         imagens,
         sessaoParaRetomar: pedido.sessaoIniciada && pedido.sessaoId !== "" ? pedido.sessaoId : null,
         servidoresMcp,
         argumentosExtras: argumentosDoMcp,
+        ...(servidorDoApp === undefined ? {} : { servidorDoApp }),
         dono: { orquestradorId: pedido.orquestradorId, sessaoId: pedido.sessaoId },
         aoObservar,
         sinal,
@@ -213,6 +250,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       pedido,
       contexto: contextoDePermissaoDoPedido(pedido),
       modelo: pedido.configuracao.modeloDosSubagentes,
+      esforco: pedido.configuracao.esforcoDosSubagentesNo(this.perfil.motor),
       texto: promptDaSubtarefa(pedido, execucao.subtarefa, execucao.especialidade, this.plataforma),
       imagens: [],
       sessaoParaRetomar: null,
@@ -254,7 +292,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
     });
     if (sinal.aborted) {
       return sinal.reason === ABORTO_POR_SILENCIO
-        ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: null }
+        ? { sucesso: false, causa: "silencio", motivo: motivoDoSilencio(this.perfil.nomeDoCli), uso: null }
         : { sucesso: false, motivo: "Turno cancelado.", uso: null };
     }
 
@@ -272,23 +310,57 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       conferencia.conferirCitados();
     };
 
+    // A configuração por arquivo (perfil do Gemini): o token do servidor MCP do app vai num arquivo só do dono.
+    let pastaDaConfiguracao: string | null = null;
+    let ambienteDaConfiguracao: Record<string, string> = {};
+    const configuracaoPorArquivo = perfil.configuracaoPorArquivo;
+    if (configuracaoPorArquivo !== undefined) {
+      try {
+        pastaDaConfiguracao = path.join(tmpdir(), "orquestrador-agentes", randomUUID());
+        await mkdir(pastaDaConfiguracao, { recursive: true, mode: 0o700 });
+        const arquivo = path.join(pastaDaConfiguracao, "configuracao.json");
+        await writeFile(
+          arquivo,
+          JSON.stringify(
+            configuracaoPorArquivo.conteudo({
+              contexto: parametros.contexto,
+              servidor: parametros.servidorDoApp ?? null,
+              esforco: parametros.esforco,
+            }),
+          ),
+          { encoding: "utf8", mode: 0o600 },
+        );
+        ambienteDaConfiguracao = configuracaoPorArquivo.ambiente(arquivo);
+      } catch (erro) {
+        if (pastaDaConfiguracao !== null) {
+          await rm(pastaDaConfiguracao, { recursive: true, force: true }).catch(() => undefined);
+        }
+        return { sucesso: false, motivo: `Não foi possível preparar a configuração do ${perfil.nomeDoCli}: ${mensagemDe(erro)}`, uso: null };
+      }
+    }
+
     let carregando = false;
     let sessaoAtual: string | null = null;
     let promptEmAndamento = false;
+    // Num perfil que só oferece o MCP do app com o anúncio do agente, uma sessão sem ele não tem ferramentas do app:
+    // nenhuma chamada passa por uma delas na política de permissões.
+    let servidoresMcp = parametros.servidoresMcp;
+    let ferramentasDoAppNaSessao = !(perfil.mcpSoComHttpAnunciado === true && servidoresMcp.length === 0);
     const comando = perfil.comando();
     const fachada = new FachadaAcp(
       {
         executavel: comando.executavel,
         argumentos: [
           ...comando.argumentosIniciais,
-          ...perfil.argumentosDoTurno({ contexto: parametros.contexto, modelo: parametros.modelo }),
+          ...perfil.argumentosDoTurno({ contexto: parametros.contexto, modelo: parametros.modelo, esforco: parametros.esforco }),
           ...(parametros.argumentosExtras ?? []),
         ],
         pasta: parametros.pedido.pastaDeTrabalho.caminho,
-        ambiente: perfil.ambiente(ambienteSemSessaoPai(process.env)),
+        ambiente: { ...perfil.ambiente(ambienteSemSessaoPai(process.env)), ...ambienteDaConfiguracao },
         dono: parametros.dono,
         nomeDoCli: perfil.nomeDoCli,
         informacoesDoCliente: { nome: "orquestrador-de-agentes", versao: this.dependencias.versaoDoApp ?? "1.0.0" },
+        ...(perfil.registrarExecutavel === true ? { executavelNoRegistro: nomeDoExecutavel(comando.executavel) } : {}),
       },
       {
         // O histórico repetido por `session/load` não é deste turno.
@@ -297,7 +369,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
             emitir(adaptador.traduzir(atualizacao));
           }
         },
-        aoPedirPermissao: (pedido) => this.decidirPermissao(pedido, parametros),
+        aoPedirPermissao: (pedido) => this.decidirPermissao(pedido, parametros, ferramentasDoAppNaSessao),
         ...(parametros.aoReceberLinha === undefined ? {} : { aoReceberLinha: parametros.aoReceberLinha }),
       },
       this.dependencias.registro ?? null,
@@ -319,12 +391,18 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
     let sessaoDoMotor: string | undefined;
     try {
       const capacidades = await fachada.inicializar();
+      let textoDoPrompt = parametros.texto;
+      if (perfil.mcpSoComHttpAnunciado === true && servidoresMcp.length > 0 && !capacidades.aceitaMcpPorHttp) {
+        servidoresMcp = [];
+        ferramentasDoAppNaSessao = false;
+        textoDoPrompt = comAvisoSemFerramentasDoApp(textoDoPrompt);
+      }
       let sessao;
       let avisoDeSessaoPerdida = "";
       if (parametros.sessaoParaRetomar !== null && capacidades.carregaSessao) {
         carregando = true;
         try {
-          sessao = await fachada.carregarSessao(parametros.sessaoParaRetomar, parametros.pedido.pastaDeTrabalho.caminho, parametros.servidoresMcp);
+          sessao = await fachada.carregarSessao(parametros.sessaoParaRetomar, parametros.pedido.pastaDeTrabalho.caminho, servidoresMcp);
         } catch (erro) {
           if (!(erro instanceof ErroJsonRpc) || perfil.ehFaltaDeLogin(erro.message, erro.codigo)) {
             throw erro;
@@ -336,12 +414,12 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       } else if (parametros.sessaoParaRetomar !== null) {
         avisoDeSessaoPerdida = `O ${perfil.nomeDoCli} não retoma sessões; a conversa continua sem a memória do turno anterior.`;
       }
-      sessao ??= await fachada.novaSessao(parametros.pedido.pastaDeTrabalho.caminho, parametros.servidoresMcp);
+      sessao ??= await fachada.novaSessao(parametros.pedido.pastaDeTrabalho.caminho, servidoresMcp);
       sessaoAtual = sessao.sessaoId;
       sessaoDoMotor = sessao.sessaoId;
       parametros.aoObservar({ tipo: "sessao_iniciada", sessaoDoMotor: sessao.sessaoId });
 
-      const texto = avisoDeSessaoPerdida === "" ? parametros.texto : `(${avisoDeSessaoPerdida})\n\n${parametros.texto}`;
+      const texto = avisoDeSessaoPerdida === "" ? textoDoPrompt : `(${avisoDeSessaoPerdida})\n\n${textoDoPrompt}`;
       promptEmAndamento = true;
       const resposta = await fachada.enviarPrompt(sessao.sessaoId, texto, capacidades.aceitaImagens ? parametros.imagens : []);
       promptEmAndamento = false;
@@ -355,7 +433,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       const usoDoTurno = uso(resposta.uso?.tokensDeEntrada ?? 0, resposta.uso?.tokensDeSaida ?? 0);
 
       if (sinal.aborted && sinal.reason === ABORTO_POR_SILENCIO) {
-        return { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: usoDoTurno, sessaoDoMotor };
+        return { sucesso: false, causa: "silencio", motivo: motivoDoSilencio(this.perfil.nomeDoCli), uso: usoDoTurno, sessaoDoMotor };
       }
       // O Copilot responde `end_turn` (e não `cancelled`) ao `session/cancel` de um turno que estava numa ferramenta.
       if (sinal.aborted) {
@@ -379,7 +457,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       emitir(adaptador.finalizar());
       if (sinal.aborted) {
         return sinal.reason === ABORTO_POR_SILENCIO
-          ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: uso(), ...(sessaoDoMotor === undefined ? {} : { sessaoDoMotor }) }
+          ? { sucesso: false, causa: "silencio", motivo: motivoDoSilencio(this.perfil.nomeDoCli), uso: uso(), ...(sessaoDoMotor === undefined ? {} : { sessaoDoMotor }) }
           : { sucesso: false, motivo: "Turno cancelado.", uso: uso(), ...(sessaoDoMotor === undefined ? {} : { sessaoDoMotor }) };
       }
       return this.falhaDoErro(erro, fachada.erroPadrao, uso(), sessaoDoMotor);
@@ -395,6 +473,9 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
         }
       }
       await fachada.encerrarComCalma();
+      if (pastaDaConfiguracao !== null) {
+        await rm(pastaDaConfiguracao, { recursive: true, force: true }).catch(() => undefined);
+      }
     }
   }
 
@@ -437,14 +518,19 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       erro instanceof ProcessoEncerradoError
         ? `${mensagem}${erroPadrao === "" ? "" : ` ${erroPadrao.slice(0, 600)}`}`
         : `O ${perfil.nomeDoCli} devolveu um erro: ${mensagem}`;
-    return falhaDoMotor(perfil.motor, motivoBase, [mensagem, dados, erroPadrao], uso, null, sessaoDoMotor);
+    return falhaDoMotor({ rotulo: perfil.nomeDoCli }, motivoBase, [mensagem, dados, erroPadrao], uso, null, sessaoDoMotor);
   }
 
   // ── Permissões ──────────────────────────────────────────────────────────
 
-  private async decidirPermissao(pedido: PedidoDePermissaoAcp, parametros: ParametrosDaSessao): Promise<RespostaDePermissaoAcp> {
+  /** `ferramentasDoApp`: falso quando a sessão não recebeu o servidor MCP do app (nada é ferramenta do app). */
+  private async decidirPermissao(
+    pedido: PedidoDePermissaoAcp,
+    parametros: ParametrosDaSessao,
+    ferramentasDoApp: boolean,
+  ): Promise<RespostaDePermissaoAcp> {
     const chamada = lerChamadaDeFerramenta(pedido.chamada);
-    const acao = acaoDaChamada(chamada, (alvo) => this.perfil.ehFerramentaDoApp(alvo));
+    const acao = acaoDaChamada(chamada, (alvo) => ferramentasDoApp && this.perfil.ehFerramentaDoApp(alvo));
     const decisao = decidirPermissao(acao, parametros.contexto);
     if (decisao.permitido) {
       // Nunca "permitir sempre": gravaria a liberação na configuração do CLI do usuário.

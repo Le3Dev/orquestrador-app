@@ -18,6 +18,7 @@ import { EsforcoHerdado } from "./EsforcoHerdado";
 import {
   CausaDaRecuperacao,
   CausaDaTrocaDeMotor,
+  ComunicacaoDoVinculo,
   EtapaDaRecuperacao,
   EventoDeOrquestracao,
   EventoDoMotor,
@@ -27,7 +28,7 @@ import { aplicarVariaveis, InstrucoesAplicadas, resolverInstrucoes } from "./Ins
 import { MedidorDeConsumo, PeriodoDoTurno } from "./MedidorDeConsumo";
 import { comoModeloClaude, ModeloDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { Motor } from "./Motor";
+import { Motor, MOTOR_PADRAO, nomeCurtoDoMotor } from "./Motor";
 import { ABORTO_POR_SILENCIO, CausaDaFalha, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "./MotorDeAgentes";
 import { DadosDaRetomadaPendente, Orquestrador, TAMANHO_MAXIMO_DA_MENSAGEM } from "./Orquestrador";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
@@ -47,6 +48,7 @@ import {
 } from "./RecuperacaoDoTurno";
 import { RepositorioDeOrquestradores } from "./RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "./RepositorioDePreferencias";
+import { ServicoDoMotorPadrao } from "./ServicoDoMotorPadrao";
 import { DadosDoSubagentePronto, subagentesProntosSelecionados } from "./SubagentesProntos";
 import { AgendadorDeTarefas, agendadorDoRelogio, VigiaDoTurno } from "./VigiaDoTurno";
 import { VinculosDoOrquestrador } from "./VinculosDoOrquestrador";
@@ -73,7 +75,7 @@ export interface DependenciasDoServico {
   /** Lê o esforço que o Claude Code da máquina usa no "Padrão". Sem ele, nada é herdado. */
   esforcoDaMaquina?: EsforcoDaMaquina | undefined;
   /**
-   * Examina o Claude de um turno que ficou em silêncio (ver ADR-36). Sem ele,
+   * Examina o motor de um turno que ficou em silêncio, em qualquer motor (ver ADR-36). Sem ele,
    * não há vigia: o turno espera o quanto for. As falhas por limite de uso,
    * sobrecarga e rede são retomadas do mesmo jeito.
    */
@@ -92,6 +94,11 @@ export interface DependenciasDoServico {
    * escritas pelos agentes e limpeza ao remover. Sem ele, ninguém tem vínculos.
    */
   vinculos?: VinculosDoOrquestrador | undefined;
+  /**
+   * O motor de um papel ainda sem motor num Orquestrador que está nascendo
+   * (ver ADR-55). Sem ele, o Claude Code.
+   */
+  motorPadrao?: Pick<ServicoDoMotorPadrao, "efetivo"> | undefined;
 }
 
 /** O esforço que cada papel herda da máquina quando a configuração está em "Padrão". */
@@ -102,7 +109,8 @@ export interface EsforcoHerdadoDosPapeis {
 
 /**
  * Os motores, os modelos e a pasta de um Orquestrador ainda não criado
- * (formulário de criação). Sem motor: Claude Code, o único que herda esforço.
+ * (formulário de criação). Sem motor: o motor padrão efetivo (ver ADR-55); só
+ * o Claude Code herda esforço.
  */
 export interface ConsultaDeEsforcoDosPapeis {
   motorDoOrquestrador?: Motor | undefined;
@@ -418,21 +426,31 @@ export class ServicoDeOrquestracao {
 
   /** O mesmo, para um Orquestrador ainda no formulário de criação. */
   async esforcoHerdadoPara(consulta: ConsultaDeEsforcoDosPapeis): Promise<EsforcoHerdadoDosPapeis> {
+    // Só pergunta pelo motor padrão se algum papel veio sem motor.
+    const padrao =
+      consulta.motorDoOrquestrador === undefined || consulta.motorDosSubagentes === undefined
+        ? await this.motorPadraoEfetivo()
+        : MOTOR_PADRAO;
     const [doOrquestrador, dosSubagentes] = await Promise.all([
       this.esforcoHerdado({
-        motor: consulta.motorDoOrquestrador ?? "claude-code",
+        motor: consulta.motorDoOrquestrador ?? padrao,
         modelo: consulta.modeloDoOrquestrador,
         pastaDoProjeto: consulta.pastaDoProjeto,
         modeloReal: null,
       }),
       this.esforcoHerdado({
-        motor: consulta.motorDosSubagentes ?? "claude-code",
+        motor: consulta.motorDosSubagentes ?? padrao,
         modelo: consulta.modeloDosSubagentes,
         pastaDoProjeto: consulta.pastaDoProjeto,
         modeloReal: null,
       }),
     ]);
     return { orquestrador: doOrquestrador, subagentes: dosSubagentes };
+  }
+
+  /** O motor de um papel sem motor num Orquestrador que está nascendo (ver ADR-55); sem a dependência, o Claude Code. */
+  private async motorPadraoEfetivo(): Promise<Motor> {
+    return (await this.dependencias.motorPadrao?.efetivo()) ?? MOTOR_PADRAO;
   }
 
   /**
@@ -516,6 +534,22 @@ export class ServicoDeOrquestracao {
         `[orquestracao] Mensagem de vínculo mantida na fila do orquestrador ${id}:`,
         descreverErro(falha),
       );
+    }
+  }
+
+  /**
+   * Registra no histórico dos dois lados que o vínculo levou uma mensagem ou
+   * regravou as notas, para a tela acender a linha. Lado que já não existe
+   * fica de fora.
+   */
+  registrarComunicacaoDeVinculo(comunicacao: ComunicacaoDoVinculo): void {
+    const { vinculoId, deId, paraId, natureza, quando } = comunicacao;
+    const evento: EventoDeOrquestracao = { tipo: "comunicacao_do_vinculo", vinculoId, deId, paraId, natureza, quando };
+    for (const id of [deId, paraId]) {
+      const orquestrador = this.dependencias.repositorio.buscarPorId(id);
+      if (orquestrador !== null) {
+        this.publicar(orquestrador, evento);
+      }
     }
   }
 
@@ -1303,7 +1337,7 @@ export class ServicoDeOrquestracao {
         encerrado.falha = {
           causa: "silencio",
           liberaEm: null,
-          motivo: `O app encerrou o turno porque o Claude ficou sem dar notícias (${diagnostico}).`,
+          motivo: `O app encerrou o turno porque o ${nomeCurtoDoMotor(motorDoTurno)} ficou sem dar notícias (${diagnostico}).`,
         };
         this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
       } else if (resultado !== null && resultado.sucesso) {
@@ -1386,8 +1420,9 @@ export class ServicoDeOrquestracao {
    * A vigia do turno (ver ADR-36), ou `null` sem diagnosticador. Durante o
    * silêncio publica o diagnóstico como sinal de vida; se o turno travar e a
    * autorrecuperação estiver ligada, publica a etapa "encerrado" e aborta a
-   * execução com o motivo "silencio". Só o Claude Code é vigiado: o
-   * diagnóstico lê as transcrições dele.
+   * execução com o motivo "silencio". Vale em qualquer motor: o diagnóstico
+   * acha o processo dele no registro pela sessão do motor; só no Claude Code
+   * também lê as transcrições.
    */
   private vigiarTurno(
     orquestrador: Orquestrador,
@@ -1398,11 +1433,11 @@ export class ServicoDeOrquestracao {
     aoTravar: (resumo: string) => void,
   ): VigiaDoTurno | null {
     const { diagnosticador, agendador, preferencias, publicador, execucoes, agora } = this.dependencias;
-    if (diagnosticador === undefined || motorDoTurno !== "claude-code") {
+    if (diagnosticador === undefined) {
       return null;
     }
     return new VigiaDoTurno({
-      alvo: { orquestradorId: orquestrador.id, sessaoId, pastaDoTurno },
+      alvo: { orquestradorId: orquestrador.id, sessaoId, pastaDoTurno, motor: motorDoTurno },
       diagnosticador,
       agendador: agendador ?? agendadorDoRelogio,
       agora,
@@ -1538,7 +1573,7 @@ export class ServicoDeOrquestracao {
           tentativa: de,
           de,
           resumo:
-            `O app desistiu de retomar sozinho: ${descreverCausa(causa)}. ` +
+            `O app desistiu de retomar sozinho: ${descreverCausa(causa, encerrado.motor)}. ` +
             `Retomou a mesma sessão ${de} ${de === 1 ? "vez" : "vezes"}, ${descreverEsperas(causa)}, ` +
             `e o turno falhou de novo. Última falha: ${falha.motivo}`,
           retomaEm: null,
@@ -1556,7 +1591,7 @@ export class ServicoDeOrquestracao {
         causa,
         tentativa,
         de,
-        resumo: resumoDaEspera(causa, falha.liberaEm, retomaEm),
+        resumo: resumoDaEspera(causa, falha.liberaEm, retomaEm, encerrado.motor),
         retomaEm: retomaEm.toISOString(),
       });
       const retomada: DadosDaRetomadaPendente = {
@@ -1632,7 +1667,7 @@ export class ServicoDeOrquestracao {
           causa,
           tentativa,
           de,
-          resumo: `O app não conseguiu retomar o turno (${descreverCausa(causa)}): ${descreverErro(falha)}`,
+          resumo: `O app não conseguiu retomar o turno (${descreverCausa(causa, agendada.motor)}): ${descreverErro(falha)}`,
           retomaEm: null,
         });
       } catch {

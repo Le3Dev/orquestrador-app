@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { HISTORICO_VAZIO } from "../../chat/HistoricoDoChat";
 import type { EventoDoMotorDeChat, PerguntaAoMotorDeChat } from "../../chat/MotorDeChat";
 import { ExecucaoDoClaudeCode, FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
 import { MotorDeChatClaudeCodeCli } from "./MotorDeChatClaudeCodeCli";
@@ -46,6 +47,9 @@ function argumentoDe(execucao: ExecucaoDoClaudeCode | null, opcao: string): stri
 
 function pergunta(alteracoes: Partial<PerguntaAoMotorDeChat> = {}): PerguntaAoMotorDeChat {
   return {
+    motor: "claude-code",
+    sessaoDoMotor: null,
+    historico: HISTORICO_VAZIO,
     sessaoId: "sessao-chat",
     sessaoIniciada: false,
     mensagem: "Qual a versão do Node?",

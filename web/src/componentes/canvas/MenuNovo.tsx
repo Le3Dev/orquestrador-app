@@ -27,6 +27,7 @@ import {
   IconeSetaDireita,
   IconeTrabalhando,
 } from "./IconesDasIlhas";
+import { subagenteAtivo } from "../../shared/subagentesProntos";
 import { nomeAmigavel } from "./dadosDoPlugin";
 import { IconeExplorar } from "./IconesDoMarketplace";
 import "../../theme/ilhas.css";
@@ -242,7 +243,8 @@ export function MenuNovo({
         id: "subagentes",
         rotulo: "Subagentes",
         icone: <IconePessoas tamanho={18} />,
-        contagem: subagentes?.length ?? null,
+        // Só os ligados: são os que os orquestradores podem chamar.
+        contagem: subagentes?.filter(subagenteAtivo).length ?? null,
         dica: "Ajudantes prontos que todo orquestrador pode chamar",
       },
       {
@@ -617,13 +619,15 @@ export function MenuNovo({
     return (
       <>
         <div className="titulo-do-submenu">
-          {subagentes === null ? "carregando…" : plural(subagentes.length, "subagente pronto", "subagentes prontos")}
+          {subagentes === null ? "carregando…" : plural(subagentes.filter(subagenteAtivo).length, "subagente pronto", "subagentes prontos")}
         </div>
         <div className="lista-do-submenu custom-scrollbar">
           {subagentes !== null && subagentes.length === 0 && (
             <p className="texto-do-submenu">Nenhum subagente pronto ainda.</p>
           )}
-          {(subagentes ?? []).map((subagente) => (
+          {(subagentes ?? []).map((subagente) => {
+            const ativo = subagenteAtivo(subagente);
+            return (
             <button
               key={subagente.nome}
               ref={refDoItem()}
@@ -631,21 +635,27 @@ export function MenuNovo({
               role="menuitem"
               tabIndex={-1}
               className="item-de-lista-do-menu"
-              aria-label={`${subagente.nome}: ${subagente.descricao}`}
+              aria-label={`${subagente.nome}${ativo ? "" : " (desativado)"}: ${subagente.descricao}`}
               title="Abrir o painel de subagentes prontos"
               onClick={abrirSubagentes}
             >
               <span className="selo-do-item" aria-hidden="true">
                 <IconePessoas tamanho={16} />
               </span>
-              <span className="texto-do-item" aria-hidden="true">
+              <span className={`texto-do-item ${ativo ? "" : "opacity-50"}`} aria-hidden="true">
                 <strong>{subagente.nome}</strong>
                 <span>
                   <span className="descricao-do-subagente">{subagente.descricao}</span>
                 </span>
               </span>
+              {!ativo && (
+                <span className="chip-de-modelo chip-desativado ml-auto" aria-hidden="true">
+                  Desativado
+                </span>
+              )}
             </button>
-          ))}
+            );
+          })}
         </div>
         <div className="acoes-do-submenu">
           <button

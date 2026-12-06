@@ -474,6 +474,7 @@ describe("ConversaDoChat — pausa da resposta", () => {
 describe("PreferenciasDoChat", () => {
   it("nasce com sonnet e esforço médio", () => {
     expect(PreferenciasDoChat.padrao().paraDados()).toEqual({
+      motor: null,
       modelo: "sonnet",
       esforco: "medio",
       permitirArtefatosOnline: false,
@@ -485,6 +486,7 @@ describe("PreferenciasDoChat", () => {
     const alterada = original.com({ modelo: "fable" });
 
     expect(alterada.paraDados()).toEqual({
+      motor: null,
       modelo: "fable",
       esforco: "medio",
       permitirArtefatosOnline: false,
@@ -500,6 +502,7 @@ describe("PreferenciasDoChat", () => {
 
   it("aceita o esforço ultracode", () => {
     expect(PreferenciasDoChat.padrao().com({ esforco: "ultracode" }).paraDados()).toEqual({
+      motor: null,
       modelo: "sonnet",
       esforco: "ultracode",
       permitirArtefatosOnline: false,

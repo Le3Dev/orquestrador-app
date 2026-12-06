@@ -6,7 +6,7 @@
  * abaixo da ilha da direita. Tudo mora na área do canvas (ao lado do chat
  * fixo, quando há), dentro do <ReactFlow>, mas fora do viewport: não escala
  * com o zoom. Medidas do protótipo aprovado: topo e lados a 16 px, ilhas de
- * 42 de altura e raio 12 (eram 48 e 14, antes de encolher ~12%), menu de 296, submenu de 340, notificação de 400.
+ * 50 de altura (controles de 36), menu de 296, submenu de 340, notificação de 400.
  * No app desktop não há faixa de título: o fundo das duas ilhas do topo arrasta
  * a janela (`ilha-arrasta`) e os controles dentro delas são `no-drag`. */
 
@@ -22,16 +22,33 @@
 .canvas-modo-invisivel .camada-das-configuracoes { display: none !important; }
 .camada-das-configuracoes { display: contents; }
 
+/* Vidro fosco (visual Aurora): o fundo, o desfoque e a borda âmbar moram num pseudo-elemento atrás do
+ * conteúdo, e não na própria ilha. Com `backdrop-filter` direto nela, a ilha viraria a raiz do fundo dos
+ * filhos (o menu Novo e o submenu perderiam o desfoque do canvas) e o bloco de contenção dos `fixed`
+ * (balões e popovers). A borda da ilha fica transparente só para guardar a medida. */
 .ilha {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 42px;
-  padding: 5px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  height: 50px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--raio-ilha);
+  box-shadow: var(--ilha-sombra);
+}
+.ilha::before, .menu-novo::after, .submenu-novo::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--ilha-borda);
+  border-radius: inherit;
+  background: var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  pointer-events: none;
 }
 
 /* ---------- Canto superior esquerdo: nome, divisor e + Novo ---------- */
@@ -66,7 +83,22 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  -webkit-app-region: drag;
+  /* NÃO arrasta a janela: o vão entre as ilhas deixa o canvas ser arrastado (pan). Só as ilhas arrastam. */
+  -webkit-app-region: no-drag;
+  pointer-events: none;
+}
+/* Maximizada ou em tela cheia, nem as ilhas arrastam a janela. */
+html.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
+/* Mac (`janela-no-mac`, ligada pela FaixaDeArrasto): o topo é de pegar e mover a janela, padrão do macOS.
+ * A faixa arrasta (sobreposta e fixa: nada desce) e fica atrás das ilhas, dos menus e das janelas, que
+ * vêm depois no DOM e a recortam com `no-drag`. Com zoom (maximizada) faixa e ilhas seguem arrastando. */
+html.janela-no-mac .faixa-de-arrasto { -webkit-app-region: drag; pointer-events: auto; }
+html.janela-no-mac.janela-maximizada .ilha-arrasta { -webkit-app-region: drag; }
+@media (display-mode: fullscreen) {
+  .ilha-arrasta { -webkit-app-region: no-drag; }
+  /* Tela cheia, nem no Mac: a faixa e as ilhas deixam de arrastar. */
+  html.janela-no-mac .faixa-de-arrasto { -webkit-app-region: no-drag; pointer-events: none; }
+  html.janela-no-mac.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
 }
 /* No modo invisível a janela deixa os cliques passarem para o que está atrás: a faixa não captura nada. */
 html.modo-invisivel .faixa-de-arrasto { display: none; }
@@ -104,38 +136,45 @@ html.modo-invisivel .faixa-de-arrasto { display: none; }
 body > :not(#root) * { -webkit-app-region: no-drag; }
 /* Mac desktop: as bolinhas nativas (x 16, 52 de largura, centro em y 40) ficam à esquerda da ilha do nome. */
 .coluna-da-ilha-esquerda-mac { left: 84px; max-width: calc(100% - 100px); }
-.ilha-do-nome { position: relative; padding: 5px 5px 5px 10px; flex-shrink: 0; }
-.nome-do-app { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.nome-do-app h1 { font-size: 13px; color: var(--caption); }
-.icone-do-app { display: inline-flex; color: var(--active); }
-.divisor-da-ilha { width: 1px; height: 20px; margin: 0 4px; background: var(--border-forte); flex-shrink: 0; }
+.ilha-do-nome { position: relative; padding: 6px 6px 6px 12px; flex-shrink: 0; }
+/* O logotipo oficial na altura mínima de uso (24 px); o nome para leitor de tela vem num sr-only. */
+.nome-do-app { display: inline-flex; align-items: center; margin: 0; white-space: nowrap; }
+.logotipo-do-app, .mascote-do-app { display: block; height: 24px; width: auto; user-select: none; }
+.mascote-do-app { display: none; }
+.divisor-da-ilha { width: 1px; height: 24px; margin: 0 4px; background: var(--border-forte); flex-shrink: 0; }
 .ancora-do-menu-novo { display: flex; }
 .botao-novo {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 10px 0 8px;
-  border-radius: 9px;
-  background: var(--active);
-  border: 1px solid var(--active);
-  color: var(--claude-escuro);
-  font: 600 12.5px/1 var(--fonte-titulo);
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px 0 11px;
+  border-radius: var(--raio-controle);
+  background: var(--botao-fundo);
+  border: 0;
+  box-shadow: var(--botao-sombra);
+  color: var(--botao-texto);
+  font: 600 13px/1 var(--fonte-titulo);
   white-space: nowrap;
   cursor: pointer;
+  transition: transform var(--tempo-de-surgir) var(--curva-de-mola), filter var(--tempo-de-surgir) ease-out;
 }
-.icone-do-botao-novo { color: inherit; }
-.botao-novo:hover, .botao-novo[aria-expanded="true"] { background: var(--active-forte); border-color: var(--active-forte); }
+/* O "+" dá um quarto de volta no hover e fica virado enquanto o menu está aberto. */
+.icone-do-botao-novo { width: 16px; height: 16px; color: inherit; transition: transform 300ms var(--curva-de-mola); }
+.botao-novo:hover, .botao-novo[aria-expanded="true"] { filter: brightness(1.08); }
+.botao-novo:hover { transform: translateY(-1px); }
+.botao-novo:hover .icone-do-botao-novo, .botao-novo[aria-expanded="true"] .icone-do-botao-novo { transform: rotate(90deg); }
+.botao-novo:active { transform: scale(.96); }
 .botao-novo:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* O menu cai para baixo da ilha; o submenu abre à direita do item. */
+/* O menu cai para baixo da ilha; o submenu abre à direita do item. O vidro é o mesmo da ilha (no `::after`,
+ * para o submenu, que mora dentro do menu, também desfocar o canvas). */
 .menu-novo, .submenu-novo {
   position: absolute;
   z-index: 31;
-  background: var(--surface);
-  border: 1px solid var(--border-forte);
-  border-radius: 12px;
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+  border: 1px solid transparent;
+  border-radius: var(--raio-ilha);
+  box-shadow: var(--ilha-sombra);
   padding: 6px;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
@@ -147,10 +186,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   transform-origin: top left;
 }
 /* Só a lista rola, por dentro: o cabeçalho ("N skills") e o rodapé (ações) ficam sempre à vista.
- * Cerca de 6 itens de 52 px; o 440 reserva o que vem acima do submenu (ilha, menu e itens antes dele),
+ * Cerca de 6 itens de 52 px; o 448 reserva o que vem acima do submenu (ilha, menu e itens antes dele),
  * o cabeçalho e o rodapé, e o piso de 104 (2 itens) impede a lista de sumir em janela muito baixa. */
 .lista-do-submenu {
-  max-height: clamp(104px, calc(100vh - 440px), 318px);
+  max-height: clamp(104px, calc(100vh - 448px), 318px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -166,7 +205,8 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   width: 100%;
   height: 36px;
   padding: 0 10px;
-  border-radius: 8px;
+  /* Concêntrico ao canto do menu: o raio da ilha menos os 6 px de respiro. */
+  border-radius: calc(var(--raio-ilha) - 6px);
   color: var(--primary);
   font-size: 14px;
   text-align: left;
@@ -174,7 +214,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 }
 .item-do-menu-novo:hover,
 .item-do-menu-novo:focus-visible,
-.item-do-menu-novo[aria-expanded="true"] { background: var(--surface-3); outline: none; }
+.item-do-menu-novo[aria-expanded="true"] { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); outline: none; }
 .item-do-menu-novo:focus-visible { box-shadow: inset 0 0 0 2px var(--active); }
 .icone-do-menu-novo { display: inline-flex; align-items: center; justify-content: center; width: 18px; flex-shrink: 0; color: var(--secondary); }
 .glifo-do-menu { font-size: 15px; line-height: 1; }
@@ -199,11 +239,11 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   width: 100%;
   min-height: 52px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: calc(var(--raio-ilha) - 6px);
   text-align: left;
   cursor: pointer;
 }
-.item-de-lista-do-menu:hover, .item-de-lista-do-menu:focus-visible { background: var(--surface-3); outline: none; }
+.item-de-lista-do-menu:hover, .item-de-lista-do-menu:focus-visible { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); outline: none; }
 .item-de-lista-do-menu:focus-visible { box-shadow: inset 0 0 0 2px var(--active); }
 .selo-do-item {
   display: inline-flex;
@@ -212,7 +252,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  border-radius: 9px;
+  border-radius: var(--raio-controle);
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--muted);
@@ -251,22 +291,40 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: 7px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   cursor: pointer;
 }
-.botao-da-ilha:hover, .botao-da-ilha[aria-pressed="true"] { background: var(--surface-3); color: var(--primary); }
+/* O ícone acompanha o botão de 36 (era 18 num botão de 32). */
+.botao-da-ilha > svg { width: 20px; height: 20px; }
+/* Os controles das ilhas (botão, anel, vertical e os da janela): pílula, véu claro no hover e um leve
+ * aperto ao pressionar. Ligado (`aria-pressed`), o controle fica com um véu claro um pouco mais forte que
+ * o do hover e o ícone na cor do texto: neutro, sem a cor de destaque nem contorno. */
+.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela {
+  transition: background-color var(--tempo-de-surgir) ease-out, color var(--tempo-de-surgir) ease-out,
+    transform var(--tempo-de-surgir) var(--curva-de-mola);
+}
+:is(.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela):active:not(:disabled) { transform: scale(.92); }
+.botao-da-ilha:hover { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.botao-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--claude-claro) 12%, transparent); color: var(--primary); }
 .botao-da-ilha:focus-visible, .anel-da-ilha:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .botao-novo, .icone-do-botao-novo,
+  .botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela { transition: none; }
+  .botao-novo:hover, .botao-novo:active,
+  .botao-novo:hover .icone-do-botao-novo, .botao-novo[aria-expanded="true"] .icone-do-botao-novo,
+  :is(.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela):active { transform: none; }
+}
 .contador-da-ilha {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 9px;
-  border-radius: 7px;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--raio-controle);
   color: var(--active);
   font: 600 12.5px/1 var(--fonte-mono);
   white-space: nowrap;
@@ -283,29 +341,31 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 32px;
-  min-width: 32px;
-  padding: 0 6px;
-  border-radius: 7px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 5px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
-.anel-da-ilha:hover, .anel-da-ilha[aria-pressed="true"] { background: var(--surface-3); color: var(--primary); }
+.anel-da-ilha:hover, .anel-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
 .anel-da-ilha-baixa, .anel-da-ilha-alta { color: var(--warning); padding-right: 9px; }
 .anel-da-ilha-critica {
   color: var(--error);
   padding-right: 9px;
   background: color-mix(in srgb, var(--error) 10%, transparent);
 }
-.anel-de-memoria { position: relative; display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; }
+.anel-de-memoria { position: relative; display: inline-flex; width: 26px; height: 26px; flex-shrink: 0; }
+/* O anel é desenhado em 24 (viewBox) e mostrado em 26, proporcional ao controle de 36. */
+:is(.anel-de-memoria, .anel-de-uso) > svg:first-child { width: 100%; height: 100%; }
 .trilha-do-anel { stroke: color-mix(in srgb, var(--primary) 16%, transparent); }
 .arco-do-anel { stroke: currentColor; }
-/* O chip (13 px) no centro do anel de 24: (24 - 13) / 2. */
-.chip-do-anel { position: absolute; top: 5.5px; left: 5.5px; }
-.anel-de-uso { position: relative; display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; }
+/* O chip (13 px) no centro do anel de 26: (26 - 13) / 2. */
+.chip-do-anel { position: absolute; top: 6.5px; left: 6.5px; }
+.anel-de-uso { position: relative; display: inline-flex; width: 26px; height: 26px; flex-shrink: 0; }
 /* O anel de uso da cota: o arco e o número no meio seguem a cor do nível da janela mostrada (a do botão, que
  * segue a pior janela, fica no texto ao lado). O normal é o cinza de sempre e acende no hover e com a aba aberta. */
 .anel-de-uso-normal { color: var(--secondary); }
@@ -327,8 +387,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 
 /* Windows e Linux desktop: ─ ☐ ✕ no fim da ilha da direita, depois de um divisor; fechar fica vermelho no hover. */
 .ilha-da-direita .controles-da-janela { gap: 2px; }
-.ilha-da-direita .botao-da-janela { width: 32px; height: 32px; border-radius: 7px; }
-.ilha-da-direita .botao-da-janela-fechar:hover { background: var(--error); color: var(--primary); }
+.ilha-da-direita .botao-da-janela { width: 36px; height: 36px; border-radius: var(--raio-controle); }
+.ilha-da-direita .botao-da-janela > svg { width: 14px; height: 14px; }
+.ilha-da-direita .botao-da-janela:hover { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.ilha-da-direita .botao-da-janela-fechar:hover { background: color-mix(in srgb, var(--claude-vermelho) 65%, transparent); color: var(--claude-claro); }
 
 /* ---------- Canto inferior esquerdo: a ilha vertical de ferramentas ---------- */
 .ilha-de-ferramentas {
@@ -350,7 +412,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   cursor: pointer;
 }
@@ -365,14 +427,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   height: 1px;
   background: var(--border);
 }
-.botao-da-ilha-vertical:hover { background: var(--surface-3); color: var(--primary); }
+.botao-da-ilha-vertical:hover { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
 .botao-da-ilha-vertical:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
 .botao-da-ilha-vertical:disabled { color: var(--muted); background: none; cursor: not-allowed; }
-.botao-da-ilha-vertical[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--active) 18%, transparent);
-  color: var(--active);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--active) 55%, transparent) inset;
-}
+.botao-da-ilha-vertical[aria-pressed="true"] { background: color-mix(in srgb, var(--claude-claro) 12%, transparent); color: var(--primary); }
 .botao-da-ilha-vertical[aria-pressed="true"]::before,
 .botao-da-ilha-vertical[aria-pressed="true"] + .botao-da-ilha-vertical::before { opacity: 0; }
 
@@ -384,13 +442,16 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   margin: 0;
   z-index: 6;
 }
-/* Os botões da barra (30 px) seguem iguais: 42 - 2 de borda - 2 x 5 de respiro = 30, e a largura não muda. */
+/* Da altura das ilhas do topo (50). Os botões da barra (30 px) seguem iguais, centrados, e a largura não muda. */
 .painel-da-barra-de-desenho .barra-de-desenho {
-  height: 42px;
+  height: 50px;
   padding: 5px 6px;
-  border-radius: 12px;
-  background: var(--surface);
-  border-color: var(--border);
+  border-radius: var(--raio-ilha);
+  background: var(--ilha-fundo);
+  border-color: var(--ilha-borda);
+  box-shadow: var(--ilha-sombra);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
   transform-origin: bottom left;
 }
 
@@ -409,14 +470,14 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
     left: 50%;
     transform: translateX(-50%);
     width: min(720px, calc(100vw - 2 * 64px));
-    margin-bottom: 73px;
+    margin-bottom: 81px;
   }
 }
 
 /* ---------- Notificações: abaixo da ilha da direita, alinhadas à borda ---------- */
 .notificacoes-do-canvas {
   position: absolute;
-  top: 66px;
+  top: 74px;
   right: 16px;
   z-index: 2;
   display: flex;
@@ -437,13 +498,44 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   background: color-mix(in srgb, var(--cor-da-notificacao) 12%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--cor-da-notificacao) 50%, transparent);
   border-radius: 12px;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  /* A faixa do tom na borda esquerda e a sombra que descola do canvas. */
+  box-shadow: inset 3px 0 0 var(--cor-da-notificacao), 0 10px 30px -12px rgba(0, 0, 0, .7);
   color: var(--primary);
   font-size: 13px;
+  transform-origin: top right;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
-.notificacao-baixa { --cor-da-notificacao: var(--warning); }
+.notificacao-baixa, .notificacao-aviso { --cor-da-notificacao: var(--warning); }
 .notificacao-cota { --cor-da-notificacao: var(--info); }
+/* Os avisos passageiros (ligação recusada): título numa linha, texto abaixo e o X discreto no canto. */
+.notificacao-passageira { position: relative; padding: 12px 40px 12px 14px; }
+.notificacao-passageira .corpo-da-notificacao { gap: 2px; }
+.titulo-da-notificacao { font: 600 13px/1.35 var(--fonte-titulo); }
+.notificacao-passageira .titulo-da-notificacao + p { color: var(--secondary); }
+.fechar-da-notificacao {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.fechar-da-notificacao:hover { background: var(--surface-3); color: var(--primary); }
+.fechar-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+.notificacao-saindo { animation: sumir-notificacao 160ms ease-in forwards; pointer-events: none; }
+@keyframes sumir-notificacao { to { opacity: 0; transform: translateX(12px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .notificacao-saindo { animation: none; opacity: 0; }
+  .fechar-da-notificacao { transition: none; }
+}
 .icone-da-notificacao { margin-top: 1px; color: var(--cor-da-notificacao); flex-shrink: 0; }
 .corpo-da-notificacao { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .corpo-da-notificacao p { margin: 0; line-height: 1.4; }
@@ -488,9 +580,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .status-do-sistema .rotulo-completo { display: inline; }
 .status-do-sistema .rotulo-curto { display: none; }
 
-/* Janelas estreitas: a ilha esquerda perde o nome e a da direita, o texto do contador. */
+/* Janelas estreitas: a ilha esquerda fica só com o mascote e a da direita perde o texto do contador. */
 @media (width < 1100px) {
-  .nome-do-app h1, .texto-do-contador { display: none; }
+  .logotipo-do-app, .texto-do-contador { display: none; }
+  .mascote-do-app { display: block; }
 }
 @media (width < 700px) {
   .texto-do-anel { display: none; }

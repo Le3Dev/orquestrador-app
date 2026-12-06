@@ -40,9 +40,11 @@ import {
   useDesenhoNoDocumento,
   useDesenhoNoQuadro,
 } from "../../shared/desenhoNaPagina";
+import { BASE_DA_PAGINA, TAG_DO_SCRIPT_DE_COMPATIBILIDADE } from "../../shared/compatibilidadeDoArtefato";
 import { TAG_DO_SCRIPT_DE_NAVEGACAO, useNavegacaoDoQuadro } from "../../shared/navegacaoDoArtefato";
 import { IconeCaneta } from "../Icones";
 import { TextoFormatado } from "../TextoFormatado";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { DesenhoDaTelaCheia, ESPESSURA_DA_TELA_CHEIA } from "./DesenhoDaTelaCheia";
@@ -55,9 +57,15 @@ export const CONFIRMACAO_PARA_APAGAR_O_ARTEFATO = "Apagar este artefato? Isso n�
  * (nem imagens, fontes ou scripts externos); só o que está no próprio arquivo
  * roda. Somada ao `sandbox` sem `allow-same-origin`, a página não lê nada do
  * app (cookies, armazenamento, a API) nem navega a janela principal.
+ *
+ * Dentro do arquivo vale tudo o que não usa a rede: `eval` e WebAssembly (o
+ * script inline já roda, então não abrem nada novo), áudio e vídeo em `data:`
+ * e `blob:`, worker em `blob:` e `fetch` de `data:` e `blob:`. `form-action 'none'`
+ * impede que um formulário (o iframe tem `allow-forms`) envie para fora.
  */
 export const POLITICA_DO_ARTEFATO =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; " +
+  "img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; connect-src data: blob:; form-action 'none'";
 /** Quanto tempo o selo "v2 nova" fica na barra depois que chega uma versão. */
 export const DURACAO_DO_DESTAQUE_MS = 4_000;
 
@@ -74,7 +82,8 @@ const EXTENSAO: Readonly<Record<FormatoDoArtefato, string>> = { html: "html", ma
 const ESPERA_PARA_LIBERAR_O_DOWNLOAD_MS = 1_000;
 
 /**
- * A página com a política de segurança, o script de voltar e avançar
+ * A página com a política de segurança, a base dos endereços e o script de
+ * compatibilidade (`compatibilidadeDoArtefato.ts`), o de voltar e avançar
  * (`navegacaoDoArtefato.ts`) e o da camada de desenho (`desenhoNaPagina.ts`)
  * no começo do `<head>`; sem `<head>`,
  * no começo do documento (depois do `<!DOCTYPE>`, para não cair no modo de
@@ -84,7 +93,7 @@ function comPoliticaDeSeguranca(html: string): string {
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   const ponto = head !== null ? head.index + head[0].length : (doctype?.[0].length ?? 0);
-  return `${html.slice(0, ponto)}${META_DA_POLITICA}${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}${html.slice(ponto)}`;
+  return `${html.slice(0, ponto)}${META_DA_POLITICA}${BASE_DA_PAGINA}${TAG_DO_SCRIPT_DE_COMPATIBILIDADE}${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}${html.slice(ponto)}`;
 }
 
 /** O nome do arquivo baixado: o do artefato; numa versão antiga, com "-v2" antes da extensão. */
@@ -349,7 +358,10 @@ const CorpoPronto = memo(function CorpoPronto({
             className="corpo-do-artefato-html nodrag nowheel"
             style={estilo === undefined && naLargura === undefined ? undefined : { ...naLargura, ...estilo }}
             // Sem `allow-same-origin`: a página roda numa origem opaca, sem acesso ao app.
-            sandbox="allow-scripts"
+            // `allow-forms` só para o `onsubmit` da página rodar (o envio é cancelado dentro dela).
+            sandbox="allow-scripts allow-forms"
+            // Botões de "copiar" da página: só escrever na área de transferência, com clique.
+            allow="clipboard-write"
             referrerPolicy="no-referrer"
             srcDoc={pagina}
           />
@@ -585,7 +597,8 @@ const RedimensionadorDoArtefato = memo(function RedimensionadorDoArtefato({
 
 /**
  * A janela de um artefato no canvas: arrasta pela barra, redimensiona pelas
- * bordas quando selecionada. Como no terminal e na nota, aqui fica só a
+ * bordas quando selecionada e se minimiza à barra (a página segue carregada,
+ * só escondida, como na prévia). Como no terminal e na nota, aqui fica só a
  * moldura (o React Flow re-renderiza o nó a cada quadro do arraste); o
  * conteúdo está na `JanelaDoArtefato`, memorizada, que lê o artefato da loja
  * — um evento de outro artefato não a re-renderiza (ADR-11).
@@ -593,25 +606,37 @@ const RedimensionadorDoArtefato = memo(function RedimensionadorDoArtefato({
  * Enquanto redimensiona, a página não recebe o mouse: senão, passar por cima
  * do iframe perderia o arraste da alça.
  */
-export const NoArtefato = memo(function NoArtefato({ data, selected }: NodeProps<TipoDoNo>) {
+export const NoArtefato = memo(function NoArtefato({ id, data, selected }: NodeProps<TipoDoNo>) {
   const [redimensionando, setRedimensionando] = useState(false);
   const aoComecar = useCallback(() => setRedimensionando(true), []);
   const aoTerminar = useCallback(() => setRedimensionando(false), []);
+  const minimizada = data.minimizada === true;
   return (
     <div className={`moldura-do-artefato ${redimensionando ? "moldura-do-artefato-redimensionando" : ""}`}>
-      <RedimensionadorDoArtefato visivel={selected} aoComecar={aoComecar} aoTerminar={aoTerminar} />
-      <JanelaDoArtefato artefatoId={data.artefatoId} />
+      <RedimensionadorDoArtefato visivel={selected && !minimizada} aoComecar={aoComecar} aoTerminar={aoTerminar} />
+      {/* No meio da borda direita: os cantos ficam com as alças de redimensionar. */}
+      <BolinhaDeLigacao noId={id} tipoDoNo="artefato" />
+      <JanelaDoArtefato artefatoId={data.artefatoId} minimizada={minimizada} />
     </div>
   );
 });
 
 /** Espera o resumo do artefato chegar do servidor; se ele não existir mais, avisa. */
-const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId }: { artefatoId: string }) {
+const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId, minimizada }: { artefatoId: string; minimizada: boolean }) {
   const artefato = useArtefato(artefatoId);
   const carregada = useListaDeArtefatosCarregada();
   const erroAoCarregar = useErroAoCarregarArtefatos();
   const acoes = useAcoesDosArtefatos();
-  const aoFecharVazio = () => acoes.fechar(artefatoId);
+  // Sem conteúdo ainda, não há o que pôr em tela cheia: o controle aparece, desabilitado.
+  const controlesSemConteudo = {
+    objeto: "o artefato",
+    aoFechar: () => acoes.fechar(artefatoId),
+    dicaDoFechar: DICA_DE_FECHAR_O_ARTEFATO,
+    aoMinimizar: () => acoes.minimizarOuRestaurar(artefatoId),
+    minimizada,
+    aoAmpliar: () => undefined,
+    ampliarDesabilitado: true,
+  };
 
   if (artefato === undefined) {
     const mensagem =
@@ -621,22 +646,24 @@ const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId }: { artefa
           ? "Este artefato não existe mais."
           : "carregando artefato…";
     return (
-      <div className="janela-artefato">
+      <div className={`janela-artefato ${minimizada ? "janela-artefato-minimizada" : ""}`}>
         <div className={`barra-do-artefato ${ALCA_DO_ARTEFATO}`}>
-          <ControlesDoNo lado="inicio" objeto="o artefato" aoFechar={aoFecharVazio} dicaDoFechar={DICA_DE_FECHAR_O_ARTEFATO} />
+          <ControlesDoNo lado="inicio" {...controlesSemConteudo} />
           <span className="titulo-do-artefato text-muted">artefato</span>
           <span className="flex-1" />
-          <ControlesDoNo lado="fim" objeto="o artefato" aoFechar={aoFecharVazio} dicaDoFechar={DICA_DE_FECHAR_O_ARTEFATO} />
+          <ControlesDoNo lado="fim" {...controlesSemConteudo} />
         </div>
-        <p className={`estado-do-artefato ${erroAoCarregar === null ? "text-muted" : "text-error"}`}>{mensagem}</p>
+        <p className={`estado-do-artefato ${erroAoCarregar === null ? "text-muted" : "text-error"}`} hidden={minimizada}>
+          {mensagem}
+        </p>
       </div>
     );
   }
 
-  return <ConteudoDaJanela artefato={artefato} />;
+  return <ConteudoDaJanela artefato={artefato} minimizada={minimizada} />;
 });
 
-function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
+function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato; minimizada: boolean }) {
   const acoes = useAcoesDosArtefatos();
   // A versão vista: começa na atual e passa sozinha para cada versão nova.
   const [conhecida, setConhecida] = useState(artefato.versaoAtual);
@@ -814,6 +841,14 @@ function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
     objeto: "o artefato",
     aoFechar: () => acoes.fechar(artefato.id),
     dicaDoFechar: DICA_DE_FECHAR_O_ARTEFATO,
+    // Em tela cheia, sai dela antes de minimizar, como o terminal.
+    aoMinimizar: () => {
+      if (ampliado) {
+        fecharAmpliado();
+      }
+      acoes.minimizarOuRestaurar(artefato.id);
+    },
+    minimizada,
     aoAmpliar: () => setAmpliado(true),
     ampliarDesabilitado: !pronto,
   };
@@ -856,7 +891,7 @@ function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
   );
 
   return (
-    <div className="janela-artefato">
+    <div className={`janela-artefato ${minimizada ? "janela-artefato-minimizada" : ""}`}>
       <div className={`barra-do-artefato ${ALCA_DO_ARTEFATO}`}>
         <ControlesDoNo lado="inicio" {...controlesDaJanela} />
         <IconeDoFormato formato={artefato.formato} />
@@ -898,17 +933,18 @@ function ConteudoDaJanela({ artefato }: { artefato: ResumoDoArtefato }) {
         <ControlesDoNo lado="fim" {...controlesDaJanela} />
       </div>
 
-      {/* Em tela cheia, a página roda só no modal: duas cópias rodariam os scripts dela duas vezes. */}
-      <div className="corpo-do-artefato">
+      {/* Em tela cheia, a página roda só no modal: duas cópias rodariam os scripts dela duas vezes.
+          Minimizada, o corpo só fica escondido: restaurar não recarrega a página. */}
+      <div className="corpo-do-artefato" hidden={minimizada}>
         {ampliado ? <p className="estado-do-artefato text-muted">Aberto em tela cheia.</p> : corpo(true)}
       </div>
 
-      {problema !== null && (
+      {problema !== null && !minimizada && (
         <div className="rodape-do-artefato text-error" role="alert">
           {problema}
         </div>
       )}
-      {!ampliado && avisoDoDesenho}
+      {!ampliado && !minimizada && avisoDoDesenho}
 
       {ampliado && (
         <JanelaEmTelaCheia

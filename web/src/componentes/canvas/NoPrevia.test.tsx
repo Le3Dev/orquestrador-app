@@ -5,6 +5,7 @@ import { type AcoesDoCanvas, ProvedorDoCanvas, type ValorDoCanvas } from "../../
 import type { DadosDaPrevia, NoPrevia as TipoDoNo } from "../../shared/canvas/nos";
 import type { ApiDaPrevia, EventoDaPrevia } from "../../shared/ponteDoDesktop";
 import { INTERVALO_DA_COBERTURA_MS } from "../../shared/canvas/medirCorpo";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 import { ENDERECO_INVALIDO, INTERVALO_DA_VERIFICACAO_MS, NoPrevia, TEMPO_ATE_FECHAR_SEM_SERVIDOR_MS } from "./NoPrevia";
 
 function acoesDoCanvas(): AcoesDoCanvas {
@@ -116,6 +117,14 @@ afterEach(() => {
 });
 
 describe("NoPrevia", () => {
+  it("tem a bolinha de ligação, sempre à vista, de onde se puxa a linha até um orquestrador", () => {
+    renderizar();
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+  });
+
   it("a barra tem endereço, recarregar, abrir no navegador, dica, minimizar e fechar", () => {
     const { acoes } = renderizar();
 
@@ -354,7 +363,7 @@ describe("NoPrevia", () => {
       expect(screen.getByRole("button", { name: "Ampliar a prévia" })).toBeDisabled();
     });
 
-    it("o modal começa abaixo da faixa de arraste do app", () => {
+    it("o fundo do modal cobre a janela inteira e o painel começa abaixo da faixa de arraste do app", () => {
       const barra = document.createElement("div");
       barra.className = "faixa-de-arrasto";
       barra.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
@@ -363,7 +372,11 @@ describe("NoPrevia", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Ampliar a prévia" }));
 
-      expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ top: "36px" });
+      const fundo = screen.getByTestId("fundo-da-tela-cheia");
+      expect(fundo).toHaveClass("fixed", "inset-0");
+      expect(fundo).toHaveStyle({ paddingTop: "52px" });
+      // O corpo (onde a vista nativa se encaixa) fica dentro do painel, abaixo da barra.
+      expect(fundo.querySelector(".janela-em-tela-cheia .corpo-da-tela-cheia")).not.toBeNull();
       barra.remove();
     });
   });

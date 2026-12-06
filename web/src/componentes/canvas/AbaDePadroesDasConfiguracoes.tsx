@@ -3,13 +3,95 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import {
   MAXIMO_DE_PERFIS_DE_INSTRUCOES,
+  type Motor,
   type PerfilDeInstrucoes,
+  type SituacaoDoMotor,
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
   TAMANHO_MAXIMO_DO_NOME_DO_PERFIL,
 } from "../../shared/api/tipos";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import { rotuloDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
+import { type SituacaoDosMotores, useMotores } from "../../shared/hooks/useDadosDaConfiguracao";
+import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import { motorAutomatico, motorPadraoEfetivo } from "../../shared/motorPadrao";
 import { CampoDeInstrucoes } from "../CampoDeInstrucoes";
 import { Dica } from "../Dica";
+
+/** O estado de um motor numa palavra, para a opção do seletor; nulo sem a verificação. */
+function estadoNaOpcao(situacao: SituacaoDoMotor | undefined): string | null {
+  if (situacao === undefined) {
+    return null;
+  }
+  if (!situacao.instalado) {
+    return "não instalado";
+  }
+  return situacao.logado === true ? "pronto" : situacao.logado === false ? "sem login" : "instalado";
+}
+
+/** "Automático (o primeiro pronto: hoje, Codex)"; sem a verificação, sem o "hoje". */
+function rotuloDoAutomatico(motores: SituacaoDosMotores): string {
+  if (motores.motores === null) {
+    return motores.naoVerificou ? "Automático (o primeiro pronto)" : "Automático (o primeiro pronto: verificando…)";
+  }
+  return `Automático (o primeiro pronto: hoje, ${rotuloDoMotor(motorAutomatico(motores.motores))})`;
+}
+
+interface PropsDoSeletor {
+  valor: Motor | null;
+  aoMudar: (motor: Motor | null) => void;
+}
+
+/**
+ * O motor padrão dos novos orquestradores (ADR-55): Automático ou um motor do catálogo, cada um com o estado dele.
+ * Um escolhido que não está instalado ganha o aviso de que, até ele estar, vale o Automático.
+ */
+function SeletorDoMotorPadrao({ valor, aoMudar }: PropsDoSeletor) {
+  const id = useId();
+  const catalogo = useMotoresDoCatalogo();
+  const motores = useMotores();
+  const situacao = (motor: Motor) => motores.motores?.find((item) => item.motor === motor);
+  const desconhecido = valor !== null && !catalogo.some((item) => item.motor === valor);
+  const efetivo = motores.motores === null ? null : motorPadraoEfetivo(valor, motores.motores);
+  const caiNoAutomatico = valor !== null && efetivo !== null && efetivo !== valor;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="flex items-center gap-1.5">
+        <label htmlFor={id} className="label">
+          Motor padrão dos novos Orquestradores
+        </label>
+        <Dica sobre="Motor padrão dos novos Orquestradores" titulo="Onde nasce um orquestrador novo.">
+          Vale para o orquestrador e os subagentes de cada orquestrador criado daqui em diante; os que já existem não
+          mudam, e cada um continua editável na engrenagem. Automático escolhe o primeiro motor instalado e logado, na
+          ordem da lista; sem nenhum, o Claude Code.
+        </Dica>
+      </span>
+      <select
+        id={id}
+        className="select campo-escuro"
+        value={valor ?? ""}
+        onChange={(evento) => aoMudar(evento.target.value === "" ? null : evento.target.value)}
+      >
+        <option value="">{rotuloDoAutomatico(motores)}</option>
+        {catalogo.map((item) => {
+          const estado = estadoNaOpcao(situacao(item.motor));
+          return (
+            <option key={item.motor} value={item.motor}>
+              {estado === null ? item.rotulo : `${item.rotulo} (${estado})`}
+            </option>
+          );
+        })}
+        {desconhecido && <option value={valor}>{`${valor} (não encontrado)`}</option>}
+      </select>
+      {caiNoAutomatico ? (
+        <span className="text-[11px] text-warning" role="status">
+          {`${rotuloDoMotor(valor)} não está instalado: até estar, os novos vão para o Automático (hoje, ${rotuloDoMotor(efetivo)}).`}
+        </span>
+      ) : (
+        <span className="text-support">Os orquestradores que já existem não mudam.</span>
+      )}
+    </div>
+  );
+}
 
 /** Um perfil na edição, com uma chave estável para a lista. */
 interface PerfilEmEdicao extends PerfilDeInstrucoes {
@@ -54,9 +136,10 @@ interface Props {
 }
 
 /**
- * A aba Padrões: as instruções gerais (valem para todo orquestrador sem
- * instruções próprias) e os perfis de instruções (textos com nome que a ⚙ do
- * terminal e a criação copiam para as instruções do orquestrador). Salva só
+ * A aba Padrões: o motor padrão dos novos orquestradores (ADR-55), as
+ * instruções gerais (valem para todo orquestrador sem instruções próprias) e
+ * os perfis de instruções (textos com nome que a ⚙ do terminal e a criação
+ * copiam para as instruções do orquestrador). Salva só `motorPadrao`,
  * `instrucoesPadrao` e `perfisDeInstrucoes`, o que mudou. Descartar e Salvar
  * ocupam sempre o mesmo lugar: sem mudança ficam invisíveis, e o layout não
  * se mexe. O modelo e a permissão padrão não entram: hoje só existem por
@@ -65,6 +148,8 @@ interface Props {
 export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
   const [salvas, setSalvas] = useState<string | null>(null);
   const [instrucoes, setInstrucoes] = useState("");
+  const [motorSalvo, setMotorSalvo] = useState<Motor | null>(null);
+  const [motorPadrao, setMotorPadrao] = useState<Motor | null>(null);
   const [perfisSalvos, setPerfisSalvos] = useState<PerfilDeInstrucoes[]>([]);
   const [perfis, setPerfis] = useState<PerfilEmEdicao[]>([]);
   const proximaChave = useRef(0);
@@ -83,6 +168,9 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
         if (atual) {
           // Servidor anterior aos perfis: lista vazia.
           const lista = preferencias.perfisDeInstrucoes ?? [];
+          // Servidor anterior ao motor padrão: Automático.
+          setMotorSalvo(preferencias.motorPadrao ?? null);
+          setMotorPadrao(preferencias.motorPadrao ?? null);
           setSalvas(preferencias.instrucoesPadrao);
           setInstrucoes(preferencias.instrucoesPadrao);
           setPerfisSalvos(lista);
@@ -109,7 +197,8 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
 
   const instrucoesAlteradas = salvas !== null && instrucoes !== salvas;
   const perfisAlterados = salvas !== null && JSON.stringify(perfis.map(semChave)) !== JSON.stringify(perfisSalvos);
-  const alterado = instrucoesAlteradas || perfisAlterados;
+  const motorAlterado = salvas !== null && motorPadrao !== motorSalvo;
+  const alterado = instrucoesAlteradas || perfisAlterados || motorAlterado;
   const problemas = new Map(perfis.map((perfil) => [perfil.chave, problemaDo(perfil, perfis)]));
   const algumProblema =
     [...problemas.values()].some((problema) => problema !== null) ||
@@ -138,10 +227,16 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
     setPerfis((atuais) => atuais.filter((perfil) => perfil.chave !== chave));
   }
 
+  function mudarMotorPadrao(motor: Motor | null): void {
+    setRecemSalvo(false);
+    setMotorPadrao(motor);
+  }
+
   function descartar(): void {
     setErro(null);
     setInstrucoes(salvas ?? "");
     setPerfis(comChaves(perfisSalvos));
+    setMotorPadrao(motorSalvo);
   }
 
   async function salvar(): Promise<void> {
@@ -149,11 +244,16 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
     setSalvando(true);
     try {
       const preferencias = await api.alterarPreferencias({
+        ...(motorAlterado ? { motorPadrao } : {}),
         ...(instrucoesAlteradas ? { instrucoesPadrao: instrucoes } : {}),
         ...(perfisAlterados ? { perfisDeInstrucoes: perfis.map(semChave) } : {}),
       });
       setSalvas(preferencias.instrucoesPadrao);
       setPerfisSalvos(preferencias.perfisDeInstrucoes ?? []);
+      if (motorAlterado) {
+        setMotorSalvo(preferencias.motorPadrao ?? null);
+        setMotorPadrao(preferencias.motorPadrao ?? null);
+      }
       setRecemSalvo(true);
       aoSalvar?.();
     } catch (falha) {
@@ -173,9 +273,10 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
         Valem para todo orquestrador. Cada um pode mudar os seus, na engrenagem da própria janela.
       </p>
 
+      <SeletorDoMotorPadrao valor={motorPadrao} aoMudar={mudarMotorPadrao} />
+
       <CampoDeInstrucoes
         rotulo="Instruções gerais"
-        ajuda={`Valem a partir do próximo pedido de cada orquestrador. ${DICA_DAS_VARIAVEIS}`}
         placeholder="Ex.: Responda sempre em português, com tópicos curtos."
         valor={instrucoes}
         aoMudar={editarInstrucoes}
@@ -189,19 +290,16 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
       />
 
       <section className="cfgapp-perfis" aria-labelledby={idDosPerfis}>
-        <div className="flex flex-col gap-0.5">
-          <span className="flex items-center gap-1.5">
-            <h3 id={idDosPerfis} className="label">
-              Perfis de instruções
-            </h3>
-            <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
-              Aparecem em &quot;Aplicar perfil…&quot;, junto das instruções de cada orquestrador (na engrenagem do
-              terminal e na criação). Aplicar copia o texto para as instruções dele: editar ou apagar o perfil depois não
-              muda quem já o usou.
-            </Dica>
-          </span>
-          <span className="text-support">Instruções que você usa em mais de um orquestrador, para aplicar sem copiar.</span>
-        </div>
+        <span className="flex items-center gap-1.5">
+          <h3 id={idDosPerfis} className="label">
+            Perfis de instruções
+          </h3>
+          <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
+            Aparecem em &quot;Aplicar perfil…&quot;, junto das instruções de cada orquestrador (na engrenagem do
+            terminal e na criação). Aplicar copia o texto para as instruções dele: editar ou apagar o perfil depois não
+            muda quem já o usou.
+          </Dica>
+        </span>
 
         {perfis.map((perfil, indice) => {
           const problema = problemas.get(perfil.chave) ?? null;
@@ -227,7 +325,6 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
               </div>
               <CampoDeInstrucoes
                 rotulo="Texto do perfil"
-                ajuda={DICA_DAS_VARIAVEIS}
                 placeholder="Ex.: Use Jest nos testes e rode o lint antes de concluir."
                 valor={perfil.texto}
                 aoMudar={(texto) => alterarPerfil(perfil.chave, { texto })}

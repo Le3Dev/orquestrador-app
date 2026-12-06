@@ -130,35 +130,21 @@ function digitarEEnviar(campo: HTMLElement, texto: string): void {
 }
 
 describe("PromptDoTerminal", () => {
+  it("volta à altura de uma linha (sem altura inline) quando o texto é limpo", async () => {
+    const { campo } = renderizar({ trabalhando: true });
+    fireEvent.change(campo, { target: { value: "uma\nmensagem\nlonga" } });
+    expect(campo.style.height).not.toBe("");
+
+    digitarEEnviar(campo, "uma\nmensagem\nlonga");
+
+    await waitFor(() => expect(campo).toHaveValue(""));
+    expect(campo.style.height).toBe("");
+  });
+
   describe("pausa do orquestrador", () => {
-    it("trabalhando, mostra o pausar ao lado do cancelar e o clique pausa", () => {
-      const { aoPausar, aoCancelar } = renderizar({ trabalhando: true });
+    it("pausado (congelado, o turno segue em andamento): o cancelar continua e o placeholder avisa", () => {
+      const { aoCancelar, campo } = renderizar({ trabalhando: true, pausado: true });
 
-      const pausar = screen.getByRole("button", { name: "Pausar orquestrador" });
-      // Só o ícone, sem texto; o nome fica no aria-label e na dica (title).
-      expect(pausar).toHaveTextContent(/^⏸$/);
-      expect(pausar).toHaveAttribute("title", "Pausar orquestrador");
-      fireEvent.click(pausar);
-
-      expect(aoPausar).toHaveBeenCalledTimes(1);
-      expect(aoCancelar).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "cancelar" })).toBeEnabled();
-      expect(screen.queryByRole("button", { name: "Continuar orquestrador" })).toBeNull();
-    });
-
-    it("parado, não há pausar nem continuar", () => {
-      renderizar();
-
-      expect(screen.queryByRole("button", { name: "Pausar orquestrador" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Continuar orquestrador" })).toBeNull();
-    });
-
-    it("pausado (congelado, o turno segue em andamento): o pausar vira continuar e o cancelar continua", () => {
-      const { aoContinuar, aoCancelar, campo } = renderizar({ trabalhando: true, pausado: true });
-
-      expect(screen.queryByRole("button", { name: "Pausar orquestrador" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Continuar orquestrador" }));
-      expect(aoContinuar).toHaveBeenCalledTimes(1);
       expect(campo).toHaveAttribute(
         "placeholder",
         "Orquestrador pausado: enviar continua e manda a mensagem junto · esc cancela",
@@ -178,10 +164,9 @@ describe("PromptDoTerminal", () => {
       expect(aoEnfileirar).not.toHaveBeenCalled();
     });
 
-    it("pausado na retomada (o turno já terminou): continuar, cancelar e enviar ficam à mão", () => {
+    it("pausado na retomada (o turno já terminou): cancelar fica à mão e o enviar continua desabilitado", () => {
       renderizar({ trabalhando: false, pausado: true });
 
-      expect(screen.getByRole("button", { name: "Continuar orquestrador" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "cancelar" })).toBeEnabled();
       expect(screen.getByRole("button", { name: "enviar ⏎" })).toBeDisabled();
     });

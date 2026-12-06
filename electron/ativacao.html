@@ -12,7 +12,7 @@
         --border: rgba(250, 249, 245, 0.12);
         --texto: #faf9f5;
         --muted: #b0aea5;
-        --laranja: #d97757;
+        --laranja: #ff7a1a;
         --erro: #bf4d43;
         --ok: #788c5d;
       }
@@ -32,12 +32,15 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        padding: 0 40px 40px;
+        padding: 0 40px 32px;
+        overflow-y: auto;
         -webkit-app-region: no-drag;
       }
       h1 { font-size: 20px; margin: 0 0 6px; }
-      p.sub { color: var(--muted); font-size: 13px; margin: 0 0 24px; line-height: 1.5; }
-      label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+      h1 .logotipo { display: block; width: auto; height: 32px; }
+      p.sub { color: var(--muted); font-size: 13px; margin: 0 0 20px; line-height: 1.5; }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+      form > label:first-child { margin-top: 0; }
       input {
         width: 100%;
         padding: 12px 14px;
@@ -49,8 +52,9 @@
         color: var(--texto);
         outline: none;
       }
-      input.codigo { font-family: ui-monospace, "Cascadia Mono", monospace; letter-spacing: 0.3em; font-size: 18px; text-align: center; }
+      input.codigo { font-family: ui-monospace, "Cascadia Mono", monospace; letter-spacing: 0.12em; font-size: 16px; text-align: center; }
       input:focus { border-color: var(--laranja); }
+      .dica { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
       button {
         margin-top: 18px;
         width: 100%;
@@ -65,9 +69,22 @@
       }
       button.secundario { background: transparent; color: var(--texto); border: 1px solid var(--border); margin-top: 10px; }
       button:disabled { opacity: 0.6; cursor: default; }
-      button:focus-visible, a:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
-      .linha { display: flex; gap: 10px; }
-      .linha button { margin-top: 10px; }
+      button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
+      /* Duas opções de entrada, em abas. */
+      .titulo-da-entrada { font-size: 15px; font-weight: 600; margin: 0 0 14px; }
+      .assine { margin: 22px 0 0; font-size: 13px; color: var(--muted); }
+      .assine + .links { margin-top: 8px; }
+      .abas { display: flex; gap: 8px; margin-bottom: 16px; }
+      .abas button.aba {
+        flex: 1;
+        margin-top: 0;
+        padding: 10px 8px;
+        font-size: 13px;
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+      .abas button.aba[aria-selected="true"] { background: var(--surface); color: var(--texto); border-color: var(--laranja); }
       .msg { margin-top: 16px; font-size: 13px; line-height: 1.5; min-height: 20px; }
       .msg.erro { color: var(--erro); }
       .msg.ok { color: var(--ok); }
@@ -88,8 +105,22 @@
   <body>
     <div class="barra"></div>
     <main class="conteudo">
-      <h1>Orquestrador de Agentes</h1>
-      <p class="sub" id="sub">Sem conta? Entre com seu e-mail e ganhe 7 dias grátis, sem cartão.</p>
+      <!-- Logotipo Go subagents para fundo escuro (cópia de icones/logotipo-escuro.svg), inline porque a CSP não libera img-src. -->
+      <h1>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 548 80" width="274" height="40" class="logotipo" role="img" aria-label="Go subagents" focusable="false">
+        <g transform="translate(0 1) scale(6.5)" shape-rendering="crispEdges">
+        <path fill="#FF7A1A" d="M7 0h4v1h-4zM8 1h5v1h-5zM3 2h11v1h-11zM1 3h14v1h-14zM1 4h1v1h-1zM14 4h1v1h-1zM0 5h2v1h-2zM14 5h2v1h-2zM0 6h2v1h-2zM14 6h2v1h-2zM0 7h2v1h-2zM14 7h2v1h-2zM0 8h2v1h-2zM14 8h2v1h-2zM0 9h15v1h-15zM2 10h12v1h-12z"/>
+        <path fill="#FFA25E" d="M5 0h2v1h-2zM3 1h5v1h-5zM2 2h1v1h-1z"/>
+        <path fill="#DD5608" d="M15 9h1v1h-1zM0 10h2v1h-2zM14 10h2v1h-2zM1 11h14v1h-14z"/>
+        <path fill="#2B3140" d="M2 4h12v1h-12z"/>
+        <path fill="#0F1117" d="M2 5h2v1h-2zM6 5h4v1h-4zM13 5h1v1h-1zM2 6h2v1h-2zM6 6h4v1h-4zM12 6h1v1h-1zM2 7h2v1h-2zM6 7h4v1h-4zM12 7h2v1h-2zM2 8h12v1h-12z"/>
+        <path fill="#1C212C" d="M12 5h1v1h-1zM13 6h1v1h-1z"/>
+        <path fill="#F4F6FA" d="M4 5h2v1h-2zM10 5h2v1h-2zM4 6h2v1h-2zM10 6h2v1h-2zM4 7h2v1h-2zM10 7h2v1h-2z"/>
+        </g>
+        <path fill="#F4F6FA" transform="translate(124 0)" d="M25.81 63.18Q19.87 63.18 15.49 61.19Q11.1 59.21 8.23 55.91Q5.36 52.61 3.96 48.58Q2.56 44.55 2.56 40.47V39.14Q2.56 35.01 3.97 31.02Q5.38 27.03 8.18 23.8Q10.98 20.56 15.16 18.64Q19.33 16.71 24.85 16.71Q30.78 16.71 35.36 18.9Q39.93 21.09 42.7 24.98Q45.47 28.87 45.94 33.97H36.03Q35.65 31.56 34.11 29.76Q32.58 27.95 30.2 26.94Q27.81 25.93 24.85 25.93Q21.95 25.93 19.67 26.94Q17.39 27.95 15.81 29.81Q14.22 31.67 13.4 34.23Q12.57 36.79 12.57 39.87Q12.57 43.08 13.46 45.71Q14.36 48.35 16.05 50.25Q17.73 52.15 20.21 53.16Q22.69 54.16 25.81 54.16Q29.89 54.16 32.9 52.47Q35.91 50.77 37.22 48L36.04 54.77V44.31H45.11V53.71Q42.29 58.25 37.31 60.71Q32.33 63.18 25.81 63.18ZM24.51 46.24V39.13H48.76V46.24ZM69.51 63.18Q65.15 63.18 61.78 61.82Q58.4 60.46 56.07 58.11Q53.73 55.75 52.53 52.7Q51.32 49.66 51.32 46.27V44.91Q51.32 41.43 52.58 38.34Q53.84 35.24 56.2 32.88Q58.57 30.52 61.94 29.18Q65.32 27.83 69.51 27.83Q73.74 27.83 77.09 29.18Q80.45 30.52 82.81 32.88Q85.18 35.24 86.43 38.34Q87.69 41.43 87.69 44.91V46.27Q87.69 49.66 86.49 52.7Q85.28 55.75 82.95 58.11Q80.61 60.46 77.24 61.82Q73.86 63.18 69.51 63.18ZM69.51 55.01Q72.31 55.01 74.19 53.8Q76.08 52.58 77.05 50.44Q78.02 48.29 78.02 45.59Q78.02 42.79 77.02 40.64Q76.02 38.49 74.11 37.24Q72.2 35.99 69.51 35.99Q66.82 35.99 64.91 37.24Q63 38.49 62 40.64Q60.99 42.79 60.99 45.59Q60.99 48.29 61.97 50.44Q62.94 52.58 64.84 53.8Q66.75 55.01 69.51 55.01ZM117.2 63.05Q110.19 63.05 106.2 60.14Q102.22 57.22 101.96 51.98H110.55Q110.76 53.58 112.43 54.81Q114.09 56.03 117.38 56.03Q119.92 56.03 121.59 55.17Q123.25 54.32 123.25 52.67Q123.25 51.23 121.97 50.34Q120.69 49.45 117.45 49.13L114.86 48.86Q108.92 48.24 105.94 45.55Q102.96 42.86 102.96 38.63Q102.96 35.1 104.7 32.77Q106.45 30.43 109.54 29.24Q112.63 28.04 116.61 28.04Q122.98 28.04 126.9 30.83Q130.82 33.63 131.03 38.93H122.44Q122.24 37.32 120.77 36.19Q119.3 35.06 116.52 35.06Q114.27 35.06 112.95 35.9Q111.64 36.75 111.64 38.18Q111.64 39.58 112.78 40.3Q113.93 41.03 116.49 41.33L119.08 41.6Q125.17 42.23 128.55 44.96Q131.93 47.69 131.93 52.22Q131.93 55.55 130.12 57.98Q128.31 60.42 125.01 61.74Q121.7 63.05 117.2 63.05ZM148.11 63.05Q142.43 63.05 139.34 59.34Q136.24 55.63 136.24 48.12V28.99H145.91V48.64Q145.91 51.26 147.42 52.83Q148.93 54.41 151.47 54.41Q154.05 54.41 155.66 52.79Q157.27 51.17 157.27 48.39V28.99H166.95V62H159.29V48.06H159.93Q159.93 53.1 158.64 56.43Q157.35 59.75 154.83 61.4Q152.3 63.05 148.54 63.05ZM194.97 63.08Q190.91 63.08 187.85 61.38Q184.79 59.68 183.05 56.4Q181.31 53.13 181.17 48.42H182.29V62H174.63V18H184.31V40.35L181.99 43.26Q182.18 38.28 183.91 34.88Q185.65 31.47 188.65 29.74Q191.64 28.01 195.5 28.01Q198.89 28.01 201.63 29.26Q204.38 30.51 206.31 32.77Q208.25 35.03 209.29 38.08Q210.33 41.13 210.33 44.75V46.1Q210.33 49.72 209.28 52.8Q208.23 55.88 206.21 58.2Q204.19 60.52 201.36 61.8Q198.53 63.08 194.97 63.08ZM192.46 55.04Q194.9 55.04 196.74 53.81Q198.59 52.58 199.62 50.41Q200.65 48.23 200.65 45.43Q200.65 42.58 199.61 40.48Q198.57 38.37 196.75 37.21Q194.93 36.05 192.46 36.05Q190.24 36.05 188.34 37.06Q186.43 38.06 185.25 39.98Q184.06 41.9 184.06 44.61V46.84Q184.06 49.43 185.3 51.26Q186.54 53.1 188.46 54.07Q190.39 55.04 192.46 55.04ZM235.76 62V52.27H234.16V41.66Q234.16 39.11 232.94 37.85Q231.72 36.6 229.09 36.6Q227.76 36.6 225.59 36.66Q223.42 36.72 221.12 36.82Q218.81 36.93 216.94 37.05V28.91Q218.36 28.79 220.22 28.68Q222.08 28.57 224.08 28.51Q226.07 28.46 227.79 28.46Q232.87 28.46 236.34 29.88Q239.81 31.31 241.61 34.23Q243.42 37.15 243.42 41.76V62ZM225.21 62.84Q221.69 62.84 219 61.59Q216.31 60.33 214.8 57.95Q213.3 55.58 213.3 52.27Q213.3 48.6 215.17 46.29Q217.05 43.98 220.41 42.87Q223.77 41.76 228.2 41.76H235.22V47.1H228.14Q225.59 47.1 224.22 48.36Q222.85 49.61 222.85 51.68Q222.85 53.7 224.22 54.94Q225.59 56.18 228.14 56.18Q229.73 56.18 231.04 55.61Q232.34 55.04 233.19 53.65Q234.04 52.25 234.16 49.8L236.45 52.18Q236.15 55.61 234.8 57.98Q233.44 60.34 231.06 61.59Q228.68 62.84 225.21 62.84ZM263.43 75.12Q261.01 75.12 258.48 74.94Q255.95 74.76 253.86 74.46V66.37Q255.98 66.63 258.52 66.84Q261.06 67.05 263.21 67.05Q267.12 67.05 269.56 66.17Q272 65.28 273.15 63.44Q274.3 61.59 274.3 58.72V52.12L276.05 48.26Q275.92 52.64 274.32 55.78Q272.72 58.91 269.87 60.58Q267.03 62.24 263.14 62.24Q259.76 62.24 257.03 61.01Q254.29 59.79 252.37 57.56Q250.44 55.34 249.39 52.33Q248.34 49.33 248.34 45.83V44.48Q248.34 40.97 249.44 37.95Q250.54 34.94 252.59 32.7Q254.64 30.46 257.46 29.24Q260.28 28.01 263.71 28.01Q267.7 28.01 270.64 29.77Q273.58 31.53 275.25 34.89Q276.91 38.24 277.05 43.05L275.72 43.38V29H283.37V58.11Q283.37 64.17 281.21 67.91Q279.05 71.66 274.62 73.39Q270.19 75.12 263.43 75.12ZM266.17 54.13Q268.38 54.13 270.18 53.14Q271.97 52.15 273.05 50.26Q274.12 48.38 274.12 45.74V43.96Q274.12 41.39 273.01 39.61Q271.89 37.83 270.08 36.91Q268.28 35.99 266.18 35.99Q263.77 35.99 261.93 37.12Q260.08 38.25 259.05 40.31Q258.02 42.37 258.02 45.15Q258.02 47.94 259.06 49.96Q260.1 51.98 261.93 53.06Q263.77 54.13 266.17 54.13ZM305.66 63.18Q301.44 63.18 298.23 61.73Q295.02 60.28 292.87 57.83Q290.71 55.39 289.6 52.34Q288.48 49.3 288.48 46.09V44.91Q288.48 41.6 289.6 38.53Q290.71 35.47 292.84 33.06Q294.98 30.66 298.12 29.24Q301.26 27.83 305.3 27.83Q310.63 27.83 314.29 30.2Q317.94 32.57 319.85 36.42Q321.75 40.27 321.75 44.76V48.03H292.55V42.52H315.95L312.77 45.09Q312.77 42.11 311.93 40.02Q311.1 37.92 309.45 36.81Q307.8 35.69 305.3 35.69Q302.81 35.69 301.05 36.83Q299.29 37.97 298.37 40.16Q297.46 42.35 297.46 45.55Q297.46 48.48 298.33 50.68Q299.2 52.88 301 54.1Q302.81 55.31 305.66 55.31Q308.33 55.31 310.03 54.3Q311.73 53.29 312.3 51.74H321.16Q320.46 55.1 318.35 57.69Q316.25 60.28 313.03 61.73Q309.82 63.18 305.66 63.18ZM326.93 62V29H334.59V43.17H334.05Q334.05 38.09 335.36 34.71Q336.68 31.34 339.31 29.64Q341.94 27.95 345.75 27.95H346.18Q351.95 27.95 355.01 31.72Q358.06 35.5 358.06 43.12V62H348.39V42.59Q348.39 39.94 346.85 38.27Q345.3 36.6 342.62 36.6Q339.91 36.6 338.26 38.29Q336.61 39.99 336.61 42.77V62ZM380.05 62.45Q375.08 62.45 372 61.2Q368.93 59.95 367.49 57.02Q366.05 54.09 366.05 49.09L366.1 20.05H375.08L375.03 49.49Q375.03 51.81 376.27 53.05Q377.5 54.29 379.82 54.29H384.67V62.45ZM361.05 36.05V29H384.67V36.05ZM402.27 63.05Q395.27 63.05 391.28 60.14Q387.3 57.22 387.04 51.98H395.63Q395.84 53.58 397.5 54.81Q399.17 56.03 402.45 56.03Q405 56.03 406.66 55.17Q408.33 54.32 408.33 52.67Q408.33 51.23 407.05 50.34Q405.77 49.45 402.53 49.13L399.94 48.86Q394 48.24 391.02 45.55Q388.03 42.86 388.03 38.63Q388.03 35.1 389.78 32.77Q391.53 30.43 394.62 29.24Q397.71 28.04 401.68 28.04Q408.06 28.04 411.98 30.83Q415.89 33.63 416.1 38.93H407.52Q407.32 37.32 405.85 36.19Q404.38 35.06 401.59 35.06Q399.35 35.06 398.03 35.9Q396.71 36.75 396.71 38.18Q396.71 39.58 397.86 40.3Q399 41.03 401.56 41.33L404.16 41.6Q410.24 42.23 413.63 44.96Q417.01 47.69 417.01 52.22Q417.01 55.55 415.2 57.98Q413.39 60.42 410.08 61.74Q406.78 63.05 402.27 63.05Z"/>
+        </svg>
+      </h1>
+      <p class="sub" id="sub">Entre com o e-mail e o código de ativação da sua compra. Ainda não é cliente? Assine para usar o app.</p>
       <div id="estado" class="estado" hidden></div>
 
       <!-- Conectado -->
@@ -98,50 +129,76 @@
         <button id="sair" class="secundario" type="button">Sair deste computador</button>
       </section>
 
-      <!-- Passo 1: e-mail -->
-      <form id="passo1" novalidate>
-        <label for="email">E-mail</label>
-        <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com" spellcheck="false" />
-        <button id="enviar" type="submit">Enviar código</button>
-      </form>
+      <!-- Entrada: "Já sou cliente"; a aba do teste grátis só aparece com config.testeGratis (hidden por padrão). -->
+      <section id="entrada">
+        <h2 id="tituloCliente" class="titulo-da-entrada">Já sou cliente</h2>
+        <div id="abas" class="abas" role="tablist" aria-label="Como você quer entrar" hidden>
+          <button id="abaCliente" class="aba" type="button" role="tab" aria-selected="true" aria-controls="painelCliente">Já sou cliente</button>
+          <button id="abaTeste" class="aba" type="button" role="tab" aria-selected="false" aria-controls="painelTeste" tabindex="-1">Teste grátis de 7 dias</button>
+        </div>
 
-      <!-- Passo 2: código -->
-      <form id="passo2" novalidate hidden>
-        <label for="codigo">Código de 6 dígitos enviado para <span id="emailEnviado"></span></label>
-        <input id="codigo" class="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" />
-        <button id="entrar" type="submit">Entrar</button>
-        <div class="linha">
-          <button id="reenviar" class="secundario" type="button" disabled>Reenviar código</button>
-          <button id="trocar" class="secundario" type="button">Trocar e-mail</button>
-        </div>
-        <div id="confirma" class="confirma" role="alertdialog" aria-labelledby="textoConfirma" hidden>
-          <div id="textoConfirma"></div>
-          <div class="acoes">
-            <button id="usarAqui" type="button">Usar aqui</button>
-            <button id="cancelar" class="secundario" type="button">Cancelar</button>
+        <!-- Já sou cliente: e-mail + código de ativação -->
+        <form id="painelCliente" role="tabpanel" aria-labelledby="abaCliente" novalidate>
+          <label for="emailCliente">E-mail da compra</label>
+          <input id="emailCliente" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com" spellcheck="false" />
+          <label for="codigo">Código de ativação</label>
+          <input id="codigo" class="codigo" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="19" placeholder="ORQ-XXXX-XXXX-XXXX" aria-describedby="dicaDoCodigo" />
+          <p id="dicaDoCodigo" class="dica">O código aparece na tela de confirmação logo depois do pagamento. Pode colar com ou sem hífens.</p>
+          <button id="ativar" type="submit">Ativar neste computador</button>
+          <div id="confirma" class="confirma" role="alertdialog" aria-labelledby="textoConfirma" hidden>
+            <div id="textoConfirma"></div>
+            <div class="acoes">
+              <button id="usarAqui" type="button">Usar aqui</button>
+              <button id="cancelar" class="secundario" type="button">Cancelar</button>
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+
+        <!-- Teste grátis: só o e-mail -->
+        <form id="painelTeste" role="tabpanel" aria-labelledby="abaTeste" novalidate hidden>
+          <label for="emailTeste">E-mail</label>
+          <input id="emailTeste" type="email" inputmode="email" autocomplete="email" placeholder="voce@exemplo.com" spellcheck="false" aria-describedby="dicaDoTeste" />
+          <p id="dicaDoTeste" class="dica">7 dias com tudo liberado, sem cartão. Cada e-mail tem direito a um teste.</p>
+          <button id="comecarTeste" type="submit">Começar teste grátis</button>
+        </form>
+      </section>
 
       <div id="msg" class="msg" role="status" aria-live="polite"></div>
+      <p id="chamadaAssinar" class="assine" hidden>Ainda não é cliente? Assine para usar o app.</p>
       <div class="links">
         <a href="#" id="assinar" hidden>Assinar</a>
         <a href="#" id="portal" hidden>Gerenciar assinatura</a>
       </div>
-      <div class="rodape">O código vale por poucos minutos. Cada conta usa um computador por vez: ao entrar em outro, este é desconectado.</div>
+      <div class="rodape">Cada conta usa um computador por vez: ao entrar em outro, este é desconectado.</div>
     </main>
 
     <script>
       const $ = (id) => document.getElementById(id);
       const lic = window.electron.licenca;
       const UM_DIA = 24 * 60 * 60 * 1000;
-      const ESPERA_REENVIO_S = 30;
-      let emailAtual = "";
-      let contagem = null;
+
+      // Motivos em que vale destacar o botão "Assinar".
+      const MOTIVOS_DE_ASSINATURA = ["teste-ja-usado", "teste-expirado", "teste-desativado", "assinatura-inativa"];
+      // Teste grátis: desligado até o main dizer o contrário (licenca.links().testeGratis).
+      let testeLigado = false;
+      // Mensagens de reserva (a tela de ativação recebe a mensagem pronta do main).
+      const MENSAGENS = {
+        "codigo-invalido": "E-mail ou código de ativação incorretos. Confira os dois e tente de novo.",
+        "assinatura-inativa": "A assinatura desta conta não está ativa. Renove a assinatura para continuar usando o app.",
+        "teste-ja-usado": "O teste grátis deste e-mail já foi usado. Assine para continuar.",
+        "teste-desativado": "O teste grátis não está disponível. Assine para usar o app ou entre com seu código de ativação.",
+        "use-codigo-de-ativacao": "Este e-mail já é de um cliente. Entre com o código de ativação mostrado na tela de sucesso da compra.",
+        "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
+        "offline": "Sem conexão com o servidor de licenças. Verifique a internet e tente de novo.",
+      };
 
       function mostrar(texto, tipo) {
         $("msg").textContent = texto;
         $("msg").className = "msg" + (tipo ? " " + tipo : "");
+      }
+
+      function mensagemDe(r, padrao) {
+        return (r && (r.mensagem || MENSAGENS[r.motivo])) || padrao;
       }
 
       function dataLegivel(ms) {
@@ -153,73 +210,82 @@
         }
       }
 
-      function irParaPasso(n) {
-        $("passo1").hidden = n !== 1;
-        $("passo2").hidden = n !== 2;
+      // Código de ativação: maiúsculas, sem espaços/hífens colados, no formato
+      // ORQ-XXXX-XXXX-XXXX. Sem o prefixo ORQ, agrupa em 4 (o app completa o ORQ).
+      function formatarCodigo(texto) {
+        let limpo = String(texto).toUpperCase().replace(/[^A-Z0-9]/g, "");
+        const comPrefixo = limpo.startsWith("ORQ");
+        limpo = limpo.slice(0, comPrefixo ? 15 : 12);
+        const partes = [];
+        let resto = limpo;
+        if (comPrefixo) {
+          partes.push("ORQ");
+          resto = limpo.slice(3);
+        }
+        for (let i = 0; i < resto.length; i += 4) partes.push(resto.slice(i, i + 4));
+        return partes.join("-");
+      }
+
+      // ── Abas ────────────────────────────────────────────────────────────
+      function escolherAba(qual, focar) {
+        const cliente = qual === "cliente" || !testeLigado;
+        $("abaCliente").setAttribute("aria-selected", String(cliente));
+        $("abaTeste").setAttribute("aria-selected", String(!cliente));
+        $("abaCliente").tabIndex = cliente ? 0 : -1;
+        $("abaTeste").tabIndex = cliente ? -1 : 0;
+        $("painelCliente").hidden = !cliente;
+        $("painelTeste").hidden = cliente;
         $("confirma").hidden = true;
-        if (n === 1) $("email").focus();
-        else $("codigo").focus();
+        if (focar) (cliente ? $("emailCliente") : $("emailTeste")).focus();
       }
 
-      function iniciarEsperaDoReenvio() {
-        clearInterval(contagem);
-        let restante = ESPERA_REENVIO_S;
-        const botao = $("reenviar");
-        botao.disabled = true;
-        botao.textContent = "Reenviar código (" + restante + "s)";
-        contagem = setInterval(() => {
-          restante -= 1;
-          if (restante <= 0) {
-            clearInterval(contagem);
-            botao.disabled = false;
-            botao.textContent = "Reenviar código";
-          } else {
-            botao.textContent = "Reenviar código (" + restante + "s)";
-          }
-        }, 1000);
+      $("abaCliente").addEventListener("click", () => escolherAba("cliente", true));
+      $("abaTeste").addEventListener("click", () => escolherAba("teste", true));
+      for (const aba of [$("abaCliente"), $("abaTeste")]) {
+        aba.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          const proxima = aba === $("abaCliente") ? "teste" : "cliente";
+          escolherAba(proxima, false);
+          (proxima === "cliente" ? $("abaCliente") : $("abaTeste")).focus();
+        });
       }
 
-      async function enviarCodigo(reenvio) {
-        const email = $("email").value.trim().toLowerCase();
+      // O e-mail digitado numa aba acompanha a outra.
+      $("emailCliente").addEventListener("input", () => { $("emailTeste").value = $("emailCliente").value; });
+      $("emailTeste").addEventListener("input", () => { $("emailCliente").value = $("emailTeste").value; });
+
+      function ocupar(ocupado) {
+        $("ativar").disabled = ocupado;
+        $("usarAqui").disabled = ocupado;
+        $("comecarTeste").disabled = ocupado;
+      }
+
+      function destacarAssinar(motivo) {
+        if (MOTIVOS_DE_ASSINATURA.includes(motivo) && $("assinar").dataset.ok === "1") {
+          $("assinar").hidden = false;
+          $("assinar").classList.add("botao");
+        }
+      }
+
+      // ── Já sou cliente: ativar ──────────────────────────────────────────
+      async function ativar(substituirOutraMaquina) {
+        const email = $("emailCliente").value.trim().toLowerCase();
+        const codigo = $("codigo").value.trim();
         if (!email) {
-          mostrar("Informe seu e-mail.", "erro");
+          mostrar("Informe o e-mail usado na compra.", "erro");
+          $("emailCliente").focus();
           return;
         }
-        $("enviar").disabled = true;
-        $("reenviar").disabled = true;
-        mostrar("Enviando o código…", "");
-        try {
-          const r = await lic.pedirCodigo(email);
-          if (r && r.ok) {
-            emailAtual = email;
-            $("emailEnviado").textContent = email;
-            $("codigo").value = "";
-            irParaPasso(2);
-            iniciarEsperaDoReenvio();
-            mostrar(reenvio ? "Enviamos um novo código." : "Código enviado. Confira seu e-mail (e o spam).", "ok");
-          } else {
-            mostrar((r && r.mensagem) || "Não foi possível enviar o código.", "erro");
-            if (reenvio) $("reenviar").disabled = false;
-          }
-        } catch (e) {
-          mostrar("Erro ao enviar o código: " + (e && e.message ? e.message : e), "erro");
-          if (reenvio) $("reenviar").disabled = false;
-        } finally {
-          $("enviar").disabled = false;
-        }
-      }
-
-      async function entrar(substituirOutraMaquina) {
-        const codigo = $("codigo").value.replace(/\D/g, "");
-        if (codigo.length !== 6) {
-          mostrar("Informe o código de 6 dígitos.", "erro");
+        if (!codigo) {
+          mostrar("Informe o código de ativação (ORQ-XXXX-XXXX-XXXX).", "erro");
+          $("codigo").focus();
           return;
         }
-        $("entrar").disabled = true;
-        $("usarAqui").disabled = true;
-        mostrar("Entrando…", "");
+        ocupar(true);
+        mostrar("Ativando…", "");
         try {
-          const r = await lic.entrar({ email: emailAtual, codigo, substituirOutraMaquina: substituirOutraMaquina === true });
+          const r = await lic.ativar({ email, codigo, substituirOutraMaquina: substituirOutraMaquina === true });
           if (r && r.ok) {
             mostrar("Pronto! Abrindo o app…", "ok");
             return; // o main troca para a janela principal e fecha esta
@@ -227,47 +293,76 @@
           if (r && r.motivo === "limite-de-maquinas") {
             const o = r.outraMaquina || {};
             $("textoConfirma").textContent =
-              "Este e-mail já está em uso em " + (o.nome || "outro computador") +
+              "Esta conta já está em uso em " + (o.nome || "outro computador") +
               " (último uso em " + dataLegivel(o.ultimoUsoEm) + "). Usar neste computador? O outro será desconectado.";
             $("confirma").hidden = false;
             $("usarAqui").focus();
             mostrar("", "");
           } else {
             $("confirma").hidden = true;
-            mostrar((r && r.mensagem) || "Não foi possível entrar.", "erro");
-            if (r && (r.motivo === "teste-ja-usado" || r.motivo === "assinatura-inativa")) $("assinar").hidden = $("assinar").dataset.ok !== "1";
+            mostrar(mensagemDe(r, "Não foi possível ativar."), "erro");
+            destacarAssinar(r && r.motivo);
+            if (r && (r.motivo === "codigo-invalido" || r.motivo === "codigo-formato")) $("codigo").focus();
           }
         } catch (e) {
-          mostrar("Erro ao entrar: " + (e && e.message ? e.message : e), "erro");
+          mostrar("Erro ao ativar: " + (e && e.message ? e.message : e), "erro");
         }
-        $("entrar").disabled = false;
-        $("usarAqui").disabled = false;
+        ocupar(false);
       }
 
-      $("passo1").addEventListener("submit", (e) => {
+      $("painelCliente").addEventListener("submit", (e) => {
         e.preventDefault();
-        enviarCodigo(false);
-      });
-      $("passo2").addEventListener("submit", (e) => {
-        e.preventDefault();
-        entrar(false);
+        ativar(false);
       });
       $("codigo").addEventListener("input", () => {
-        $("codigo").value = $("codigo").value.replace(/\D/g, "").slice(0, 6);
+        $("codigo").value = formatarCodigo($("codigo").value);
       });
-      $("reenviar").addEventListener("click", () => enviarCodigo(true));
-      $("trocar").addEventListener("click", () => {
-        clearInterval(contagem);
-        mostrar("", "");
-        irParaPasso(1);
-      });
-      $("usarAqui").addEventListener("click", () => entrar(true));
+      $("usarAqui").addEventListener("click", () => ativar(true));
       $("cancelar").addEventListener("click", () => {
         $("confirma").hidden = true;
-        mostrar("Entrada cancelada. Este computador não foi conectado.", "");
+        mostrar("Ativação cancelada. Este computador não foi conectado.", "");
         $("codigo").focus();
       });
 
+      // ── Teste grátis ────────────────────────────────────────────────────
+      async function comecarTeste() {
+        if (!testeLigado) {
+          mostrar(MENSAGENS["teste-desativado"], "erro");
+          destacarAssinar("teste-desativado");
+          return;
+        }
+        const email = $("emailTeste").value.trim().toLowerCase();
+        if (!email) {
+          mostrar("Informe seu e-mail.", "erro");
+          $("emailTeste").focus();
+          return;
+        }
+        ocupar(true);
+        mostrar("Iniciando o teste…", "");
+        try {
+          const r = await lic.iniciarTeste(email);
+          if (r && r.ok) {
+            mostrar("Pronto! Abrindo o app…", "ok");
+            return;
+          }
+          mostrar(mensagemDe(r, "Não foi possível iniciar o teste."), "erro");
+          destacarAssinar(r && r.motivo);
+          if (r && r.motivo === "use-codigo-de-ativacao") {
+            escolherAba("cliente", false);
+            $("codigo").focus();
+          }
+        } catch (e) {
+          mostrar("Erro ao iniciar o teste: " + (e && e.message ? e.message : e), "erro");
+        }
+        ocupar(false);
+      }
+
+      $("painelTeste").addEventListener("submit", (e) => {
+        e.preventDefault();
+        comecarTeste();
+      });
+
+      // ── Links e saída ───────────────────────────────────────────────────
       $("assinar").addEventListener("click", (e) => {
         e.preventDefault();
         lic.abrirLink("assinar");
@@ -281,8 +376,9 @@
           const r = await lic.sair();
           $("conectado").hidden = true;
           $("estado").hidden = true;
+          $("entrada").hidden = false;
           $("sub").hidden = false;
-          irParaPasso(1);
+          escolherAba("cliente", true);
           mostrar((r && r.mensagem) || "Você saiu deste computador.", "ok");
         } catch (e) {
           mostrar("Erro ao sair: " + (e && e.message ? e.message : e), "erro");
@@ -294,15 +390,22 @@
         try {
           const [bloqueio, links, st] = await Promise.all([lic.bloqueio(), lic.links(), lic.status()]);
           $("assinar").dataset.ok = links && links.assinar ? "1" : "";
-          $("assinar").hidden = !(links && links.assinar);
+          // Sem teste grátis: só "Já sou cliente" e o botão Assinar sempre à vista.
+          testeLigado = Boolean(links && links.testeGratis);
+          $("abas").hidden = !testeLigado;
+          $("tituloCliente").hidden = testeLigado;
+          const podeAssinar = Boolean(links && links.assinar);
+          $("assinar").hidden = !podeAssinar;
+          $("chamadaAssinar").hidden = !podeAssinar;
+          if (podeAssinar) $("assinar").classList.add("botao");
           $("portal").hidden = !(links && links.portal);
-          if (bloqueio) {
-            mostrar(bloqueio, "erro");
-            $("assinar").classList.add("botao");
+          if (bloqueio) mostrar(bloqueio, "erro");
+          if (st && st.email) {
+            $("emailCliente").value = st.email;
+            $("emailTeste").value = st.email;
           }
-          if (st && st.email) $("email").value = st.email;
           if (st && st.conectado) {
-            $("passo1").hidden = true;
+            $("entrada").hidden = true;
             $("conectado").hidden = false;
             $("sub").hidden = true;
             const partes = ["Conta: " + st.email];
@@ -321,10 +424,10 @@
               $("estado").textContent = "Sem conexão com o servidor de licenças e a licença guardada vence em breve. Conecte-se à internet para renová-la.";
             }
           } else {
-            $("email").focus();
+            (st && st.email ? $("codigo") : $("emailCliente")).focus();
           }
         } catch {
-          /* sem estado: a tela segue só com o campo do e-mail */
+          /* sem estado: a tela segue só com os campos de entrada */
         }
       }
 

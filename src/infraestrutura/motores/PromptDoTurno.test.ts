@@ -1,8 +1,56 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
-import { criarPastasDeTeste, pedidoDeTeste, PastasDeTeste } from "./fixtures/pedidoDeTeste";
-import { mensagemDoTurno, promptComRegras } from "./PromptDoTurno";
+import { configuracaoDeTeste, criarPastasDeTeste, pedidoDeTeste, PastasDeTeste } from "./fixtures/pedidoDeTeste";
+import { limparCacheDasInstrucoesDoUsuario } from "./InstrucoesDoUsuarioParaMotores";
+import { mensagemDoTurno, promptComRegras, promptDaSubtarefa, regrasDoOrquestrador, regrasDoSubagente } from "./PromptDoTurno";
+
+describe("PromptDoTurno e as instruções do usuário", () => {
+  let pastas: PastasDeTeste;
+
+  beforeEach(() => {
+    limparCacheDasInstrucoesDoUsuario();
+    pastas = criarPastasDeTeste();
+    const claude = path.join(pastas.raiz, "claude");
+    mkdirSync(path.join(claude, "skills", "revisar"), { recursive: true });
+    writeFileSync(path.join(claude, "CLAUDE.md"), "Regra global do usuário.", "utf8");
+    writeFileSync(path.join(claude, "skills", "revisar", "SKILL.md"), "---\nname: revisar\ndescription: Revisa\n---\n", "utf8");
+    writeFileSync(path.join(pastas.trabalho, "CLAUDE.md"), "Regra do projeto.", "utf8");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", claude);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(pastas.raiz, { recursive: true, force: true });
+  });
+
+  it("vão nas regras do Orquestrador fora do Claude Code, e não no Claude Code", () => {
+    for (const motor of ["codex", "copilot", "gemini"] as const) {
+      const regras = regrasDoOrquestrador(pedidoDeTeste(pastas, motor));
+      expect(regras).toContain("<instrucoes-do-usuario>");
+      expect(regras).toContain("Regra global do usuário.");
+      expect(regras).toContain("Regra do projeto.");
+      expect(regras).toContain("- revisar (do usuário): Revisa");
+      expect(promptComRegras(pedidoDeTeste(pastas, motor), "unix")).toContain("Regra global do usuário.");
+    }
+    expect(regrasDoOrquestrador(pedidoDeTeste(pastas, "claude-code"))).not.toContain("<instrucoes-do-usuario>");
+  });
+
+  it("vão nas regras do subagente só quando os subagentes não estão no Claude Code", () => {
+    const subtarefa = { descricao: "Ajustar", prompt: "Ajuste o teste." };
+    const noCodex = pedidoDeTeste(pastas, "claude-code", {
+      configuracao: configuracaoDeTeste({ motorDoOrquestrador: "claude-code", motorDosSubagentes: "codex" }),
+    });
+    expect(regrasDoSubagente(noCodex, null, "unix")).toContain("Regra global do usuário.");
+    expect(promptDaSubtarefa(noCodex, subtarefa, null, "unix")).toContain("<instrucoes-do-usuario>");
+
+    const noClaude = pedidoDeTeste(pastas, "codex", {
+      configuracao: configuracaoDeTeste({ motorDoOrquestrador: "codex", motorDosSubagentes: "claude-code" }),
+    });
+    expect(regrasDoSubagente(noClaude, null, "unix")).not.toContain("<instrucoes-do-usuario>");
+  });
+});
 
 describe("PromptDoTurno e os vínculos", () => {
   let pastas: PastasDeTeste;

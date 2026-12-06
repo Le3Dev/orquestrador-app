@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 /*
  * Voltar e avançar dentro de uma página de artefato. A página roda num iframe
- * isolado (`sandbox="allow-scripts"`, sem `allow-same-origin`): o app não lê o
+ * isolado (`sandbox="allow-scripts allow-forms"`, sem `allow-same-origin`): o app não lê o
  * histórico dela. Por isso o app injeta no HTML um script pequeno que (1) avisa,
  * por postMessage, se dá para voltar e avançar, a cada navegação, e (2) obedece
  * aos comandos "voltar" e "avançar" que só o app (a janela pai) pode mandar.

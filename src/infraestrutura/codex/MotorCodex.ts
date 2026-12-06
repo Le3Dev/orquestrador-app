@@ -3,9 +3,10 @@ import path from "node:path";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
+import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
-import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, MOTIVO_DO_SILENCIO, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
+import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, motivoDoSilencio, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "../claudecode/SondaDeEnderecoLocal";
 import { RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import {
@@ -50,6 +51,8 @@ import { FachadaCodex, ParametrosDaThread, ThreadDoCodex } from "./FachadaCodex"
 /** Quanto esperar o Codex reagir ao `turn/interrupt` antes de derrubar o processo. */
 export const ESPERA_DA_INTERRUPCAO_MS = 3_000;
 
+const MOTIVO_DO_SILENCIO_DO_CODEX = motivoDoSilencio("Codex");
+
 export interface DependenciasDoMotorCodex {
   /**
    * O executável do Codex, ou quem o acha (resolvido a cada turno: quem instala o
@@ -74,6 +77,8 @@ interface ParametrosDaSessao {
   pedido: PedidoDeTurno;
   contexto: ContextoDePermissao;
   modelo: string;
+  /** O esforço do papel que vale no Codex (`padrao`: o do próprio Codex). */
+  esforco: EsforcoDeRaciocinio;
   /** As regras fixas do papel, como instruções de desenvolvedor da thread. */
   regras: string;
   texto: string;
@@ -160,6 +165,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         pedido,
         contexto: contextoDePermissaoDoPedido(pedido),
         modelo: pedido.configuracao.modeloDoOrquestrador,
+        esforco: pedido.configuracao.esforcoDoOrquestradorNo("codex"),
         regras: regrasDoOrquestrador(pedido),
         texto: mensagemDoTurno(pedido, this.plataforma),
         caminhosDeImagens: pedido.anexos.filter((anexo) => anexo.categoria === "imagem").map((anexo) => anexo.caminho),
@@ -199,6 +205,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
       pedido,
       contexto: contextoDePermissaoDoPedido(pedido),
       modelo: pedido.configuracao.modeloDosSubagentes,
+      esforco: pedido.configuracao.esforcoDosSubagentesNo("codex"),
       regras: regrasDoSubagente(pedido, execucao.especialidade, this.plataforma),
       texto: textoDaSubtarefa(execucao.subtarefa),
       caminhosDeImagens: [],
@@ -233,7 +240,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
     });
     if (sinal.aborted) {
       return sinal.reason === ABORTO_POR_SILENCIO
-        ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: null }
+        ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO_DO_CODEX, uso: null }
         : { sucesso: false, motivo: "Turno cancelado.", uso: null };
     }
 
@@ -267,7 +274,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         dono: parametros.dono,
         informacoesDoCliente: {
           nome: "orquestrador-de-agentes",
-          titulo: "Orquestrador de Agentes",
+          titulo: "Go subagents",
           versao: this.dependencias.versaoDoApp ?? "1.0.0",
         },
       },
@@ -326,7 +333,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         approvalPolicy: POLITICA_DE_APROVACAO_DO_CODEX,
         sandbox: modoDoSandbox(contexto),
         developerInstructions: parametros.regras,
-        config: configuracaoDaThread(parametros.servidorMcp),
+        config: configuracaoDaThread(parametros.servidorMcp, parametros.esforco),
         ...modelo,
         ...(parametros.papel === "subagente" ? { ephemeral: true } : {}),
       };
@@ -370,7 +377,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
       const desfecho = adaptador.fimDoTurno;
 
       if (sinal.aborted && sinal.reason === ABORTO_POR_SILENCIO) {
-        return { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: usoDoTurno, ...comSessao() };
+        return { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO_DO_CODEX, uso: usoDoTurno, ...comSessao() };
       }
       if (sinal.aborted) {
         return { sucesso: false, motivo: "Turno cancelado.", uso: usoDoTurno, ...comSessao() };
@@ -392,7 +399,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
     } catch (erro) {
       if (sinal.aborted) {
         return sinal.reason === ABORTO_POR_SILENCIO
-          ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO, uso: uso(), ...comSessao() }
+          ? { sucesso: false, causa: "silencio", motivo: MOTIVO_DO_SILENCIO_DO_CODEX, uso: uso(), ...comSessao() }
           : { sucesso: false, motivo: "Turno cancelado.", uso: uso(), ...comSessao() };
       }
       const mensagem = mensagemDoErro(erro);

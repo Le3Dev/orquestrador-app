@@ -10,6 +10,7 @@ import { criarPastasDeTeste, configuracaoDeTeste, pedidoDeTeste, PastasDeTeste }
 import { MotorAcp } from "./MotorAcp";
 import { PerfilAcp } from "./PerfilAcp";
 import { criarPerfilDoCopilot } from "./PerfilDoCopilot";
+import { criarPerfilDoGemini } from "./PerfilDoGemini";
 
 const AGENTE_FALSO = path.join(__dirname, "fixtures", "agenteAcpFalso.cjs");
 
@@ -334,6 +335,92 @@ describe("MotorAcp com um agente ACP falso", () => {
       );
 
       expect(eventos).toContainEqual({ tipo: "endereco_local_detectado", url: "http://localhost:4000", origem: "resposta" });
+    });
+  });
+
+  describe("perfil com configuração por arquivo (Gemini CLI)", () => {
+    function motorDoGemini(servidorMcp?: PonteParaOServidorMcp): MotorAcp {
+      const gemini = criarPerfilDoGemini("gemini");
+      return new MotorAcp({
+        perfil: {
+          ...gemini,
+          comando: () => ({ executavel: process.execPath, argumentosIniciais: [AGENTE_FALSO] }),
+          ambiente: (base) => ({ ...gemini.ambiente(base), FALSO_LOG: arquivoDeLog }),
+        },
+        sondar: async () => false,
+        plataforma: "windows",
+        ...(servidorMcp === undefined ? {} : { servidorMcp }),
+      });
+    }
+
+    it("grava o servidor MCP e as negações num arquivo, não manda o servidor no session/new e apaga o arquivo no fim", async () => {
+      const registrarTurno = vi.fn(() => ({ url: "http://127.0.0.1:9999/mcp", token: "tok-123", encerrar: vi.fn() }));
+      const configuracao = configuracaoDeTeste({ nivelDePermissao: "edicao" });
+
+      const { resultado } = await executar(
+        pedidoDeTeste(pastas, "gemini", { texto: "Oi.", configuracao }),
+        motorDoGemini({ registrarTurno }),
+      );
+
+      expect(resultado.sucesso).toBe(true);
+      expect(recebidos("session/new")[0]?.params).toMatchObject({ mcpServers: [] });
+      const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: unknown } | undefined;
+      expect(lido?.conteudo).toMatchObject({
+        security: { disableYoloMode: true },
+        tools: { exclude: ["run_shell_command"] },
+        mcpServers: {
+          orquestrador: { httpUrl: "http://127.0.0.1:9999/mcp", headers: { Authorization: "Bearer tok-123" }, timeout: 3_600_000 },
+        },
+      });
+    });
+
+    it("numa subtarefa (sem servidor MCP), grava só as negações", async () => {
+      const { resultado } = await executar(pedidoDeTeste(pastas, "gemini", { texto: "Oi." }), motorDoGemini());
+
+      expect(resultado.sucesso).toBe(true);
+      const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: Record<string, unknown> } | undefined;
+      expect(lido?.conteudo).toBeDefined();
+      expect(lido?.conteudo).not.toHaveProperty("mcpServers");
+    });
+
+    it("o esforço do Orquestrador vai no arquivo, no apelido chat-base-3", async () => {
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "gemini", motorDosSubagentes: "gemini", esforcoDoOrquestrador: "medio" });
+
+      await executar(pedidoDeTeste(pastas, "gemini", { texto: "Oi.", configuracao }), motorDoGemini());
+
+      const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: unknown } | undefined;
+      expect(lido?.conteudo).toMatchObject({
+        modelConfigs: { customAliases: { "chat-base-3": { modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: "MEDIUM" } } } } } },
+      });
+    });
+  });
+
+  describe("esforço de raciocínio no Copilot", () => {
+    const comEsforco = configuracaoDeTeste({ esforcoDoOrquestrador: "alto", esforcoDosSubagentes: "baixo" });
+
+    it("o do Orquestrador vai na linha de comando do turno", async () => {
+      await executar(pedidoCom("Oi.", { configuracao: comEsforco }));
+
+      expect(lerLog().find((linha) => linha.tipo === "argv")?.argv).toContain("--reasoning-effort=high");
+    });
+
+    it("o dos Subagentes vale na subtarefa; no padrão, a flag não vai", async () => {
+      const subtarefa = (configuracao: typeof comEsforco) =>
+        criarMotor().executarSubtarefa({
+          pedido: pedidoCom("Pedido.", { configuracao }),
+          subtarefa: { descricao: "Ler", prompt: "Leia.", subagente: null },
+          especialidade: null,
+          subagenteId: "sub-1",
+          aoProgredir: () => undefined,
+          sinal: new AbortController().signal,
+        });
+
+      await subtarefa(comEsforco);
+      expect(lerLog().find((linha) => linha.tipo === "argv")?.argv).toContain("--reasoning-effort=low");
+
+      rmSync(arquivoDeLog);
+      await subtarefa(configuracaoDeTeste());
+      expect(lerLog().find((linha) => linha.tipo === "argv")?.argv?.some((argumento) => argumento.startsWith("--reasoning-effort"))).toBe(false);
     });
   });
 

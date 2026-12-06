@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 12" width="160" height="120" shape-rendering="crispEdges" role="img" aria-labelledby="t">
+  <title id="t">Mascote Go subagents (P1)</title>
+  <!-- Grade 16 x 12. Ampliar só em múltiplos inteiros (16, 32, 48, 64, 96, 128 px de largura). -->
+  <!-- corpo Tangerina -->
+  <path fill="#FF7A1A" d="M7 0h4v1h-4zM8 1h5v1h-5zM3 2h11v1h-11zM1 3h14v1h-14zM1 4h1v1h-1zM14 4h1v1h-1zM0 5h2v1h-2zM14 5h2v1h-2zM0 6h2v1h-2zM14 6h2v1h-2zM0 7h2v1h-2zM14 7h2v1h-2zM0 8h2v1h-2zM14 8h2v1h-2zM0 9h15v1h-15zM2 10h12v1h-12z"/>
+  <!-- luz no alto -->
+  <path fill="#FFA25E" d="M5 0h2v1h-2zM3 1h5v1h-5zM2 2h1v1h-1z"/>
+  <!-- sombra da base -->
+  <path fill="#DD5608" d="M15 9h1v1h-1zM0 10h2v1h-2zM14 10h2v1h-2zM1 11h14v1h-14z"/>
+  <!-- faixa de vidro -->
+  <path fill="#2B3140" d="M2 4h12v1h-12z"/>
+  <!-- visor -->
+  <path fill="#0F1117" d="M2 5h2v1h-2zM6 5h4v1h-4zM13 5h1v1h-1zM2 6h2v1h-2zM6 6h4v1h-4zM12 6h1v1h-1zM2 7h2v1h-2zM6 7h4v1h-4zM12 7h2v1h-2zM2 8h12v1h-12z"/>
+  <!-- reflexo no canto -->
+  <path fill="#1C212C" d="M12 5h1v1h-1zM13 6h1v1h-1z"/>
+  <!-- olhos -->
+  <path fill="#F4F6FA" d="M4 5h2v1h-2zM10 5h2v1h-2zM4 6h2v1h-2zM10 6h2v1h-2zM4 7h2v1h-2zM10 7h2v1h-2z"/>
+</svg>

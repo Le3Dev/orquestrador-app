@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { DadosDoConsumoDoTurno } from "../../shared/api/tipos";
-import { CustoDoTurno } from "./CustoDoTurno";
+import { CustoDoTurno, EXPLICACAO_SEM_INDICE_DE_CUSTO, UsoForaDoClaude } from "./CustoDoTurno";
 
 const consumo: DadosDoConsumoDoTurno = {
   // Índice do principal: 20.000 + 1,25 × 40.000 + 0,1 × 600.000 + 5 × 3.000 = 145.000
@@ -63,5 +63,26 @@ describe("CustoDoTurno", () => {
     fireEvent.click(linha);
     expect(linha).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+});
+
+describe("UsoForaDoClaude", () => {
+  const uso = { duracaoMs: 60_000, tokensDeEntrada: 12_000, tokensDeSaida: 3_400, subagentesLancados: 0 };
+  const texto = (): string => (screen.getByText(/sem índice de custo/).textContent ?? "").replace(/\s/g, " ");
+
+  it("mostra os tokens que o CLI informou e diz que não há índice de custo", () => {
+    render(<UsoForaDoClaude uso={uso} motor="codex" />);
+
+    expect(texto()).toBe("tokens do turno · entrada 12 mil · saída 3,4 mil · sem índice de custo (só no Claude Code)");
+    expect(screen.getByText(/sem índice de custo/)).toHaveAttribute("title", EXPLICACAO_SEM_INDICE_DE_CUSTO);
+    // Nada de índice nem de botão de custo.
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("sem tokens informados, diz isso pelo nome do motor, sem mostrar zero", () => {
+    render(<UsoForaDoClaude uso={{ ...uso, tokensDeEntrada: 0, tokensDeSaida: 0 }} motor="gemini" />);
+
+    expect(texto()).toBe("uso de tokens não informado pelo Gemini · sem índice de custo (só no Claude Code)");
+    expect(texto()).not.toMatch(/\b0\b/);
   });
 });

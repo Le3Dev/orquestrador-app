@@ -7,7 +7,7 @@ import { Anexo } from "./Anexo";
 import { ArmazemDeAnexos } from "./ArmazemDeAnexos";
 import { DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
 import { ConsumoDoTurno } from "./ConsumoDoTurno";
-import { DiagnosticadorDoClaude, DiagnosticoDoClaude } from "./DiagnosticoDoClaude";
+import { AlvoDoDiagnostico, DiagnosticadorDoClaude, DiagnosticoDoClaude } from "./DiagnosticoDoClaude";
 import { ConsultaDeEsforcoHerdado, EsforcoDaMaquina } from "./EsforcoDaMaquina";
 import { EsforcoHerdado } from "./EsforcoHerdado";
 import { EventoDeOrquestracao, EventoDoMotor, EventoRegistrado, SinalDeVida } from "./EventoDeOrquestracao";
@@ -1480,7 +1480,7 @@ describe("ServicoDeOrquestracao", () => {
     });
 
     it("o pedido leva os subagentes prontos capturados quando o turno começou", async () => {
-      const revisor = { nome: "revisor", descricao: "Revisa.", prompt: "Aponte bugs.", modelo: "herdar" as const };
+      const revisor = { nome: "revisor", descricao: "Revisa.", prompt: "Aponte bugs.", modelo: "herdar" as const, ativo: true };
       const orquestrador = await criar();
       expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([]);
 
@@ -1494,7 +1494,7 @@ describe("ServicoDeOrquestracao", () => {
     });
 
     it("o pedido leva só os subagentes prontos que a configuração escolhe", async () => {
-      const pronto = (nome: string) => ({ nome, descricao: `Faz ${nome}.`, prompt: "x", modelo: "herdar" as const });
+      const pronto = (nome: string) => ({ nome, descricao: `Faz ${nome}.`, prompt: "x", modelo: "herdar" as const, ativo: true });
       const [revisor, testador, documentador] = [pronto("revisor"), pronto("testador"), pronto("documentador")];
       preferencias.preferencias = PreferenciasGlobais.de({ subagentesProntos: [revisor, testador, documentador] });
       const orquestrador = await criar();
@@ -1511,6 +1511,14 @@ describe("ServicoDeOrquestracao", () => {
 
       await servico.alterarConfiguracao(orquestrador.id, { subagentesProntos: "todos" });
       expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([revisor, testador, documentador]);
+
+      // Desligado pelo usuário: fica fora do pedido, mesmo escolhido.
+      preferencias.preferencias = PreferenciasGlobais.de({
+        subagentesProntos: [revisor, { ...testador, ativo: false }, documentador],
+      });
+      expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([revisor, documentador]);
+      await servico.alterarConfiguracao(orquestrador.id, { subagentesProntos: ["testador"] });
+      expect((await pedidoDoTurno(orquestrador.id)).subagentesProntos).toEqual([]);
       preferencias.preferencias = PreferenciasGlobais.vazias();
     });
 
@@ -1853,9 +1861,11 @@ class RelogioFalso implements AgendadorDeTarefas {
 /** Claude parado: vivo, sem CPU, sem comando e sem transcrição crescendo. */
 class DiagnosticadorParado implements DiagnosticadorDoClaude {
   readonly esquecidos: string[] = [];
+  readonly alvos: AlvoDoDiagnostico[] = [];
   /** Falso imita o Windows, onde o sistema não deixa ver os processos. */
   processosConhecidos = true;
-  async diagnosticar(): Promise<DiagnosticoDoClaude> {
+  async diagnosticar(alvo: AlvoDoDiagnostico): Promise<DiagnosticoDoClaude> {
+    this.alvos.push(alvo);
     return {
       processoVivo: true,
       processosConhecidos: this.processosConhecidos,
@@ -2794,22 +2804,51 @@ describe("ServicoDeOrquestracao e a reserva de motores", () => {
       expect(motor.pedidos[1]).toMatchObject({ sessaoId: "thread-8", sessaoIniciada: true });
     });
 
-    it("a medição de consumo e a vigia de silêncio são só do Claude Code", async () => {
+    it("a medição do índice de custo é só do Claude Code; o uso de tokens que o motor informa chega ao turno", async () => {
       const orquestrador = await criar(noCodex);
-      motor.roteiro = [SUCESSO, "rodando"];
+      const comTokens: ResultadoDoTurno = {
+        sucesso: true,
+        resposta: "feito",
+        uso: { duracaoMs: 5, tokensDeEntrada: 1_200, tokensDeSaida: 340, subagentesLancados: 0 },
+      };
+      motor.roteiro = [comTokens];
 
       const primeiro = await servico.enviarMensagem(orquestrador.id, "um");
       await primeiro.conclusao;
       await primeiro.medicao;
-      expect(medidor.periodos).toEqual([]);
 
-      await servico.enviarMensagem(orquestrador.id, "dois");
+      expect(medidor.periodos).toEqual([]);
+      expect(repositorio.eventos.find((evento) => evento.tipo === "turno_concluido")).toMatchObject({
+        uso: { tokensDeEntrada: 1_200, tokensDeSaida: 340 },
+      });
+      expect(repositorio.eventos.some((evento) => evento.tipo === "consumo_do_turno_medido")).toBe(false);
+    });
+
+    it("a vigia de silêncio também vale no Codex: acha o processo pela sessão dele e o motivo cita o Codex", async () => {
+      const orquestrador = await criar(noCodex);
+      motor.roteiro = [{ ...SUCESSO, sessaoDoMotor: "thread-9" }, "rodando", SUCESSO];
+      await (await servico.enviarMensagem(orquestrador.id, "um")).conclusao;
+
+      const segundo = await servico.enviarMensagem(orquestrador.id, "dois");
       await esvaziar();
-      await relogio.avancar(20 * MINUTO);
-      expect(orquestrador.situacao).toBe("trabalhando");
-      expect(sinais).toEqual([]);
-      expect(etapas()).toEqual([]);
-      await servico.cancelar(orquestrador.id);
+      await relogio.avancar(5 * MINUTO);
+      await segundo.conclusao;
+      await segundo.recuperacao;
+
+      expect(diagnosticador.alvos[0]).toMatchObject({ orquestradorId: orquestrador.id, sessaoId: "thread-9", motor: "codex" });
+      expect(sinais[0]?.diagnostico).toEqual({ situacao: "suspeito", resumo: "sem saída há 1 min, sem CPU" });
+      expect(repositorio.eventos.find((evento) => evento.tipo === "turno_falhou")).toMatchObject({
+        motivo: "O app encerrou o turno porque o Codex ficou sem dar notícias (sem saída há 5 min, sem CPU).",
+      });
+      expect(repositorio.eventos.filter((evento) => evento.tipo === "recuperacao_do_turno").at(-1)).toMatchObject({
+        etapa: "aguardando",
+        causa: "silencio",
+        resumo: expect.stringMatching(/^o Codex ficou sem dar notícias; retoma às /),
+      });
+      // A retomada continua na sessão do Codex.
+      await relogio.avancar(30 * SEGUNDO);
+      await esperarTurnos(orquestrador, 3);
+      expect(motor.pedidos[2]).toMatchObject({ motor: "codex", sessaoId: "thread-9", sessaoIniciada: true });
     });
 
     it("com o Claude Code, a medição segue valendo", async () => {

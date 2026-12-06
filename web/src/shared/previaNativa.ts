@@ -218,7 +218,9 @@ const MARGEM_DAS_AMOSTRAS_PX = 8;
 
 /**
  * Nove pontos dentro do retângulo (cantos, meios das bordas e centro), onde se
- * confere se algo da tela (painel, menu, cabeçalho) está por cima da vista.
+ * confere se algo da tela (outra janela do canvas, cabeçalho) está por cima da vista. Não chegam à faixa de
+ * 8 px da borda nem ao vão entre dois pontos: as ilhas, painéis e menus conhecidos são conferidos pela caixa
+ * inteira (`intersecaoComAVista`).
  */
 export function pontosDeAmostra(retangulo: RetanguloDaVista): { x: number; y: number }[] {
   const margemX = Math.min(MARGEM_DAS_AMOSTRAS_PX, retangulo.largura / 2);
@@ -226,6 +228,25 @@ export function pontosDeAmostra(retangulo: RetanguloDaVista): { x: number; y: nu
   const xs = [retangulo.x + margemX, retangulo.x + retangulo.largura / 2, retangulo.x + retangulo.largura - margemX];
   const ys = [retangulo.y + margemY, retangulo.y + retangulo.altura / 2, retangulo.y + retangulo.altura - margemY];
   return ys.flatMap((y) => xs.map((x) => ({ x, y })));
+}
+
+/** Sobreposição mínima, em pixels, para contar como cobertura (encostar na borda, ou um arredondamento, não conta). */
+const SOBREPOSICAO_MINIMA_PX = 0.5;
+
+/**
+ * A parte de `area` (a caixa de um elemento da tela: ilha, painel, menu) que cai dentro da vista, ou nulo se eles
+ * não se sobrepõem em mais que meio pixel nos dois eixos. Vale em qualquer ponto do retângulo, inclusive colado na
+ * borda, onde os pontos de amostra não chegam.
+ */
+export function intersecaoComAVista(vista: RetanguloDaVista, area: AreaNaTela): AreaNaTela | null {
+  const esquerda = Math.max(vista.x, area.left);
+  const topo = Math.max(vista.y, area.top);
+  const direita = Math.min(vista.x + vista.largura, area.left + area.width);
+  const base = Math.min(vista.y + vista.altura, area.top + area.height);
+  if (direita - esquerda <= SOBREPOSICAO_MINIMA_PX || base - topo <= SOBREPOSICAO_MINIMA_PX) {
+    return null;
+  }
+  return { left: esquerda, top: topo, width: direita - esquerda, height: base - topo };
 }
 
 /** Os dois retângulos têm o mesmo tamanho e zoom, até meio pixel? (muda no zoom e ao redimensionar, não no pan) */

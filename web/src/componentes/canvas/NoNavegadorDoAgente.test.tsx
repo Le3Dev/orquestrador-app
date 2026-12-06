@@ -11,11 +11,13 @@ import {
   ESPERA_APOS_MOVER_MS,
   ESPERA_DA_COBERTURA_LIVRE_MS,
   ESPERA_DA_FOTO_MS,
+  INTERVALO_DA_FOTO_ASSUMIDO_MS,
   INTERVALO_DA_FOTO_MS,
   MENSAGEM_SEM_NAVEGADOR_ABERTO,
   MENSAGEM_SEM_O_APP_DESKTOP,
   NoNavegadorDoAgente,
 } from "./NoNavegadorDoAgente";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 
 const FOTO = "data:image/jpeg;base64,AAAA";
 
@@ -48,6 +50,7 @@ function acoesDoCanvas(): AcoesDoCanvas {
     fecharPrevia: vi.fn(),
     abrirNavegador: vi.fn(),
     fecharNavegador: vi.fn(),
+    minimizarOuRestaurarNavegador: vi.fn(),
   };
 }
 
@@ -173,6 +176,14 @@ describe("NoNavegadorDoAgente", () => {
     vi.restoreAllMocks();
   });
 
+  it("tem a bolinha de ligação, sempre à vista, de onde se puxa a linha até um orquestrador", () => {
+    renderizar();
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+  });
+
   describe("fora do app desktop (sem a ponte)", () => {
     it("diz com clareza que o navegador só funciona no aplicativo desktop, sem botões que fariam algo", () => {
       renderizar();
@@ -263,6 +274,54 @@ describe("NoNavegadorDoAgente", () => {
         },
       };
     }
+
+    describe("tela cheia", () => {
+      it("o botão amplia (a foto vai para o modal), e o Esc ou o botão voltam ao canvas", async () => {
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+
+        const modal = await screen.findByRole("dialog");
+        expect(within(modal).getByText("Pedidos · Exemplo")).toBeInTheDocument();
+        expect(screen.getByText("Aberto em tela cheia.")).toBeInTheDocument();
+
+        fireEvent.keyDown(window, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.queryByText("Aberto em tela cheia.")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+        await screen.findByRole("dialog");
+        fireEvent.click(screen.getByRole("button", { name: "Fechar a tela cheia" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      });
+
+      it("abre como o modal das outras telas cheias: fundo na janela inteira e o corpo abaixo da faixa de arraste", async () => {
+        const faixa = document.createElement("div");
+        faixa.className = "faixa-de-arrasto";
+        faixa.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+        document.body.append(faixa);
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+
+        const modal = await screen.findByRole("dialog");
+        const fundo = screen.getByTestId("fundo-da-tela-cheia");
+        expect(fundo).toHaveClass("fixed", "inset-0");
+        expect(fundo).toHaveStyle({ paddingTop: "52px" });
+        // O corpo do navegador (com a foto e a vista nativa) passa para o corpo do painel.
+        expect(modal.querySelector(".corpo-da-tela-cheia")?.childElementCount).toBeGreaterThan(0);
+        faixa.remove();
+      });
+
+      it("sem o navegador aberto, não há o que ampliar", () => {
+        ligar([]);
+        renderizar();
+
+        expect(screen.getByRole("button", { name: "Ampliar o navegador do agente" })).toBeDisabled();
+      });
+    });
 
     describe("o que a janela mostra", () => {
       it("a barra traz o título e o endereço (só leitura), a faixa e a última ação, vindos do que o app já tinha aberto", async () => {
@@ -729,6 +788,20 @@ describe("NoNavegadorDoAgente", () => {
         expect(ponte.api.ocultar).not.toHaveBeenCalled();
       }, 15000);
 
+      it("com o controle assumido, a foto é renovada mais vezes que o intervalo normal (a página muda sem avisar)", async () => {
+        renderizar();
+        await esperarAVista();
+        await waitFor(() => expect(ponte.api.foto).toHaveBeenCalledTimes(1));
+        ponte.enviarMudanca({ pausado: true });
+        await waitFor(() => expect(ponte.api.foto).toHaveBeenCalledTimes(2));
+
+        // Sem nenhuma mudança de página, a foto sai de novo bem antes do intervalo normal.
+        await waitFor(() => expect(ponte.api.foto.mock.calls.length).toBeGreaterThanOrEqual(3), {
+          timeout: INTERVALO_DA_FOTO_ASSUMIDO_MS + 800,
+        });
+        expect(ponte.api.ocultar).not.toHaveBeenCalled();
+      }, 10000);
+
       it("no máximo uma captura em andamento: o pedido que chega no meio dela espera e é refeito quando ela termina", async () => {
         let terminar: (foto: string | null) => void = () => undefined;
         ponte.api.foto.mockImplementationOnce(() => new Promise<string | null>((resolver) => (terminar = resolver)));
@@ -794,6 +867,27 @@ describe("NoNavegadorDoAgente", () => {
         document.elementFromPoint = vi.fn(() => painel);
         await waitFor(() => expect(ponte.api.ocultar).toHaveBeenCalledWith("o1"));
         painel.remove();
+      });
+
+      it("uma ilha fixa do canvas por cima de parte do corpo, fora dos pontos de amostra, tira a vista; fechada, ela volta", async () => {
+        // Os pontos de amostra só acham o corpo: a ilha (um painel do React Flow) está no vão entre eles.
+        document.elementFromPoint = vi.fn(() => document.querySelector(".corpo-do-navegador"));
+        const ilha = document.createElement("div");
+        ilha.className = "react-flow__panel top left";
+        document.body.append(ilha);
+        // O nó dentro do viewport do canvas, como no React Flow: o que está fora dele (painéis, ilhas) fica por cima.
+        render(
+          <div className="react-flow__viewport">
+            <Navegador valor={valorDoCanvas(acoesDoCanvas())} no={propsDoNo()} />
+          </div>,
+        );
+
+        expect(await screen.findByText("Pedidos · Exemplo")).toBeInTheDocument();
+        await esperarQuadros();
+        expect(ponte.api.mostrar).not.toHaveBeenCalled();
+
+        ilha.remove();
+        await waitFor(() => expect(ponte.api.mostrar).toHaveBeenCalledTimes(1), { timeout: 2000 });
       });
 
       it("histerese: depois de descer por cobertura, só sobe com o corpo livre por ESPERA_DA_COBERTURA_LIVRE_MS seguidos", async () => {
@@ -882,6 +976,48 @@ describe("NoNavegadorDoAgente", () => {
     });
 
     describe("controles da janela", () => {
+      it("tem os três controles das outras janelas: fechar, minimizar e tela cheia", async () => {
+        renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+
+        const controles = screen.getByRole("group", { name: "Controles da janela" });
+        expect(controles.querySelectorAll("button")).toHaveLength(3);
+        expect(screen.getByRole("button", { name: "Minimizar o navegador do agente" })).toBeEnabled();
+      });
+
+      it("minimizar pede ao canvas; minimizada, a vista desce e o corpo some; restaurar a traz de volta", async () => {
+        const { acoes, tela, trocar } = renderizar();
+        await esperarAVista();
+
+        fireEvent.click(screen.getByRole("button", { name: "Minimizar o navegador do agente" }));
+        expect(acoes.minimizarOuRestaurarNavegador).toHaveBeenCalledWith("o1");
+
+        trocar({ data: { orquestradorId: "o1", minimizada: true } });
+        await waitFor(() => expect(ponte.api.ocultar).toHaveBeenCalledWith("o1"));
+        expect(tela.container.querySelector(".corpo-do-navegador")).not.toBeVisible();
+        expect(tela.container.querySelector(".rodape-do-navegador")).not.toBeVisible();
+        expect(tela.container.querySelector(".janela-navegador")).toHaveClass("janela-navegador-minimizada");
+        expect(screen.getByRole("button", { name: "Restaurar o navegador do agente" })).toBeInTheDocument();
+        // O navegador do app segue aberto: o agente continua usando.
+        expect(ponte.api.fechar).not.toHaveBeenCalled();
+
+        trocar({ data: { orquestradorId: "o1" } });
+        await waitFor(() => expect(ponte.api.mostrar).toHaveBeenCalledTimes(2));
+        expect(tela.container.querySelector(".corpo-do-navegador")).toBeVisible();
+      });
+
+      it("minimizar em tela cheia sai dela antes", async () => {
+        const { acoes } = renderizar();
+        await screen.findByText("Pedidos · Exemplo");
+        fireEvent.click(screen.getByRole("button", { name: "Ampliar o navegador do agente" }));
+        await screen.findByRole("dialog");
+
+        fireEvent.click(screen.getByRole("button", { name: "Minimizar o navegador do agente" }));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(acoes.minimizarOuRestaurarNavegador).toHaveBeenCalledWith("o1");
+      });
+
       it("o ✕ fecha só a janela no canvas, sem fechar o navegador do app", async () => {
         const { acoes } = renderizar();
         await screen.findByText("Pedidos · Exemplo");

@@ -4,9 +4,11 @@
 // reiniciar (esta vale no Windows e no Mac).
 //
 // No Mac o electron-updater não instala (o app não tem assinatura da Apple).
-// Em vez dele, o app se gera de novo a partir da pasta do código de onde veio
-// (o `npm run dist:mac` grava "repositorioDoMac" e "commitDoMac" no
-// package.json empacotado):
+// Há dois modos, escolhidos por modoDaAtualizacaoDoMac (o main.js decide):
+//
+// MODO "git" (build de desenvolvimento: o `npm run dist:mac` grava
+// "repositorioDoMac" e "commitDoMac" no package.json empacotado). O app se gera
+// de novo a partir da pasta do código de onde veio:
 //   1. Verificar: `git fetch <remoto> main` (remoto "upstream" se existir,
 //      senão "origin") e compara <remoto>/main com o commit do app. Igual (ou o
 //      app já à frente) → "em-dia".
@@ -19,12 +21,31 @@
 //      (npm run dist:mac). Concluído → "pronta".
 //   3. Instalar: um script desacoplado (trocarAppDoMac.sh) espera o app
 //      fechar, guarda o .app atual num backup na pasta temporária, copia o novo
-//      com `ditto` e o abre; o app encerra o servidor e sai. Fechar o app com
+//      com `ditto` para a mesma pasta com o nome novo ("Go subagents.app"; um
+//      "Orquestrador de Agentes.app" em uso vai para o backup e não fica para
+//      trás) e o abre; o app encerra o servidor e sai. Fechar o app com
 //      a versão em "pronta" (ou "aguardando") também troca, sem reabrir.
 // Verificação automática como no Windows (~10 s depois da janela e a cada
 // 4 h). Um erro na busca automática (sem internet, pasta com alterações) só vai
 // para o log; depois que a geração começou, um erro aparece sempre. Uma
 // geração por vez.
+//
+// MODO "release" (build distribuído pelo `npm run dist:mac:release`, sem
+// "repositorioDoMac"; assinado com o certificado próprio "Go SubAgents"):
+//   1. Verificar: baixa por HTTPS o latest-mac.yml da última release do GitHub
+//      (owner e repo do app-update.yml empacotado), seguindo redirecionamentos
+//      só para hosts do GitHub, com tempo limite. `version` igual ou menor que
+//      a do app (semver) → "em-dia".
+//   2. Versão nova: "baixando" com percentual (etapa null, como no Windows) do
+//      zip da arquitetura (process.arch) numa pasta temporária; confere tamanho
+//      e sha512; extrai com `ditto -x -k`; exige `codesign --verify --deep
+//      --strict`, o requisito designado (DR) do app em execução satisfeito pelo
+//      app novo (impede instalar um app de outra origem) e
+//      CFBundleShortVersionString igual à `version`. Qualquer falha → "erro" e
+//      a pasta temporária é apagada. Tira a quarentena e fica "pronta".
+//   3. Instalar: o mesmo trocarAppDoMac.sh do modo git.
+// Um erro na busca ou no download automático só vai para o log; depois do
+// download, uma falha de integridade ou de assinatura aparece sempre.
 //
 // Este módulo NÃO carrega o Electron: os comandos, a troca do app e o
 // registro de processos chegam por injeção (testável com falsos).
@@ -34,14 +55,19 @@
 //   situacao: ... | "aguardando"  // pronta, esperando os orquestradores terminarem
 //   etapa: string | null          // no Mac, em "verificando" e "baixando"; null no Windows
 //   orquestradoresTrabalhando: number | null  // só em "aguardando"
-// No Mac, "progresso" em "baixando" é null (indeterminado).
+// No Mac, modo git, "progresso" em "baixando" é null (indeterminado); no modo
+// release é o percentual do download (0 a 100).
 
 const { spawn } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
+const https = require("node:https");
 const os = require("node:os");
 const path = require("node:path");
+const { Transform } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 
-const { ATRASO_DA_PRIMEIRA_VERIFICACAO_MS, INTERVALO_ENTRE_VERIFICACOES_MS, estadoInicial } = require("./atualizacao");
+const { ATRASO_DA_PRIMEIRA_VERIFICACAO_MS, INTERVALO_ENTRE_VERIFICACOES_MS, estadoInicial, mensagemDoErro } = require("./atualizacao");
 
 const INTERVALO_DA_ESPERA_MS = 15_000;
 
@@ -49,6 +75,25 @@ const ETAPA_PROCURANDO = "Procurando versão nova";
 const ETAPA_CODIGO = "Baixando o código";
 const ETAPA_DEPENDENCIAS = "Instalando dependências";
 const ETAPA_APP = "Gerando o app";
+const ETAPA_CONFERINDO = "Conferindo a versão nova";
+
+// Modo release: a publicação padrão (a mesma do build.publish), usada só se o
+// app-update.yml empacotado faltar ou vier sem owner e repo.
+const PUBLICACAO_PADRAO = Object.freeze({ owner: "Le3Dev", repo: "orquestrador-app" });
+// O GitHub responde em github.com e redireciona os arquivos da release para
+// release-assets.githubusercontent.com (antes objects.githubusercontent.com).
+const HOSTS_DO_GITHUB = Object.freeze(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
+const TEMPO_OCIOSO_DA_REDE_MS = 30_000;
+const MAXIMO_DE_REDIRECIONAMENTOS = 5;
+const LIMITE_DO_YML = 1024 * 1024;
+const TEMPO_DA_EXTRACAO_MS = 10 * 60_000;
+const TEMPO_DO_CODESIGN_MS = 5 * 60_000;
+
+// Nome do app (build.productName). O antigo ainda vale: o app instalado segue
+// "Orquestrador de Agentes.app" até a primeira troca, e um build gerado de um
+// código mais antigo traz o nome antigo. A troca sempre termina no nome novo.
+const NOME_DO_APP = "Go subagents";
+const NOMES_ANTIGOS_DO_APP = Object.freeze(["Orquestrador de Agentes"]);
 
 const TEMPO_DO_GIT_MS = 2 * 60_000;
 const TEMPO_DAS_DEPENDENCIAS_MS = 20 * 60_000;
@@ -101,6 +146,125 @@ function pastaDoCodigoDoMac(pacote, ehRepositorio) {
   }
 }
 
+// Qual atualização o app instalado do Mac usa:
+//   { modo: "git", pastaDoCodigo }  build de desenvolvimento (repositorioDoMac
+//                                   gravado e ainda um repositório git);
+//   { modo: "release" }             build distribuído (sem repositorioDoMac);
+//   null                            repositorioDoMac gravado, mas a pasta não é
+//                                   mais um repositório ("indisponivel").
+function modoDaAtualizacaoDoMac(pacote, ehRepositorio) {
+  const gravado = Boolean(pacote && typeof pacote.repositorioDoMac === "string" && pacote.repositorioDoMac.trim());
+  if (!gravado) return { modo: "release" };
+  const pasta = pastaDoCodigoDoMac(pacote, ehRepositorio);
+  return pasta ? { modo: "git", pastaDoCodigo: pasta } : null;
+}
+
+// "chave: valor" de uma linha de YAML simples (aspas simples ou duplas tiradas).
+function lerParDoYaml(linha) {
+  const casou = /^([A-Za-z0-9_.-]+):(?:\s+(.*))?$/.exec(String(linha).trim());
+  if (!casou) return null;
+  let valor = (casou[2] || "").trim();
+  if (valor.length >= 2 && valor.startsWith("'") && valor.endsWith("'")) valor = valor.slice(1, -1).replace(/''/g, "'");
+  else if (valor.length >= 2 && valor.startsWith('"') && valor.endsWith('"')) valor = valor.slice(1, -1).replace(/\\"/g, '"');
+  return { chave: casou[1], valor };
+}
+
+// O latest-mac.yml do electron-builder: chaves no topo e a lista "files" de
+// { url, sha512, size }. Só esse formato (sem depender de um parser de YAML).
+function lerLatestMacYml(texto) {
+  const info = { version: null, files: [] };
+  let naLista = false;
+  let atual = null;
+  for (const bruta of String(texto || "").split(/\r?\n/)) {
+    if (!bruta.trim() || bruta.trim().startsWith("#")) continue;
+    const recuo = /^\s*/.exec(bruta)[0].length;
+    let linha = bruta.trim();
+    if (recuo === 0 && !linha.startsWith("-")) {
+      atual = null;
+      const par = lerParDoYaml(linha);
+      naLista = Boolean(par && par.chave === "files" && par.valor === "");
+      if (par && par.chave !== "files") info[par.chave] = par.valor;
+      continue;
+    }
+    if (!naLista) continue;
+    if (linha === "-" || linha.startsWith("- ")) {
+      atual = {};
+      info.files.push(atual);
+      linha = linha.slice(1).trim();
+      if (!linha) continue;
+    }
+    const par = atual && lerParDoYaml(linha);
+    if (par) atual[par.chave] = par.valor;
+  }
+  info.files = info.files.map((arquivo) => ({
+    url: typeof arquivo.url === "string" ? arquivo.url : "",
+    sha512: typeof arquivo.sha512 === "string" ? arquivo.sha512 : "",
+    size: /^\d+$/.test(String(arquivo.size || "")) ? Number(arquivo.size) : null,
+  }));
+  info.version = typeof info.version === "string" && info.version ? info.version : null;
+  return info;
+}
+
+// owner e repo do app-update.yml empacotado (Contents/Resources), ou null.
+function lerPublicacaoDoMac(texto) {
+  const dados = {};
+  for (const linha of String(texto || "").split(/\r?\n/)) {
+    const par = /^\S/.test(linha) ? lerParDoYaml(linha) : null;
+    if (par) dados[par.chave] = par.valor;
+  }
+  const valido = (nome) => typeof nome === "string" && /^[A-Za-z0-9_.-]+$/.test(nome);
+  if ((dados.provider && dados.provider !== "github") || !valido(dados.owner) || !valido(dados.repo)) return null;
+  return { owner: dados.owner, repo: dados.repo };
+}
+
+function urlDasAtualizacoesDoMac(publicacao) {
+  const { owner, repo } = publicacao || PUBLICACAO_PADRAO;
+  return `https://github.com/${owner}/${repo}/releases/latest/download`;
+}
+
+function partesDaVersao(versao) {
+  const casou = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(versao || "").trim());
+  if (!casou) return null;
+  return { numeros: [Number(casou[1]), Number(casou[2]), Number(casou[3])], pre: casou[4] ? casou[4].split(".") : [] };
+}
+
+// Semver: -1, 0 ou 1 (a < b, igual, a > b); null se alguma não for semver.
+function compararVersoes(a, b) {
+  const pa = partesDaVersao(a);
+  const pb = partesDaVersao(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < 3; i += 1) {
+    if (pa.numeros[i] !== pb.numeros[i]) return pa.numeros[i] > pb.numeros[i] ? 1 : -1;
+  }
+  // Sem pré-lançamento vale mais que com (1.0.0 > 1.0.0-beta).
+  if (!pa.pre.length || !pb.pre.length) return pa.pre.length === pb.pre.length ? 0 : pa.pre.length ? -1 : 1;
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i += 1) {
+    const x = pa.pre[i];
+    const y = pb.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) return Number(x) > Number(y) ? 1 : -1;
+    if (nx !== ny) return nx ? -1 : 1;
+    return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
+// O zip da arquitetura pelo nome ("...-arm64.zip", "...-x64.zip"), ou null.
+function escolherZipDaArquitetura(arquivos, arquitetura) {
+  const fim = `-${String(arquitetura || "").toLowerCase()}.zip`;
+  return (Array.isArray(arquivos) ? arquivos : []).find((arquivo) => arquivo && String(arquivo.url || "").toLowerCase().endsWith(fim)) || null;
+}
+
+// O requisito designado na saída de `codesign -d -r-` ("designated => ..."), ou null.
+function requisitoDesignado(saida) {
+  const casou = /^designated => (.+)$/m.exec(String(saida || ""));
+  return casou ? casou[1].trim() : null;
+}
+
 // Um repositório git (pasta .git, ou arquivo .git de um worktree).
 function ehRepositorioGit(pasta) {
   return fs.existsSync(path.join(pasta, ".git"));
@@ -108,6 +272,29 @@ function ehRepositorioGit(pasta) {
 
 function caminhoDoAppGerado(pastaDoCodigo, nomeDoApp) {
   return path.join(pastaDoCodigo, "dist_electron", "mac-arm64", `${nomeDoApp}.app`);
+}
+
+// O nome novo primeiro e depois os antigos, sem repetir.
+function nomesAceitosDoApp(nomeDoApp = NOME_DO_APP) {
+  return [...new Set([nomeDoApp, NOME_DO_APP, ...NOMES_ANTIGOS_DO_APP])];
+}
+
+// Onde o app fica depois da troca: a pasta do app em uso, com o nome novo
+// ("/Applications/Orquestrador de Agentes.app" → "/Applications/Go subagents.app").
+function caminhoDoAppInstalado(appAtual, nomeDoApp = NOME_DO_APP) {
+  return path.join(path.dirname(appAtual), `${nomeDoApp}.app`);
+}
+
+// O .app extraído do zip: pelo nome novo, depois pelos antigos; sem nenhum
+// deles, o único .app que vier (a assinatura é conferida do mesmo jeito).
+// null se não houver um .app só para escolher.
+function escolherAppExtraido(nomes, nomeDoApp = NOME_DO_APP) {
+  const apps = (Array.isArray(nomes) ? nomes : []).filter((nome) => String(nome).endsWith(".app"));
+  const conhecido = nomesAceitosDoApp(nomeDoApp)
+    .map((nome) => `${nome}.app`)
+    .find((nome) => apps.includes(nome));
+  if (conhecido) return conhecido;
+  return apps.length === 1 ? apps[0] : null;
 }
 
 // O ".app" que contém o executável (process.execPath), ou null.
@@ -277,16 +464,157 @@ function criarExecutorDeComandos({ arquivoDeLog = null, ambiente = () => ambient
 }
 
 // ──────────────────────────────────────────────────────────────────────────
+// Baixador (modo release; o de verdade usa https, os testes um falso).
+// Cada endereço, inclusive o de cada redirecionamento, precisa ser de um host
+// permitido e de um protocolo permitido; sem atividade por `tempoOciosoMs`, a
+// conexão cai.
+//   baixarTexto(url, { limiteBytes }) → Promise<string>
+//   baixarArquivo(url, destino, { aoProgredir(recebidos, total) }) → Promise<void>
+// Um status diferente de 200 rejeita com `statusCode` (mensagemDoErro o traduz).
+// ──────────────────────────────────────────────────────────────────────────
+function criarBaixador({
+  hostsPermitidos = HOSTS_DO_GITHUB,
+  protocolos = { "https:": https },
+  tempoOciosoMs = TEMPO_OCIOSO_DA_REDE_MS,
+  maximoDeRedirecionamentos = MAXIMO_DE_REDIRECIONAMENTOS,
+} = {}) {
+  const hosts = hostsPermitidos.map((host) => String(host).toLowerCase());
+
+  function conferirEndereco(endereco) {
+    let url;
+    try {
+      url = new URL(endereco);
+    } catch {
+      throw new ErroDaAtualizacao(`Endereço da atualização inválido: ${endereco}`);
+    }
+    if (!Object.prototype.hasOwnProperty.call(protocolos, url.protocol)) {
+      throw new ErroDaAtualizacao(`A atualização recusou o endereço ${url.origin}: só HTTPS é aceito.`);
+    }
+    if (!hosts.includes(url.hostname.toLowerCase())) {
+      throw new ErroDaAtualizacao(`A atualização recusou o host ${url.hostname}: só os servidores do GitHub são aceitos.`);
+    }
+    return url;
+  }
+
+  function abrir(endereco, restantes) {
+    return new Promise((resolver, rejeitar) => {
+      let url;
+      try {
+        url = conferirEndereco(endereco);
+      } catch (erro) {
+        rejeitar(erro);
+        return;
+      }
+      const pedido = protocolos[url.protocol].get(
+        url,
+        { headers: { "user-agent": "orquestrador-de-agentes-atualizador", accept: "*/*" } },
+        (resposta) => {
+          const status = resposta.statusCode;
+          if ([301, 302, 303, 307, 308].includes(status) && resposta.headers && resposta.headers.location) {
+            resposta.resume();
+            if (restantes <= 0) {
+              rejeitar(new ErroDaAtualizacao(`Redirecionamentos demais ao baixar ${url.pathname}.`));
+              return;
+            }
+            let proximo;
+            try {
+              proximo = new URL(resposta.headers.location, url).toString();
+            } catch {
+              rejeitar(new ErroDaAtualizacao(`Redirecionamento inválido ao baixar ${url.pathname}.`));
+              return;
+            }
+            abrir(proximo, restantes - 1).then(resolver, rejeitar);
+            return;
+          }
+          if (status !== 200) {
+            resposta.resume();
+            const erro = new Error(`HTTP ${status} em ${url.hostname}${url.pathname}`);
+            erro.statusCode = status;
+            rejeitar(erro);
+            return;
+          }
+          resolver({ resposta, pedido });
+        },
+      );
+      pedido.setTimeout(tempoOciosoMs, () => {
+        const erro = new Error(`tempo esgotado (${Math.round(tempoOciosoMs / 1000)} s sem resposta de ${url.hostname})`);
+        erro.code = "ETIMEDOUT";
+        pedido.destroy(erro);
+      });
+      pedido.on("error", rejeitar);
+    });
+  }
+
+  async function baixarTexto(endereco, { limiteBytes = LIMITE_DO_YML } = {}) {
+    const { resposta, pedido } = await abrir(endereco, maximoDeRedirecionamentos);
+    return new Promise((resolver, rejeitar) => {
+      const pedacos = [];
+      let total = 0;
+      resposta.on("data", (pedaco) => {
+        total += pedaco.length;
+        if (total > limiteBytes) {
+          pedido.destroy();
+          rejeitar(new ErroDaAtualizacao(`A resposta de ${endereco} passou de ${limiteBytes} bytes.`));
+          return;
+        }
+        pedacos.push(pedaco);
+      });
+      resposta.on("end", () => resolver(Buffer.concat(pedacos).toString("utf8")));
+      resposta.on("error", rejeitar);
+      resposta.on("aborted", () => rejeitar(new Error(`a conexão com ${endereco} caiu`)));
+    });
+  }
+
+  async function baixarArquivo(endereco, destino, { aoProgredir = () => {} } = {}) {
+    const { resposta } = await abrir(endereco, maximoDeRedirecionamentos);
+    const total = Number(resposta.headers && resposta.headers["content-length"]) || null;
+    let recebidos = 0;
+    const contador = new Transform({
+      transform(pedaco, _codificacao, pronto) {
+        recebidos += pedaco.length;
+        try {
+          aoProgredir(recebidos, total);
+        } catch {
+          /* o progresso não interrompe o download */
+        }
+        pronto(null, pedaco);
+      },
+    });
+    await pipeline(resposta, contador, fs.createWriteStream(destino));
+  }
+
+  return { baixarTexto, baixarArquivo };
+}
+
+// Operações de arquivo do modo release (as de verdade; os testes podem trocar).
+const ARQUIVOS_DE_VERDADE = Object.freeze({
+  criarPastaTemporaria: (prefixo) => fs.mkdtempSync(prefixo),
+  remover: (caminho) => fs.rmSync(caminho, { recursive: true, force: true }),
+  tamanho: (caminho) => fs.statSync(caminho).size,
+  listar: (pasta) => fs.readdirSync(pasta),
+  sha512: (caminho) =>
+    new Promise((resolver, rejeitar) => {
+      const hash = crypto.createHash("sha512");
+      fs.createReadStream(caminho)
+        .on("data", (pedaco) => hash.update(pedaco))
+        .on("end", () => resolver(hash.digest("base64")))
+        .on("error", rejeitar);
+    }),
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 // Troca do app (instalar).
 // ──────────────────────────────────────────────────────────────────────────
 // Copia o trocarAppDoMac.sh para a pasta temporária (de dentro do app.asar o
 // bash não o leria) e o roda desacoplado: sobrevive ao app fechando.
 // reabrir: false → troca sem abrir o app depois (o usuário fechou o app).
+// O app novo fica na pasta do app em uso com o nome novo (destino); se o app em
+// uso tinha o nome antigo, ele vai para o backup e não fica para trás.
 function iniciarTrocaDoApp({
   pid,
   appAtual,
   appNovo,
-  nomeDoApp,
+  nomeDoApp = NOME_DO_APP,
   arquivoDeLog,
   reabrir = true,
   pastaTemporaria = os.tmpdir(),
@@ -294,13 +622,14 @@ function iniciarTrocaDoApp({
   gerarProcesso = spawn,
   ambiente = ambienteDosComandos(process.env),
 }) {
-  const backup = caminhoDoBackup(pastaTemporaria, nomeDoApp, agora);
+  const backup = caminhoDoBackup(pastaTemporaria, path.basename(appAtual, ".app"), agora);
+  const destino = caminhoDoAppInstalado(appAtual, nomeDoApp);
   const script = path.join(pastaTemporaria, `orquestrador-troca-do-app-${carimboDeData(agora)}.sh`);
   fs.writeFileSync(script, fs.readFileSync(path.join(__dirname, "trocarAppDoMac.sh"), "utf8"), { encoding: "utf8", mode: 0o755 });
   fs.mkdirSync(path.dirname(arquivoDeLog), { recursive: true });
   const saida = fs.openSync(arquivoDeLog, "a");
   try {
-    const filho = gerarProcesso("/usr/bin/nohup", ["/bin/bash", script, String(pid), appAtual, appNovo, backup], {
+    const filho = gerarProcesso("/usr/bin/nohup", ["/bin/bash", script, String(pid), appAtual, appNovo, backup, destino], {
       detached: true,
       stdio: ["ignore", saida, saida],
       env: reabrir ? ambiente : { ...ambiente, ORQUESTRADOR_TROCA_REABRIR: "0" },
@@ -309,7 +638,7 @@ function iniciarTrocaDoApp({
   } finally {
     fs.closeSync(saida);
   }
-  return { script, backup };
+  return { script, backup, destino };
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -323,48 +652,34 @@ class ErroDaAtualizacao extends Error {
   }
 }
 
-// pastaDoCodigo: o repositório de onde o app foi gerado (repositorioDoMac).
-// commitDoApp: commitDoMac do package.json empacotado (null → o HEAD da pasta
-//   na primeira verificação).
-// executar: o executor de comandos (criarExecutorDeComandos ou um falso).
-// instalarApp({ appGerado }): troca o app e fecha (lança se não conseguir).
-// existe(caminho): o app gerado existe? (fs.existsSync).
-// arquivoDoLog: citado nas mensagens de erro.
-function criarServicoDeAtualizacaoDoMac({
-  pastaDoCodigo,
-  commitDoApp = null,
-  versaoDoApp,
-  nomeDoApp = "Orquestrador de Agentes",
-  executar,
-  instalarApp = () => {
-    throw new Error("instalação indisponível");
-  },
-  existe = fs.existsSync,
-  arquivoDoLog = null,
-  ativo = true,
-  registrar = () => {},
-  aoMudar = () => {},
-  agendar = agendarComTimeout,
-} = {}) {
-  const ligado = Boolean(ativo && pastaDoCodigo && typeof executar === "function");
-  let commitBase = typeof commitDoApp === "string" && commitDoApp.trim() ? commitDoApp.trim() : null;
-  let estado = completarEstado(estadoInicial(versaoComCommit(versaoDoApp, commitBase), ligado));
-  let ciclo = null; // { manual, anterior, promessa }
-  let instalando = false;
-  let iniciado = false;
-  let cancelarAgendamento = null;
-  const appGerado = ligado ? caminhoDoAppGerado(pastaDoCodigo, nomeDoApp) : null;
-  const ondeEstaOLog = arquivoDoLog ? ` Log completo: ${arquivoDoLog}` : "";
-
-  const obter = () => ({ ...estado });
-
-  function registrarSeguro(texto) {
+// Registro que nunca lança (sem log o serviço segue).
+function registroSeguro(registrar) {
+  return (texto) => {
     try {
       registrar(texto);
     } catch {
       /* sem log o serviço segue */
     }
-  }
+  };
+}
+
+// O que os dois modos têm em comum: o estado público, um ciclo de verificação
+// por vez, a verificação automática e a instalação. Cada modo traz o seu ciclo:
+// rodarCiclo(meu, ctx) → Promise; meu.gerando = true faz os erros aparecerem
+// mesmo numa verificação automática. ctx:
+//   definir(parcial)            muda o estado público (e avisa a tela);
+//   ajustarVersaoAtual(versao)  muda a versão atual sem avisar;
+//   definirAppNovo(caminho)     o .app que a instalação vai copiar.
+function criarServicoBaseDoMac({ ligado, versaoAtual, appNovoInicial = null, rodarCiclo, instalarApp, registrar, aoMudar, agendar }) {
+  let estado = completarEstado(estadoInicial(versaoAtual, ligado));
+  let ciclo = null; // { manual, gerando, anterior, promessa }
+  let instalando = false;
+  let iniciado = false;
+  let cancelarAgendamento = null;
+  let appNovo = appNovoInicial;
+  const registrarSeguro = registroSeguro(registrar);
+
+  const obter = () => ({ ...estado });
 
   function definir(parcial) {
     const novo = {
@@ -385,92 +700,15 @@ function criarServicoDeAtualizacaoDoMac({
     }
   }
 
-  async function git(args, { aceitarFalha = false } = {}) {
-    const resultado = await executar("git", args, { cwd: pastaDoCodigo, timeoutMs: TEMPO_DO_GIT_MS });
-    if (resultado.codigo !== 0 && !aceitarFalha) {
-      throw new ErroDaAtualizacao(
-        `O comando "git ${args.join(" ")}" falhou na pasta ${pastaDoCodigo}: ${fimDoLog(resultado.saida, 5, 500) || "sem detalhes"}`,
-      );
-    }
-    return { codigo: resultado.codigo, saida: String(resultado.saida || "").trim() };
-  }
-
-  // Uma etapa da geração: falha → erro com a etapa e o fim do log.
-  async function etapa(nome, comando, args, timeoutMs) {
-    registrarSeguro(`${nome}: ${[comando, ...args].join(" ")} (em ${pastaDoCodigo}).`);
-    const resultado = await executar(comando, args, { cwd: pastaDoCodigo, timeoutMs });
-    if (resultado.codigo === 0) return;
-    const fim = fimDoLog(resultado.saida);
-    registrarSeguro(`Falha na etapa "${nome}" (${[comando, ...args].join(" ")}): ${fim || "sem saída"}`);
-    throw new ErroDaAtualizacao(
-      `Falha na etapa "${nome}" (${[comando, ...args].join(" ")}). Fim do log:\n${fim || "(sem saída)"}${ondeEstaOLog}`,
-      { sempre: true },
-    );
-  }
-
-  async function rodarCiclo(meu) {
-    const remoto = remotoPreferido((await git(["remote"])).saida);
-    if (!remoto) throw new ErroDaAtualizacao(`A pasta ${pastaDoCodigo} não tem o remoto "upstream" nem o "origin".`);
-    const buscar = await git(["fetch", remoto, "main"], { aceitarFalha: true });
-    if (buscar.codigo !== 0) {
-      throw new ErroDaAtualizacao(
-        `Não foi possível buscar a versão nova (git fetch ${remoto} main na pasta ${pastaDoCodigo}): ` +
-          `${fimDoLog(buscar.saida, 5, 500) || "sem detalhes"}. Verifique a internet e o acesso ao repositório.`,
-      );
-    }
-    const alvo = (await git(["rev-parse", "--verify", `${remoto}/main^{commit}`])).saida;
-    if (!commitBase) {
-      commitBase = (await git(["rev-parse", "--verify", "HEAD^{commit}"])).saida;
-      estado = { ...estado, versaoAtual: versaoComCommit(versaoDoApp, commitBase) };
-    }
-    // Em dia: o mesmo commit, ou o app gerado já à frente do remoto.
-    const contido = alvo === commitBase || (await git(["merge-base", "--is-ancestor", alvo, commitBase], { aceitarFalha: true })).codigo === 0;
-    if (contido) {
-      registrarSeguro(`Em dia com ${remoto}/main (${commitCurto(alvo)}).`);
-      definir({ situacao: "em-dia" });
-      return;
-    }
-
-    // Antes de mexer em qualquer coisa: a pasta limpa e a branch avançando direto.
-    const pendentes = (await git(["status", "--porcelain", "--untracked-files=no"])).saida;
-    if (pendentes) {
-      throw new ErroDaAtualizacao(
-        `A pasta ${pastaDoCodigo} tem alterações não commitadas em arquivos do repositório. ` +
-          "Faça commit (ou descarte) e procure a atualização de novo; nada foi alterado.",
-      );
-    }
-    const ramo = await git(["symbolic-ref", "-q", "--short", "HEAD"], { aceitarFalha: true });
-    const branch = ramo.codigo === 0 && ramo.saida ? ramo.saida : null;
-    if (branch) {
-      const avanca = await git(["merge-base", "--is-ancestor", "HEAD", `${remoto}/main`], { aceitarFalha: true });
-      if (avanca.codigo !== 0) {
-        throw new ErroDaAtualizacao(
-          `A branch ${branch} da pasta ${pastaDoCodigo} tem commits que não estão em ${remoto}/main e não avança direto ` +
-            `(git merge --ff-only). Atualize a pasta à mão; nada foi alterado.`,
-        );
-      }
-    }
-
-    const versaoNova = commitCurto(alvo);
-    registrarSeguro(`Versão nova em ${remoto}/main: ${versaoNova}. Gerando o app em segundo plano.`);
-    meu.gerando = true;
-    definir({ situacao: "baixando", versaoNova, etapa: ETAPA_CODIGO });
-    await etapa(ETAPA_CODIGO, "git", branch ? ["merge", "--ff-only", `${remoto}/main`] : ["checkout", "--detach", `${remoto}/main`], TEMPO_DO_GIT_MS);
-
-    definir({ situacao: "baixando", versaoNova, etapa: ETAPA_DEPENDENCIAS });
-    await etapa(ETAPA_DEPENDENCIAS, "npm", ["ci"], TEMPO_DAS_DEPENDENCIAS_MS);
-    await etapa(ETAPA_DEPENDENCIAS, "npm", ["--prefix", "web", "ci"], TEMPO_DAS_DEPENDENCIAS_MS);
-
-    definir({ situacao: "baixando", versaoNova, etapa: ETAPA_APP });
-    await etapa(ETAPA_APP, "npm", ["run", "dist:mac"], TEMPO_DA_GERACAO_MS);
-    if (!existe(appGerado)) {
-      throw new ErroDaAtualizacao(`O npm run dist:mac terminou, mas o app gerado não apareceu em ${appGerado}.${ondeEstaOLog}`, {
-        sempre: true,
-      });
-    }
-    registrarSeguro(`Versão ${versaoNova} gerada em ${appGerado}: instala ao reiniciar pelo botão.`);
-    definir({ situacao: "pronta", versaoNova });
-  }
+  const ctx = {
+    definir,
+    ajustarVersaoAtual: (versao) => {
+      estado = { ...estado, versaoAtual: versao };
+    },
+    definirAppNovo: (caminho) => {
+      appNovo = caminho;
+    },
+  };
 
   function aoFalhar(meu, erro) {
     const mensagem = detalheDoErro(erro);
@@ -486,7 +724,7 @@ function criarServicoDeAtualizacaoDoMac({
   }
 
   // Dispara uma verificação e devolve o estado logo em seguida (não espera a
-  // geração). manual: pedida pelo usuário (um erro aparece na tela).
+  // geração nem o download). manual: pedida pelo usuário (um erro aparece na tela).
   function verificar({ manual = false } = {}) {
     if (!ligado || estado.situacao === "pronta" || instalando) return obter();
     if (ciclo) {
@@ -496,7 +734,7 @@ function criarServicoDeAtualizacaoDoMac({
     const meu = { manual, gerando: false, anterior: obter(), promessa: null };
     ciclo = meu;
     definir({ situacao: "verificando", etapa: ETAPA_PROCURANDO });
-    meu.promessa = rodarCiclo(meu)
+    meu.promessa = rodarCiclo(meu, ctx)
       .catch((erro) => aoFalhar(meu, erro))
       .finally(() => {
         if (ciclo === meu) ciclo = null;
@@ -538,7 +776,7 @@ function criarServicoDeAtualizacaoDoMac({
     registrarSeguro(`Instalando a versão ${estado.versaoNova || "nova"} agora; o app reabre sozinho.`);
     try {
       if (typeof antesDeInstalar === "function") antesDeInstalar();
-      instalarApp({ appGerado });
+      instalarApp({ appGerado: appNovo });
       return true;
     } catch (erro) {
       instalando = false;
@@ -560,7 +798,7 @@ function criarServicoDeAtualizacaoDoMac({
     instalando = true;
     registrarSeguro(`O app está fechando: instalando a versão ${estado.versaoNova || "nova"} sem reabrir.`);
     try {
-      instalarApp({ appGerado, reabrir: false });
+      instalarApp({ appGerado: appNovo, reabrir: false });
       return true;
     } catch (erro) {
       registrarSeguro(`Falha ao instalar a atualização ao fechar o app: ${detalheDoErro(erro)}`);
@@ -569,6 +807,295 @@ function criarServicoDeAtualizacaoDoMac({
   }
 
   return { obter, verificar, iniciar, parar, instalarAgora, instalarAoFechar, emAndamento };
+}
+
+const instalacaoIndisponivel = () => {
+  throw new Error("instalação indisponível");
+};
+
+// MODO GIT.
+// pastaDoCodigo: o repositório de onde o app foi gerado (repositorioDoMac).
+// commitDoApp: commitDoMac do package.json empacotado (null → o HEAD da pasta
+//   na primeira verificação).
+// executar: o executor de comandos (criarExecutorDeComandos ou um falso).
+// instalarApp({ appGerado }): troca o app e fecha (lança se não conseguir).
+// existe(caminho): o app gerado existe? (fs.existsSync).
+// arquivoDoLog: citado nas mensagens de erro.
+function criarServicoDeAtualizacaoDoMac({
+  pastaDoCodigo,
+  commitDoApp = null,
+  versaoDoApp,
+  nomeDoApp = NOME_DO_APP,
+  executar,
+  instalarApp = instalacaoIndisponivel,
+  existe = fs.existsSync,
+  arquivoDoLog = null,
+  ativo = true,
+  registrar = () => {},
+  aoMudar = () => {},
+  agendar = agendarComTimeout,
+} = {}) {
+  const ligado = Boolean(ativo && pastaDoCodigo && typeof executar === "function");
+  let commitBase = typeof commitDoApp === "string" && commitDoApp.trim() ? commitDoApp.trim() : null;
+  // O nome novo primeiro; o antigo se o código gerado ainda for de antes da troca de nome.
+  const appsGerados = ligado ? nomesAceitosDoApp(nomeDoApp).map((nome) => caminhoDoAppGerado(pastaDoCodigo, nome)) : [];
+  const appGerado = ligado ? appsGerados[0] : null;
+  const ondeEstaOLog = arquivoDoLog ? ` Log completo: ${arquivoDoLog}` : "";
+  const registrarSeguro = registroSeguro(registrar);
+
+  async function git(args, { aceitarFalha = false } = {}) {
+    const resultado = await executar("git", args, { cwd: pastaDoCodigo, timeoutMs: TEMPO_DO_GIT_MS });
+    if (resultado.codigo !== 0 && !aceitarFalha) {
+      throw new ErroDaAtualizacao(
+        `O comando "git ${args.join(" ")}" falhou na pasta ${pastaDoCodigo}: ${fimDoLog(resultado.saida, 5, 500) || "sem detalhes"}`,
+      );
+    }
+    return { codigo: resultado.codigo, saida: String(resultado.saida || "").trim() };
+  }
+
+  // Uma etapa da geração: falha → erro com a etapa e o fim do log.
+  async function etapa(nome, comando, args, timeoutMs) {
+    registrarSeguro(`${nome}: ${[comando, ...args].join(" ")} (em ${pastaDoCodigo}).`);
+    const resultado = await executar(comando, args, { cwd: pastaDoCodigo, timeoutMs });
+    if (resultado.codigo === 0) return;
+    const fim = fimDoLog(resultado.saida);
+    registrarSeguro(`Falha na etapa "${nome}" (${[comando, ...args].join(" ")}): ${fim || "sem saída"}`);
+    throw new ErroDaAtualizacao(
+      `Falha na etapa "${nome}" (${[comando, ...args].join(" ")}). Fim do log:\n${fim || "(sem saída)"}${ondeEstaOLog}`,
+      { sempre: true },
+    );
+  }
+
+  async function rodarCiclo(meu, { definir, ajustarVersaoAtual, definirAppNovo }) {
+    const remoto = remotoPreferido((await git(["remote"])).saida);
+    if (!remoto) throw new ErroDaAtualizacao(`A pasta ${pastaDoCodigo} não tem o remoto "upstream" nem o "origin".`);
+    const buscar = await git(["fetch", remoto, "main"], { aceitarFalha: true });
+    if (buscar.codigo !== 0) {
+      throw new ErroDaAtualizacao(
+        `Não foi possível buscar a versão nova (git fetch ${remoto} main na pasta ${pastaDoCodigo}): ` +
+          `${fimDoLog(buscar.saida, 5, 500) || "sem detalhes"}. Verifique a internet e o acesso ao repositório.`,
+      );
+    }
+    const alvo = (await git(["rev-parse", "--verify", `${remoto}/main^{commit}`])).saida;
+    if (!commitBase) {
+      commitBase = (await git(["rev-parse", "--verify", "HEAD^{commit}"])).saida;
+      ajustarVersaoAtual(versaoComCommit(versaoDoApp, commitBase));
+    }
+    // Em dia: o mesmo commit, ou o app gerado já à frente do remoto.
+    const contido = alvo === commitBase || (await git(["merge-base", "--is-ancestor", alvo, commitBase], { aceitarFalha: true })).codigo === 0;
+    if (contido) {
+      registrarSeguro(`Em dia com ${remoto}/main (${commitCurto(alvo)}).`);
+      definir({ situacao: "em-dia" });
+      return;
+    }
+
+    // Antes de mexer em qualquer coisa: a pasta limpa e a branch avançando direto.
+    const pendentes = (await git(["status", "--porcelain", "--untracked-files=no"])).saida;
+    if (pendentes) {
+      throw new ErroDaAtualizacao(
+        `A pasta ${pastaDoCodigo} tem alterações não commitadas em arquivos do repositório. ` +
+          "Faça commit (ou descarte) e procure a atualização de novo; nada foi alterado.",
+      );
+    }
+    const ramo = await git(["symbolic-ref", "-q", "--short", "HEAD"], { aceitarFalha: true });
+    const branch = ramo.codigo === 0 && ramo.saida ? ramo.saida : null;
+    if (branch) {
+      const avanca = await git(["merge-base", "--is-ancestor", "HEAD", `${remoto}/main`], { aceitarFalha: true });
+      if (avanca.codigo !== 0) {
+        throw new ErroDaAtualizacao(
+          `A branch ${branch} da pasta ${pastaDoCodigo} tem commits que não estão em ${remoto}/main e não avança direto ` +
+            `(git merge --ff-only). Atualize a pasta à mão; nada foi alterado.`,
+        );
+      }
+    }
+
+    const versaoNova = commitCurto(alvo);
+    registrarSeguro(`Versão nova em ${remoto}/main: ${versaoNova}. Gerando o app em segundo plano.`);
+    meu.gerando = true;
+    definir({ situacao: "baixando", versaoNova, etapa: ETAPA_CODIGO });
+    await etapa(ETAPA_CODIGO, "git", branch ? ["merge", "--ff-only", `${remoto}/main`] : ["checkout", "--detach", `${remoto}/main`], TEMPO_DO_GIT_MS);
+
+    definir({ situacao: "baixando", versaoNova, etapa: ETAPA_DEPENDENCIAS });
+    await etapa(ETAPA_DEPENDENCIAS, "npm", ["ci"], TEMPO_DAS_DEPENDENCIAS_MS);
+    await etapa(ETAPA_DEPENDENCIAS, "npm", ["--prefix", "web", "ci"], TEMPO_DAS_DEPENDENCIAS_MS);
+
+    definir({ situacao: "baixando", versaoNova, etapa: ETAPA_APP });
+    await etapa(ETAPA_APP, "npm", ["run", "dist:mac"], TEMPO_DA_GERACAO_MS);
+    const gerado = appsGerados.find((caminho) => existe(caminho));
+    if (!gerado) {
+      throw new ErroDaAtualizacao(`O npm run dist:mac terminou, mas o app gerado não apareceu em ${appGerado}.${ondeEstaOLog}`, {
+        sempre: true,
+      });
+    }
+    definirAppNovo(gerado);
+    registrarSeguro(`Versão ${versaoNova} gerada em ${gerado}: instala ao reiniciar pelo botão.`);
+    definir({ situacao: "pronta", versaoNova });
+  }
+
+  return criarServicoBaseDoMac({
+    ligado,
+    versaoAtual: versaoComCommit(versaoDoApp, commitBase),
+    appNovoInicial: appGerado,
+    rodarCiclo,
+    instalarApp,
+    registrar,
+    aoMudar,
+    agendar,
+  });
+}
+
+// MODO RELEASE (build distribuído).
+// versaoDoApp: app.getVersion().
+// appAtual: o .app em execução (o DR dele é a referência da assinatura).
+// urlBase: ".../releases/latest/download" (urlDasAtualizacoesDoMac).
+// arquitetura: process.arch ("arm64" ou "x64").
+// baixador: criarBaixador() ou um falso. executar: o executor de comandos.
+// arquivos: ARQUIVOS_DE_VERDADE ou falsos. pastaTemporaria: onde baixar.
+// instalarApp({ appGerado, reabrir }): troca o app (iniciarTrocaDoApp no main).
+function criarServicoDeAtualizacaoDoMacPorRelease({
+  versaoDoApp,
+  appAtual,
+  urlBase,
+  arquitetura = process.arch,
+  nomeDoApp = NOME_DO_APP,
+  baixador = null,
+  executar,
+  arquivos = ARQUIVOS_DE_VERDADE,
+  pastaTemporaria = os.tmpdir(),
+  instalarApp = instalacaoIndisponivel,
+  arquivoDoLog = null,
+  ativo = true,
+  registrar = () => {},
+  aoMudar = () => {},
+  agendar = agendarComTimeout,
+} = {}) {
+  const ligado = Boolean(ativo && appAtual && urlBase && typeof executar === "function");
+  const rede = baixador || criarBaixador();
+  const ondeEstaOLog = arquivoDoLog ? ` Log completo: ${arquivoDoLog}` : "";
+  const registrarSeguro = registroSeguro(registrar);
+  let pastaDaUltimaVersao = null;
+
+  const recusar = (mensagem) => new ErroDaAtualizacao(`${mensagem} Nada foi trocado.`, { sempre: true });
+
+  async function comando(nome, args, timeoutMs) {
+    return executar(nome, args, { cwd: pastaTemporaria, timeoutMs });
+  }
+
+  // O .app novo, já extraído, conferido de ponta a ponta.
+  async function validarApp(appNovo, versaoEsperada) {
+    const assinatura = await comando("/usr/bin/codesign", ["--verify", "--deep", "--strict", appNovo], TEMPO_DO_CODESIGN_MS);
+    if (assinatura.codigo !== 0) {
+      throw recusar(`A assinatura da versão ${versaoEsperada} não é válida (${fimDoLog(assinatura.saida, 3, 300) || "codesign recusou"}).`);
+    }
+    const atual = await comando("/usr/bin/codesign", ["-d", "-r-", appAtual], TEMPO_DO_CODESIGN_MS);
+    const requisito = atual.codigo === 0 ? requisitoDesignado(atual.saida) : null;
+    if (!requisito) {
+      throw recusar(`Não foi possível ler a assinatura do app instalado (${appAtual}) para comparar com a versão nova.`);
+    }
+    const mesmaOrigem = await comando("/usr/bin/codesign", ["--verify", `-R=${requisito}`, appNovo], TEMPO_DO_CODESIGN_MS);
+    if (mesmaOrigem.codigo !== 0) {
+      registrarSeguro(`A versão ${versaoEsperada} não satisfaz o requisito "${requisito}": ${fimDoLog(mesmaOrigem.saida, 3, 300)}`);
+      throw recusar(`A versão ${versaoEsperada} baixada não foi assinada pelo mesmo certificado do app instalado.`);
+    }
+    const plist = path.join(appNovo, "Contents", "Info.plist");
+    const versao = await comando("/usr/bin/plutil", ["-extract", "CFBundleShortVersionString", "raw", "-o", "-", plist], TEMPO_DO_GIT_MS);
+    const versaoDoBundle = versao.codigo === 0 ? String(versao.saida || "").trim() : "";
+    if (versaoDoBundle !== versaoEsperada) {
+      throw recusar(`O app baixado é da versão ${versaoDoBundle || "desconhecida"}, não da ${versaoEsperada} anunciada na release.`);
+    }
+  }
+
+  async function rodarCiclo(meu, { definir, definirAppNovo }) {
+    let texto;
+    try {
+      texto = await rede.baixarTexto(`${urlBase}/latest-mac.yml`);
+    } catch (erro) {
+      registrarSeguro(`Falha ao baixar o latest-mac.yml: ${detalheDoErro(erro)}`);
+      throw new ErroDaAtualizacao(mensagemDoErro(erro));
+    }
+    const info = lerLatestMacYml(texto);
+    const comparacao = compararVersoes(info.version, versaoDoApp);
+    if (comparacao === null) {
+      throw new ErroDaAtualizacao(`A release publicada não informa uma versão válida (latest-mac.yml: ${info.version || "sem version"}).`);
+    }
+    if (comparacao <= 0) {
+      registrarSeguro(`Em dia: a release publicada é a ${info.version} e o app é o ${versaoDoApp}.`);
+      definir({ situacao: "em-dia" });
+      return;
+    }
+    const versaoNova = info.version;
+    const zip = escolherZipDaArquitetura(info.files, arquitetura);
+    if (!zip || !zip.sha512 || !zip.size) {
+      throw new ErroDaAtualizacao(`A versão ${versaoNova} não tem o zip do Mac para ${arquitetura} (com tamanho e sha512) na release.`);
+    }
+
+    if (pastaDaUltimaVersao) arquivos.remover(pastaDaUltimaVersao);
+    pastaDaUltimaVersao = null;
+    const pasta = arquivos.criarPastaTemporaria(path.join(pastaTemporaria, "orquestrador-atualizacao-"));
+    try {
+      const destino = path.join(pasta, path.basename(zip.url));
+      const enderecoDoZip = new URL(zip.url, `${urlBase}/`).toString();
+      registrarSeguro(`Versão nova ${versaoNova}: baixando ${enderecoDoZip} para ${destino}.`);
+      definir({ situacao: "baixando", versaoNova, progresso: 0 });
+      try {
+        await rede.baixarArquivo(enderecoDoZip, destino, {
+          aoProgredir: (recebidos, total) => {
+            const esperado = zip.size || total;
+            if (!esperado) return;
+            definir({ situacao: "baixando", versaoNova, progresso: Math.min(100, Math.max(0, Math.floor((recebidos / esperado) * 100))) });
+          },
+        });
+      } catch (erro) {
+        registrarSeguro(`Falha ao baixar ${enderecoDoZip}: ${detalheDoErro(erro)}`);
+        throw new ErroDaAtualizacao(`Não foi possível baixar a versão ${versaoNova}: ${mensagemDoErro(erro)}`);
+      }
+
+      // Daqui em diante um erro aparece sempre (a versão chegou e foi recusada).
+      meu.gerando = true;
+      definir({ situacao: "baixando", versaoNova, etapa: ETAPA_CONFERINDO });
+      const tamanho = arquivos.tamanho(destino);
+      if (tamanho !== zip.size) {
+        throw recusar(`O arquivo da versão ${versaoNova} chegou com ${tamanho} bytes, e a release anuncia ${zip.size}.`);
+      }
+      const sha512 = await arquivos.sha512(destino);
+      if (sha512 !== zip.sha512) {
+        throw recusar(`O arquivo da versão ${versaoNova} chegou corrompido (o sha512 não confere com o da release).`);
+      }
+
+      const extraido = path.join(pasta, "app");
+      const extracao = await comando("/usr/bin/ditto", ["-x", "-k", destino, extraido], TEMPO_DA_EXTRACAO_MS);
+      if (extracao.codigo !== 0) {
+        throw recusar(`Não foi possível extrair a versão ${versaoNova} (${fimDoLog(extracao.saida, 3, 300) || "ditto falhou"}).${ondeEstaOLog}`);
+      }
+      arquivos.remover(destino);
+      const nomes = arquivos.listar(extraido);
+      const escolhido = escolherAppExtraido(nomes, nomeDoApp);
+      if (!escolhido) {
+        const apps = nomes.filter((nome) => nome.endsWith(".app"));
+        throw recusar(`O zip da versão ${versaoNova} deveria trazer um .app e trouxe ${apps.length}.`);
+      }
+      const appNovo = path.join(extraido, escolhido);
+      await validarApp(appNovo, versaoNova);
+
+      // Sem a quarentena o Gatekeeper não pede liberação de novo nos Ajustes.
+      const quarentena = await comando("/usr/bin/xattr", ["-dr", "com.apple.quarantine", appNovo], TEMPO_DO_GIT_MS);
+      if (quarentena.codigo !== 0) registrarSeguro(`Aviso: não foi possível tirar a quarentena de ${appNovo}: ${fimDoLog(quarentena.saida, 3, 300)}`);
+
+      pastaDaUltimaVersao = pasta;
+      definirAppNovo(appNovo);
+      registrarSeguro(`Versão ${versaoNova} baixada e conferida em ${appNovo}: instala ao reiniciar pelo botão.`);
+      definir({ situacao: "pronta", versaoNova });
+    } catch (erro) {
+      try {
+        arquivos.remover(pasta);
+      } catch (erroAoApagar) {
+        registrarSeguro(`Não foi possível apagar ${pasta}: ${detalheDoErro(erroAoApagar)}`);
+      }
+      throw erro;
+    }
+  }
+
+  return criarServicoBaseDoMac({ ligado, versaoAtual: versaoDoApp, rodarCiclo, instalarApp, registrar, aoMudar, agendar });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -733,27 +1260,45 @@ function criarEsperaDosOrquestradores({
 }
 
 module.exports = {
+  ARQUIVOS_DE_VERDADE,
   ETAPA_APP,
   ETAPA_CODIGO,
+  ETAPA_CONFERINDO,
   ETAPA_DEPENDENCIAS,
   ETAPA_PROCURANDO,
+  HOSTS_DO_GITHUB,
   INTERVALO_DA_ESPERA_MS,
+  NOME_DO_APP,
+  NOMES_ANTIGOS_DO_APP,
+  PUBLICACAO_PADRAO,
   ambienteDosComandos,
   caminhoDoAppGerado,
+  caminhoDoAppInstalado,
   caminhoDoBackup,
   commitCurto,
+  compararVersoes,
   completarEstado,
   contarOrquestradoresTrabalhando,
+  criarBaixador,
   criarEsperaDosOrquestradores,
   criarExecutorDeComandos,
   criarServicoDeAtualizacaoDoMac,
+  criarServicoDeAtualizacaoDoMacPorRelease,
   ehRepositorioGit,
+  escolherAppExtraido,
+  escolherZipDaArquitetura,
   fimDoLog,
   iniciarTrocaDoApp,
+  lerLatestMacYml,
   lerProcessosEmExecucao,
+  lerPublicacaoDoMac,
+  modoDaAtualizacaoDoMac,
+  nomesAceitosDoApp,
   pastaDoAppPeloExecutavel,
   pastaDoCodigoDoMac,
   pidVivo,
   remotoPreferido,
+  requisitoDesignado,
+  urlDasAtualizacoesDoMac,
   versaoComCommit,
 };

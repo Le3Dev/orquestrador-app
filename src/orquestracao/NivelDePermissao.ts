@@ -7,7 +7,8 @@
  * - `edicao_e_comandos`: também executam comandos no terminal.
  *
  * O Orquestrador sempre lê, busca e roda comandos curtos ele mesmo, dentro do
- * nível (ADR-28) — mas nunca edita arquivos: toda alteração vai para um
+ * nível (ADR-28) — e só edita arquivos quando o nível libera a edição e a
+ * alteração do pedido cabe em um único arquivo: do contrário, vai para um
  * Subagente.
  *
  * Commit e push não dependem do nível: ficam proibidos, a menos que o usuário
@@ -43,8 +44,8 @@ export const DESCRICAO_DO_NIVEL: Readonly<Record<NivelDePermissao, string>> = {
 
 /**
  * O trivial que o Orquestrador sempre pode fazer ele mesmo em cada nível
- * (ADR-28). Usa as mesmas ferramentas do nível, mas nunca para editar:
- * alterações ficam sempre com os Subagentes.
+ * (ADR-28). Usa as mesmas ferramentas do nível, mas não para editar: a edição
+ * de arquivo único é uma regra à parte (`regrasDeDelegacao`).
  * Só no nível `edicao_e_comandos` há terminal.
  */
 export const TRABALHO_DIRETO_NO_NIVEL: Readonly<Record<NivelDePermissao, string>> = {

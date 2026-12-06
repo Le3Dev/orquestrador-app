@@ -64,6 +64,29 @@ describe("RoteadorDeMotores", () => {
     expect(resultado.sucesso === false && resultado.motivo).toContain("Codex");
   });
 
+  it("manda o turno de um agente cadastrado ao motor montado do cadastro, a cada turno", async () => {
+    const qwen = motorFalso();
+    const agentesCadastrados = vi.fn((motor: Motor) => (motor === "qwen-code" ? qwen : null));
+    const roteador = new RoteadorDeMotores({ motores: { "claude-code": motorFalso() }, agentesCadastrados, turnos: new RegistroDeTurnosDoApp() });
+
+    await roteador.executarTurno(pedidoPara("qwen-code"), () => undefined, new AbortController().signal);
+    await roteador.executarTurno(pedidoPara("qwen-code"), () => undefined, new AbortController().signal);
+
+    expect(qwen.executarTurno).toHaveBeenCalledTimes(2);
+    expect(agentesCadastrados).toHaveBeenCalledTimes(2);
+  });
+
+  it("recusa com falha clara o turno de um agente que não está cadastrado (sem consultar o cadastro para os embutidos)", async () => {
+    const agentesCadastrados = vi.fn(() => null);
+    const roteador = new RoteadorDeMotores({ motores: { "claude-code": motorFalso() }, agentesCadastrados, turnos: new RegistroDeTurnosDoApp() });
+
+    const resultado = await roteador.executarTurno(pedidoPara("grok"), () => undefined, new AbortController().signal);
+    await roteador.executarTurno(pedidoPara("claude-code"), () => undefined, new AbortController().signal);
+
+    expect(resultado).toEqual({ sucesso: false, motivo: "O agente grok não está cadastrado.", uso: null });
+    expect(agentesCadastrados).toHaveBeenCalledTimes(1);
+  });
+
   it("registra o turno enquanto o motor roda e o libera no fim, mesmo com falha", async () => {
     const turnos = new RegistroDeTurnosDoApp();
     let visto: ReturnType<RegistroDeTurnosDoApp["obter"]>;

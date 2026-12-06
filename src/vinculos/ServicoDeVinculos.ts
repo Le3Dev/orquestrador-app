@@ -1,3 +1,4 @@
+import type { ComunicacaoDoVinculo } from "../orquestracao/EventoDeOrquestracao";
 import type { OrigemDoPedido } from "../orquestracao/PedidoNaFila";
 import type { VinculoDoOrquestrador, VinculosDoOrquestrador } from "../orquestracao/VinculosDoOrquestrador";
 import {
@@ -20,10 +21,14 @@ export interface OrquestradoresConhecidos {
 /** Coloca a mensagem direto na fila do destino, sem aprovação; recusa (lança) se não couber. */
 export type EntregaDeMensagem = (destinoId: string, texto: string, origem: OrigemDoPedido) => Promise<void>;
 
+/** Avisa os dois lados de uma entrega que deu certo (a tela acende a linha do vínculo). */
+export type AvisoDeComunicacao = (comunicacao: ComunicacaoDoVinculo) => void;
+
 export interface DependenciasDoServicoDeVinculos {
   repositorio: RepositorioDeVinculos;
   orquestradores: OrquestradoresConhecidos;
   entregar: EntregaDeMensagem;
+  avisarComunicacao: AvisoDeComunicacao;
   gerarId: () => string;
   agora: () => Date;
 }
@@ -95,6 +100,7 @@ export class ServicoDeVinculos implements VinculosDoOrquestrador {
       throw new ErroDeVinculo("nao_encontrado", "Orquestrador não encontrado.");
     }
     await entregar(destinoId, texto, { orquestradorId: deOrquestradorId, nome, saltos: 0 });
+    this.avisarComunicacao(vinculo.id, deOrquestradorId, destinoId, "mensagem");
   }
 
   doOrquestrador(orquestradorId: string): readonly VinculoDoOrquestrador[] {
@@ -126,7 +132,9 @@ export class ServicoDeVinculos implements VinculosDoOrquestrador {
         await this.editarNotas(alvo.vinculoId, bloco.texto);
       } catch (erro) {
         avisos.push(`Notas do vínculo com "${bloco.com}" não gravadas: ${descreverErro(erro)}`);
+        continue;
       }
+      this.avisarComunicacao(alvo.vinculoId, remetenteId, alvo.parceiroId, "notas");
     }
 
     const saltos = saltosDaMensagemEnviadaPor(origemDoTurno);
@@ -146,7 +154,9 @@ export class ServicoDeVinculos implements VinculosDoOrquestrador {
         await entregar(alvo.parceiroId, bloco.texto, { orquestradorId: remetenteId, nome: nomeDoRemetente, saltos });
       } catch (erro) {
         avisos.push(`Mensagem para "${bloco.para}" não enviada: ${descreverErro(erro)}`);
+        continue;
       }
+      this.avisarComunicacao(alvo.vinculoId, remetenteId, alvo.parceiroId, "mensagem");
     }
     return avisos;
   }
@@ -176,6 +186,21 @@ export class ServicoDeVinculos implements VinculosDoOrquestrador {
       return `mais de um vinculado se chama "${nomeOuId}": use o id.`;
     }
     return { vinculoId: unico.vinculoId, parceiroId: unico.parceiroId };
+  }
+
+  /** Só depois da entrega feita; uma falha aqui não desfaz nem recusa a entrega. */
+  private avisarComunicacao(
+    vinculoId: string,
+    deId: string,
+    paraId: string,
+    natureza: ComunicacaoDoVinculo["natureza"],
+  ): void {
+    const { avisarComunicacao, agora } = this.dependencias;
+    try {
+      avisarComunicacao({ vinculoId, deId, paraId, natureza, quando: agora().toISOString() });
+    } catch (erro) {
+      console.warn("[vinculos] Falha ao avisar a comunicação do vínculo:", descreverErro(erro));
+    }
   }
 
   private buscar(id: string): Vinculo {

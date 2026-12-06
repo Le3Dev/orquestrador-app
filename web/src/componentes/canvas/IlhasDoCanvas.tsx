@@ -5,7 +5,10 @@ import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
-import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeGrade, IconeOrquestrador } from "../Icones";
+import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
+import urlDoLogotipo from "../../assets/marca/logotipo-escuro.svg?url";
+import urlDoMascote from "../../assets/marca/mascote.svg?url";
+import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { ControlesDaJanela } from "./ControlesDaJanela";
 import {
@@ -27,30 +30,56 @@ import "../../theme/ilhas.css";
 export const DICA_DO_ORGANIZAR = "Organizar: terminais lado a lado; notas e artefatos à direita";
 export const DICA_DO_DESENHAR = "Desenhar: caneta, marca-texto, formas e texto por cima do canvas";
 
+/** O nome do produto, na grafia fixa da marca. */
+export const NOME_DO_PRODUTO = "Go subagents";
+
 /**
- * App desktop: a faixa invisível de 36 px no topo da janela, de ponta a ponta, que a arrasta (e, com
- * duplo clique, maximiza ou restaura, como a barra nativa). Sem fundo, borda nem sombra: o canvas
- * aparece por baixo. Só existe no Electron; no navegador não é montada. Tem de vir ANTES, no DOM, de
- * tudo o que precisa receber clique, porque o `no-drag` de quem vem depois é o que a recorta.
+ * App desktop: a faixa invisível de 36 px no topo da janela, de ponta a ponta. Só no Mac ela arrasta
+ * a janela (e, com duplo clique, dá zoom, como a barra nativa); no Windows e no Linux o vão entre as
+ * ilhas faz o pan do canvas. Sem fundo, borda nem sombra: o canvas aparece por baixo. Só existe no
+ * Electron; no navegador não é montada. Tem de vir ANTES, no DOM, de tudo o que precisa receber
+ * clique, porque o `no-drag` de quem vem depois é o que a recorta.
  */
 export function FaixaDeArrasto() {
+  // Maximizada, nada arrasta a janela fora do Mac: a classe no <html> desliga o arrasto das ilhas (ilhas.css).
+  // No Mac a classe `janela-no-mac` liga o arrasto da faixa, também maximizada (menos em tela cheia).
+  useEffect(() => {
+    const api = apiDaJanela();
+    if (!api) return;
+    const raiz = document.documentElement;
+    raiz.classList.toggle("janela-no-mac", rodandoNoMac());
+    let ativo = true;
+    const aplicar = (maximizada: boolean) => raiz.classList.toggle("janela-maximizada", maximizada);
+    api
+      .estaMaximizada()
+      .then((valor) => {
+        if (ativo) aplicar(valor);
+      })
+      .catch(() => undefined);
+    const cancelar = api.aoMudarMaximizada?.(aplicar);
+    return () => {
+      ativo = false;
+      cancelar?.();
+      raiz.classList.remove("janela-maximizada", "janela-no-mac");
+    };
+  }, []);
   return <div className="faixa-de-arrasto" data-testid="faixa-de-arrasto" aria-hidden="true" />;
 }
 
 /**
- * Ilha do canto superior esquerdo: o ícone e o nome do app, um divisor e o
+ * Ilha do canto superior esquerdo: o logotipo do app (mascote e nome), um divisor e o
  * botão `+ Novo` com o menu (ver `MenuNovo`). No app desktop o fundo dela
  * arrasta a janela (`ilha-arrasta`); o botão, o menu e o submenu são `no-drag`.
  */
 export function IlhaDoNome(menu: PropsDoMenuNovo) {
   return (
     <header className="ilha ilha-arrasta ilha-do-nome nodrag nopan nowheel" data-testid="ilha-do-nome">
-      <span className="nome-do-app">
-        <span className="icone-do-app">
-          <IconeOrquestrador tamanho={20} />
-        </span>
-        <h1>Orquestrador de Agentes</h1>
-      </span>
+      {/* O app só tem tema escuro: o logotipo é o de fundo escuro (texto claro). Em janela estreita fica só o mascote. */}
+      <h1 className="nome-do-app">
+        <img className="logotipo-do-app" src={urlDoLogotipo} alt="" width={164} height={24} draggable={false} />
+        <img className="mascote-do-app" src={urlDoMascote} alt="" width={32} height={24} draggable={false} />
+        <span className="sr-only">{NOME_DO_PRODUTO}</span>
+      </h1>
       <SeloDaCopiaDeTeste />
       <span className="divisor-da-ilha" aria-hidden="true" />
       <MenuNovo {...menu} />
@@ -396,8 +425,8 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
   );
 });
 
-/** Onde a pilha de notificações começa: abaixo da ilha da direita (16 de margem, 42 de altura e 8 de respiro). */
-const TOPO_DAS_NOTIFICACOES_PX = 66;
+/** Onde a pilha de notificações começa: abaixo da ilha da direita (16 de margem, 50 de altura e 8 de respiro). */
+const TOPO_DAS_NOTIFICACOES_PX = 74;
 
 const AVISO_DA_MEMORIA = {
   baixa: "Memória baixa: novos pedidos (sobretudo com Opus nos subagentes) podem deixar o computador lento.",
@@ -440,6 +469,65 @@ function Notificacao({ tom, icone, titulo, children, aoVerSistema, aoEntendi, ro
   );
 }
 
+/** Quanto o aviso da ligação recusada fica na tela antes de sumir sozinho. */
+export const DURACAO_DO_AVISO_DA_LIGACAO_MS = 4_000;
+/** A saída suave do aviso (com movimento reduzido, a animação é instantânea e só resta esta espera). */
+const DURACAO_DA_SAIDA_DO_AVISO_MS = 160;
+
+/** Um aviso passageiro da ligação recusada; `vez` distingue dois avisos de mesmo texto. */
+export interface AvisoDaLigacao {
+  texto: string;
+  vez: number;
+}
+
+interface PropsDoAvisoDaLigacao {
+  texto: string;
+  aoFechar: () => void;
+}
+
+/**
+ * O aviso de uma ligação que não foi feita, com a pele das notificações: entra com a
+ * mola, some sozinho depois de {@link DURACAO_DO_AVISO_DA_LIGACAO_MS} (ou pelo X) e
+ * sai esmaecendo antes de desmontar.
+ */
+function NotificacaoDaLigacao({ texto, aoFechar }: PropsDoAvisoDaLigacao) {
+  const [saindo, setSaindo] = useState(false);
+  useEffect(() => {
+    const sumir = setTimeout(() => setSaindo(true), DURACAO_DO_AVISO_DA_LIGACAO_MS);
+    return () => clearTimeout(sumir);
+  }, []);
+  useEffect(() => {
+    if (!saindo) {
+      return undefined;
+    }
+    const fechar = setTimeout(aoFechar, DURACAO_DA_SAIDA_DO_AVISO_MS);
+    return () => clearTimeout(fechar);
+  }, [saindo, aoFechar]);
+  return (
+    <div
+      className={`notificacao notificacao-aviso notificacao-passageira${saindo ? " notificacao-saindo" : ""}`}
+      role="status"
+    >
+      <span className="icone-da-notificacao" aria-hidden="true">
+        <IconeAlerta tamanho={18} />
+      </span>
+      <div className="corpo-da-notificacao">
+        <p className="titulo-da-notificacao">Ligação não feita</p>
+        <p>{texto}</p>
+      </div>
+      <button
+        type="button"
+        className="fechar-da-notificacao"
+        onClick={() => setSaindo(true)}
+        aria-label="Fechar aviso"
+        title="Fechar"
+      >
+        <IconeFechar tamanho={12} />
+      </button>
+    </div>
+  );
+}
+
 interface PropsDasNotificacoes {
   memoria: LeituraDeMemoria | null;
   cota: JanelaDaCota[] | null;
@@ -452,6 +540,9 @@ interface PropsDasNotificacoes {
    * painel de Configurações, que desce para baixo das notificações.
    */
   aoMedirTopoLivre?: (topo: number | null) => void;
+  /** O aviso da ligação recusada (soltar a linha numa janela que não a aceita), ou `null`. */
+  avisoDaLigacao?: AvisoDaLigacao | null;
+  aoFecharAvisoDaLigacao?: () => void;
 }
 
 /**
@@ -467,6 +558,8 @@ export function NotificacoesDoCanvas({
   aoVerSistema,
   pedidosEmAndamento,
   aoMedirTopoLivre,
+  avisoDaLigacao = null,
+  aoFecharAvisoDaLigacao,
 }: PropsDasNotificacoes) {
   const aoMedirRef = useRef(aoMedirTopoLivre);
   useEffect(() => {
@@ -509,11 +602,16 @@ export function NotificacoesDoCanvas({
     estado?.situacao === "aguardando" ||
     (estado?.situacao === "pronta" && !avisoDispensado);
 
-  if (avisoDaMemoria === null && avisosDaCota.length === 0 && !atualizacao) {
+  const avisoDaLigacaoVisivel = avisoDaLigacao !== null && aoFecharAvisoDaLigacao !== undefined;
+
+  if (avisoDaMemoria === null && avisosDaCota.length === 0 && !atualizacao && !avisoDaLigacaoVisivel) {
     return null;
   }
   return (
     <div ref={medirAPilha} className="notificacoes-do-canvas nodrag nopan nowheel" role="region" aria-label="Notificações">
+      {avisoDaLigacaoVisivel && (
+        <NotificacaoDaLigacao key={avisoDaLigacao.vez} texto={avisoDaLigacao.texto} aoFechar={aoFecharAvisoDaLigacao} />
+      )}
       {avisoDaMemoria !== null && (
         <Notificacao
           tom={avisoDaMemoria}

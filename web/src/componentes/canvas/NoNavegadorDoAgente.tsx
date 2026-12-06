@@ -1,5 +1,6 @@
 import { Handle, type NodeProps, NodeResizer, Position, useStoreApi } from "@xyflow/react";
 import { memo, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { useAcoesDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
@@ -13,12 +14,14 @@ import {
 } from "../../shared/canvas/ponteDoNavegador";
 import { mesmoRetangulo, mesmoTamanho, type RetanguloDaVista } from "../../shared/previaNativa";
 import { IconeNavegador, IconeRecarregar } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
+import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 import "../../theme/navegador-do-agente.css";
 
 export const MENSAGEM_SEM_O_APP_DESKTOP =
-  "O navegador do agente só funciona no aplicativo desktop. Abra o Orquestrador de Agentes pelo aplicativo para ver e controlar o navegador.";
+  "O navegador do agente só funciona no aplicativo desktop. Abra o Go subagents pelo aplicativo para ver e controlar o navegador.";
 export const MENSAGEM_SEM_NAVEGADOR_ABERTO =
   "O navegador ainda não foi aberto. O agente o abre sozinho quando precisar de um site.";
 
@@ -26,13 +29,18 @@ export const MENSAGEM_SEM_NAVEGADOR_ABERTO =
 export const ESPERA_DA_FOTO_MS = 200;
 /** De quanto em quanto tempo a foto é renovada enquanto a vista nativa está por cima (ela precisa estar atual quando a vista descer). */
 export const INTERVALO_DA_FOTO_MS = 2000;
+/**
+ * Com o controle assumido o usuário rola, digita e clica dentro da página sem que o endereço ou o título mudem:
+ * a foto precisa ser renovada mais vezes, senão ao mexer no canvas ela mostra a página de segundos atrás.
+ */
+export const INTERVALO_DA_FOTO_ASSUMIDO_MS = 500;
 /** Depois de recusada, quanto esperar até pedir para mostrar a vista de novo. */
 const ESPERA_APOS_RECUSA_MS = 1500;
 /**
  * Depois do último movimento do canvas (pan, zoom) ou da mudança de tamanho do corpo, quanto esperar até a vista
  * nativa subir de novo: enquanto o canvas se mexe, a vista fica embaixo e o corpo mostra a foto.
  */
-export const ESPERA_APOS_MOVER_MS = 150;
+export const ESPERA_APOS_MOVER_MS = 250;
 /** Depois de descer por cobertura, quanto o corpo precisa ficar livre, sem interrupção, até a vista subir de novo. */
 export const ESPERA_DA_COBERTURA_LIVRE_MS = 300;
 
@@ -71,7 +79,8 @@ const AncorasDoNavegador = memo(function AncorasDoNavegador() {
  * O navegador do agente de um Orquestrador no canvas: o Chromium que os agentes controlam (no app desktop),
  * com o título e o endereço da página (só leitura: quem navega é o agente), voltar, avançar e recarregar, o
  * botão de assumir o controle (que pausa o agente) e de devolvê-lo, a faixa de quem está no controle e a última
- * ação do agente. Arrasta pela barra de título e redimensiona pelas bordas quando selecionado.
+ * ação do agente. Arrasta pela barra de título, redimensiona pelas bordas quando selecionado e se minimiza à barra
+ * (a vista nativa desce e o agente segue usando o navegador; restaurar a traz de volta).
  *
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do arraste); a janela é memorizada. `dragging`
  * só muda no começo e no fim do arraste: enquanto o nó é arrastado, a vista nativa desce e o corpo mostra a foto.
@@ -79,12 +88,14 @@ const AncorasDoNavegador = memo(function AncorasDoNavegador() {
  * `useVistaNativaDoNavegador`); o app mantém a página no tamanho de layout do corpo, então a foto tem a mesma
  * proporção dele.
  */
-export const NoNavegadorDoAgente = memo(function NoNavegadorDoAgente({ data, selected, dragging }: NodeProps<TipoDoNo>) {
+export const NoNavegadorDoAgente = memo(function NoNavegadorDoAgente({ id, data, selected, dragging }: NodeProps<TipoDoNo>) {
+  const minimizada = data.minimizada === true;
   return (
     <>
-      <RedimensionadorDoNavegador visivel={selected} />
+      <RedimensionadorDoNavegador visivel={selected && !minimizada} />
       <AncorasDoNavegador />
-      <JanelaDoNavegador orquestradorId={data.orquestradorId} arrastando={dragging === true} />
+      <BolinhaDeLigacao noId={id} tipoDoNo="navegador" />
+      <JanelaDoNavegador orquestradorId={data.orquestradorId} arrastando={dragging === true} minimizada={minimizada} />
     </>
   );
 });
@@ -160,6 +171,7 @@ function useVistaNativaDoNavegador(
   orquestradorId: string,
   corpo: RefObject<HTMLDivElement | null>,
   ligada: boolean,
+  corpoAmpliado: HTMLElement | null,
 ): boolean {
   const [mostrando, setMostrando] = useState(false);
   const loja = useStoreApi();
@@ -263,7 +275,8 @@ function useVistaNativaDoNavegador(
       }
       setMostrando(false);
     };
-  }, [api, loja, orquestradorId, corpo, ligada]);
+    // Trocar de corpo (ampliar, sair da tela cheia) refaz o acompanhamento no corpo novo.
+  }, [api, loja, orquestradorId, corpo, ligada, corpoAmpliado]);
   return mostrando;
 }
 
@@ -271,6 +284,16 @@ function useVistaNativaDoNavegador(
 interface CapturadorDeFoto {
   pedir: () => void;
   parar: () => void;
+}
+
+/** Deixa a imagem pronta na memória do navegador; sem `decode` (ou se falhar) segue sem esperar. */
+async function decodificar(foto: string): Promise<void> {
+  if (typeof Image === "undefined" || typeof Image.prototype.decode !== "function") {
+    return;
+  }
+  const imagem = new Image();
+  imagem.src = foto;
+  await imagem.decode().catch(() => undefined);
 }
 
 function criarCapturadorDeFoto(
@@ -292,8 +315,14 @@ function criarCapturadorDeFoto(
     emAndamento = true;
     // Uma captura que falha não apaga a foto que já estava.
     new Promise<string | null>((resolver) => resolver(api.foto(orquestradorId)))
-      .then((nova) => {
-        if (ativo && nova !== null) {
+      .then(async (nova) => {
+        if (nova === null) {
+          return;
+        }
+        // Decodifica antes de trocar: um `<img>` que recebe um data URI novo fica em branco até decodificar, e é
+        // isso que piscava quando a foto era renovada com a vista por baixo (durante o pan e o zoom).
+        await decodificar(nova);
+        if (ativo) {
           aoReceber(nova);
         }
       })
@@ -330,6 +359,7 @@ function useFotoDoNavegador(
   aberto: boolean,
   mostrando: boolean,
   versaoDaPagina: string,
+  assumido = false,
 ): string | null {
   const [foto, setFoto] = useState<string | null>(null);
   const capturador = useRef<CapturadorDeFoto | null>(null);
@@ -365,14 +395,14 @@ function useFotoDoNavegador(
           if (!document.hidden) {
             pedir();
           }
-        }, INTERVALO_DA_FOTO_MS)
+        }, assumido ? INTERVALO_DA_FOTO_ASSUMIDO_MS : INTERVALO_DA_FOTO_MS)
       : undefined;
     return () => {
       clearTimeout(espera);
       clearInterval(periodica);
     };
     // `api`, `orquestradorId` e `aberto` recriam o capturador (primeiro efeito): este precisa rodar de novo.
-  }, [api, orquestradorId, aberto, mostrando, versaoDaPagina]);
+  }, [api, orquestradorId, aberto, mostrando, versaoDaPagina, assumido]);
   return foto;
 }
 
@@ -380,9 +410,11 @@ interface PropsDaJanela {
   orquestradorId: string;
   /** O nó está sendo arrastado: a vista nativa desce (e fica a foto) até soltar. */
   arrastando: boolean;
+  /** Só a barra no canvas: a vista nativa desce (fora da tela cheia) e o agente segue usando o navegador. */
+  minimizada: boolean;
 }
 
-const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arrastando }: PropsDaJanela) {
+const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arrastando, minimizada }: PropsDaJanela) {
   const acoes = useAcoesDoCanvas();
   const nomeDoOrquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(orquestradorId)?.nome);
   const [api] = useState(apiDoNavegadorDoAgente);
@@ -394,13 +426,25 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
   const pausado = estado?.pausado === true;
   const emUso = estado?.emUsoPeloAgente === true;
 
-  const mostrando = useVistaNativaDoNavegador(api, orquestradorId, corpo, aberto && !arrastando);
+  // Tela cheia: o corpo passa (por portal) para o modal, e a vista nativa o segue até lá.
+  const [ampliada, setAmpliada] = useState(false);
+  const [corpoDaTelaCheia, setCorpoDaTelaCheia] = useState<HTMLDivElement | null>(null);
+  const corpoNaTelaCheia = ampliada ? corpoDaTelaCheia : null;
+  const fecharAmpliada = useCallback(() => {
+    setAmpliada(false);
+    setCorpoDaTelaCheia(null);
+  }, []);
+
+  // Minimizada, o corpo some do canvas e a vista desce; em tela cheia, ela segue o corpo do modal.
+  const escondida = minimizada && !ampliada;
+  const mostrando = useVistaNativaDoNavegador(api, orquestradorId, corpo, aberto && !arrastando && !escondida, corpoNaTelaCheia);
   const foto = useFotoDoNavegador(
     api,
     orquestradorId,
     aberto,
     mostrando,
     estado === null ? "" : `${estado.url}|${estado.carregando}|${estado.ultimaAcao ?? ""}`,
+    pausado,
   );
 
   const fechar = useCallback(() => acoes.fecharNavegador?.(orquestradorId), [acoes, orquestradorId]);
@@ -451,9 +495,31 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     objeto: "o navegador do agente",
     aoFechar: fechar,
     dicaDoFechar: "Fechar o navegador no canvas (o agente continua podendo usá-lo)",
+    // Em tela cheia, sai dela antes de minimizar, como o terminal.
+    aoMinimizar: () => {
+      fecharAmpliada();
+      acoes.minimizarOuRestaurarNavegador?.(orquestradorId);
+    },
+    minimizada,
+    aoAmpliar: () => setAmpliada(true),
+    ampliarDesabilitado: !aberto,
   };
 
-  const faixa = pausado ? (
+  const corpoDoNavegador = (
+    <div ref={corpo} className="corpo-do-navegador" hidden={escondida}>
+      {api === null ? (
+        <p className="mensagem-da-previa">{MENSAGEM_SEM_O_APP_DESKTOP}</p>
+      ) : !aberto ? (
+        <p className="mensagem-da-previa">{MENSAGEM_SEM_NAVEGADOR_ABERTO}</p>
+      ) : foto !== null ? (
+        <img className="foto-do-navegador" src={foto} alt={`Foto da página ${titulo === "" ? url : titulo}`} draggable={false} />
+      ) : (
+        <p className="mensagem-da-previa">{estado.carregando ? "Carregando a página…" : "Sem página aberta."}</p>
+      )}
+    </div>
+  );
+
+  const faixa = minimizada ? null : pausado ? (
     <div className="faixa-do-navegador faixa-do-navegador-voce" role="status">
       Você assumiu o controle · o agente está pausado
     </div>
@@ -475,7 +541,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
 
   return (
     <div
-      className={`janela-navegador ${emUso && !pausado ? "janela-navegador-em-uso" : ""} ${pausado ? "janela-navegador-pausada" : ""}`}
+      className={`janela-navegador ${emUso && !pausado ? "janela-navegador-em-uso" : ""} ${pausado ? "janela-navegador-pausada" : ""} ${minimizada ? "janela-navegador-minimizada" : ""}`}
       role="group"
       aria-label={`Navegador do agente${nomeDoOrquestrador === undefined ? "" : ` de ${nomeDoOrquestrador}`}`}
     >
@@ -489,7 +555,6 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
           readOnly
           className="endereco-do-navegador nodrag"
           aria-label="Endereço da página"
-          title={url === "" ? "Quem navega é o agente" : `${url} · quem navega é o agente`}
           placeholder="sem página aberta"
           spellCheck={false}
           value={url}
@@ -530,19 +595,15 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
       {faixa}
 
       {/* Aqui a vista nativa se encaixa (com o retângulo inteiro); a foto (ou a mensagem) fica por baixo dela. */}
-      <div ref={corpo} className="corpo-do-navegador">
-        {api === null ? (
-          <p className="mensagem-da-previa">{MENSAGEM_SEM_O_APP_DESKTOP}</p>
-        ) : !aberto ? (
-          <p className="mensagem-da-previa">{MENSAGEM_SEM_NAVEGADOR_ABERTO}</p>
-        ) : foto !== null ? (
-          <img className="foto-do-navegador" src={foto} alt={`Foto da página ${titulo === "" ? url : titulo}`} draggable={false} />
-        ) : (
-          <p className="mensagem-da-previa">{estado.carregando ? "Carregando a página…" : "Sem página aberta."}</p>
-        )}
-      </div>
+      {corpoNaTelaCheia !== null ? (
+        <div className="corpo-do-navegador" hidden={minimizada}>
+          <p className="mensagem-da-previa">Aberto em tela cheia.</p>
+        </div>
+      ) : (
+        corpoDoNavegador
+      )}
 
-      <div className="rodape-do-navegador">
+      <div className="rodape-do-navegador" hidden={minimizada}>
         {erro !== null ? (
           <span role="alert" className="texto-da-acao text-error">
             {erro}
@@ -556,6 +617,19 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
           </>
         )}
       </div>
+
+      {ampliada && (
+        <JanelaEmTelaCheia
+          titulo={titulo === "" ? "Navegador do agente" : titulo}
+          icone={<IconeNavegador className="shrink-0 text-info" />}
+          aoFechar={fecharAmpliada}
+          corpoRef={setCorpoDaTelaCheia}
+        >
+          {/* O corpo (com a vista nativa e a foto) entra aqui por portal, sem ser recriado no app. */}
+          {null}
+        </JanelaEmTelaCheia>
+      )}
+      {corpoNaTelaCheia !== null && createPortal(corpoDoNavegador, corpoNaTelaCheia)}
     </div>
   );
 });

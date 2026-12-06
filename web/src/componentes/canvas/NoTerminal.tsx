@@ -57,8 +57,10 @@ import {
 import { ancoraDeChegadaDoVinculo } from "../../shared/canvas/vinculos";
 import { useNota } from "../../shared/canvas/notas";
 import { lerPedidoArrastado, temPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
+import { trechoDaNotificacao } from "../../shared/canvas/notificacaoDoPedido";
 import { registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
 import { useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
+import { recuoDoTopoDaTelaCheia } from "../../shared/canvas/telaCheia";
 import { abrirPreviaSozinha, enderecoCurto, eventoAoVivo } from "../../shared/enderecosLocais";
 import {
   ESTADO_INICIAL,
@@ -67,7 +69,7 @@ import {
   type SubagenteNaTela,
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
-import { perguntaPendenteDoTurno, useAvisoDaPergunta } from "../../shared/hooks/useAvisoDaPergunta";
+import { avisoDoFimDoTurno, perguntaPendenteDoTurno, useAvisoDoTurno } from "../../shared/hooks/useAvisoDoTurno";
 import { usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
 import { mesmoConteudo, useReaproveitado } from "../../shared/hooks/useReaproveitado";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
@@ -92,7 +94,7 @@ import {
   IconePasta,
   IconeShell,
 } from "../Icones";
-import { AlcaDoTerminal } from "./AlcaDoTerminal";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotaoDeAlteracoes } from "./BotaoDeAlteracoes";
 import { BotaoDeArquivos } from "./BotaoDeArquivos";
 import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
@@ -1028,11 +1030,12 @@ function naoPropagar(evento: SyntheticEvent): void {
 }
 
 /**
- * O terminal em tela cheia (a bolinha verde do Mac): um painel flutuante
- * sobre a área do canvas (no `.react-flow`, fora do viewport: não escala com
- * o zoom), como o artefato ampliado. Esc e um clique na margem voltam; o Esc
- * que alguém lá dentro já usou (cancelar o pedido no prompt, fechar um menu,
- * desistir do nome) não.
+ * O terminal em tela cheia (a bolinha verde do Mac): um modal no `document.body`
+ * (fora do viewport: não escala com o zoom), como a tela cheia do artefato. O
+ * fundo escurece a janela inteira, por cima das ilhas do topo, e o painel começa
+ * abaixo da faixa de arraste. Esc e um clique no fundo (inclusive no topo
+ * escurecido) voltam; o Esc que alguém lá dentro já usou (cancelar o pedido no
+ * prompt, fechar um menu, desistir do nome) não.
  */
 function TerminalEmTelaCheia({
   nome,
@@ -1045,6 +1048,8 @@ function TerminalEmTelaCheia({
   aoSair: () => void;
   children: ReactNode;
 }) {
+  const [recuoDoTopo] = useState(recuoDoTopoDaTelaCheia);
+
   // Esc com o foco fora de qualquer campo (no corpo da página) também volta.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
@@ -1075,7 +1080,8 @@ function TerminalEmTelaCheia({
   return createPortal(
     <div
       data-testid="fundo-do-terminal-em-tela-cheia"
-      className="fundo-do-terminal-em-tela-cheia fundo-que-esmaece nodrag nopan nowheel nokey"
+      className="fundo-do-terminal-em-tela-cheia fundo-que-esmaece no-drag nodrag nopan nowheel nokey"
+      style={{ paddingTop: recuoDoTopo }}
       onMouseDown={aoPressionarOFundo}
       onClick={naoPropagar}
       onDoubleClick={naoPropagar}
@@ -1102,8 +1108,7 @@ function TerminalEmTelaCheia({
  * `dragging`, `selected`). Por isso aqui fica só a moldura; o conteúdo está
  * em `JanelaDoTerminal`, memorizada, que não recebe nada disso.
  */
-export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
-  const { orquestradorId } = data;
+export function NoTerminal({ id, data, selected }: NodeProps<TipoDoNo>) {
   // Só o resumo deste Orquestrador: a lista nova traz o mesmo objeto quando ele não mudou.
   const orquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(data.orquestradorId));
 
@@ -1122,7 +1127,7 @@ export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
     <>
       <Redimensionador visivel={selected && !minimizada} />
       <AncorasDoTerminal />
-      <AlcaDoTerminal orquestradorId={orquestradorId} />
+      <BolinhaDeLigacao noId={id} tipoDoNo="terminal" />
       <JanelaDoTerminal
         orquestrador={orquestrador}
         escalaDaLetra={data.escalaDaLetra ?? ESCALA_DA_LETRA_PADRAO}
@@ -1165,7 +1170,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const sinal = useSeletorDoCanvas((canvas) => canvas.sinais.get(orquestradorId));
   const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
   const acoes = useAcoesDoCanvas();
-  // Onde a tela cheia é desenhada (a área do canvas); nulo fora dela.
+  // Onde a tela cheia é desenhada (o `document.body`); nulo fora dela.
   const [telaCheiaEm, setTelaCheiaEm] = useState<HTMLElement | null>(null);
   const emTelaCheia = telaCheiaEm !== null;
   // Em tela cheia o conteúdo aparece mesmo com o nó minimizado no canvas.
@@ -1207,10 +1212,16 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const cancelando = cancelamentoPedido && (trabalhando || pausado);
   const alternandoPausa = pausaPedidaQuando === pausado;
   const piscando = usePiscarNaEntrega(ultimoTurno?.subagentes ?? SEM_SUBAGENTES, conectado);
-  // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço e o som opcional.
+  // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço.
   const perguntaPendente = perguntaPendenteDoTurno(ultimoTurno);
   const { preferencias: preferenciasDaTela } = usePreferenciasDaTela();
-  const aviso = useAvisoDaPergunta(perguntaPendente, preferenciasDaTela.somDaPergunta);
+  // Uma vez por pedido terminado ao vivo, o som dele (pergunta, término ou erro) e a notificação do
+  // computador (o app desktop só mostra com a janela fora de foco), cada um se ligado nas Configurações.
+  const aviso = useAvisoDoTurno(avisoDoFimDoTurno(ultimoTurno), preferenciasDaTela, (tipo) => ({
+    orquestradorId,
+    nome,
+    trecho: ultimoTurno === undefined ? "" : trechoDaNotificacao(ultimoTurno, tipo),
+  }));
 
   // A fila vem do resumo do servidor, corrigida pelos eventos (ver `filaDePedidos`).
   const fila = useReaproveitado<readonly DadosDoPedidoNaFila[]>(
@@ -1494,14 +1505,14 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     setTelaCheiaEm(null);
   }, []);
 
-  /** A bolinha verde: a tela cheia cobre a área do canvas (o `.react-flow` em volta do nó). */
+  /** A bolinha verde: a tela cheia é um modal sobre a janela inteira (no `document.body`). */
   function alternarTelaCheia(): void {
     if (emTelaCheia) {
       sairDaTelaCheia();
       return;
     }
     setTextoDoPrompt(campoDoPrompt.current?.value ?? "");
-    setTelaCheiaEm(barra.current?.closest<HTMLElement>(".react-flow") ?? document.body);
+    setTelaCheiaEm(document.body);
   }
 
   /** A bolinha amarela e o duplo clique na barra minimizada; em tela cheia, sai dela antes de minimizar. */

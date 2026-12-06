@@ -149,11 +149,12 @@ describe("NoRascunho", () => {
     expect(screen.getByRole("switch", { name: "Publicar artefatos no claude.ai" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("textbox", { name: "Instruções" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Navegador do agente" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getAllByRole("switch")).toHaveLength(3);
-    // Os dois motores, no Claude Code; as únicas caixas são as da reserva (os outros dois motores), desmarcadas.
+    expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    // Os dois motores, no Claude Code; as únicas caixas são as da reserva (os outros três motores), desmarcadas.
     expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
     expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("claude-code");
-    expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(2);
+    expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
     expect(screen.getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
     expect(screen.getByText("Escolha uma pasta para começar.")).toBeInTheDocument();
     expect(botaoDeComecar()).toBeDisabled();
@@ -328,6 +329,7 @@ describe("NoRascunho", () => {
       esforcoDosSubagentes: "medio",
       ordemDeReserva: [],
       navegadorDoAgente: false,
+      compactarConversasLongas: false,
       quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
       nivelDePermissao: "leitura",
       permitirCommitEPush: false,
@@ -347,8 +349,12 @@ describe("NoRascunho", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Ordem de reserva" })).getByRole("checkbox", { name: "Claude Code" }));
     fireEvent.click(screen.getByRole("switch", { name: "Navegador do agente" }));
 
-    // O resumo mostra o motor no lugar do modelo, a reserva e o navegador.
-    expect(screen.getByText(/Codex \(gpt-5\) com até 3 subagentes Sonnet \(esforço médio\)\. Reserva: Claude Code\. Navegador do agente ligado\./)).toBeInTheDocument();
+    // O resumo mostra o motor no lugar do modelo (com o esforço, que o Codex aceita), a reserva e o navegador.
+    expect(
+      screen.getByText(
+        /Codex \(gpt-5, esforço médio\) com até 3 subagentes Sonnet \(esforço médio\)\. Reserva: Claude Code\. Navegador do agente ligado\./,
+      ),
+    ).toBeInTheDocument();
     expect(await criarEPegarPayload(criar)).toMatchObject({
       motorDoOrquestrador: "codex",
       modeloDoOrquestrador: "gpt-5",
@@ -377,33 +383,103 @@ describe("NoRascunho", () => {
   });
 
   it("um motor que o servidor diz não estar instalado aparece desabilitado também na criação", async () => {
+    const motor = { tipo: "embutido", versao: null, caminho: null, comandoDeLogin: null, aceitaModelosClaude: false } as const;
     vi.spyOn(api, "listarMotores").mockResolvedValue([
-      { motor: "claude-code", rotulo: "Claude Code", instalado: true, versao: null, caminho: null, logado: null, mensagem: null },
-      { motor: "codex", rotulo: "Codex", instalado: false, versao: null, caminho: null, logado: null, mensagem: "Codex não encontrado no PATH." },
-      { motor: "copilot", rotulo: "GitHub Copilot CLI", instalado: true, versao: null, caminho: null, logado: true, mensagem: null },
+      { ...motor, motor: "claude-code", rotulo: "Claude Code", nomeCurto: "Claude", instalado: true, logado: null, mensagem: null, aceitaModelosClaude: true },
+      { ...motor, motor: "codex", rotulo: "Codex", nomeCurto: "Codex", instalado: false, logado: null, mensagem: "Codex não encontrado no PATH." },
+      { ...motor, motor: "copilot", rotulo: "GitHub Copilot CLI", nomeCurto: "Copilot", instalado: true, logado: true, mensagem: null },
     ]);
     abrir();
 
-    expect(await screen.findAllByRole("option", { name: "Codex (não instalado)" })).toHaveLength(2);
-    expect(screen.getByText("Codex: Codex não encontrado no PATH.")).toBeInTheDocument();
+    const opcoes = await screen.findAllByRole("option", { name: "Codex (não instalado)" });
+    expect(opcoes).toHaveLength(2);
+    // O motivo fica no title da opção; a linha não lista os não instalados que não foram escolhidos.
+    expect(opcoes[0]).toHaveAttribute("title", "Codex não encontrado no PATH.");
+    expect(screen.queryByText(/Codex não encontrado no PATH\./)).not.toBeInTheDocument();
   });
 
-  it("o Modo econômico volta os dois papéis ao Claude Code (as predefinições são de modelos do Claude)", async () => {
+  it("o Modo econômico mantém os motores; fora do Claude Code, o modelo fica no padrão do CLI", async () => {
     vi.spyOn(api, "listarPredefinicoes").mockResolvedValue([ECONOMICO]);
     const criar = espiarCriacao();
     await abrirComPasta();
     fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "copilot" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do orquestrador" }), { target: { value: "outro" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt-5" } });
 
     fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));
 
-    expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
+    expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("codex");
     expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("claude-code");
     expect(await criarEPegarPayload(criar)).toMatchObject({
-      motorDoOrquestrador: "claude-code",
-      modeloDoOrquestrador: "sonnet",
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "padrao",
       motorDosSubagentes: "claude-code",
       modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+    });
+  });
+
+  describe("motor padrão dos novos (ADR-55)", () => {
+    const base = { tipo: "embutido", versao: null, caminho: null, comandoDeLogin: null, mensagem: null } as const;
+    const situacao = (motor: string, rotulo: string, instalado: boolean, logado: boolean | null) => ({
+      ...base,
+      motor,
+      rotulo,
+      nomeCurto: rotulo,
+      instalado,
+      logado,
+      aceitaModelosClaude: motor === "claude-code",
+    });
+
+    it("parte da preferência instalada: os dois papéis nela, com o modelo do CLI, sem pedir para descartar", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: "codex" });
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        situacao("claude-code", "Claude Code", true, true),
+        situacao("codex", "Codex", true, true),
+      ]);
+      const criar = espiarCriacao();
+      const acoes = await abrirComPasta();
+
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("codex"));
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("codex");
+      // O motor que veio sozinho não conta como algo preenchido.
+      const confirmar = vi.spyOn(window, "confirm").mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Descartar rascunho" }));
+      expect(confirmar).not.toHaveBeenCalled();
+      expect(acoes.descartarRascunho).toHaveBeenCalledWith("rascunho:1");
+      expect(await criarEPegarPayload(criar)).toMatchObject({
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "padrao",
+        motorDosSubagentes: "codex",
+        modeloDosSubagentes: "padrao",
+      });
+    });
+
+    it("no Automático, parte do primeiro motor pronto; sem nenhum, fica no Claude Code", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: null });
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        situacao("claude-code", "Claude Code", false, null),
+        situacao("codex", "Codex", true, false),
+        situacao("gemini", "Gemini CLI", true, null),
+      ]);
+      abrir();
+
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("gemini"));
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
+    });
+
+    it("não troca os motores que o usuário já escolheu antes de a resposta chegar", async () => {
+      let responder: (lista: ReturnType<typeof situacao>[]) => void = () => undefined;
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({ instrucoesPadrao: "", subagentesProntos: [], motorPadrao: "codex" });
+      vi.spyOn(api, "listarMotores").mockReturnValue(new Promise((resolver) => (responder = resolver)));
+      abrir();
+      await screen.findByRole("option", { name: "app" });
+      fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "gemini" } });
+
+      await act(async () => responder([situacao("claude-code", "Claude Code", true, true), situacao("codex", "Codex", true, true)]));
+
+      expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
     });
   });
 
@@ -616,13 +692,13 @@ describe("NoRascunho", () => {
     expect(botaoDeComecar()).toBeDisabled();
   });
 
-  it("as instruções dão a dica das variáveis e a prévia leva a pasta e o nome escolhidos", async () => {
+  it("as instruções não mostram a dica das variáveis e a prévia leva a pasta e o nome escolhidos", async () => {
     const previa = vi
       .spyOn(api, "previaDoPrompt")
       .mockResolvedValue({ instrucoesIniciais: "x", mensagem: "y", origemDasInstrucoes: null });
     await abrirComPasta();
 
-    expect(screen.getByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).toBeInTheDocument();
+    expect(screen.queryByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar prompt final" }));
 
     await waitFor(() =>

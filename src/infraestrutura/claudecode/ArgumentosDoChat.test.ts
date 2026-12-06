@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { HISTORICO_VAZIO } from "../../chat/HistoricoDoChat";
 import type { AnexoDaPergunta, PerguntaAoMotorDeChat } from "../../chat/MotorDeChat";
 import {
   caminhoParaRegraDePermissao,
@@ -35,6 +36,9 @@ function anexoDoPedido(caminho: string, categoria: AnexoDaPergunta["categoria"],
 
 function pergunta(alteracoes: Partial<PerguntaAoMotorDeChat> = {}): PerguntaAoMotorDeChat {
   return {
+    motor: "claude-code",
+    sessaoDoMotor: null,
+    historico: HISTORICO_VAZIO,
     sessaoId: "sessao-1",
     sessaoIniciada: false,
     mensagem: "oi",

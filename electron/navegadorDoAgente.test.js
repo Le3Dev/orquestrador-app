@@ -228,7 +228,19 @@ function metodoDaPagina(expressao) {
   return achado ? { metodo: achado[1], argumentos: JSON.parse(`[${achado[2]}]`) } : null;
 }
 
-function montar({ bloqueada = false, tempos = {} } = {}) {
+/** NativeImage falsa: tamanho, `resize` mantendo a proporção e `toJPEG` que diz o tamanho e a qualidade. */
+function imagemFalsa(largura, altura) {
+  return {
+    isEmpty: () => largura === 0 || altura === 0,
+    getSize: () => ({ width: largura, height: altura }),
+    resize: vi.fn(({ width }) => imagemFalsa(width, Math.round((altura * width) / largura))),
+    toJPEG: vi.fn((qualidade) => Buffer.from(`jpeg ${largura}x${altura} q${qualidade}`)),
+  };
+}
+/** O base64 que `imagemFalsa(largura, altura).toJPEG(qualidade)` dá. */
+const jpegDe = (largura, altura, qualidade = 80) => Buffer.from(`jpeg ${largura}x${altura} q${qualidade}`).toString("base64");
+
+function montar({ bloqueada = false, tempos = {}, nativeImage } = {}) {
   const estado = { bloqueada, janelaVisivel: true };
   const ouvintesDaJanela = {};
   const ouvintesDoConteudoDaJanela = {};
@@ -267,7 +279,11 @@ function montar({ bloqueada = false, tempos = {} } = {}) {
     },
     avaliacoes: [],
     devicePixelRatio: 1,
+    /** Densidade da tela (pixels por DIP) do quadro que o `capturePage` falso devolve. */
+    densidade: 1,
   };
+  /** Decodifica o JPEG da captura de reserva (CDP); vazia por padrão (sem reduzir, vai o JPEG cru). */
+  const nativeImagePadrao = { createFromBuffer: vi.fn(() => imagemFalsa(0, 0)) };
 
   const views = [];
   class WebContentsViewFalsa {
@@ -363,6 +379,12 @@ function montar({ bloqueada = false, tempos = {} } = {}) {
           this.zoom = fator;
         }),
         getZoomFactor: () => this.zoom ?? 1,
+        // O quadro pintado: o tamanho da vista (DIP) × a densidade da tela.
+        capturePage: vi.fn(async () =>
+          this.respostaDaFoto
+            ? this.respostaDaFoto()
+            : imagemFalsa(Math.round(this.bounds.width * pagina.densidade), Math.round(this.bounds.height * pagina.densidade)),
+        ),
         getURL: () => historico.entradas[historico.ativo] ?? "",
         getTitle: () => "Exemplo",
         isLoading: () => false,
@@ -415,6 +437,7 @@ function montar({ bloqueada = false, tempos = {} } = {}) {
     nomeDoApp: "orquestrador-agentes-app",
     registrar,
     tempos: { ...TEMPOS, ...tempos },
+    nativeImage: nativeImage ?? nativeImagePadrao,
   });
   const principal = { sender: janelaWc, senderFrame: janelaWc.mainFrame };
   const intruso = { sender: { outra: true }, senderFrame: null };
@@ -450,13 +473,14 @@ const LAYOUT_DO_RETANGULO = { largura: 600, altura: 400 };
  * A vista escondida não pode cobrir nenhum pixel da tela do app: fica nos limites ocultos (do tamanho de layout
  * do último retângulo; 1280x800 até o primeiro), com só 1 DIP dentro da área da janela (o Chromium só a mantém
  * viva se algo dela estiver dentro) e o canto cortado pelo raio, que apaga esse pixel. Inteira fora, ele a
- * esconde de vez (0x0, sem pintar, captura trava). A zoom 1, para o layout ser o do tamanho dos limites.
+ * esconde de vez (0x0, sem pintar, captura trava). No zoom em que a página já estava (esconder não troca o
+ * zoom): o tamanho é o layout × esse zoom (com a folga do arredondamento), e o layout não muda.
  */
 function esperarEscondida(vista, layout = LAYOUT_PADRAO, [largura, altura] = [1440, 900]) {
-  expect(vista.bounds).toEqual(limitesOcultos(layout));
-  expect(vista.bounds.width).toBe(layout.largura);
-  expect(vista.bounds.height).toBe(layout.altura);
-  expect(vista.webContents.getZoomFactor()).toBe(1);
+  const zoom = vista.webContents.getZoomFactor();
+  expect(vista.bounds).toEqual(limitesOcultos({ largura: vista.bounds.width, altura: vista.bounds.height }));
+  expect(Math.abs(vista.bounds.width - layout.largura * zoom)).toBeLessThanOrEqual(Math.max(1, zoom));
+  expect(Math.abs(vista.bounds.height - layout.altura * zoom)).toBeLessThanOrEqual(Math.max(1, zoom));
   const dentroX = Math.min(vista.bounds.x + vista.bounds.width, largura) - Math.max(vista.bounds.x, 0);
   const dentroY = Math.min(vista.bounds.y + vista.bounds.height, altura) - Math.max(vista.bounds.y, 0);
   expect([dentroX, dentroY]).toEqual([1, 1]);
@@ -518,7 +542,9 @@ describe("criarNavegadorDoAgente: a vista de cada Orquestrador", () => {
     const [vista] = views;
     expect(janela.contentView.addChildView).toHaveBeenCalledWith(vista, 0);
     esperarEscondida(vista);
-    expect(vista.webContents.setZoomFactor).toHaveBeenLastCalledWith(1);
+    // Nasce no zoom 1 e ninguém o troca à toa.
+    expect(vista.webContents.getZoomFactor()).toBe(1);
+    expect(vista.webContents.setZoomFactor).not.toHaveBeenCalled();
     // Nunca fica desanexada: o `removeChildView` vem sempre seguido, na hora, do `addChildView(vista, 0)`
     // (a vista solta da janela trava a captura e a pintura).
     const { addChildView, removeChildView } = janela.contentView;
@@ -868,41 +894,55 @@ describe("criarNavegadorDoAgente: comandos", () => {
     expect(resultado.mensagem).toBe("A página já está no limite para baixo (posição vertical 3000 de 3000 px).");
   });
 
-  it("capturar_tela: JPEG da área visível, limitada a 1280 px de largura, no layout da página", async () => {
+  it("capturar_tela: copia o quadro com capturePage (sem clip nem scale, a página não pula) e reduz a 1280 px, em JPEG 80", async () => {
     const { executar, views, pagina } = montar();
-    pagina.devicePixelRatio = 1.5;
-    views[0] ?? (await executar({ tipo: "voltar" }).catch(() => undefined));
+    pagina.densidade = 1.5;
+    await executar({ tipo: "voltar" }).catch(() => undefined);
 
     const resultado = await executar({ tipo: "capturar_tela" });
 
-    expect(resultado.imagem).toEqual({ base64: "QUJD", tipoDeMidia: "image/jpeg" });
-    const [captura] = eventosDoCdp(views[0], "Page.captureScreenshot");
-    expect(captura).toMatchObject({ format: "jpeg", quality: 80 });
-    // 1280 px CSS × 1.5 de densidade = 1920 px: reduz a 1280/1920 para a imagem sair com 1280 px.
-    expect(captura.clip).toMatchObject({ x: 0, y: 0, width: 1280, height: 800 });
-    expect(captura.clip.scale).toBeCloseTo(1280 / (1280 * 1.5), 5);
+    // 1280x800 DIP × 1,5 = 1920x1200 px: reduz a 1280 de largura mantendo a proporção (800 de altura).
+    expect(views[0].webContents.capturePage).toHaveBeenCalledWith();
+    expect(resultado.imagem).toEqual({ base64: jpegDe(1280, 800), tipoDeMidia: "image/jpeg" });
+    // Nenhum Page.captureScreenshot (e nenhum clip/scale, que redimensionaria a área visível).
+    expect(eventosDoCdp(views[0], "Page.captureScreenshot")).toEqual([]);
   });
 
-  it("capturar_tela: página estreita não é ampliada (escala 1)", async () => {
-    const { executar, views } = montar();
+  it("capturar_tela: página estreita não é ampliada", async () => {
+    const { navegador, executar, views, principal } = montar();
     await executar({ tipo: "voltar" }).catch(() => undefined);
-    const original = views[0].debuggerFalso.sendCommand.getMockImplementation();
-    views[0].debuggerFalso.sendCommand.mockImplementation(async (metodo, parametros) =>
-      metodo === "Page.getLayoutMetrics"
-        ? { cssVisualViewport: { pageX: 0, pageY: 250, clientWidth: 600, clientHeight: 400 } }
-        : original(metodo, parametros),
-    );
+    navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo: { x: 0, y: 0, largura: 600, altura: 400, zoom: 1 } });
 
-    await executar({ tipo: "capturar_tela" });
+    const resultado = await executar({ tipo: "capturar_tela" });
 
-    const [captura] = eventosDoCdp(views[0], "Page.captureScreenshot");
-    expect(captura.clip).toEqual({ x: 0, y: 250, width: 600, height: 400, scale: 1 });
+    // 600 px de largura: não amplia até 1280.
+    expect(resultado.imagem.base64).toBe(jpegDe(600, 400));
+    expect(views[0].webContents.capturePage).toHaveBeenCalled();
+  });
+
+  it("capturar_tela: capturePage vazio cai no Page.captureScreenshot SEM clip e SEM scale, reduzido a 1280 px", async () => {
+    const decodificada = imagemFalsa(2560, 1600);
+    const nativeImage = { createFromBuffer: vi.fn(() => decodificada) };
+    const { executar, views } = montar({ nativeImage });
+    await executar({ tipo: "voltar" }).catch(() => undefined);
+    views[0].respostaDaFoto = () => imagemFalsa(0, 0);
+
+    const resultado = await executar({ tipo: "capturar_tela" });
+
+    const capturas = eventosDoCdp(views[0], "Page.captureScreenshot");
+    expect(capturas).toEqual([{ format: "jpeg", quality: 80 }]);
+    expect(nativeImage.createFromBuffer).toHaveBeenCalledWith(Buffer.from("QUJD", "base64"));
+    expect(resultado.imagem).toEqual({ base64: jpegDe(1280, 800), tipoDeMidia: "image/jpeg" });
+
+    // Sem como decodificar (ou já pequena), vai o JPEG do Chromium como veio.
+    nativeImage.createFromBuffer.mockReturnValue(imagemFalsa(0, 0));
+    expect((await executar({ tipo: "capturar_tela" })).imagem).toEqual({ base64: "QUJD", tipoDeMidia: "image/jpeg" });
   });
 
   it("capturar_tela: se o Chromium não entrega o quadro (janela nunca mostrada), responde tempo esgotado com a causa", async () => {
     const { executar, views } = montar();
     await executar({ tipo: "voltar" }).catch(() => undefined);
-    views[0].respostaDaCaptura = () => new Promise(() => undefined);
+    views[0].respostaDaFoto = () => new Promise(() => undefined);
 
     await expect(executar({ tipo: "capturar_tela" })).rejects.toMatchObject({
       motivo: "tempo_esgotado",
@@ -1158,6 +1198,23 @@ describe("criarNavegadorDoAgente: IPC da tela", () => {
     expect(vista.raio).toBe(0);
   });
 
+  it("reaplica o zoom do canvas quando a página navega (o Chromium zera o zoom ao trocar de host)", async () => {
+    const { navegador, executar, principal, views } = montar();
+    await executar({ tipo: "ler_pagina" });
+    navegador.aoMostrar(principal, {
+      orquestradorId: "orq-1",
+      retangulo: { x: 100, y: 120, largura: 600, altura: 400, zoom: 0.5 },
+    });
+    const [vista] = views;
+    // Outro host: a página nova nasce com o zoom padrão.
+    vista.zoom = 1;
+    vista.webContents.emitir("did-navigate");
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+    vista.zoom = 1;
+    vista.webContents.emitir("dom-ready");
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+  });
+
   it("posicionar acompanha o nó enquanto está mostrada; oculta, só atualiza o tamanho da vista escondida (nunca a traz para a tela)", async () => {
     const { navegador, executar, principal, views, janela } = montar();
     await executar({ tipo: "ler_pagina" });
@@ -1176,7 +1233,7 @@ describe("criarNavegadorDoAgente: IPC da tela", () => {
     expect(vista.bounds).toEqual({ x: 40, y: 50, width: 300, height: 200 });
   });
 
-  it("ocultar devolve a vista para fora da área da janela, no tamanho de layout do nó e zoom 1, ainda visível para o Chromium", async () => {
+  it("ocultar devolve a vista para fora da área da janela, no tamanho de layout do nó, ainda visível para o Chromium", async () => {
     const { navegador, executar, principal, retangulo, views, janela } = montar();
     await executar({ tipo: "ler_pagina" });
     navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
@@ -1186,7 +1243,7 @@ describe("criarNavegadorDoAgente: IPC da tela", () => {
     expect(navegador.aoOcultar(principal, { orquestradorId: "orq-1" })).toBe(true);
 
     esperarEscondida(vista, LAYOUT_DO_RETANGULO);
-    expect(vista.webContents.setZoomFactor).toHaveBeenLastCalledWith(1);
+    expect(vista.bounds).toEqual({ x: -599, y: -399, width: 600, height: 400 });
     expect(janela.contentView.addChildView).toHaveBeenLastCalledWith(vista, 0);
     // O agente segue usando com o nó fechado.
     await expect(executar({ tipo: "capturar_tela" })).resolves.toMatchObject({ imagem: expect.any(Object) });
@@ -1252,8 +1309,45 @@ describe("criarNavegadorDoAgente: IPC da tela", () => {
     const { navegador, executar, principal } = montar();
     await executar({ tipo: "ler_pagina" });
 
-    expect(await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" })).toBe("data:image/jpeg;base64,QUJD");
+    // A foto vai a no máximo 1000 px de largura: 1280x800 -> 1000x625, JPEG 80.
+    expect(await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" })).toBe(`data:image/jpeg;base64,${jpegDe(1000, 625)}`);
     expect(await navegador.aoPedirFoto(principal, { orquestradorId: "outro" })).toBeNull();
+  });
+
+  it("foto usa capturePage (não mexe na página) e reduz a 1000 px mantendo a proporção; sem Page.captureScreenshot", async () => {
+    const { navegador, executar, principal, views, pagina } = montar();
+    await executar({ tipo: "ler_pagina" });
+    pagina.densidade = 2;
+    const [vista] = views;
+
+    const foto = await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" });
+
+    // 1280x800 DIP × 2 = 2560x1600 px -> 1000x625.
+    expect(vista.webContents.capturePage).toHaveBeenCalledTimes(1);
+    expect(foto).toBe(`data:image/jpeg;base64,${jpegDe(1000, 625)}`);
+    expect(eventosDoCdp(vista, "Page.captureScreenshot")).toEqual([]);
+    expect(eventosDoCdp(vista, "Page.getLayoutMetrics")).toEqual([]);
+  });
+
+  it("foto: capturePage vazio usa o Page.captureScreenshot SEM clip e SEM scale; se tudo falhar, devolve a última foto boa", async () => {
+    const { navegador, executar, principal, views, registrar } = montar();
+    await executar({ tipo: "ler_pagina" });
+    const [vista] = views;
+    const boa = await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" });
+    expect(boa).toBe(`data:image/jpeg;base64,${jpegDe(1000, 625)}`);
+
+    // capturePage vazio e a reserva também falha: a tela fica com a última foto boa, em vez de nada.
+    vista.respostaDaFoto = () => imagemFalsa(0, 0);
+    vista.respostaDaCaptura = () => ({});
+    expect(await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" })).toBe(boa);
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("Falha ao fotografar o navegador"));
+
+    // capturePage vazio e a reserva entrega: vale a reserva.
+    vista.respostaDaCaptura = undefined;
+    expect(await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" })).toBe("data:image/jpeg;base64,QUJD");
+    const capturas = eventosDoCdp(vista, "Page.captureScreenshot");
+    expect(capturas).toHaveLength(2);
+    for (const parametros of capturas) expect(parametros).toEqual({ format: "jpeg", quality: 80 });
   });
 
   describe("voltar, avançar e recarregar pelo usuário", () => {
@@ -1442,7 +1536,42 @@ describe("criarNavegadorDoAgente: um layout só, mostrada ou escondida", () => {
     // Outro tamanho de nó (posicionar com a vista oculta): a escondida acompanha.
     navegador.aoPosicionar(principal, { orquestradorId: "orq-1", retangulo: { x: 0, y: 0, largura: 500, altura: 700, zoom: 1 } });
     esperarEscondida(vista, { largura: 500, altura: 700 });
-    expect(vista.webContents.setZoomFactor).toHaveBeenLastCalledWith(1);
+    // Escondida, o zoom não muda (segue o 0,75 da última vez mostrada): a vista tem 500x700 × 0,75.
+    expect(vista.webContents.getZoomFactor()).toBe(0.75);
+    expect(vista.bounds).toEqual(limitesOcultos({ largura: 375, altura: 525 }));
+  });
+
+  it("esconder não volta o zoom para 1: o zoom só muda mostrada e quando de fato mudou (sem relayout ao subir e descer)", async () => {
+    const { navegador, executar, principal, views } = montar();
+    await executar({ tipo: "ler_pagina" });
+    const [vista] = views;
+    const retangulo = { x: 100, y: 100, largura: 600, altura: 400, zoom: 0.5 };
+
+    navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
+    expect(vista.webContents.setZoomFactor.mock.calls).toEqual([[0.5]]);
+    for (let i = 0; i < 3; i += 1) {
+      navegador.aoOcultar(principal, { orquestradorId: "orq-1" });
+      expect(vista.webContents.getZoomFactor()).toBe(0.5);
+      // Escondida logo depois de mostrada: o mesmo tamanho da vista mostrada (nem redimensiona).
+      expect(vista.bounds).toEqual(limitesOcultos({ largura: 600, altura: 400 }));
+      esperarEscondida(vista, { largura: 1200, altura: 800 });
+      navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
+      expect(vista.bounds).toEqual({ x: 100, y: 100, width: 600, height: 400 });
+    }
+    // Um setZoomFactor só, no primeiro mostrar: nem esconder nem mostrar de novo no mesmo zoom o trocam.
+    expect(vista.webContents.setZoomFactor).toHaveBeenCalledTimes(1);
+
+    // Escondida, a página que troca de host (zoom 1) volta ao zoom em que estava, não ao 1.
+    navegador.aoOcultar(principal, { orquestradorId: "orq-1" });
+    vista.zoom = 1;
+    vista.webContents.emitir("did-navigate");
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+
+    // Outro zoom do canvas só vale quando mostrada.
+    navegador.aoPosicionar(principal, { orquestradorId: "orq-1", retangulo: { ...retangulo, largura: 900, altura: 600, zoom: 0.75 } });
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+    navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo: { ...retangulo, largura: 900, altura: 600, zoom: 0.75 } });
+    expect(vista.webContents.getZoomFactor()).toBe(0.75);
   });
 
   it("o layout escondido é o mesmo do mostrado, em qualquer pan e em qualquer zoom do canvas ou da janela", async () => {
@@ -1564,31 +1693,32 @@ describe("criarNavegadorDoAgente: um layout só, mostrada ou escondida", () => {
     expect(vista.webContents.getZoomFactor()).toBeCloseTo(0.8, 6);
   });
 
-  it("a foto e o capturar_tela saem no mesmo layout do nó, mostrada ou escondida (sem presumir 1280x800)", async () => {
+  it("a foto e o capturar_tela saem do mesmo quadro, mostrada ou escondida, sem tocar no layout (sem presumir 1280x800)", async () => {
     const { navegador, executar, principal, views, pagina } = montar();
     await executar({ tipo: "ler_pagina" });
     const [vista] = views;
-    const clipsDaCaptura = () => eventosDoCdp(vista, "Page.captureScreenshot").map((parametros) => parametros.clip);
-    // Nó de 2000x1000 de layout, no zoom 0,5 do canvas: 1000x500 na tela.
+    pagina.densidade = 2;
+    // Nó de 2000x1000 de layout, no zoom 0,5 do canvas: 1000x500 na tela (2000x1000 px numa tela de densidade 2).
     const retangulo = { x: 50, y: 50, largura: 1000, altura: 500, zoom: 0.5 };
 
     // Escondida.
     navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
     navegador.aoOcultar(principal, { orquestradorId: "orq-1" });
-    await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" });
-    await executar({ tipo: "capturar_tela" });
-    // Mostrada (o devicePixelRatio da página acompanha o zoom dela).
+    const limitesEscondida = { ...vista.bounds };
+    const fotoEscondida = await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" });
+    const capturaEscondida = await executar({ tipo: "capturar_tela" });
+    // Fotografar não mexe na vista nem no zoom.
+    expect(vista.bounds).toEqual(limitesEscondida);
+    expect(vista.webContents.getZoomFactor()).toBe(0.5);
+    // Mostrada.
     navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
-    pagina.devicePixelRatio = 0.5;
-    await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" });
+    const fotoMostrada = await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" });
 
-    const clips = clipsDaCaptura();
-    expect(clips).toHaveLength(3);
-    for (const clip of clips) expect(clip).toMatchObject({ width: 2000, height: 1000 });
-    // A foto cabe em 1000 de largura e a captura do agente em 1280, a partir do layout real.
-    expect(clips[0].scale).toBeCloseTo(0.5, 6);
-    expect(clips[1].scale).toBeCloseTo(0.64, 6);
-    expect(clips[2].scale).toBeCloseTo(0.5, 6);
+    // A foto cabe em 1000 de largura e a captura do agente em 1280, mantendo a proporção 2:1 do layout.
+    expect(fotoEscondida).toBe(`data:image/jpeg;base64,${jpegDe(1000, 500)}`);
+    expect(fotoMostrada).toBe(fotoEscondida);
+    expect(capturaEscondida.imagem.base64).toBe(jpegDe(1280, 640));
+    expect(eventosDoCdp(vista, "Page.captureScreenshot")).toEqual([]);
   });
 });
 

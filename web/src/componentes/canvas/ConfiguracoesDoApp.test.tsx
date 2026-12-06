@@ -77,6 +77,8 @@ describe("ConfiguracoesDoApp", () => {
   beforeEach(() => {
     esquecerAutorrecuperacao();
     vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias());
+    vi.spyOn(api, "listarMotores").mockResolvedValue([]);
+    vi.spyOn(api, "listarAgentes").mockResolvedValue({ agentes: [], modelosProntos: [] });
   });
 
   afterEach(() => {
@@ -92,15 +94,22 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     });
 
-    it("aberto: painel posicionado à direita, abaixo da ilha, e cinco abas", async () => {
+    it("aberto: painel posicionado à direita, abaixo da ilha, e seis abas", async () => {
       renderizar();
       await esperar();
 
       const painel = screen.getByRole("region", { name: "Configurações" });
       expect(painel).toHaveClass("configuracoes-do-app");
-      expect(painel).toHaveStyle({ top: "66px" });
+      expect(painel).toHaveStyle({ top: "74px" });
       const abas = within(screen.getByRole("tablist", { name: "Seções de Configurações" })).getAllByRole("tab");
-      expect(abas.map((item) => item.textContent)).toEqual(["Padrões", "Sistema", "Conta", "Atualização", "Aparência"]);
+      expect(abas.map((item) => item.textContent)).toEqual([
+        "Padrões",
+        "Agentes de IA",
+        "Sistema",
+        "Conta",
+        "Atualização",
+        "Aparência",
+      ]);
       expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
       expect(aba("Padrões")).toHaveAttribute("tabindex", "0");
       expect(aba("Sistema")).toHaveAttribute("tabindex", "-1");
@@ -128,6 +137,29 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.getByRole("tabpanel", { name: "Conta" })).toBeInTheDocument();
     });
 
+    it("a aba Agentes de IA mostra os motores do servidor e o cadastro de agentes ACP", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        {
+          motor: "codex",
+          rotulo: "Codex",
+          nomeCurto: "Codex",
+          tipo: "embutido",
+          instalado: true,
+          versao: "0.6.0",
+          caminho: null,
+          logado: false,
+          mensagem: null,
+          comandoDeLogin: "codex login",
+          aceitaModelosClaude: false,
+        },
+      ]);
+      renderizar({ abaInicial: "agentes" });
+
+      const painel = screen.getByRole("tabpanel", { name: "Agentes de IA" });
+      expect(await within(painel).findByRole("article", { name: "Codex" })).toBeInTheDocument();
+      expect(within(painel).getByRole("button", { name: "Adicionar agente ACP" })).toBeInTheDocument();
+    });
+
     it("abaInicial desconhecida cai em Padrões", async () => {
       renderizar({ abaInicial: "nada" as AbaDasConfiguracoes });
       await esperar();
@@ -140,6 +172,9 @@ describe("ConfiguracoesDoApp", () => {
       expect(aba("Padrões")).toHaveFocus();
 
       fireEvent.keyDown(aba("Padrões"), { key: "ArrowRight" });
+      expect(aba("Agentes de IA")).toHaveAttribute("aria-selected", "true");
+      expect(aba("Agentes de IA")).toHaveFocus();
+      fireEvent.keyDown(aba("Agentes de IA"), { key: "ArrowRight" });
       expect(aba("Sistema")).toHaveAttribute("aria-selected", "true");
       expect(aba("Sistema")).toHaveFocus();
       fireEvent.keyDown(aba("Sistema"), { key: "ArrowRight" });
@@ -167,6 +202,21 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.getByRole("tabpanel", { name: "Sistema" })).toBeInTheDocument();
       expect(screen.queryByRole("tabpanel", { name: "Padrões" })).not.toBeInTheDocument();
       expect(screen.getByRole("tabpanel", { name: "Sistema" })).toHaveAttribute("aria-labelledby", aba("Sistema").id);
+    });
+
+    it("cada aba abre no topo, sem a rolagem da aba anterior", async () => {
+      renderizar();
+      await esperar();
+      const corpo = screen.getByRole("tabpanel", { name: "Padrões" }).parentElement as HTMLElement;
+      corpo.scrollTop = 480;
+      expect(corpo.scrollTop).toBe(480);
+
+      fireEvent.click(aba("Sistema"));
+      expect(corpo.scrollTop).toBe(0);
+
+      corpo.scrollTop = 200;
+      fireEvent.click(aba("Padrões"));
+      expect(corpo.scrollTop).toBe(0);
     });
   });
 
@@ -213,14 +263,16 @@ describe("ConfiguracoesDoApp", () => {
     const campo = () => screen.getByRole("textbox", { name: "Instruções gerais" });
     const botoesDeAcao = () => screen.getByRole("button", { name: "Salvar", hidden: true }).parentElement;
 
-    it("carrega as instruções com rótulo ⓘ, contador, ditado e a dica das variáveis", async () => {
+    it("carrega as instruções com rótulo ⓘ, contador, ditado, sem a dica das variáveis", async () => {
       renderizar();
       await esperar();
 
       expect(campo()).toHaveValue("Responda curto.");
       expect(screen.getByRole("button", { name: "O que é Instruções gerais" })).toBeInTheDocument();
       expect(screen.getByText("15 / 4.000")).toBeInTheDocument();
-      expect(campo()).toHaveAccessibleDescription(/Use \{\{pasta\}\} e \{\{nome\}\} para a pasta e o nome do orquestrador\./);
+      expect(campo()).not.toHaveAccessibleDescription();
+      expect(screen.queryByText(/Use \{\{pasta\}\} e \{\{nome\}\}/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/sem copiar/)).not.toBeInTheDocument();
     });
 
     it("Descartar e Salvar só aparecem com mudança, e Descartar volta ao texto salvo", async () => {
@@ -619,16 +671,42 @@ describe("ConfiguracoesDoApp", () => {
       expect(lerLeitor()).toMatchObject({ visualizadorDeCodigo: true, manterBixinhosAteLimpar: true });
     });
 
-    it("Som ao receber uma pergunta: desligado por padrão; ligar grava só no front (localStorage)", async () => {
+    it("Sons da pergunta, do término e do erro: ligados por padrão; cada um desliga sozinho e grava só no front (localStorage)", async () => {
       renderizar({ abaInicial: "aparencia" });
       await esperar();
-      const som = screen.getByRole("switch", { name: "Som ao receber uma pergunta" });
-      expect(som).toHaveAttribute("aria-checked", "false");
+      const pergunta = screen.getByRole("switch", { name: "Som ao receber uma pergunta" });
+      const termino = screen.getByRole("switch", { name: "Som ao terminar um pedido" });
+      const erro = screen.getByRole("switch", { name: "Som quando um pedido falha" });
+      for (const som of [pergunta, termino, erro]) {
+        expect(som).toHaveAttribute("aria-checked", "true");
+      }
+      expect(termino).toHaveAccessibleDescription("Um acorde suave quando o Orquestrador conclui sem perguntas.");
 
-      fireEvent.click(som);
+      fireEvent.click(termino);
 
-      expect(som).toHaveAttribute("aria-checked", "true");
-      expect(lerLeitor()).toMatchObject({ somDaPergunta: true });
+      expect(termino).toHaveAttribute("aria-checked", "false");
+      expect(pergunta).toHaveAttribute("aria-checked", "true");
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: true, somDoTermino: false, somDoErro: true });
+
+      fireEvent.click(pergunta);
+      fireEvent.click(erro);
+
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: false, somDoTermino: false, somDoErro: false });
+    });
+
+    it("Notificação no computador: ligada por padrão, independente dos sons; desligar grava", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const notificacao = screen.getByRole("switch", { name: "Notificação no computador" });
+      expect(notificacao).toHaveAttribute("aria-checked", "true");
+      expect(notificacao).toHaveAccessibleDescription(
+        "Avisa quando um pedido termina, pergunta ou falha com o app em segundo plano.",
+      );
+
+      fireEvent.click(notificacao);
+
+      expect(notificacao).toHaveAttribute("aria-checked", "false");
+      expect(lerLeitor()).toMatchObject({ notificacaoNoComputador: false, somDaPergunta: true, somDoTermino: true });
     });
 
     it("Controles das janelas: Automático por padrão; escolher grava e reflete", async () => {

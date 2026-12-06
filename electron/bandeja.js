@@ -36,6 +36,38 @@ const TAMANHO_MAXIMO_DO_ID = 200;
 const MENSAGEM_DO_AVISO_DE_SEGUNDO_PLANO =
   "Ele ficou na bandeja do Windows para as rotinas continuarem rodando. Para encerrar de vez, clique com o botão direito no ícone e escolha Sair.";
 
+/**
+ * Até a fase 2 da marca o app se chamava "Orquestrador de Agentes": o .exe e a
+ * pasta padrão de instalação tinham esse nome. O "Iniciar com o Windows" grava
+ * no registro (HKCU\...\Run) o caminho do .exe; depois da troca de nome a
+ * entrada antiga aponta para um .exe que o instalador apagou.
+ */
+const NOME_ANTIGO_DO_APP = "Orquestrador de Agentes";
+
+/** Onde o .exe antigo pode ter ficado, a partir do .exe atual (caminhos do Windows); sem o próprio .exe atual. */
+function caminhosAntigosDoExecutavel(caminhoDoExecutavel) {
+  const win = path.win32;
+  if (typeof caminhoDoExecutavel !== "string" || caminhoDoExecutavel === "") return [];
+  const exeAntigo = `${NOME_ANTIGO_DO_APP}.exe`;
+  const pasta = win.dirname(caminhoDoExecutavel);
+  const pastaDeCima = win.dirname(pasta);
+  const candidatos = [
+    // A atualização reaproveita a pasta antiga (InstallLocation do registro): só o .exe mudou de nome.
+    win.join(pasta, exeAntigo),
+    // Instalação manual pela tela do instalador: ele acrescenta "\Go subagents" à pasta antiga.
+    win.join(pastaDeCima, exeAntigo),
+    // Instalação nova na pasta padrão (...\Programs\Go subagents) ao lado da antiga.
+    win.join(pastaDeCima, NOME_ANTIGO_DO_APP, exeAntigo),
+  ];
+  const vistos = new Set([caminhoDoExecutavel.toLowerCase()]);
+  return candidatos.filter((candidato) => {
+    const chave = candidato.toLowerCase();
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  });
+}
+
 /** Inteiro de 0 a `LIMITE_DE_CONTAGEM`; qualquer outra coisa vale 0 (a tela é quem manda, mas nada que chega de fora é presumido). */
 function contagem(valor) {
   return Number.isInteger(valor) && valor > 0 ? Math.min(valor, LIMITE_DE_CONTAGEM) : 0;
@@ -76,7 +108,7 @@ function resumoDasRotinas({ ativas, aguardandoAprovacao }) {
   return partes;
 }
 
-/** "Orquestrador de Agentes · 2 rotinas ativas · 1 aguardando aprovação" (o texto ao passar o mouse no ícone). */
+/** "Go subagents · 2 rotinas ativas · 1 aguardando aprovação" (o texto ao passar o mouse no ícone). */
 function dicaDoIcone(nomeDoApp, situacao) {
   return [nomeDoApp, ...resumoDasRotinas(situacao)].join(" · ");
 }
@@ -120,6 +152,7 @@ function criarArquivoDeEstado(caminho, sistemaDeArquivos = fs) {
  * @param {string} [opcoes.plataforma] `process.platform`; só "win32" liga a bandeja.
  * @param {readonly string[]} [opcoes.argumentos] `process.argv` (procura o `--na-bandeja`).
  * @param {boolean} [opcoes.inicioComOWindowsDisponivel] Só no app instalado: o desenvolvimento abriria o Electron puro, sem o app.
+ * @param {string} [opcoes.caminhoDoExecutavel] `process.execPath` (o .exe atual, para achar a entrada do .exe antigo).
  * @param {() => object | null} opcoes.obterJanela A janela principal, ou null.
  * @param {() => void} opcoes.abrirJanela Reabre a janela principal quando ela não existe mais.
  * @param {() => void} opcoes.sair Encerra o app de verdade (passa pelo `before-quit`).
@@ -138,6 +171,7 @@ function criarBandeja({
   plataforma = process.platform,
   argumentos = process.argv,
   inicioComOWindowsDisponivel = false,
+  caminhoDoExecutavel = process.execPath,
   obterJanela,
   abrirJanela,
   sair,
@@ -207,6 +241,38 @@ function criarBandeja({
       registrar(`Não foi possível ${ligado ? "ligar" : "desligar"} "Iniciar com o Windows": ${erro.message || erro}`);
     }
     atualizarIcone();
+  }
+
+  /**
+   * Quem tinha "Iniciar com o Windows" ligado no app de nome antigo continua com
+   * ele ligado: as entradas do registro que apontam para o .exe antigo (o Electron
+   * as acha pelo caminho, em `launchItems`) saem, e a do .exe atual entra no lugar,
+   * desligada no Gerenciador de Tarefas se a antiga estava. Só no Windows e no app
+   * instalado; sem entrada antiga não faz nada (rodar de novo é inofensivo).
+   * Devolve true quando religou.
+   */
+  function religarInicioDoNomeAntigo() {
+    if (!ativa || !inicioComOWindowsDisponivel) return false;
+    try {
+      const antigas = [];
+      for (const caminhoAntigo of caminhosAntigosDoExecutavel(caminhoDoExecutavel)) {
+        const configuracao = app.getLoginItemSettings({ ...opcoesDoInicio, path: caminhoAntigo });
+        const itens = Array.isArray(configuracao?.launchItems) ? configuracao.launchItems : [];
+        // HKLM (escopo "machine") pede administrador e o app nunca grava lá.
+        antigas.push(...itens.filter((item) => item && item.scope === "user" && typeof item.name === "string" && item.name !== ""));
+      }
+      if (antigas.length === 0) return false;
+      const habilitada = antigas.some((item) => item.enabled !== false);
+      for (const item of antigas) {
+        app.setLoginItemSettings({ openAtLogin: false, name: item.name });
+      }
+      app.setLoginItemSettings({ openAtLogin: true, ...opcoesDoInicio, enabled: habilitada });
+      registrar(`"Iniciar com o Windows" religado para o novo .exe (${antigas.length} entrada(s) do .exe antigo removida(s)).`);
+      return true;
+    } catch (erro) {
+      registrar(`Não foi possível religar "Iniciar com o Windows" depois da troca de nome: ${erro.message || erro}`);
+      return false;
+    }
   }
 
   /** O modelo do menu do ícone (sem `Menu` aqui dentro, para o teste conferir os itens). */
@@ -293,9 +359,14 @@ function criarBandeja({
     /** A bandeja existe nesta plataforma (Windows). */
     ativa,
 
-    /** Cria o ícone. Chamar depois do `ready`. Sem a bandeja (outra plataforma, ícone inválido), não faz nada. */
+    /**
+     * Cria o ícone. Chamar depois do `ready` e do `setAppUserModelId` (o nome do
+     * valor no registro do "Iniciar com o Windows"). Sem a bandeja (outra
+     * plataforma, ícone inválido), não faz nada.
+     */
     iniciar() {
       if (!ativa || icone) return;
+      religarInicioDoNomeAntigo();
       try {
         const imagem = nativeImage.createFromPath(caminhoDoIcone);
         if (imagem.isEmpty()) {
@@ -365,6 +436,7 @@ function criarBandeja({
     abrir,
     iniciarComOWindows,
     definirIniciarComOWindows,
+    religarInicioDoNomeAntigo,
     /** O que a tela informou por último (para conferir e para o menu). */
     situacao: () => ({ ...situacao }),
   };
@@ -374,6 +446,7 @@ module.exports = {
   ARGUMENTO_DE_INICIO_NA_BANDEJA,
   CANAL_ABRIR_PAINEL_DE_ROTINAS,
   MENSAGEM_DO_AVISO_DE_SEGUNDO_PLANO,
+  caminhosAntigosDoExecutavel,
   criarArquivoDeEstado,
   criarBandeja,
   dicaDoIcone,

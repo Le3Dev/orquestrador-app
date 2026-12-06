@@ -35,10 +35,12 @@ describe("PainelDeInstrucoesGerais", () => {
     expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
   });
 
-  it("a ajuda do campo dá a dica das variáveis {{pasta}} e {{nome}}", async () => {
+  it("o campo não traz texto de ajuda nem a dica das variáveis {{pasta}} e {{nome}}", async () => {
     const { campo } = await abrir();
 
-    expect(campo).toHaveAccessibleDescription(/Use \{\{pasta\}\} e \{\{nome\}\} para a pasta e o nome do orquestrador\./);
+    expect(campo).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/Use \{\{pasta\}\} e \{\{nome\}\}/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sem copiar/)).not.toBeInTheDocument();
   });
 
   it("salva só as instruções gerais (os subagentes ficam como estão), avisa a página e fecha", async () => {

@@ -1,4 +1,5 @@
 import type {
+  AgenteAcp,
   ClassificacaoDaEscuta,
   ConsumoDoOrquestrador,
   ConteudoDoArquivo,
@@ -7,16 +8,18 @@ import type {
   DadosDaPausa,
   DadosDaPredefinicao,
   DadosDasPreferencias,
+  DadosDoAgenteAcp,
   DadosDoShell,
   EsforcosHerdados,
   EstadoDoChat,
-  EstadoDoMotor,
   ListagemDaPasta,
+  ListagemDeAgentes,
   ListagemDeSkills,
   ListagemDoCatalogo,
   ModeloClaude,
   ModoDaPausa,
   ModoDoTurno,
+  MotoresDoChat,
   NavegacaoDePastas,
   NomeDaPredefinicao,
   NovoShell,
@@ -32,6 +35,7 @@ import type {
   ResultadoDaInstalacao,
   ResumoDoOrquestrador,
   SaudeDoServidor,
+  SituacaoDoMotor,
   SituacaoDoServidorLocal,
   VinculoDto,
 } from "./tipos";
@@ -66,7 +70,7 @@ async function requisitar<Resposta>(caminho: string, opcoes: RequestInit = {}): 
       headers: { "Content-Type": "application/json", ...opcoes.headers },
     });
   } catch {
-    throw new Error("Não foi possível falar com o servidor. Feche e abra o Orquestrador de novo.");
+    throw new Error("Não foi possível falar com o servidor. Feche e abra o Go subagents de novo.");
   }
 
   const corpo: unknown = resposta.status === 204 ? null : await resposta.json().catch(() => null);
@@ -94,10 +98,12 @@ export interface AnexoParaEnvio {
  * Uma nota, prévia ou artefato que o usuário ligou ao terminal no canvas: vai
  * no próximo pedido como contexto. Nota leva o texto (cortado); prévia, o
  * endereço; artefato, o arquivo na pasta de entrada (`chat/<arquivo>` ou
- * `orquestradores/<id>/<arquivo>`), que o servidor troca pelo caminho no disco.
+ * `orquestradores/<id>/<arquivo>`), que o servidor troca pelo caminho no disco;
+ * shell, a pasta (`caminho`) e as últimas linhas da saída (`conteudo`);
+ * navegador do agente, o endereço atual.
  */
 export interface ItemLigadoParaEnvio {
-  tipo: "nota" | "previa" | "artefato";
+  tipo: "nota" | "previa" | "artefato" | "shell" | "navegador";
   titulo: string;
   conteudo?: string;
   url?: string;
@@ -193,10 +199,28 @@ export const api = {
   listarPredefinicoes: () => requisitar<DadosDaPredefinicao[]>("/predefinicoes"),
 
   /**
-   * Os motores que o app conhece e se cada CLI está instalado, com a versão e o login. Servidor antigo (404) ou
-   * falha: quem chama trata como "não foi possível verificar".
+   * Os motores que o app conhece (os embutidos, na ordem, e depois os agentes ACP cadastrados) e se cada CLI está
+   * instalado, com a versão e o login. Servidor antigo (404) ou falha: quem chama trata como "não foi possível verificar".
    */
-  listarMotores: () => requisitar<EstadoDoMotor[]>("/motores"),
+  listarMotores: () => requisitar<SituacaoDoMotor[]>("/motores"),
+
+  /** Verifica de novo um motor só, sem cache e sem gastar cota. 404: o motor não existe (mais). */
+  testarMotor: (motor: string) =>
+    requisitar<SituacaoDoMotor>(`/motores/${encodeURIComponent(motor)}/testar`, { method: "POST" }),
+
+  /** Os agentes ACP cadastrados e os modelos prontos para cadastrar. */
+  listarAgentes: () => requisitar<ListagemDeAgentes>("/agentes"),
+
+  /** Cadastra um agente ACP; 400 com a mensagem do servidor se algum campo não serve. */
+  cadastrarAgente: (dados: DadosDoAgenteAcp) =>
+    requisitar<AgenteAcp>("/agentes", { method: "POST", body: JSON.stringify(dados) }),
+
+  /** Troca tudo de um agente cadastrado (o que fica de fora deixa de valer); 404 se ele não existe mais. */
+  alterarAgente: (id: string, dados: DadosDoAgenteAcp) =>
+    requisitar<AgenteAcp>(`/agentes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(dados) }),
+
+  /** Remove um agente cadastrado; 409 (com a mensagem de quais Orquestradores o usam) se algum ainda o usa. */
+  removerAgente: (id: string) => requisitar<null>(`/agentes/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Aplica uma predefinição (ex.: modo econômico) à configuração; devolve o resumo atualizado. */
   aplicarPredefinicao: (id: string, predefinicao: NomeDaPredefinicao) =>
@@ -211,7 +235,13 @@ export const api = {
 
   /** O esforço que o Claude Code usaria em "padrao" para estes modelos, nesta pasta (formulário de criação). */
   lerEsforcoHerdado: (modeloDoOrquestrador: ModeloClaude, modeloDosSubagentes: ModeloClaude, pasta: string) => {
-    const parametros = new URLSearchParams({ modeloDoOrquestrador, modeloDosSubagentes });
+    // Os motores vão explícitos: sem eles, o servidor usaria o motor padrão dos novos, que pode não ser o Claude Code.
+    const parametros = new URLSearchParams({
+      motorDoOrquestrador: "claude-code",
+      motorDosSubagentes: "claude-code",
+      modeloDoOrquestrador,
+      modeloDosSubagentes,
+    });
     if (pasta !== "") {
       parametros.set("pasta", pasta);
     }
@@ -419,6 +449,9 @@ export const api = {
   /** O chat inteiro; a resposta em andamento já vem com o texto acumulado. */
   lerChat: () => requisitar<EstadoDoChat>("/chat"),
 
+  /** Quem responde agora: o motor do Automático, o do chat e o da melhoria do pedido e da escuta. */
+  lerMotoresDoChat: () => requisitar<MotoresDoChat>("/chat/motores"),
+
   /**
    * Pergunta nova; a resposta chega pelos eventos. Recusada (409) durante outra resposta.
    * `origem`: só nas perguntas que não foram digitadas (ex.: "escuta"); a mensagem a guarda.
@@ -440,8 +473,8 @@ export const api = {
   /**
    * Diz se o trecho transcrito pela escuta é uma pergunta e, sendo, devolve a
    * pergunta pronta para o chat. Não envia nada ao chat. Recusado com 400
-   * (trecho inválido); 502 e 503 quando o Claude Code falha ou não está
-   * disponível. Abortar o `sinal` cancela.
+   * (trecho inválido); 502 e 503 quando o motor (o do chat, ou o padrão) falha
+   * ou não está disponível. Abortar o `sinal` cancela.
    */
   classificarNaEscuta: (pedido: PedidoDeClassificacaoDaEscuta, sinal?: AbortSignal) =>
     requisitar<ClassificacaoDaEscuta>("/escuta/classificar", {
@@ -453,7 +486,11 @@ export const api = {
       ...(sinal ? { signal: sinal } : {}),
     }),
 
-  /** Modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas. */
+  /**
+   * Motor (`null` = Automático), modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas.
+   * Trocar o motor sem o modelo leva o modelo para o do motor novo. 400 para motor desconhecido ou modelo que não
+   * serve ao motor.
+   */
   alterarPreferenciasDoChat: (alteracao: Partial<PreferenciasDoChat>) =>
     requisitar<PreferenciasDoChat>("/chat/preferencias", { method: "PATCH", body: JSON.stringify(alteracao) }),
 

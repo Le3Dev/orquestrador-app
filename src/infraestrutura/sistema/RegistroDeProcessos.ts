@@ -9,6 +9,32 @@ export interface ProcessoDeAgente {
   orquestradorId: string;
   sessaoId: string;
   iniciadoEm: string;
+  /**
+   * O nome do executável, sem pasta nem extensão (`qwen`, `opencode`): só nos
+   * agentes ACP cadastrados, cuja linha de comando não tem uma forma conhecida.
+   */
+  executavel?: string;
+}
+
+/** O nome de um executável sem a pasta e sem a extensão de executável/script, em minúsculas. */
+export function nomeDoExecutavel(caminho: string): string {
+  const nome = caminho.trim().replace(/^["']|["']$/g, "").split(/[\\/]/).pop() ?? "";
+  return nome.replace(/\.(?:exe|cmd|bat|ps1|com|js|cjs|mjs)$/i, "").toLowerCase();
+}
+
+function escaparRegExp(texto: string): string {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Se a linha de comando roda o executável (com qualquer pasta e extensão de executável). */
+function linhaTrazOExecutavel(linhaDeComando: string, executavel: string): boolean {
+  if (executavel === "") {
+    return false;
+  }
+  return new RegExp(
+    `(?:^|[\\s"'\\\\/])${escaparRegExp(executavel)}(?:\\.(?:exe|cmd|bat|ps1|com|js|cjs|mjs))?(?:$|[\\s"'])`,
+    "i",
+  ).test(linhaDeComando);
 }
 
 function ehProcessoDeAgente(valor: unknown): valor is ProcessoDeAgente {
@@ -226,6 +252,8 @@ export const TOLERANCIA_DA_CRIACAO_EM_MS = 15_000;
 const LINHA_DO_CODEX_DO_APP = /\bcodex\b[\s\S]*\bapp-server\b/i;
 /** `copilot … --acp`: o GitHub Copilot CLI como servidor ACP (`MotorAcp`). */
 const LINHA_DO_COPILOT_DO_APP = /\bcopilot\b[\s\S]*--acp\b/i;
+/** `gemini … --acp`: o Gemini CLI como servidor ACP (`MotorAcp`); o CLI é Node, então a linha leva `node …\gemini.js --acp`. */
+const LINHA_DO_GEMINI_DO_APP = /\bgemini\b[\s\S]*--acp\b/i;
 
 /**
  * O Codex (`app-server`) e o Copilot (`--acp`) que o app iniciou: a linha de
@@ -245,7 +273,13 @@ function ehCliDeOutroMotorDeixadoPorNos(
   if (!Number.isFinite(registrado) || Math.abs(criadoEm.getTime() - registrado) > TOLERANCIA_DA_CRIACAO_EM_MS) {
     return false;
   }
-  return LINHA_DO_CODEX_DO_APP.test(linhaDeComando) || LINHA_DO_COPILOT_DO_APP.test(linhaDeComando);
+  return (
+    LINHA_DO_CODEX_DO_APP.test(linhaDeComando) ||
+    LINHA_DO_COPILOT_DO_APP.test(linhaDeComando) ||
+    LINHA_DO_GEMINI_DO_APP.test(linhaDeComando) ||
+    // Um agente ACP cadastrado: a linha roda o executável que o registro guardou.
+    (typeof processo.executavel === "string" && linhaTrazOExecutavel(linhaDeComando, processo.executavel))
+  );
 }
 
 /**
@@ -255,6 +289,8 @@ function ehCliDeOutroMotorDeixadoPorNos(
  * - Claude Code: a linha de comando leva a sessão (`sessaoId`) e `stream-json`.
  * - Codex (`app-server`) e Copilot (`--acp`): a linha de comando e a hora de
  *   criação perto da do registro (`criadoEm`; sem ela, nunca é nosso).
+ * - Agente ACP cadastrado: a linha roda o executável guardado no registro
+ *   (`executavel`), com a mesma conferência da hora de criação.
  */
 export function ehAgenteDeixadoPorNos(
   processo: ProcessoDeAgente,

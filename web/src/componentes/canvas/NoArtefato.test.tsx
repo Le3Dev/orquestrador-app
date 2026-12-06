@@ -12,6 +12,7 @@ import {
   type LojaDosArtefatos,
   ProvedorDosArtefatos,
 } from "../../shared/canvas/artefatos";
+import { ProvedorDoCanvas } from "../../shared/canvas/contexto";
 import type { NoArtefato as TipoDoNo } from "../../shared/canvas/nos";
 import { ATRASO_DA_GRAVACAO_MS } from "../../shared/desenhoDoArtefato";
 import {
@@ -20,6 +21,7 @@ import {
   type EstadoDoDesenho,
   TAG_DO_SCRIPT_DO_DESENHO,
 } from "../../shared/desenhoNaPagina";
+import { BASE_DA_PAGINA, TAG_DO_SCRIPT_DE_COMPATIBILIDADE } from "../../shared/compatibilidadeDoArtefato";
 import { TAG_DO_SCRIPT_DE_NAVEGACAO } from "../../shared/navegacaoDoArtefato";
 import {
   CONFIRMACAO_PARA_APAGAR_O_ARTEFATO,
@@ -27,9 +29,10 @@ import {
   NoArtefato,
   POLITICA_DO_ARTEFATO,
 } from "./NoArtefato";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 
-/** A política de segurança, o script de voltar e avançar e o do desenho, que entram juntos no começo da página. */
-const META = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_DO_ARTEFATO}">${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}`;
+/** A política de segurança, a base dos endereços e os scripts de compatibilidade, de voltar e avançar e do desenho, que entram juntos no começo da página. */
+const META = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_DO_ARTEFATO}">${BASE_DA_PAGINA}${TAG_DO_SCRIPT_DE_COMPATIBILIDADE}${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}`;
 
 function versao(numero: number, tamanho = 2150) {
   return { numero, criadaEm: `2026-11-0${numero}T12:00:00Z`, tamanho };
@@ -51,11 +54,11 @@ function artefato(id: string, alteracoes: Partial<ResumoDoArtefato> = {}): Resum
 }
 
 /** As props que o React Flow passa ao nó. */
-function propsDoNo(artefatoId: string): NodeProps<TipoDoNo> {
+function propsDoNo(artefatoId: string, minimizada = false): NodeProps<TipoDoNo> {
   return {
     id: `artefato:${artefatoId}`,
     type: "artefato",
-    data: { artefatoId },
+    data: { artefatoId, ...(minimizada ? { minimizada } : {}) },
     selected: false,
     selectable: true,
     draggable: true,
@@ -89,6 +92,7 @@ function preparar(...artefatos: ResumoDoArtefato[]): {
       await apiDosArtefatos.apagar(artefatoId);
     }),
     fechar: vi.fn(),
+    minimizarOuRestaurar: vi.fn(),
   };
   const valor = { loja, acoes };
   return {
@@ -96,11 +100,16 @@ function preparar(...artefatos: ResumoDoArtefato[]): {
     acoes,
     tela: (filhos) => (
       <ReactFlowProvider>
-        <ProvedorDosArtefatos valor={valor}>{filhos}</ProvedorDosArtefatos>
+        <ProvedorDoCanvas valor={CANVAS}>
+          <ProvedorDosArtefatos valor={valor}>{filhos}</ProvedorDosArtefatos>
+        </ProvedorDoCanvas>
       </ReactFlowProvider>
     ),
   };
 }
+
+/** O canvas em volta: a bolinha de ligação lê os orquestradores e as ações dele. */
+const CANVAS = { orquestradores: new Map(), acoes: {} } as never;
 
 const iframe = (titulo = "Relatório de vendas") => screen.findByTitle(`Conteúdo do artefato: ${titulo}`);
 
@@ -125,7 +134,20 @@ describe("NoArtefato", () => {
     vi.restoreAllMocks();
   });
 
-  it("HTML vai num iframe com sandbox só allow-scripts e a política de segurança no começo do <head>", async () => {
+  it("tem a bolinha de ligação no meio da borda direita, sem tomar o lugar das alças de redimensionar", () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela } = preparar(artefato("a1"));
+    render(tela(<NoArtefato {...propsDoNo("a1")} selected />));
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+    // As alças dos cantos seguem as do redimensionador, separadas da bolinha.
+    expect(document.querySelectorAll(".redimensionador-alca.top.right, .redimensionador-alca.bottom.right")).toHaveLength(2);
+    expect(bolinha).not.toHaveClass("redimensionador-alca");
+  });
+
+  it("HTML vai num iframe com sandbox allow-scripts e allow-forms (sem mesma origem, janelas nem caixas nativas) e a política no começo do <head>", async () => {
     const ler = vi
       .spyOn(apiDosArtefatos, "lerVersao")
       .mockResolvedValue('<!DOCTYPE html><html><head><title>x</title></head><body><script>alert(1)</script></body></html>');
@@ -135,13 +157,69 @@ describe("NoArtefato", () => {
     const pagina = await iframe();
     expect(ler).toHaveBeenCalledWith("a1", 3);
     expect(pagina.tagName).toBe("IFRAME");
-    expect(pagina).toHaveAttribute("sandbox", "allow-scripts");
-    expect(pagina.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(pagina).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    for (const proibido of ["allow-same-origin", "allow-top-navigation", "allow-modals", "allow-popups"]) {
+      expect(pagina.getAttribute("sandbox")).not.toContain(proibido);
+    }
+    expect(pagina).toHaveAttribute("allow", "clipboard-write");
     expect(pagina).toHaveClass("nodrag", "nowheel");
     expect(pagina.getAttribute("srcdoc")).toBe(
       `<!DOCTYPE html><html><head>${META}<title>x</title></head><body><script>alert(1)</script></body></html>`,
     );
     expect(screen.getByRole("img", { name: "Página HTML" })).toBeInTheDocument();
+  });
+
+  it("a política não abre a rede: nada de http, https ou curinga; só data:, blob: e o que está no arquivo", () => {
+    expect(POLITICA_DO_ARTEFATO).toContain("default-src 'none'");
+    expect(POLITICA_DO_ARTEFATO).toContain("form-action 'none'");
+    expect(POLITICA_DO_ARTEFATO).not.toMatch(/https?:|\*|'self'/);
+    expect(POLITICA_DO_ARTEFATO).toContain("media-src data: blob:");
+  });
+
+  it("tem os três controles das outras janelas; minimizar pede ao canvas, e minimizada a página só fica escondida", async () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela, acoes } = preparar(artefato("a1"));
+    const { container, rerender } = render(tela(<NoArtefato {...propsDoNo("a1")} />));
+    const pagina = await iframe();
+
+    const controles = screen.getByRole("group", { name: "Controles da janela" });
+    expect(controles.querySelectorAll("button")).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o artefato" }));
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("a1");
+
+    rerender(tela(<NoArtefato {...propsDoNo("a1", true)} />));
+    expect(container.querySelector(".corpo-do-artefato")).not.toBeVisible();
+    expect(container.querySelector(".janela-artefato")).toHaveClass("janela-artefato-minimizada");
+    expect(screen.getByRole("button", { name: "Restaurar o artefato" })).toBeInTheDocument();
+
+    // Restaurar não recria a página (não recarrega).
+    rerender(tela(<NoArtefato {...propsDoNo("a1")} />));
+    expect(container.querySelector(".corpo-do-artefato")).toBeVisible();
+    expect(await iframe()).toBe(pagina);
+  });
+
+  it("ainda carregando, a barra já tem os três controles, com a tela cheia desabilitada", () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela, acoes } = preparar();
+    render(tela(<NoArtefato {...propsDoNo("a1")} />));
+
+    expect(screen.getByRole("button", { name: "Ampliar o artefato" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o artefato" }));
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("a1");
+  });
+
+  it("minimizar em tela cheia sai dela antes", async () => {
+    vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
+    const { tela, acoes } = preparar(artefato("a1"));
+    render(tela(<NoArtefato {...propsDoNo("a1")} />));
+    await iframe();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o artefato" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o artefato" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("a1");
   });
 
   it("no canvas, a página fica atrás da camada de ativar: clique ou Enter ativa; pointerdown fora e Esc desativam", async () => {
@@ -523,7 +601,7 @@ describe("NoArtefato", () => {
     expect(modal).toHaveAttribute("aria-modal", "true");
     // No document.body, fora do nó (não escala com o zoom).
     expect(container.contains(modal)).toBe(false);
-    expect(within(modal).getByTitle("Conteúdo do artefato: Relatório de vendas")).toHaveAttribute("sandbox", "allow-scripts");
+    expect(within(modal).getByTitle("Conteúdo do artefato: Relatório de vendas")).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     // A página roda só no modal.
     expect(within(container).queryByTitle("Conteúdo do artefato: Relatório de vendas")).not.toBeInTheDocument();
 
@@ -533,7 +611,7 @@ describe("NoArtefato", () => {
     expect(await within(container).findByTitle("Conteúdo do artefato: Relatório de vendas")).toBeInTheDocument();
   });
 
-  it("o clique no fundo também fecha a tela cheia, que começa abaixo da faixa de arraste do app", async () => {
+  it("como um modal: o fundo cobre a janela inteira, o painel começa abaixo da faixa de arraste e o clique no fundo fecha", async () => {
     vi.spyOn(apiDosArtefatos, "lerVersao").mockResolvedValue("<p>x</p>");
     const faixa = document.createElement("div");
     faixa.className = "faixa-de-arrasto";
@@ -545,7 +623,11 @@ describe("NoArtefato", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ampliar o artefato" }));
     const fundo = screen.getByTestId("fundo-da-tela-cheia");
-    expect(fundo).toHaveStyle({ top: "36px" });
+    // O escurecido vai do topo da janela (por cima das ilhas) e não arrasta a janela; o painel, 36 + 16 abaixo.
+    expect(fundo).toHaveClass("fixed", "inset-0", "z-50", "no-drag");
+    expect(fundo).not.toHaveStyle({ top: "36px" });
+    expect(fundo).toHaveStyle({ paddingTop: "52px" });
+    expect(fundo.parentElement).toBe(document.body);
 
     // Clicar dentro da caixa não fecha; no fundo, sim.
     fireEvent.mouseDown(screen.getByRole("dialog", { name: "Relatório de vendas" }));
@@ -566,8 +648,8 @@ describe("NoArtefato", () => {
     const modal = screen.getByRole("dialog", { name: "Relatório de vendas" });
     expect(within(modal).queryByText("Esc fecha")).not.toBeInTheDocument();
     expect(within(modal).getByRole("button", { name: "Fechar a tela cheia" })).toHaveAttribute("title", "Fechar a tela cheia (Esc)");
-    // Sem faixa de arraste (navegador), a tela cheia começa no topo.
-    expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ top: "0px" });
+    // Sem faixa de arraste (navegador), o painel fica só com a margem de sempre.
+    expect(screen.getByTestId("fundo-da-tela-cheia")).toHaveStyle({ paddingTop: "16px" });
   });
 
   describe("desenho sobre a página", () => {
@@ -1093,12 +1175,14 @@ describe("NoArtefato", () => {
 
   it("enquanto o resumo não chega, avisa; se a lista falhar, mostra o motivo", () => {
     const loja = criarLojaDosArtefatos();
-    const acoes: AcoesDosArtefatos = { renomear: vi.fn(), apagar: vi.fn(), fechar: vi.fn() };
+    const acoes: AcoesDosArtefatos = { renomear: vi.fn(), apagar: vi.fn(), fechar: vi.fn(), minimizarOuRestaurar: vi.fn() };
     render(
       <ReactFlowProvider>
-        <ProvedorDosArtefatos valor={{ loja, acoes }}>
-          <NoArtefato {...propsDoNo("a9")} />
-        </ProvedorDosArtefatos>
+        <ProvedorDoCanvas valor={CANVAS}>
+          <ProvedorDosArtefatos valor={{ loja, acoes }}>
+            <NoArtefato {...propsDoNo("a9")} />
+          </ProvedorDosArtefatos>
+        </ProvedorDoCanvas>
       </ReactFlowProvider>,
     );
 

@@ -26,7 +26,7 @@ const ENTRADA = {
           .min(1)
           .max(50_000)
           .describe(
-            "Instruções completas e autocontidas para o subagente: objetivo, arquivos e pastas (caminhos absolutos), o que pode ou não alterar e o formato da resposta esperada.",
+            "Instruções autocontidas e enxutas para o subagente, em poucas linhas: objetivo, arquivos e pastas (caminhos absolutos), o que pode ou não alterar e critérios de aceite; sem reescrever o plano nem colar código pronto. Peça um relatório curto (arquivos alterados, resultado dos testes, pendências).",
           ),
         subagente: z
           .string()
@@ -46,8 +46,28 @@ const SaidaDaEntrada = z.object(ENTRADA);
 export interface DependenciasDaDelegacao {
   turnos: RegistroDeTurnosDoApp;
   executor: ExecutorDeSubtarefa;
+  /**
+   * Se o subagente pronto está desligado agora na biblioteca, lida a cada
+   * chamada: o turno guarda a lista do início, e desligar vale na hora.
+   * Padrão: nenhum desligado.
+   */
+  subagenteDesligado?: (nome: string) => boolean;
   gerarId?: () => string;
   agora?: () => number;
+}
+
+/** O grupo `delegar_subtarefas` e o cancelamento das subtarefas de um subagente pronto. */
+export interface GrupoDeDelegacao extends GrupoDeFerramentasMcp {
+  /**
+   * Cancela, em todos os turnos, as subtarefas em andamento destes subagentes
+   * prontos (desligados pelo usuário). Devolve quantas cancelou.
+   */
+  cancelarSubagentes(nomes: readonly string[]): number;
+}
+
+/** O que o Orquestrador lê ao lançar ou perder um subagente que o usuário desligou. */
+export function mensagemDeSubagenteDesligado(nome: string): string {
+  return `O subagente "${nome}" foi desativado pelo usuário.`;
 }
 
 function resumir(relatorio: string): string {
@@ -80,18 +100,31 @@ const ROTULO_DA_SITUACAO: Readonly<Record<SituacaoFinalDoSubagente, string>> = {
  * Limite: no máximo `quantidadeDeSubagentes.limite` subtarefas em andamento por
  * turno (o teto vale também entre chamadas). A quantidade "fixa" é só uma
  * orientação ao Orquestrador, como no Claude Code.
+ *
+ * Subagente pronto desligado pelo usuário: a chamada que o pede é recusada, e
+ * `cancelarSubagentes` cancela as subtarefas dele já em andamento (as outras
+ * da leva seguem).
  */
-export function criarGrupoDeFerramentasDeDelegacao(dependencias: DependenciasDaDelegacao): GrupoDeFerramentasMcp {
+export function criarGrupoDeFerramentasDeDelegacao(dependencias: DependenciasDaDelegacao): GrupoDeDelegacao {
   const gerarId = dependencias.gerarId ?? randomUUID;
   const agora = dependencias.agora ?? Date.now;
+  const subagenteDesligado = dependencias.subagenteDesligado ?? (() => false);
   const emAndamento = new WeakMap<TurnoEmAndamento, number>();
+  /** As subtarefas de subagentes prontos em andamento, de todos os turnos, para o desligamento cancelar. */
+  const dosProntos = new Set<{ nome: string; controle: AbortController }>();
 
   async function executarUma(
     turno: TurnoEmAndamento,
     subtarefa: SubtarefaPedida,
     especialidade: DadosDoSubagentePronto | null,
-    sinal: AbortSignal,
+    sinalDaChamada: AbortSignal,
   ): Promise<ResultadoDaSubtarefa> {
+    // Só a subtarefa de um subagente pronto pode ser cancelada sozinha (pelo desligamento dele).
+    const lancado = especialidade === null ? null : { nome: especialidade.nome, controle: new AbortController() };
+    const sinal = lancado === null ? sinalDaChamada : AbortSignal.any([sinalDaChamada, lancado.controle.signal]);
+    if (lancado !== null) {
+      dosProntos.add(lancado);
+    }
     const subagenteId = gerarId();
     const emitir = (evento: EventoDoMotor): void => {
       try {
@@ -128,6 +161,18 @@ export function criarGrupoDeFerramentasDeDelegacao(dependencias: DependenciasDaD
         tokensDeEntrada: 0,
         tokensDeSaida: 0,
         duracaoMs: agora() - inicio,
+      };
+    } finally {
+      if (lancado !== null) {
+        dosProntos.delete(lancado);
+      }
+    }
+    if (lancado !== null && lancado.controle.signal.aborted && !sinalDaChamada.aborted) {
+      const anterior = resultado.relatorio.trim();
+      resultado = {
+        ...resultado,
+        situacao: "cancelado",
+        relatorio: `${mensagemDeSubagenteDesligado(lancado.nome)} A subtarefa foi cancelada.${anterior === "" ? "" : `\n\n${anterior}`}`,
       };
     }
 
@@ -177,6 +222,10 @@ export function criarGrupoDeFerramentasDeDelegacao(dependencias: DependenciasDaD
       const subtarefas: Array<{ subtarefa: SubtarefaPedida; especialidade: DadosDoSubagentePronto | null }> = [];
       for (const item of lidos.data.subtarefas) {
         const nome = item.subagente === undefined || item.subagente === "" || item.subagente === NOME_DO_SUBAGENTE ? null : item.subagente;
+        // A biblioteca atual, e não a do início do turno: desligar vale na hora.
+        if (nome !== null && subagenteDesligado(nome)) {
+          return erro(`${mensagemDeSubagenteDesligado(nome)} Use outro subagente ou o "${NOME_DO_SUBAGENTE}".`);
+        }
         const especialidade = nome === null ? null : (prontos.find((pronto) => pronto.nome === nome) ?? null);
         if (nome !== null && especialidade === null) {
           const validos = [NOME_DO_SUBAGENTE, ...prontos.map((pronto) => pronto.nome)].join(", ");
@@ -210,5 +259,17 @@ export function criarGrupoDeFerramentasDeDelegacao(dependencias: DependenciasDaD
       };
     },
   };
-  return { ferramentas: [ferramenta] };
+  return {
+    ferramentas: [ferramenta],
+    cancelarSubagentes(nomes) {
+      let cancelados = 0;
+      for (const lancado of dosProntos) {
+        if (nomes.includes(lancado.nome) && !lancado.controle.signal.aborted) {
+          lancado.controle.abort();
+          cancelados += 1;
+        }
+      }
+      return cancelados;
+    },
+  };
 }

@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
-import { IlhaDaDireita, IlhaDeFerramentas, IlhaDoNome, NotificacoesDoCanvas } from "./IlhasDoCanvas";
+import {
+  DURACAO_DO_AVISO_DA_LIGACAO_MS,
+  FaixaDeArrasto,
+  IlhaDaDireita,
+  IlhaDeFerramentas,
+  IlhaDoNome,
+  NotificacoesDoCanvas,
+} from "./IlhasDoCanvas";
 
 // O zoom da ilha vertical: a câmera do React Flow, observada.
 const camera = vi.hoisted(() => ({ zoom: 1, zoomIn: vi.fn(), zoomOut: vi.fn() }));
@@ -24,6 +31,44 @@ function memoria(livreGb: number, totalGb = 16): LeituraDeMemoria {
     lidaEm: "2026-11-10T12:00:00Z",
   };
 }
+
+describe("FaixaDeArrasto", () => {
+  afterEach(() => {
+    delete janelaComPonte.electron;
+  });
+
+  function ponte(plataforma: string) {
+    janelaComPonte.electron = {
+      desktop: true,
+      plataforma,
+      janela: {
+        minimizar: vi.fn(),
+        maximizar: vi.fn(),
+        fechar: vi.fn(),
+        estaMaximizada: vi.fn().mockResolvedValue(false),
+        aoMudarMaximizada: vi.fn(() => () => undefined),
+      },
+    };
+  }
+
+  it("no Mac liga a classe janela-no-mac no <html> (a faixa arrasta) e a tira ao desmontar", () => {
+    ponte("darwin");
+    const { unmount } = render(<FaixaDeArrasto />);
+
+    expect(screen.getByTestId("faixa-de-arrasto")).toHaveClass("faixa-de-arrasto");
+    expect(document.documentElement).toHaveClass("janela-no-mac");
+    unmount();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+  });
+
+  it("no Windows o <html> não ganha a classe: a faixa segue sem arrastar", () => {
+    ponte("win32");
+    render(<FaixaDeArrasto />);
+
+    expect(screen.getByTestId("faixa-de-arrasto")).toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass("janela-no-mac");
+  });
+});
 
 describe("IlhaDoNome", () => {
   it("tem o ícone e o nome do app, um divisor e o botão Novo com o menu", () => {
@@ -51,7 +96,7 @@ describe("IlhaDoNome", () => {
 
     const ilha = screen.getByTestId("ilha-do-nome");
     expect(ilha).toHaveClass("ilha");
-    expect(within(ilha).getByRole("heading", { name: "Orquestrador de Agentes" })).toBeInTheDocument();
+    expect(within(ilha).getByRole("heading", { name: "Go subagents" })).toBeInTheDocument();
     expect(ilha.querySelector(".divisor-da-ilha")).not.toBeNull();
     // Não arrasta nem move o canvas por baixo.
     expect(ilha).toHaveClass("nodrag", "nopan", "nowheel");
@@ -606,8 +651,8 @@ describe("NotificacoesDoCanvas", () => {
     const propriedades = { cota: null, aoVerSistema: vi.fn(), pedidosEmAndamento: 0, aoMedirTopoLivre };
     const { rerender } = render(<NotificacoesDoCanvas memoria={memoria(0.4)} {...propriedades} />);
 
-    // 66 de topo + altura da pilha (0 no jsdom) + 8 de respiro.
-    expect(aoMedirTopoLivre).toHaveBeenLastCalledWith(74);
+    // 74 de topo + altura da pilha (0 no jsdom) + 8 de respiro.
+    expect(aoMedirTopoLivre).toHaveBeenLastCalledWith(82);
 
     rerender(<NotificacoesDoCanvas memoria={memoria(10)} {...propriedades} />);
     expect(aoMedirTopoLivre).toHaveBeenLastCalledWith(null);
@@ -750,5 +795,75 @@ describe("NotificacoesDoCanvas", () => {
     expect(await within(regiao).findByRole("status")).toHaveTextContent("Reinicia quando 2 orquestradores terminarem");
     fireEvent.click(within(regiao).getByRole("button", { name: "Cancelar espera" }));
     expect(cancelarEspera).toHaveBeenCalledTimes(1);
+  });
+  describe("aviso da ligação recusada", () => {
+    const texto = "Janelas se ligam a um orquestrador, não entre si.";
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function montarAviso() {
+      const aoFechar = vi.fn();
+      render(
+        <NotificacoesDoCanvas
+          memoria={memoria(10)}
+          cota={null}
+          aoVerSistema={vi.fn()}
+          pedidosEmAndamento={0}
+          avisoDaLigacao={{ texto, vez: 1 }}
+          aoFecharAvisoDaLigacao={aoFechar}
+        />,
+      );
+      return aoFechar;
+    }
+
+    it("sai na pilha do canto superior direito, como status de aviso com título, texto e X", () => {
+      montarAviso();
+
+      const regiao = screen.getByRole("region", { name: "Notificações" });
+      const aviso = within(regiao).getByRole("status");
+      expect(aviso).toHaveClass("notificacao", "notificacao-aviso");
+      expect(aviso).toHaveTextContent("Ligação não feita");
+      expect(aviso).toHaveTextContent(texto);
+      expect(within(aviso).getByRole("button", { name: "Fechar aviso" })).toBeInTheDocument();
+      expect(within(aviso).queryByRole("button", { name: "Ver Sistema" })).not.toBeInTheDocument();
+    });
+
+    it("some sozinho depois do tempo do aviso, saindo suave antes de fechar", () => {
+      vi.useFakeTimers();
+      const aoFechar = montarAviso();
+
+      act(() => vi.advanceTimersByTime(DURACAO_DO_AVISO_DA_LIGACAO_MS - 1));
+      expect(screen.getByRole("status")).not.toHaveClass("notificacao-saindo");
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByRole("status")).toHaveClass("notificacao-saindo");
+      expect(aoFechar).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(200));
+      expect(aoFechar).toHaveBeenCalledTimes(1);
+    });
+
+    it("o X fecha na hora, com a mesma saída suave", () => {
+      vi.useFakeTimers();
+      const aoFechar = montarAviso();
+
+      fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+      expect(screen.getByRole("status")).toHaveClass("notificacao-saindo");
+      act(() => vi.advanceTimersByTime(200));
+      expect(aoFechar).toHaveBeenCalledTimes(1);
+    });
+
+    it("sem quem feche, o aviso não aparece", () => {
+      render(
+        <NotificacoesDoCanvas
+          memoria={memoria(10)}
+          cota={null}
+          aoVerSistema={vi.fn()}
+          pedidosEmAndamento={0}
+          avisoDaLigacao={{ texto, vez: 1 }}
+        />,
+      );
+
+      expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
+    });
   });
 });

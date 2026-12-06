@@ -23,10 +23,11 @@ import {
   usePredefinicoes,
   usePreferencias,
 } from "../shared/hooks/useDadosDaConfiguracao";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../shared/instrucoes";
+import { tamanhoDasInstrucoes } from "../shared/instrucoes";
 import { comPredefinicao } from "../shared/modelos";
+import { subagenteAtivo } from "../shared/subagentesProntos";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./canvas/LinhasDaConfiguracao";
-import { LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./canvas/LinhasDosMotores";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./canvas/LinhasDosMotores";
 import { QuantidadeDeSubagentes } from "./canvas/QuantidadeDeSubagentes";
 import { PreviaDoPromptFinal } from "./PreviaDoPromptFinal";
 
@@ -113,7 +114,7 @@ export function CamposDaConfiguracao({
     aoMudar({ ...valor, [campo]: novo });
   }
 
-  /** "Escolher" começa do que ele recebe hoje: todos marcados, ou nenhum. */
+  /** "Escolher" começa do que ele recebe hoje: todos os ligados marcados, ou nenhum. */
   function mudarModoDosProntos(modo: ModoDosProntos): void {
     if (modo === modoDosProntos) {
       return;
@@ -122,7 +123,10 @@ export function CamposDaConfiguracao({
       mudar("subagentesProntos", modo);
       return;
     }
-    mudar("subagentesProntos", prontos === "todos" ? (biblioteca ?? []).map((subagente) => subagente.nome) : []);
+    mudar(
+      "subagentesProntos",
+      prontos === "todos" ? (biblioteca ?? []).filter(subagenteAtivo).map((subagente) => subagente.nome) : [],
+    );
   }
 
   /** Marca ou desmarca um; a lista sai na ordem da biblioteca e sem nomes que já não existem. */
@@ -142,7 +146,7 @@ export function CamposDaConfiguracao({
   async function usarPredefinicao(predefinicao: DadosDaPredefinicao): Promise<void> {
     setErroDaPredefinicao(null);
     if (aplicarPredefinicao === undefined) {
-      // As predefinições falam em modelos do Claude: os dois papéis voltam ao Claude Code, como no servidor.
+      // Como no servidor: o motor de cada papel fica; fora do Claude Code, o modelo vai para o padrão do CLI.
       aoMudar(comPredefinicao(valor, predefinicao.configuracao));
       return;
     }
@@ -244,16 +248,26 @@ export function CamposDaConfiguracao({
             Array.isArray(prontos) &&
             biblioteca !== null && (
               <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1" role="group" aria-label="Subagentes prontos escolhidos">
-                {biblioteca.map((subagente) => (
-                  <label key={subagente.nome} className="flex min-w-0 items-center gap-1.5 text-[12.5px]" title={subagente.descricao}>
-                    <input
-                      type="checkbox"
-                      checked={prontos.includes(subagente.nome)}
-                      onChange={(evento) => alternarPronto(subagente.nome, evento.target.checked)}
-                    />
-                    <span className="mono truncate">{subagente.nome}</span>
-                  </label>
-                ))}
+                {biblioteca.map((subagente) => {
+                  // Desligado na biblioteca: fica à vista, cinza e sem marcar; a escolha dele volta se for religado.
+                  const ativo = subagenteAtivo(subagente);
+                  return (
+                    <label
+                      key={subagente.nome}
+                      className={`flex min-w-0 items-center gap-1.5 text-[12.5px] ${ativo ? "" : "cursor-not-allowed text-muted"}`}
+                      title={ativo ? subagente.descricao : "Desativado na biblioteca"}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={ativo && prontos.includes(subagente.nome)}
+                        disabled={!ativo}
+                        title={ativo ? undefined : "Desativado na biblioteca"}
+                        onChange={(evento) => alternarPronto(subagente.nome, evento.target.checked)}
+                      />
+                      <span className="mono truncate">{subagente.nome}</span>
+                    </label>
+                  );
+                })}
               </div>
             )
           )}
@@ -264,7 +278,7 @@ export function CamposDaConfiguracao({
         <Rotulo
           titulo="Opções"
           dica="Commit e push por feature; publicar artefatos online."
-          explicacao={`Commit e push por feature: ligado, cada feature ou correção pronta (testada, com lint e build ok) vira um commit próprio com push da branch em seguida, numa branch feature/, fix/, hotfix/ ou refactor/. PR e merge só quando você pedir. Precisa da permissão de rodar comandos. ${ROTULO_DOS_ARTEFATOS_ONLINE}: ${AJUDA_DOS_ARTEFATOS_ONLINE} O Modo econômico troca modelos e esforço por outros que gastam menos cota e já vale, sem o Salvar; os campos continuam editáveis. Ele vale só para o Claude Code: com outro motor, os dois papéis voltam ao Claude Code.`}
+          explicacao={`Commit e push por feature: ligado, cada feature ou correção pronta (testada, com lint e build ok) vira um commit próprio com push da branch em seguida, numa branch feature/, fix/, hotfix/ ou refactor/. PR e merge só quando você pedir. Precisa da permissão de rodar comandos. ${ROTULO_DOS_ARTEFATOS_ONLINE}: ${AJUDA_DOS_ARTEFATOS_ONLINE} O Modo econômico troca modelos e esforço por outros que gastam menos cota e já vale, sem o Salvar; os campos continuam editáveis. O motor de cada papel não muda: fora do Claude Code, o modelo fica no padrão do CLI.`}
           alinharAoTopo
         />
         <div className="flex min-w-0 flex-col gap-1">
@@ -316,6 +330,7 @@ export function CamposDaConfiguracao({
       </div>
 
       <LinhaDoNavegador valor={valor} aoMudar={aoMudar} />
+      <LinhaDaCompactacao valor={valor} aoMudar={aoMudar} />
 
       {tamanhoDaLetra !== undefined && (
         <div className="linha-da-criacao">
@@ -365,7 +380,6 @@ export function CamposDaConfiguracao({
             spellCheck
             onChange={(evento) => mudar("instrucoesPersonalizadas", evento.target.value)}
           />
-          <span className="hint">{DICA_DAS_VARIAVEIS}</span>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <PreviaDoPromptFinal configuracao={valor} pastaDeTrabalho={pastaDeTrabalho} nome={nome} comoLink />

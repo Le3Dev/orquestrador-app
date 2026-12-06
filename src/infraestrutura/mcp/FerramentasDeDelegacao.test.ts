@@ -8,7 +8,7 @@ import { DadosDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { configuracaoDeTeste, criarPastasDeTeste, pedidoDeTeste } from "../motores/fixtures/pedidoDeTeste";
 import { RegistroDeTurnosDoApp } from "../motores/RegistroDeTurnosDoApp";
 import { ExecucaoDeSubtarefa, ExecutorDeSubtarefa, ResultadoDaSubtarefa } from "../motores/SubtarefaDoApp";
-import { criarGrupoDeFerramentasDeDelegacao, NOME_DO_GRUPO_DE_DELEGACAO } from "./FerramentasDeDelegacao";
+import { criarGrupoDeFerramentasDeDelegacao, GrupoDeDelegacao, NOME_DO_GRUPO_DE_DELEGACAO } from "./FerramentasDeDelegacao";
 import { configuracaoMcpParaClaudeCode, NOME_DO_SERVIDOR_MCP, ServidorMcpDoApp } from "./ServidorMcpDoApp";
 
 type RespostaMcp = { content: Array<{ type: string; text: string }>; isError?: boolean };
@@ -74,6 +74,9 @@ describe("ferramenta delegar_subtarefas", () => {
   let controleDoTurno: AbortController;
   let clientes: Client[];
   let pedido: PedidoDeTurno;
+  let grupo: GrupoDeDelegacao;
+  /** A biblioteca "atual": o que o usuário desligou depois de o turno começar. */
+  let desligados: Set<string>;
 
   beforeEach(async () => {
     const pastas = criarPastasDeTeste();
@@ -85,10 +88,14 @@ describe("ferramenta delegar_subtarefas", () => {
     controleDoTurno = new AbortController();
     clientes = [];
     let proximo = 0;
-    servidor.registrarGrupoDeFerramentas(
-      NOME_DO_GRUPO_DE_DELEGACAO,
-      criarGrupoDeFerramentasDeDelegacao({ turnos, executor, gerarId: () => `sub-${++proximo}` }),
-    );
+    desligados = new Set();
+    grupo = criarGrupoDeFerramentasDeDelegacao({
+      turnos,
+      executor,
+      subagenteDesligado: (nome) => desligados.has(nome),
+      gerarId: () => `sub-${++proximo}`,
+    });
+    servidor.registrarGrupoDeFerramentas(NOME_DO_GRUPO_DE_DELEGACAO, grupo);
     await servidor.iniciar();
   });
 
@@ -173,7 +180,7 @@ describe("ferramenta delegar_subtarefas", () => {
   });
 
   it("usa um subagente pronto pelo nome, com a especialidade dele, e recusa nome que não existe", async () => {
-    const revisor: DadosDoSubagentePronto = { nome: "revisor", descricao: "Revisa o código", prompt: "Revise com rigor.", modelo: "herdar" };
+    const revisor: DadosDoSubagentePronto = { nome: "revisor", descricao: "Revisa o código", prompt: "Revise com rigor.", modelo: "herdar", ativo: true };
     const cliente = await abrirTurno({ subagentesProntos: [revisor] });
 
     const certo = await delegar(cliente, [{ descricao: "Revisar", prompt: "revise a.ts", subagente: "revisor" }]);
@@ -185,6 +192,46 @@ describe("ferramenta delegar_subtarefas", () => {
     expect(errado.isError).toBe(true);
     expect(errado.content[0]?.text).toContain('O subagente "inexistente" não existe');
     expect(errado.content[0]?.text).toContain("executor, revisor");
+  });
+
+  it("recusa no meio do turno um subagente pronto que o usuário desligou depois de o turno começar", async () => {
+    const revisor: DadosDoSubagentePronto = { nome: "revisor", descricao: "Revisa", prompt: "Revise.", modelo: "herdar", ativo: true };
+    const cliente = await abrirTurno({ subagentesProntos: [revisor] });
+    desligados.add("revisor");
+
+    const resposta = await delegar(cliente, [
+      { descricao: "Outra", prompt: "a" },
+      { descricao: "Revisar", prompt: "revise", subagente: "revisor" },
+    ]);
+
+    expect(resposta.isError).toBe(true);
+    expect(resposta.content[0]?.text).toBe('O subagente "revisor" foi desativado pelo usuário. Use outro subagente ou o "executor".');
+    expect(executor.execucoes).toHaveLength(0);
+  });
+
+  it("desligar cancela só as subtarefas daquele subagente pronto, e o Orquestrador lê o porquê", async () => {
+    executor.segurar = true;
+    const revisor: DadosDoSubagentePronto = { nome: "revisor", descricao: "Revisa", prompt: "Revise.", modelo: "herdar", ativo: true };
+    const cliente = await abrirTurno({ subagentesProntos: [revisor] });
+    const chamada = delegar(cliente, [
+      { descricao: "Revisar", prompt: "revise", subagente: "revisor" },
+      { descricao: "Outra", prompt: "a" },
+    ]);
+    await executor.aguardarIniciadas(2);
+
+    expect(grupo.cancelarSubagentes(["testador"])).toBe(0);
+    expect(grupo.cancelarSubagentes(["revisor"])).toBe(1);
+    expect(executor.execucoes.map((execucao) => execucao.sinal.aborted)).toEqual([true, false]);
+    executor.liberar();
+    const resposta = await chamada;
+
+    const texto = resposta.content[0]?.text ?? "";
+    expect(resposta.isError).toBeUndefined();
+    expect(texto).toContain("1. Revisar — cancelada");
+    expect(texto).toContain('O subagente "revisor" foi desativado pelo usuário. A subtarefa foi cancelada.');
+    expect(texto).toContain("2. Outra — concluída");
+    // Terminada, a subtarefa sai do registro: desligar de novo não cancela nada.
+    expect(grupo.cancelarSubagentes(["revisor"])).toBe(0);
   });
 
   it("recusa mais subtarefas do que a quantidade de subagentes configurada, sem rodar nenhuma", async () => {

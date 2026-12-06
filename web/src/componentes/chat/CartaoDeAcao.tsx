@@ -4,7 +4,7 @@ import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import { type AcaoDeAbrirOrquestrador, LIMITE_DA_FILA, type ResumoDoOrquestrador } from "../../shared/api/tipos";
 import { AVISO_DO_LIMITE_DE_ORQUESTRADORES } from "../../shared/canvas/limiteDeTerminais";
 import { formatarDecorrido } from "../../shared/formatacao";
-import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR } from "../../shared/modelos";
+import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR, semMotores } from "../../shared/modelos";
 import { nomeLivre } from "../../shared/nomeLivre";
 import { IconeOrquestrador } from "../Icones";
 
@@ -125,7 +125,8 @@ function avisoDeFilaCheia(nome: string): string {
  * um ocioso, senão o usado mais recentemente) ou cria um; com `novo`, cria
  * sempre. Quem é criado recebe o nome da função sugerido pelo Claude (ou,
  * sem ele, o do projeto), sem repetir um nome da pasta, e a configuração
- * padrão. Depois abre o terminal dele no canvas.
+ * padrão no motor padrão efetivo (o servidor o escolhe, pela mesma regra da
+ * criação na tela). Depois abre o terminal dele no canvas.
  *
  * Antes do clique, mostra o estado de quem vai receber o pedido. Ocupado
  * (trabalhando ou com Plano pendente), o cartão troca o botão por dois:
@@ -197,10 +198,11 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
         return;
       }
       if (orquestrador === undefined) {
+        // Sem os motores: o servidor põe o motor padrão efetivo nos dois papéis (ADR-55 e ADR-56).
         orquestrador = await api.criarOrquestrador({
           nome: nomeLivre(baseDoNome, daPasta.map((item) => item.nome)),
           pastaDeTrabalho: acao.pasta,
-          ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+          ...semMotores(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR),
         });
         await aoAtualizarOrquestradores(orquestrador);
       }

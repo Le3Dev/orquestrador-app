@@ -41,9 +41,13 @@
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
+  /* Seis abas: numa janela estreita, rolam de lado em vez de espremer os nomes. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.configuracoes-do-app-abas::-webkit-scrollbar { display: none; }
 .configuracoes-do-app-abas button {
-  flex: 1;
+  flex: 1 0 auto;
   height: 32px;
   padding: 0 8px;
   border: 0;
@@ -99,6 +103,9 @@
 .cfgapp-linha-texto b { display: block; font-size: 13px; font-weight: 500; color: var(--primary); }
 .cfgapp-linha-texto span { display: block; font-size: 12px; line-height: 1.4; color: var(--secondary); }
 .cfgapp-linha-texto .cfgapp-erro { color: var(--error); }
+.cfgapp-linha-texto .cfgapp-codigo { font-family: ui-monospace, Consolas, monospace; letter-spacing: .04em; color: var(--primary); overflow-wrap: anywhere; }
+.cfgapp-linha-texto .cfgapp-plano { display: inline; text-transform: capitalize; }
+.cfgapp-acoes-da-licenca { display: flex; gap: 6px; flex: 0 0 auto; }
 .cfgapp-linha .interruptor[aria-disabled="true"] { opacity: .5; cursor: default; }
 .cfgapp-linha .interruptor-trilho { width: 38px; height: 22px; border-radius: 999px; }
 .cfgapp-linha .interruptor-trilho::after { top: 3px; left: 3px; width: 16px; height: 16px; }

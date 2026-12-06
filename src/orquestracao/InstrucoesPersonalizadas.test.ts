@@ -265,6 +265,7 @@ describe("PreferenciasGlobais", () => {
       subagentesProntos: [],
       perfisDeInstrucoes: [],
       autorrecuperacao: true,
+      motorPadrao: null,
     });
     expect(PreferenciasGlobais.de({}).instrucoesPadrao).toBe("");
   });

@@ -64,7 +64,7 @@ export function AvisoDeConexao({ servidor }: { servidor: EstadoDoServidor }) {
             Os orquestradores pararam de responder. A tela reconecta sozinha assim que o servidor voltar.
           </span>
           <span className="mono text-muted">
-            o aplicativo religa o servidor sozinho; se não voltar, feche e abra o Orquestrador de novo
+            o aplicativo religa o servidor sozinho; se não voltar, feche e abra o Go subagents de novo
           </span>
         </div>
       </div>
