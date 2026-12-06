@@ -214,6 +214,7 @@ import { useArtefatos } from "../shared/hooks/useArtefatos";
 import { useAtualizacao } from "../shared/hooks/useAtualizacao";
 import { useModoInvisivel } from "../shared/hooks/useModoInvisivel";
 import { useChat } from "../shared/hooks/useChat";
+import { useCotaVigente } from "../shared/hooks/useCotaVigente";
 import { useComunicacaoDosVinculos } from "../shared/hooks/useComunicacaoDosVinculos";
 import { useConversas } from "../shared/hooks/useConversas";
 import { useMovimentoDoCanvas } from "../shared/hooks/useMovimentoDoCanvas";
@@ -1953,7 +1954,7 @@ function Canvas() {
     [conversas],
   );
   // Os medidores mostram a leitura mais recente, venha do chat ou dos terminais.
-  const cota = useMaisRecente(cotaDosTerminais, chat.cota);
+  const cota = useCotaVigente(useMaisRecente(cotaDosTerminais, chat.cota));
   const { aplicarPreferencias } = chatAoVivo;
   const atualizarOrquestradoresDoChat = useCallback(
     async (criado?: ResumoDoOrquestrador) => {
