@@ -14,6 +14,7 @@ import {
   instalarDesenho,
   interpretarLarguraDaPagina,
   interpretarTracosGravados,
+  larguraNaturalDaPagina,
   LARGURA_MAXIMA_DA_PAGINA,
   LARGURA_MINIMA_DA_PAGINA,
   lerMensagemDoDesenho,
@@ -505,5 +506,23 @@ describe("SCRIPT_DO_DESENHO", () => {
 
     receber(mensagem, pai);
     expect(tracosNaPagina()).toBe(1);
+  });
+});
+
+describe("largura fixa da página", () => {
+  it("só há largura natural quando a página passa da área visível", () => {
+    expect(larguraNaturalDaPagina(1080, 400)).toBe(1080);
+    expect(larguraNaturalDaPagina(400.4, 400)).toBeNull();
+    expect(larguraNaturalDaPagina(401, 400)).toBeNull();
+    expect(larguraNaturalDaPagina(1080, 1080)).toBeNull();
+    expect(larguraNaturalDaPagina(0, 400)).toBeNull();
+    expect(larguraNaturalDaPagina(1080, 0)).toBeNull();
+  });
+
+  it("lê a medida da página, limitada, e recusa a malformada", () => {
+    const base = { origem: "orquestrador-artefato", desenho: "medida" };
+    expect(lerMensagemDoDesenho({ ...base, largura: 1080.4 })).toEqual({ tipo: "medida", largura: 1080 });
+    expect(lerMensagemDoDesenho({ ...base, largura: "1080" })).toBeNull();
+    expect(lerMensagemDoDesenho({ ...base, largura: -3 })).toBeNull();
   });
 });

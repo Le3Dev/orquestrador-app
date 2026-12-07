@@ -1104,6 +1104,18 @@ describe("NoArtefato", () => {
         expect(pagina.style.height).toBe("1000px");
       });
 
+      it("a página de largura fixa que se mede é escalada para caber, sem recriar o iframe; sem medida, flui", async () => {
+        lerDesenho().mockResolvedValue({ tracos: [], largura: null });
+        const { pagina } = await abrir();
+        await act(async () => undefined);
+        expect(conteinerDe(pagina)).not.toHaveAttribute("data-escala");
+
+        daPagina(pagina.contentWindow, { desenho: "medida", largura: 1080 });
+        await waitFor(() => expect(conteinerDe(pagina)).toHaveAttribute("data-escala", "0.778"));
+        expect(pagina.style.width).toBe("1080px");
+        expect(screen.getByTitle("Conteúdo do artefato: Relatório de vendas")).toBe(pagina);
+      });
+
       it("sem largura (nada desenhado ou desenho migrado), a página flui: sem largura fixa nem transform", async () => {
         lerDesenho().mockResolvedValue({ tracos: [seta("t1")], largura: null });
         const { pagina } = await abrir();

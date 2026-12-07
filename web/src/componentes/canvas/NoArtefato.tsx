@@ -733,9 +733,21 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
     () => ({ tracos: desenho.tracos, ligado: ligadoNaPagina, ferramenta, cor, espessura: ESPESSURA_DA_TELA_CHEIA, ...aparencia }),
     [desenho.tracos, ligadoNaPagina, ferramenta, cor, aparencia],
   );
+  // A largura de uma página de largura fixa, medida por ela mesma: vale só para esta versão do artefato.
+  const chaveDaMedida = `${artefato.id}:${escolhida}`;
+  const [larguraFixa, setLarguraFixa] = useState<{ chave: string; largura: number } | null>(null);
   // O que vem da página só vale com o modo ligado (os scripts dela falam no mesmo canal).
   const aoMensagemDoDesenho = useCallback(
     (mensagem: MensagemDoDesenho) => {
+      if (mensagem.tipo === "medida") {
+        // A medida vale sempre (não depende do modo de desenho); só cresce, para não oscilar com a escala.
+        setLarguraFixa((atual) =>
+          atual !== null && atual.chave === chaveDaMedida && atual.largura >= mensagem.largura
+            ? atual
+            : { chave: chaveDaMedida, largura: mensagem.largura },
+        );
+        return;
+      }
       if (!ligadoNaPagina) {
         return;
       }
@@ -759,7 +771,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
           return;
       }
     },
-    [ligadoNaPagina, acrescentar, apagarTracos, desfazer],
+    [ligadoNaPagina, acrescentar, apagarTracos, desfazer, chaveDaMedida],
   );
   const ligarQuadroDoHistorico = historico.ligarQuadro;
   const ligarQuadro = useCallback(
@@ -870,7 +882,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
       aoTentarDeNovo={tentarDeNovo}
       aoVerAtual={verAtual}
       noCanvas={noCanvas}
-      largura={desenho.largura}
+      largura={desenho.largura ?? (larguraFixa?.chave === chaveDaMedida ? larguraFixa.largura : null)}
       ligarQuadro={ligarQuadro}
       aoCarregarQuadro={historico.aoCarregarQuadro}
       ligarDocumento={setDocumento}

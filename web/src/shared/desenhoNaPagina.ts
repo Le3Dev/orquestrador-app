@@ -97,7 +97,9 @@ export type MensagemDoDesenho =
   /** `largura`: a da página quando o traço terminou (nula se não veio número). */
   | { tipo: "traco"; traco: TracoGravado; largura: number | null }
   | { tipo: "apagar"; ids: string[] }
-  | { tipo: "tecla"; tecla: "Escape" | "desfazer" };
+  | { tipo: "tecla"; tecla: "Escape" | "desfazer" }
+  /** A página é de largura fixa: `largura` é a que ela precisa para não ser cortada. */
+  | { tipo: "medida"; largura: number };
 
 /** Os limites e o vocabulário que a camada usa para validar o que recebe. */
 export interface ConfiguracaoDoDesenhoNaPagina {
@@ -1237,6 +1239,18 @@ export const SCRIPT_DO_DESENHO = `(function () {
     },
     configuracao: ${JSON.stringify({ ...CONFIGURACAO_BASE, teclas: true })}
   }, contas, ancoras);
+  var larguraNatural = (${larguraNaturalDaPagina.toString()});
+  var ultimaMedida = null;
+  function medir() {
+    var raiz = document.documentElement;
+    var largura = larguraNatural(raiz.scrollWidth, raiz.clientWidth);
+    if (largura === null || largura === ultimaMedida) { return; }
+    ultimaMedida = largura;
+    try { pai.postMessage({ origem: "${ORIGEM_DA_PAGINA}", desenho: "medida", largura: largura }, "*"); } catch (erro) {}
+  }
+  window.addEventListener("load", function () { medir(); setTimeout(medir, 300); });
+  window.addEventListener("resize", medir);
+  document.addEventListener("DOMContentLoaded", medir);
   window.addEventListener("message", function (evento) {
     var dados = evento.data;
     if (evento.source !== pai || !dados || dados.origem !== "${ORIGEM_DO_APP}" || dados.acao !== "desenho") { return; }
@@ -1298,6 +1312,19 @@ export function interpretarLarguraDaPagina(valor: unknown): number | null {
 }
 
 /**
+ * A largura que a página de largura fixa precisa: o `scrollWidth` do documento
+ * quando passa do `clientWidth` (a margem de 1px é arredondamento). Nula se a
+ * página cabe, isto é, flui. Roda também dentro do iframe (vai por `toString`):
+ * sem depender de nada de fora.
+ */
+export function larguraNaturalDaPagina(rolagem: number, visivel: number): number | null {
+  if (!(rolagem > 0) || !(visivel > 0) || rolagem - visivel <= 1) {
+    return null;
+  }
+  return Math.round(rolagem);
+}
+
+/**
  * A escala da página montada na largura do desenho para caber na largura
  * disponível: para baixo (a janela do canvas) ou para cima (a tela cheia larga).
  * Nunca abaixo de `ESCALA_MINIMA_DA_PAGINA` (aí a página ganha rolagem lateral).
@@ -1338,6 +1365,10 @@ export function lerMensagemDoDesenho(dados: unknown): MensagemDoDesenho | null {
         return null;
       }
       return { tipo: "apagar", ids: [...new Set(ids as string[])] };
+    }
+    case "medida": {
+      const largura = interpretarLarguraDaPagina(mensagem.largura);
+      return largura === null ? null : { tipo: "medida", largura };
     }
     case "tecla":
       return mensagem.tecla === "Escape" || mensagem.tecla === "desfazer" ? { tipo: "tecla", tecla: mensagem.tecla } : null;
