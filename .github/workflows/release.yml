@@ -107,11 +107,25 @@ jobs:
 
       # Typecheck e testes já rodaram no job do Windows.
       # A assinatura acontece no afterPack (scripts/assinarMac.cjs).
+      # O runner do GitHub às vezes não solta o volume do dmg a tempo
+      # ("hdiutil detach ... /Volumes/Go subagents X" falha mesmo após as
+      # tentativas do electron-builder; release 0.2.88). Nesse caso força a
+      # desmontagem do que sobrou e gera de novo, uma vez.
       - name: Compilar (dmg e zip, arm64 e x64)
         env:
           MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
           MAC_CERT_SENHA: ${{ secrets.MAC_CERT_SENHA }}
-        run: npm run dist:mac:release
+        run: |
+          if npm run dist:mac:release; then
+            exit 0
+          fi
+          echo "::warning::A geração do Mac falhou; desmontando volumes presos e tentando de novo."
+          shopt -s nullglob
+          for volume in /Volumes/Go\ subagents*; do
+            hdiutil detach -force "$volume" || true
+          done
+          sleep 15
+          npm run dist:mac:release
 
       # Deixa no log o designated requirement de cada .app (só o certificado
       # público aparece, nada do .p12 nem da senha).
