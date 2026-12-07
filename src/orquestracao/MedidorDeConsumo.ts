@@ -7,6 +7,8 @@ export interface PeriodoDoTurno {
   pastaDeTrabalho: string;
   inicio: Date;
   fim: Date;
+  /** Pasta de configuração da conta do Claude do turno, onde estão as transcrições dela; ausente: a padrão. */
+  pastaDeConfiguracao?: string | undefined;
 }
 
 /**

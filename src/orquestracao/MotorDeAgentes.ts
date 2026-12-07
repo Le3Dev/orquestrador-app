@@ -47,6 +47,12 @@ export interface PedidoDeTurno {
    * nulo quando a sessão já sabe tudo. Ver `contextoDaTroca`.
    */
   contextoDaTroca: string | null;
+  /**
+   * A pasta de configuração da conta do Claude (principal ou secundária) que
+   * atende este turno: vai ao processo do Claude Code em `CLAUDE_CONFIG_DIR`.
+   * Nula ou ausente: o login padrão da máquina (`~/.claude`). Só o Claude Code usa.
+   */
+  pastaDeConfiguracaoDoClaude?: string | null;
   texto: string;
   configuracao: ConfiguracaoDoOrquestrador;
   /** No planejamento, os agentes só leem, seja qual for o nível da configuração. */

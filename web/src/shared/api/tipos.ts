@@ -25,6 +25,31 @@ export type ModeloDoMotor = string;
 /** Por que o app passou o pedido para outro motor: só o que a reserva resolve, sem esperar. */
 export type CausaDaTrocaDeMotor = "limite_de_uso" | "sobrecarga";
 
+/** As duas contas do Claude Code (assinaturas): a principal e a secundária. */
+export type ContaDoClaude = "principal" | "secundaria";
+
+/** Por que o pedido passou de uma conta do Claude para a outra. */
+export type CausaDaTrocaDeConta = "limite_de_uso" | "principal_liberada";
+
+/** Uma conta como `GET /api/contas-do-claude` a descreve. */
+export interface SituacaoDaContaDoClaude {
+  id: ContaDoClaude;
+  /** "Principal" ou "Secundária". */
+  rotulo: string;
+  /** Há um login de assinatura (claude.ai) nesta conta. */
+  conectada: boolean;
+  email: string | null;
+  /** O plano da assinatura ("max", "pro", "team"...). */
+  plano: string | null;
+  /** ISO: até quando o limite de uso a deixa esgotada; nulo se está livre (ou o horário é desconhecido). */
+  esgotadaAte: string | null;
+}
+
+/** `GET /api/contas-do-claude`: sempre as duas contas, a principal primeiro. */
+export interface ListagemDeContasDoClaude {
+  contas: SituacaoDaContaDoClaude[];
+}
+
 /**
  * Um motor como `GET /api/motores` (e `POST /api/motores/:motor/testar`) o descreve: quem é, se o CLI está
  * instalado, a versão, se há login e o que fazer quando não está pronto.
@@ -710,7 +735,14 @@ type EventoDeTurno =
       retomada?: DadosDaRetomada;
       // O motor que executa o turno; ausente nos eventos gravados antes dos outros motores (vale "claude-code").
       motor?: Motor;
+      // A conta do Claude (principal ou secundária) que atende o turno; ausente: o login padrão da máquina.
+      contaDoClaude?: ContaDoClaude;
     }
+  // O pedido passou de uma conta do Claude para a outra (o motor é o mesmo). O turno `turnoId` falhou por limite de
+  // uso em `de` e o app reenvia o mesmo pedido por `para` (um turno novo vem logo depois); ou um pedido novo já começa
+  // em outra conta (`limite_de_uso`: a anterior ainda está esgotada; `principal_liberada`: a principal voltou).
+  // `esgotadaAte` (ISO): até quando `de` está esgotada, só quando o limite informou.
+  | { tipo: "conta_do_claude_trocada"; de: ContaDoClaude; para: ContaDoClaude; causa: CausaDaTrocaDeConta; esgotadaAte?: string }
   // O pedido passou para outro motor, em vez de esperar o limite liberar: o turno `turnoId` falhou por
   // `limite_de_uso` ou `sobrecarga` e o app reenvia o mesmo pedido ao próximo da reserva (um turno novo vem logo
   // depois), ou o pedido novo já começa no motor de reserva. `liberaEm` (ISO) só quando o motor informou.

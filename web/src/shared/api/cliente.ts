@@ -13,7 +13,9 @@ import type {
   EsforcosHerdados,
   EstadoDoChat,
   ListagemDaPasta,
+  ContaDoClaude,
   ListagemDeAgentes,
+  ListagemDeContasDoClaude,
   ListagemDeSkills,
   ListagemDoCatalogo,
   ModeloClaude,
@@ -35,6 +37,7 @@ import type {
   ResultadoDaInstalacao,
   ResumoDoOrquestrador,
   SaudeDoServidor,
+  SituacaoDaContaDoClaude,
   SituacaoDoMotor,
   SituacaoDoServidorLocal,
   VinculoDto,
@@ -207,6 +210,17 @@ export const api = {
   /** Verifica de novo um motor só, sem cache e sem gastar cota. 404: o motor não existe (mais). */
   testarMotor: (motor: string) =>
     requisitar<SituacaoDoMotor>(`/motores/${encodeURIComponent(motor)}/testar`, { method: "POST" }),
+
+  /** As duas contas do Claude Code (principal e secundária): login, plano e até quando o limite de uso as esgota. */
+  listarContasDoClaude: () => requisitar<ListagemDeContasDoClaude>("/contas-do-claude"),
+
+  /** Abre o login da conta no navegador (202); a conexão se confirma consultando `listarContasDoClaude`. */
+  entrarNaContaDoClaude: (conta: ContaDoClaude) =>
+    requisitar<{ conta: ContaDoClaude; iniciado: boolean }>(`/contas-do-claude/${conta}/entrar`, { method: "POST" }),
+
+  /** Desconecta a conta (logout) e devolve a situação dela. */
+  sairDaContaDoClaude: (conta: ContaDoClaude) =>
+    requisitar<{ conta: SituacaoDaContaDoClaude }>(`/contas-do-claude/${conta}/sair`, { method: "POST" }),
 
   /** Os agentes ACP cadastrados e os modelos prontos para cadastrar. */
   listarAgentes: () => requisitar<ListagemDeAgentes>("/agentes"),

@@ -9,6 +9,7 @@ import type {
   EventoRegistrado,
   SinalDeVida,
 } from "../../shared/api/tipos";
+import { EVENTO_PARA_ABRIR_AS_CONTAS } from "../../shared/abrirContasDoClaude";
 import { api } from "../../shared/api/cliente";
 import { aparenciaDoBixinho } from "../../shared/canvas/bixinhos";
 import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa } from "../../shared/estado/aplicarEvento";
@@ -1019,6 +1020,67 @@ describe("TranscricaoDoTerminal", () => {
       render(<Transcricao conversa={iniciar("codex")} />);
       expect(screen.queryByRole("status", { name: "Troca de motor" })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("TranscricaoDoTerminal: contas do Claude", () => {
+  const iniciarNaConta = (conta?: "principal" | "secundaria") =>
+    aplicar(ESTADO_INICIAL, {
+      tipo: "turno_iniciado",
+      turnoId: "t1",
+      texto: "faça tudo",
+      configuracao,
+      ...(conta === undefined ? {} : { contaDoClaude: conta }),
+    });
+
+  it("mostra a conta que atendeu o pedido, ao lado do motor", () => {
+    render(<Transcricao conversa={iniciarNaConta("secundaria")} />);
+    expect(screen.getByTestId("selo-da-conta")).toHaveTextContent("Conta secundária");
+  });
+
+  it("sem conta no turno (login padrão), não há selo", () => {
+    render(<Transcricao conversa={iniciarNaConta()} />);
+    expect(screen.queryByTestId("selo-da-conta")).not.toBeInTheDocument();
+  });
+
+  it("o limite da principal vira aviso com atalho que pede a tela das contas", () => {
+    const pedido = vi.fn();
+    window.addEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, pedido);
+    const conversa = aplicarEvento(iniciarNaConta("principal"), {
+      tipo: "conta_do_claude_trocada",
+      turnoId: "t1",
+      de: "principal",
+      para: "secundaria",
+      causa: "limite_de_uso",
+      esgotadaAte: new Date(2026, 9, 28, 15, 0).toISOString(),
+      sequencia: 2,
+      em: new Date(2026, 9, 28, 14, 5).toISOString(),
+    });
+    render(<Transcricao conversa={conversa} />);
+
+    const aviso = screen.getByRole("status", { name: "Troca de conta do Claude" });
+    expect(aviso).toHaveTextContent("Conta principal no limite até 15:00 — continuando na secundária");
+    fireEvent.click(screen.getByRole("button", { name: "Contas do Claude" }));
+    expect(pedido).toHaveBeenCalledTimes(1);
+    window.removeEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, pedido);
+  });
+
+  it("a volta para a principal é só informativa, sem atalho", () => {
+    const conversa = aplicarEvento(iniciarNaConta("principal"), {
+      tipo: "conta_do_claude_trocada",
+      turnoId: "t1",
+      de: "secundaria",
+      para: "principal",
+      causa: "principal_liberada",
+      sequencia: 2,
+      em: "2026-10-28T12:00:00Z",
+    });
+    render(<Transcricao conversa={conversa} />);
+
+    expect(screen.getByRole("status", { name: "Troca de conta do Claude" })).toHaveTextContent(
+      "Limite da principal renovou — voltando para ela",
+    );
+    expect(screen.queryByRole("button", { name: "Contas do Claude" })).not.toBeInTheDocument();
   });
 });
 

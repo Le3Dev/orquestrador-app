@@ -1181,6 +1181,61 @@ describe("aplicarEvento", () => {
     });
   });
 
+  describe("troca de conta do Claude", () => {
+    const local = (hora: number, minuto: number) => new Date(2026, 9, 28, hora, minuto).toISOString();
+    const inicio: EventoRegistrado = {
+      tipo: "turno_iniciado",
+      turnoId: "t1",
+      texto: "corrija o bug",
+      configuracao,
+      contaDoClaude: "principal",
+      sequencia: 1,
+      em: local(14, 0),
+    };
+    const troca = (sequencia: number, extra: Partial<Extract<EventoRegistrado, { tipo: "conta_do_claude_trocada" }>> = {}): EventoRegistrado => ({
+      tipo: "conta_do_claude_trocada",
+      turnoId: "t1",
+      de: "principal",
+      para: "secundaria",
+      causa: "limite_de_uso",
+      sequencia,
+      em: local(14, 5),
+      ...extra,
+    });
+
+    it("guarda a conta que atende o turno; sem ela, o turno fica sem o campo", () => {
+      expect(reproduzir([inicio]).turnos[0]?.contaDoClaude).toBe("principal");
+      expect(reproduzir([{ ...inicio, contaDoClaude: undefined }]).turnos[0]).not.toHaveProperty("contaDoClaude");
+      expect(reproduzir([inicio]).turnos[0]?.trocaDeConta).toBeNull();
+    });
+
+    it("a troca por limite vira uma linha no log, com a hora até quando a conta está esgotada", () => {
+      const estado = reproduzir([inicio, troca(2, { esgotadaAte: local(15, 0) })]);
+
+      expect(estado.turnos[0]?.log[1]).toMatchObject({
+        tipo: "sistema",
+        texto: "Conta principal no limite até 15:00 — continuando na secundária",
+      });
+      expect(estado.turnos[0]?.trocaDeConta).toEqual({
+        de: "principal",
+        para: "secundaria",
+        causa: "limite_de_uso",
+        esgotadaAte: local(15, 0),
+        em: local(14, 5),
+      });
+    });
+
+    it("sem horário, não inventa um; a volta da principal tem texto próprio; a última troca vale", () => {
+      const semHora = reproduzir([inicio, troca(2)]);
+      expect(semHora.turnos[0]?.log[1]?.texto).toBe("Conta principal no limite — continuando na secundária");
+      expect(semHora.turnos[0]?.trocaDeConta).not.toHaveProperty("esgotadaAte");
+
+      const volta = reproduzir([inicio, troca(2), troca(3, { de: "secundaria", para: "principal", causa: "principal_liberada" })]);
+      expect(volta.turnos[0]?.log[2]?.texto).toBe("Limite da principal renovou — voltando para ela");
+      expect(volta.turnos[0]?.trocaDeConta?.causa).toBe("principal_liberada");
+    });
+  });
+
   describe("troca de motor", () => {
     const local = (hora: number, minuto: number) => new Date(2026, 9, 28, hora, minuto).toISOString();
     const inicio: EventoRegistrado = {

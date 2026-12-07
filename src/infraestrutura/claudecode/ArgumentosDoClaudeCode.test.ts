@@ -508,6 +508,19 @@ describe("definicaoDosAgentes", () => {
 });
 
 describe("montarAmbiente", () => {
+  it("com conta do Claude no turno, passa a pasta dela em CLAUDE_CONFIG_DIR, por cima da do servidor", () => {
+    const daConta = { ...pedido(false), pastaDeConfiguracaoDoClaude: "/dados/contas-do-claude/secundaria" };
+
+    expect(montarAmbiente({ PATH: "x", CLAUDE_CONFIG_DIR: "/outra" }, daConta).CLAUDE_CONFIG_DIR).toBe(
+      "/dados/contas-do-claude/secundaria",
+    );
+  });
+
+  it("sem conta no turno (login padrão), não mexe em CLAUDE_CONFIG_DIR", () => {
+    expect(montarAmbiente({ PATH: "x" }, pedido(false)).CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(montarAmbiente({ PATH: "x", CLAUDE_CONFIG_DIR: "/minha" }, { ...pedido(false), pastaDeConfiguracaoDoClaude: null }).CLAUDE_CONFIG_DIR).toBe("/minha");
+  });
+
   it("limita a saída do Bash a 15 mil e não grava a janela de contexto", () => {
     const ambiente = montarAmbiente({ PATH: "x" }, pedido(false));
 

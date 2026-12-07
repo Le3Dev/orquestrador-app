@@ -1,4 +1,5 @@
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
+import { ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
 import { categoriaPeloTipoDeMidia, DadosDoAnexo } from "./Anexo";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { EventoDoMotor, UsoDoTurno } from "./EventoDeOrquestracao";
@@ -40,6 +41,12 @@ export interface DadosDoTurno {
    * campo: não se sabe (ver `Turno.sessaoIniciada`).
    */
   sessaoIniciada?: boolean | null;
+  /**
+   * A conta do Claude (principal ou secundária) que atendeu o turno no Claude
+   * Code. Ausente ou nula: o login padrão da máquina (turnos de antes das
+   * contas, ou de outro motor).
+   */
+  conta?: ContaDoClaude | null;
 }
 
 /**
@@ -69,6 +76,8 @@ export class Turno {
     /** O motor que executa o turno (o do Orquestrador, ou o de reserva que assumiu o pedido). */
     public readonly motor: Motor,
     private sessaoAnunciada: boolean | null,
+    /** A conta do Claude que atendeu o turno; nula no login padrão e nos outros motores. */
+    public readonly conta: ContaDoClaude | null = null,
   ) {}
 
   static iniciar(
@@ -78,8 +87,9 @@ export class Turno {
     anexos: readonly DadosDoAnexo[] = [],
     modo: ModoDoTurno = "execucao",
     motor: Motor = MOTOR_PADRAO,
+    conta: ContaDoClaude | null = null,
   ): Turno {
-    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false);
+    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta);
   }
 
   static reconstituir(dados: DadosDoTurno): Turno {
@@ -107,6 +117,7 @@ export class Turno {
       dados.motor ?? MOTOR_PADRAO,
       // Nem os gravados antes da marca da sessão: não se sabe se o motor viu o pedido.
       dados.sessaoIniciada ?? null,
+      dados.conta ?? null,
     );
   }
 
@@ -253,6 +264,7 @@ export class Turno {
       perguntas: this.perguntasDaResposta.map(copiarPergunta),
       motor: this.motor,
       sessaoIniciada: this.sessaoAnunciada,
+      ...(this.conta === null ? {} : { conta: this.conta }),
     };
   }
 

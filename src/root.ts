@@ -16,9 +16,13 @@ import { criarAlteracoesRoutes } from "./controllers/alteracoesRoutes";
 import { criarArquivosRoutes } from "./controllers/arquivosRoutes";
 import { temCorpoComLimiteProprio } from "./controllers/artefatosRoutes";
 import { CanalDoChat, criarChatRoutes } from "./controllers/chatRoutes";
+import { criarContasDoClaudeRoutes } from "./controllers/contasDoClaudeRoutes";
 import { AgendadorDoUsoDaConta } from "./infraestrutura/claudecode/AgendadorDoUsoDaConta";
 import { ConsultorDeUsoDaConta, leitorDoTokenDoClaudeCode } from "./infraestrutura/claudecode/ConsultorDeUsoDaConta";
 import { criarEscutaRoutes } from "./controllers/escutaRoutes";
+import { ServicoDeContasDoClaude } from "./contas-do-claude/ServicoDeContasDoClaude";
+import { AutenticacaoDoClaudeCli } from "./infraestrutura/claudecode/AutenticacaoDoClaudeCli";
+import { RepositorioDeContasDoClaudeEmArquivo } from "./infraestrutura/arquivos/RepositorioDeContasDoClaudeEmArquivo";
 import { criarNotasRoutes } from "./controllers/notasRoutes";
 import { criarVinculosRoutes } from "./controllers/vinculosRoutes";
 import { criarOrquestradoresRoutes } from "./controllers/orquestradoresRoutes";
@@ -349,6 +353,13 @@ async function iniciar(): Promise<void> {
     },
   });
 
+  // Contas do Claude (ADR-62): a principal e a secundária, cada uma com a pasta de configuração própria sob a pasta
+  // de dados (`CLAUDE_CONFIG_DIR`). Só o `claude` guarda o login; o app lê apenas o status (`claude auth status`).
+  const contasDoClaude = new ServicoDeContasDoClaude(
+    new AutenticacaoDoClaudeCli(configuracao.caminhoDoClaudeCode),
+    await RepositorioDeContasDoClaudeEmArquivo.abrir(configuracao.pastaDeDados),
+  );
+
   // Vínculos entre Orquestradores. A mensagem entra direto na fila do destino
   // pelo `servico` de orquestração, criado logo abaixo (que, por sua vez, usa
   // os vínculos): a referência só é usada depois da montagem.
@@ -372,6 +383,7 @@ async function iniciar(): Promise<void> {
     pastaDeArtefatos: (orquestradorId) => entradaDosArtefatos.pastaDoOrquestrador(orquestradorId),
     preferencias,
     motorPadrao,
+    contasDoClaude,
     gerarId: randomUUID,
     agora: () => new Date(),
     // Economia de tokens (ADR-21): custo de cada turno lido das transcrições e
@@ -636,6 +648,7 @@ async function iniciar(): Promise<void> {
     );
     rotas.use("/api", criarVinculosRoutes({ servico: vinculos }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
+    rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));
     // Faixa de servidores: confere se os endereços locais citados pelos agentes ainda respondem.
     rotas.use("/api", criarServidoresLocaisRoutes({ sondar: sondarEnderecoLocal }));
