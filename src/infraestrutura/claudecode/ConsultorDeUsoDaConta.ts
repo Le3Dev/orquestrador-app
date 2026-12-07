@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import https from "node:https";
 import path from "node:path";
+import tls from "node:tls";
+import { certificadosDoSistema } from "../sistema/CertificadosDoSistema";
 import type { JanelaDaCota } from "../../orquestracao/EventoDeOrquestracao";
 import { NOMES_DAS_JANELAS } from "./AdaptadorDeEventosDoClaudeCode";
 
@@ -14,6 +17,41 @@ export type BuscadorHttp = (endereco: string, opcoes: { headers: Record<string, 
   status: number;
   json(): Promise<unknown>;
 }>;
+
+/**
+ * Buscador padrão: `https.request` confiando nas raízes do Node e nas do sistema (redes com inspeção TLS
+ * têm a raiz só no repositório do sistema; o `fetch` do Node 20 não a enxerga).
+ */
+export function buscadorHttpsComCertificadosDoSistema(
+  obterCertificados: () => Promise<string[]> = certificadosDoSistema,
+  requisitar: typeof https.request = https.request,
+): BuscadorHttp {
+  return async (endereco, opcoes) => {
+    const certificados = await obterCertificados();
+    return new Promise((resolver, rejeitar) => {
+      const requisicao = requisitar(
+        endereco,
+        { method: "GET", headers: opcoes.headers, ca: [...tls.rootCertificates, ...certificados], signal: opcoes.signal },
+        (resposta) => {
+          const pedacos: Buffer[] = [];
+          resposta.on("data", (pedaco: Buffer) => pedacos.push(pedaco));
+          resposta.on("error", rejeitar);
+          resposta.on("end", () => {
+            const status = resposta.statusCode ?? 0;
+            const texto = Buffer.concat(pedacos).toString("utf8");
+            resolver({
+              ok: status >= 200 && status < 300,
+              status,
+              json: () => Promise.resolve(JSON.parse(texto) as unknown),
+            });
+          });
+        },
+      );
+      requisicao.on("error", rejeitar);
+      requisicao.end();
+    });
+  };
+}
 
 /** Resultado de uma consulta: janelas novas, ou o motivo de não haver (`limitado` pede recuo). */
 export type ResultadoDoUso = { tipo: "janelas"; janelas: JanelaDaCota[] } | { tipo: "indisponivel"; limitado: boolean };
@@ -68,6 +106,16 @@ export function janelasDoEndpointDeUso(corpo: unknown): JanelaDaCota[] | null {
 
 /** Consulta o uso da assinatura como o `/usage` do Claude Code. Nunca lança: falha em silêncio. */
 export class ConsultorDeUsoDaConta {
+  private avisou = false;
+
+  /** Registra no log do servidor, uma vez só, por que a consulta falhou (nunca o token). */
+  private avisarFalha(motivo: string): void {
+    if (!this.avisou) {
+      this.avisou = true;
+      console.warn(`[cota] Não foi possível consultar o uso da assinatura: ${motivo}`);
+    }
+  }
+
   constructor(
     private readonly dependencias: {
       lerToken: LeitorDoToken;
@@ -77,7 +125,7 @@ export class ConsultorDeUsoDaConta {
   ) {}
 
   async consultar(): Promise<ResultadoDoUso> {
-    const { lerToken, buscar = fetch as unknown as BuscadorHttp, limiteDeTempoEmMs = LIMITE_DE_TEMPO_EM_MS } = this.dependencias;
+    const { lerToken, buscar = buscadorHttpsComCertificadosDoSistema(), limiteDeTempoEmMs = LIMITE_DE_TEMPO_EM_MS } = this.dependencias;
     try {
       const token = await lerToken();
       if (token === null) {
@@ -88,11 +136,14 @@ export class ConsultorDeUsoDaConta {
         signal: AbortSignal.timeout(limiteDeTempoEmMs),
       });
       if (!resposta.ok) {
+        this.avisarFalha(`HTTP ${resposta.status}`);
         return { tipo: "indisponivel", limitado: resposta.status === 429 };
       }
       const janelas = janelasDoEndpointDeUso(await resposta.json());
       return janelas === null || janelas.length === 0 ? { tipo: "indisponivel", limitado: false } : { tipo: "janelas", janelas };
-    } catch {
+    } catch (erro) {
+      const codigo = (erro as { code?: unknown } | null)?.code;
+      this.avisarFalha(typeof codigo === "string" ? codigo : erro instanceof Error ? erro.name : "erro desconhecido");
       return { tipo: "indisponivel", limitado: false };
     }
   }

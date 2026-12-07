@@ -2012,6 +2012,14 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
   - a grade segue com o passo e o tamanho do ponto de `FundoDoCanvas.tsx` (24 e 1,4); o degradê por ligação, o ícone nas fichas e o selo de estado do protótipo pedem componente e ficaram de fora;
   - as telas próprias do Electron (carregando, ativação, primeira abertura) seguem com a Tangerina no destaque.
 
+**ADR-62 — A consulta do uso da assinatura confia nos certificados do sistema.**
+- *Contexto:* em redes com inspeção TLS (ex.: Netskope) a raiz corporativa está só no repositório do sistema operacional. O servidor roda no Node 20 do Electron 33, cujo `fetch` não a enxerga (`SELF_SIGNED_CERT_IN_CHAIN`); a consulta falhava em silêncio e a Aba da Conta ficava sem as cotas.
+- *Decisão:* `ConsultorDeUsoDaConta` usa `https.request` com `ca: [...tls.rootCertificates, ...certificados do sistema]`. `CertificadosDoSistema` os lê uma única vez (promessa em cache): `tls.getCACertificates("system")` se existir; senão, no Windows, `powershell.exe` exporta `Cert:\LocalMachine\Root` e `Cert:\CurrentUser\Root`; no macOS, `security find-certificate -a -p`; no Linux, o bundle padrão. Nunca lança (falha vira lista vazia). A primeira falha da consulta é registrada uma vez no log do servidor (`[cota] Não foi possível consultar o uso da assinatura: <código>`), sem o token.
+- *Consequências:*
+  - as raízes públicas continuam confiáveis e as do sistema são somadas: nada é desligado (não se usa `rejectUnauthorized: false`);
+  - a primeira consulta no Windows paga a chamada ao PowerShell (limite de 15 s); depois é cache;
+  - só essa consulta usa o repositório do sistema; as demais chamadas de rede não mudaram.
+
 #### Nota: limites de desenho para poupar memória do renderer
 
 - A transcrição do terminal desenha só os últimos 20 pedidos, e o chat rápido só as últimas 100 mensagens; o botão "Mostrar N anteriores" revela mais 20 e 100 por clique. O estado (`turnos`, `chat.mensagens`) continua completo, então a paleta de comandos e a pesquisa enxergam tudo.

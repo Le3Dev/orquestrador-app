@@ -2,9 +2,18 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { EventEmitter } from "node:events";
+import type https from "node:https";
+import tls from "node:tls";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type BuscadorHttp, ConsultorDeUsoDaConta, leitorDoTokenDoClaudeCode } from "./ConsultorDeUsoDaConta";
+import {
+  type BuscadorHttp,
+  buscadorHttpsComCertificadosDoSistema,
+  ConsultorDeUsoDaConta,
+  leitorDoTokenDoClaudeCode,
+} from "./ConsultorDeUsoDaConta";
 
 const corpo = {
   five_hour: { utilization: 37, resets_at: "2026-12-06T18:00:00.000000+00:00" },
@@ -73,5 +82,51 @@ describe("leitorDoTokenDoClaudeCode", () => {
     await writeFile(path.join(pasta, ".credentials.json"), JSON.stringify({ claudeAiOauth: {} }));
     expect(await leitorDoTokenDoClaudeCode({ CLAUDE_CONFIG_DIR: pasta }, "/nao-existe")()).toBeNull();
     expect(await leitorDoTokenDoClaudeCode({}, path.join(pasta, "vazio"))()).toBeNull();
+  });
+});
+
+describe("buscadorHttpsComCertificadosDoSistema", () => {
+  function requisitarFalso(status: number, corpoJson: string) {
+    const opcoesRecebidas: https.RequestOptions[] = [];
+    const requisitar = ((_endereco: string, opcoes: https.RequestOptions, aoResponder: (r: EventEmitter & { statusCode: number }) => void) => {
+      opcoesRecebidas.push(opcoes);
+      const requisicao = Object.assign(new EventEmitter(), {
+        end: () => {
+          const resposta = Object.assign(new EventEmitter(), { statusCode: status });
+          aoResponder(resposta);
+          resposta.emit("data", Buffer.from(corpoJson));
+          resposta.emit("end");
+        },
+      });
+      return requisicao;
+    }) as unknown as typeof https.request;
+    return { requisitar, opcoesRecebidas };
+  }
+
+  it("confia nas raízes do Node mais as do sistema e devolve o JSON", async () => {
+    const { requisitar, opcoesRecebidas } = requisitarFalso(200, JSON.stringify(corpo));
+    const buscar = buscadorHttpsComCertificadosDoSistema(() => Promise.resolve(["PEM-DO-SISTEMA"]), requisitar);
+    const resposta = await buscar("https://api.anthropic.com/api/oauth/usage", { headers: { A: "b" }, signal: new AbortController().signal });
+    expect(resposta.ok).toBe(true);
+    expect(await resposta.json()).toEqual(corpo);
+    const ca = opcoesRecebidas[0]?.ca as string[];
+    expect(ca).toEqual([...tls.rootCertificates, "PEM-DO-SISTEMA"]);
+    expect(opcoesRecebidas[0]?.headers).toEqual({ A: "b" });
+  });
+});
+
+describe("aviso de falha", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("avisa uma vez, com o código e sem o token", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const erro = Object.assign(new Error("self signed"), { code: "SELF_SIGNED_CERT_IN_CHAIN" });
+    const c = consultor(() => Promise.reject(erro), "segredo");
+    expect(await c.consultar()).toEqual({ tipo: "indisponivel", limitado: false });
+    await c.consultar();
+    expect(aviso).toHaveBeenCalledTimes(1);
+    const mensagem = String(aviso.mock.calls[0]?.[0]);
+    expect(mensagem).toContain("[cota] Não foi possível consultar o uso da assinatura: SELF_SIGNED_CERT_IN_CHAIN");
+    expect(mensagem).not.toContain("segredo");
   });
 });
