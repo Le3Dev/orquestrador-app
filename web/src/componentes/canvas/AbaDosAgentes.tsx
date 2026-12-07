@@ -932,8 +932,6 @@ export function AbaDosAgentes() {
         que fale ACP também pode virar um motor.
       </p>
 
-      <SecaoContasDoClaude />
-
       <div className="agentes-de-ia-cabecalho">
         <h3 className="cfgapp-titulo" id={`${id}-embutidos`}>
           Embutidos
@@ -1071,6 +1069,8 @@ export function AbaDosAgentes() {
           </button>
         )
       )}
+
+      <SecaoContasDoClaude />
     </div>
   );
 }
