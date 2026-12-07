@@ -519,7 +519,6 @@ function AbaDeAparencia() {
       />
       <SegmentadoDaConfiguracao
         titulo="Controles das janelas"
-        descricao="Como as janelas do canvas desenham fechar, minimizar e ampliar."
         opcoes={ESTILOS_DOS_CONTROLES}
         valor={preferencias.controlesDasJanelas}
         aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}

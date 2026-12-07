@@ -1,4 +1,4 @@
-import type { DadosDaConfiguracao, EsforcoDeRaciocinio, ModeloClaude, ModeloDoMotor, Motor, NivelDePermissao } from "./api/tipos";
+import type { DadosDaConfiguracao, EsforcoDeRaciocinio, JanelaDaCota,ModeloClaude, ModeloDoMotor, Motor, NivelDePermissao } from "./api/tipos";
 import { esforcoQueValeNoMotor } from "./esforcoDosMotores";
 import {
   aceitaModelosClaude,
@@ -228,13 +228,32 @@ export function formatarMomento(iso: string, agora: Date = new Date()): string {
 }
 
 /**
- * Quando uma janela da cota renova: "renova em 3 h 20 min", "renova em 45 min"
+ * A janela como está agora: se `renovaEm` já passou, a janela renovou, mas o uso
+ * novo é desconhecido até a próxima leitura (`vencida`: sem barra, sem alerta). Senão, a própria janela.
+ */
+export function janelaVigente(janela: JanelaDaCota, agora: Date): JanelaDaCota {
+  if (janela.renovaEm === null || new Date(janela.renovaEm).getTime() > agora.getTime()) {
+    return janela;
+  }
+  return { ...janela, utilizacao: 0, situacao: "ok", vencida: true };
+}
+
+/** Junta a leitura nova à anterior por nome de janela: uma janela que o evento não trouxe não some. */
+export function mesclarCota(anterior: JanelaDaCota[] | null, novas: JanelaDaCota[]): JanelaDaCota[] {
+  const nomes = new Set(novas.map((janela) => janela.nome));
+  return [...(anterior ?? []).filter((janela) => !nomes.has(janela.nome)), ...novas];
+}
+
+export const TEXTO_DA_JANELA_RENOVADA = "já renovou: o uso atualiza no próximo pedido";
+
+/**
+ * Quando uma janela da cota renova:"renova em 3 h 20 min", "renova em 45 min"
  * ou, a partir de um dia, "renova em 12/11, 14:00".
  */
 export function descreverRenovacao(iso: string, agora: Date): string {
   const faltaMs = new Date(iso).getTime() - agora.getTime();
   if (faltaMs <= 0) {
-    return "já renovou: o uso atualiza no próximo pedido";
+    return TEXTO_DA_JANELA_RENOVADA;
   }
   const minutos = Math.ceil(faltaMs / 60_000);
   if (minutos < 60) {

@@ -39,6 +39,19 @@ describe("AbaDaConta", () => {
     expect(screen.getByText(/sem horário de renovação/)).toBeInTheDocument();
   });
 
+  it("janela vencida mostra uso desconhecido, sem barra preenchida nem alerta", () => {
+    const cota: JanelaDaCota[] = [
+      { nome: "5 horas", utilizacao: 0, renovaEm: emHoras(-1), situacao: "ok", vencida: true },
+    ];
+    render(<AbaDaConta cota={cota} agora={agora} />);
+    const sessao = screen.getByRole("meter", { name: "Cota da sessão" });
+    expect(sessao).not.toHaveAttribute("aria-valuenow");
+    expect(sessao).toHaveAttribute("aria-valuetext", "uso desconhecido");
+    expect(sessao).not.toHaveClass("cfgapp-barra-alta");
+    expect(screen.getByText(/já renovou: o uso atualiza no próximo pedido/)).toBeInTheDocument();
+    expect(screen.queryByText(/% usada/)).not.toBeInTheDocument();
+  });
+
   it("sem cota (nula ou vazia), diz que o uso aparece depois do primeiro pedido", () => {
     const { rerender } = render(<AbaDaConta cota={null} />);
     expect(screen.getByText("O uso aparece depois do primeiro pedido.")).toBeInTheDocument();

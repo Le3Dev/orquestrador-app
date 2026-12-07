@@ -40,6 +40,7 @@ import {
   useDesenhoNoDocumento,
   useDesenhoNoQuadro,
 } from "../../shared/desenhoNaPagina";
+import { BASE_DA_PAGINA, TAG_DO_SCRIPT_DE_COMPATIBILIDADE } from "../../shared/compatibilidadeDoArtefato";
 import { TAG_DO_SCRIPT_DE_NAVEGACAO, useNavegacaoDoQuadro } from "../../shared/navegacaoDoArtefato";
 import { IconeCaneta } from "../Icones";
 import { TextoFormatado } from "../TextoFormatado";
@@ -56,9 +57,15 @@ export const CONFIRMACAO_PARA_APAGAR_O_ARTEFATO = "Apagar este artefato? Isso n�
  * (nem imagens, fontes ou scripts externos); só o que está no próprio arquivo
  * roda. Somada ao `sandbox` sem `allow-same-origin`, a página não lê nada do
  * app (cookies, armazenamento, a API) nem navega a janela principal.
+ *
+ * Dentro do arquivo vale tudo o que não usa a rede: `eval` e WebAssembly (o
+ * script inline já roda, então não abrem nada novo), áudio e vídeo em `data:`
+ * e `blob:`, worker em `blob:` e `fetch` de `data:` e `blob:`. `form-action 'none'`
+ * impede que um formulário (o iframe tem `allow-forms`) envie para fora.
  */
 export const POLITICA_DO_ARTEFATO =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; " +
+  "img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; connect-src data: blob:; form-action 'none'";
 /** Quanto tempo o selo "v2 nova" fica na barra depois que chega uma versão. */
 export const DURACAO_DO_DESTAQUE_MS = 4_000;
 
@@ -75,7 +82,8 @@ const EXTENSAO: Readonly<Record<FormatoDoArtefato, string>> = { html: "html", ma
 const ESPERA_PARA_LIBERAR_O_DOWNLOAD_MS = 1_000;
 
 /**
- * A página com a política de segurança, o script de voltar e avançar
+ * A página com a política de segurança, a base dos endereços e o script de
+ * compatibilidade (`compatibilidadeDoArtefato.ts`), o de voltar e avançar
  * (`navegacaoDoArtefato.ts`) e o da camada de desenho (`desenhoNaPagina.ts`)
  * no começo do `<head>`; sem `<head>`,
  * no começo do documento (depois do `<!DOCTYPE>`, para não cair no modo de
@@ -85,7 +93,7 @@ function comPoliticaDeSeguranca(html: string): string {
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   const ponto = head !== null ? head.index + head[0].length : (doctype?.[0].length ?? 0);
-  return `${html.slice(0, ponto)}${META_DA_POLITICA}${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}${html.slice(ponto)}`;
+  return `${html.slice(0, ponto)}${META_DA_POLITICA}${BASE_DA_PAGINA}${TAG_DO_SCRIPT_DE_COMPATIBILIDADE}${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}${html.slice(ponto)}`;
 }
 
 /** O nome do arquivo baixado: o do artefato; numa versão antiga, com "-v2" antes da extensão. */
@@ -350,7 +358,10 @@ const CorpoPronto = memo(function CorpoPronto({
             className="corpo-do-artefato-html nodrag nowheel"
             style={estilo === undefined && naLargura === undefined ? undefined : { ...naLargura, ...estilo }}
             // Sem `allow-same-origin`: a página roda numa origem opaca, sem acesso ao app.
-            sandbox="allow-scripts"
+            // `allow-forms` só para o `onsubmit` da página rodar (o envio é cancelado dentro dela).
+            sandbox="allow-scripts allow-forms"
+            // Botões de "copiar" da página: só escrever na área de transferência, com clique.
+            allow="clipboard-write"
             referrerPolicy="no-referrer"
             srcDoc={pagina}
           />

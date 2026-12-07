@@ -11,6 +11,7 @@ import type {
   TrechoDaResposta,
 } from "../api/tipos";
 import { CERCA_DE_ACAO, CERCA_DE_PERGUNTA, CERCA_DE_PREVIA, semBlocosDoApp } from "../blocosDoApp";
+import { mesclarCota } from "../formatacao";
 import { PREFERENCIAS_PADRAO_DO_CHAT } from "../modelos";
 
 /** Uma mensagem como a tela a mostra: a do servidor e, se falhou, o motivo. */
@@ -190,7 +191,7 @@ export function aplicarEventoDoChat(estado: EstadoDoChatNaTela, evento: EventoDo
     case "preferencias_alteradas":
       return { ...estado, ultimaSequencia, preferencias: evento.preferencias };
     case "uso_da_cota":
-      return { ...estado, ultimaSequencia, cota: evento.janelas };
+      return { ...estado, ultimaSequencia, cota: mesclarCota(estado.cota, evento.janelas) };
     case "alteracoes_autorizadas":
       return { ...estado, ultimaSequencia, alteracoesAutorizadas: true };
     case "autorizacao_revogada":

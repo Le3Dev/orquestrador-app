@@ -679,6 +679,8 @@ export interface JanelaDaCota {
   utilizacao: number;
   renovaEm: string | null;
   situacao: string;
+  /** A renovação já passou: o uso atual é desconhecido até o próximo `rate_limit_event`. Só a web preenche. */
+  vencida?: boolean;
 }
 
 type EventoDeTurno =

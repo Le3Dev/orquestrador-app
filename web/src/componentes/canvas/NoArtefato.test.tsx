@@ -21,6 +21,7 @@ import {
   type EstadoDoDesenho,
   TAG_DO_SCRIPT_DO_DESENHO,
 } from "../../shared/desenhoNaPagina";
+import { BASE_DA_PAGINA, TAG_DO_SCRIPT_DE_COMPATIBILIDADE } from "../../shared/compatibilidadeDoArtefato";
 import { TAG_DO_SCRIPT_DE_NAVEGACAO } from "../../shared/navegacaoDoArtefato";
 import {
   CONFIRMACAO_PARA_APAGAR_O_ARTEFATO,
@@ -30,8 +31,8 @@ import {
 } from "./NoArtefato";
 import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 
-/** A política de segurança, o script de voltar e avançar e o do desenho, que entram juntos no começo da página. */
-const META = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_DO_ARTEFATO}">${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}`;
+/** A política de segurança, a base dos endereços e os scripts de compatibilidade, de voltar e avançar e do desenho, que entram juntos no começo da página. */
+const META = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_DO_ARTEFATO}">${BASE_DA_PAGINA}${TAG_DO_SCRIPT_DE_COMPATIBILIDADE}${TAG_DO_SCRIPT_DE_NAVEGACAO}${TAG_DO_SCRIPT_DO_DESENHO}`;
 
 function versao(numero: number, tamanho = 2150) {
   return { numero, criadaEm: `2026-11-0${numero}T12:00:00Z`, tamanho };
@@ -146,7 +147,7 @@ describe("NoArtefato", () => {
     expect(bolinha).not.toHaveClass("redimensionador-alca");
   });
 
-  it("HTML vai num iframe com sandbox só allow-scripts e a política de segurança no começo do <head>", async () => {
+  it("HTML vai num iframe com sandbox allow-scripts e allow-forms (sem mesma origem, janelas nem caixas nativas) e a política no começo do <head>", async () => {
     const ler = vi
       .spyOn(apiDosArtefatos, "lerVersao")
       .mockResolvedValue('<!DOCTYPE html><html><head><title>x</title></head><body><script>alert(1)</script></body></html>');
@@ -156,13 +157,23 @@ describe("NoArtefato", () => {
     const pagina = await iframe();
     expect(ler).toHaveBeenCalledWith("a1", 3);
     expect(pagina.tagName).toBe("IFRAME");
-    expect(pagina).toHaveAttribute("sandbox", "allow-scripts");
-    expect(pagina.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(pagina).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    for (const proibido of ["allow-same-origin", "allow-top-navigation", "allow-modals", "allow-popups"]) {
+      expect(pagina.getAttribute("sandbox")).not.toContain(proibido);
+    }
+    expect(pagina).toHaveAttribute("allow", "clipboard-write");
     expect(pagina).toHaveClass("nodrag", "nowheel");
     expect(pagina.getAttribute("srcdoc")).toBe(
       `<!DOCTYPE html><html><head>${META}<title>x</title></head><body><script>alert(1)</script></body></html>`,
     );
     expect(screen.getByRole("img", { name: "Página HTML" })).toBeInTheDocument();
+  });
+
+  it("a política não abre a rede: nada de http, https ou curinga; só data:, blob: e o que está no arquivo", () => {
+    expect(POLITICA_DO_ARTEFATO).toContain("default-src 'none'");
+    expect(POLITICA_DO_ARTEFATO).toContain("form-action 'none'");
+    expect(POLITICA_DO_ARTEFATO).not.toMatch(/https?:|\*|'self'/);
+    expect(POLITICA_DO_ARTEFATO).toContain("media-src data: blob:");
   });
 
   it("tem os três controles das outras janelas; minimizar pede ao canvas, e minimizada a página só fica escondida", async () => {
@@ -590,7 +601,7 @@ describe("NoArtefato", () => {
     expect(modal).toHaveAttribute("aria-modal", "true");
     // No document.body, fora do nó (não escala com o zoom).
     expect(container.contains(modal)).toBe(false);
-    expect(within(modal).getByTitle("Conteúdo do artefato: Relatório de vendas")).toHaveAttribute("sandbox", "allow-scripts");
+    expect(within(modal).getByTitle("Conteúdo do artefato: Relatório de vendas")).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     // A página roda só no modal.
     expect(within(container).queryByTitle("Conteúdo do artefato: Relatório de vendas")).not.toBeInTheDocument();
 

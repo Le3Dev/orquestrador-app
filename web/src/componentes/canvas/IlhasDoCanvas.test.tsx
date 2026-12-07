@@ -433,6 +433,22 @@ describe("IlhaDaDireita", () => {
       expect(indicador).toHaveAccessibleName("Uso do Claude: semana 18%; sessão de 5 h 42%. Abrir Configurações, Conta");
     });
 
+    it("a semana vencida não vira janela principal nem alerta: o anel fica sem leitura", () => {
+      montar({
+        cota: [
+          { ...janela("7 dias", 0), vencida: true },
+          { ...janela("7 dias (Opus)", 0.3) },
+        ],
+      });
+
+      const indicador = screen.getByTestId("indicador-de-uso");
+      expect(numeroDoAnel(indicador)).toBe("30");
+      expect(indicador).not.toHaveTextContent(/Cota/);
+      expect(indicador).toHaveAccessibleName(
+        "Uso do Claude: semana (Opus) 30%; semana: renovou, uso desconhecido até o próximo pedido. Abrir Configurações, Conta",
+      );
+    });
+
     it("só com a janela de 5 horas, o anel fica sem leitura, mas o rótulo e o alerta contam", () => {
       montar({ cota: [janela("5 horas", 0.97)] });
 

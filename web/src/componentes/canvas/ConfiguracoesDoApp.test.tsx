@@ -263,14 +263,16 @@ describe("ConfiguracoesDoApp", () => {
     const campo = () => screen.getByRole("textbox", { name: "Instruções gerais" });
     const botoesDeAcao = () => screen.getByRole("button", { name: "Salvar", hidden: true }).parentElement;
 
-    it("carrega as instruções com rótulo ⓘ, contador, ditado e a dica das variáveis", async () => {
+    it("carrega as instruções com rótulo ⓘ, contador, ditado, sem a dica das variáveis", async () => {
       renderizar();
       await esperar();
 
       expect(campo()).toHaveValue("Responda curto.");
       expect(screen.getByRole("button", { name: "O que é Instruções gerais" })).toBeInTheDocument();
       expect(screen.getByText("15 / 4.000")).toBeInTheDocument();
-      expect(campo()).toHaveAccessibleDescription(/Use \{\{pasta\}\} e \{\{nome\}\} para a pasta e o nome do orquestrador\./);
+      expect(campo()).not.toHaveAccessibleDescription();
+      expect(screen.queryByText(/Use \{\{pasta\}\} e \{\{nome\}\}/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/sem copiar/)).not.toBeInTheDocument();
     });
 
     it("Descartar e Salvar só aparecem com mudança, e Descartar volta ao texto salvo", async () => {

@@ -23,7 +23,7 @@ import {
   usePredefinicoes,
   usePreferencias,
 } from "../shared/hooks/useDadosDaConfiguracao";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../shared/instrucoes";
+import { tamanhoDasInstrucoes } from "../shared/instrucoes";
 import { comPredefinicao } from "../shared/modelos";
 import { subagenteAtivo } from "../shared/subagentesProntos";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./canvas/LinhasDaConfiguracao";
@@ -380,7 +380,6 @@ export function CamposDaConfiguracao({
             spellCheck
             onChange={(evento) => mudar("instrucoesPersonalizadas", evento.target.value)}
           />
-          <span className="hint">{DICA_DAS_VARIAVEIS}</span>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <PreviaDoPromptFinal configuracao={valor} pastaDeTrabalho={pastaDeTrabalho} nome={nome} comoLink />

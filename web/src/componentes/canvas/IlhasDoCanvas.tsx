@@ -145,6 +145,9 @@ const TEXTO_DO_NIVEL_DA_COTA: Record<NivelDaCota, string> = { normal: "", alta: 
 const PESO_DO_NIVEL_DA_COTA: Record<NivelDaCota, number> = { normal: 0, alta: 1, critica: 2 };
 
 function nivelDaJanela(janela: JanelaDaCota): NivelDaCota {
+  if (janela.vencida === true) {
+    return "normal";
+  }
   if (janela.situacao === "rejected" || janela.utilizacao >= COTA_NO_LIMITE) {
     return "critica";
   }
@@ -171,7 +174,7 @@ const ehDaSemana = (janela: JanelaDaCota) => nomeLegivelDaCota(janela.nome).star
 /** A janela mais usada entre as que passam no filtro; nulo se nenhuma passa. */
 function maisUsada(janelas: JanelaDaCota[], filtro: (janela: JanelaDaCota) => boolean): JanelaDaCota | null {
   return janelas
-    .filter(filtro)
+    .filter((janela) => janela.vencida !== true && filtro(janela))
     .reduce<JanelaDaCota | null>((maior, janela) => (maior === null || janela.utilizacao > maior.utilizacao ? janela : maior), null);
 }
 
@@ -182,6 +185,9 @@ function maisUsada(janelas: JanelaDaCota[], filtro: (janela: JanelaDaCota) => bo
 function trechoDaJanela(janela: JanelaDaCota, agora: Date, comRenovacao: boolean): string {
   const [, base = "", modelo] = /^(.*?)(?: \((.+)\))?$/.exec(nomeCurtoDaJanela(janela.nome)) ?? [];
   const nome = base === "sessão" ? "sessão de 5 h" : base;
+  if (janela.vencida === true) {
+    return `${nome}${modelo === undefined ? "" : ` (${modelo})`}: renovou, uso desconhecido até o próximo pedido`;
+  }
   const renovacao = !comRenovacao || janela.renovaEm === null ? "" : `, ${descreverRenovacao(janela.renovaEm, agora)}`;
   return `${nome}${modelo === undefined ? "" : ` (${modelo})`} ${aPercentual(janela.utilizacao)}%${renovacao}`;
 }
@@ -192,7 +198,7 @@ function resumirCota(cota: JanelaDaCota[] | null, agora: Date): ResumoDaCota {
     return { principal: null, nivel: "normal", rotulo: "Uso do Claude: sem leitura ainda. Abrir Configurações, Conta" };
   }
   const principal =
-    janelas.find((janela) => nomeLegivelDaCota(janela.nome) === "Cota da semana") ??
+    janelas.find((janela) => janela.vencida !== true && nomeLegivelDaCota(janela.nome) === "Cota da semana") ??
     maisUsada(janelas, ehDaSemana) ??
     maisUsada(janelas, (janela) => !ehDaSessao(janela));
   const nivel = janelas.reduce<NivelDaCota>((pior, janela) => {
