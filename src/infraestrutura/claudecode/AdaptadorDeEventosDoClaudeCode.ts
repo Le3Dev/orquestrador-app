@@ -72,7 +72,7 @@ const SAIDA_DE_COMANDO = /[\\/]tasks[\\/][^\\/]+\.output$/;
 /** Bloco que o Claude Code acrescenta ao resultado de um subagente; não é texto do subagente. */
 const MARCA_DO_CLAUDE_CODE = "<tools-used-before-summary>";
 
-const NOMES_DAS_JANELAS: Readonly<Record<string, string>> = {
+export const NOMES_DAS_JANELAS: Readonly<Record<string, string>> = {
   five_hour: "5 horas",
   seven_day: "7 dias",
   seven_day_opus: "7 dias (Opus)",

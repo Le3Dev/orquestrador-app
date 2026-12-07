@@ -12,7 +12,11 @@ export interface CongeladorDeProcessos {
 export class ControleDeExecucoesEmMemoria implements ControleDeExecucoes {
   private readonly emAndamento = new Map<string, AbortController>();
 
-  constructor(private readonly congelador: CongeladorDeProcessos | null = null) {}
+  constructor(
+    private readonly congelador: CongeladorDeProcessos | null = null,
+    /** Chamado quando uma execução termina (turno de Orquestrador, chat, melhoria, escuta). */
+    private readonly aoEncerrar: (() => void) | null = null,
+  ) {}
 
   iniciar(orquestradorId: string): AbortSignal {
     const controle = new AbortController();
@@ -39,6 +43,11 @@ export class ControleDeExecucoesEmMemoria implements ControleDeExecucoes {
 
   encerrar(orquestradorId: string): void {
     this.emAndamento.delete(orquestradorId);
+    try {
+      this.aoEncerrar?.();
+    } catch {
+      // O aviso é só uma conveniência: nunca atrapalha o fim do turno.
+    }
   }
 
   congelar(orquestradorId: string): boolean {
