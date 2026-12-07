@@ -816,3 +816,60 @@ describe("AdaptadorDeEventosDoClaudeCode — causa da falha", () => {
     expect(classificarFalha(["Arquivo com 500 linhas não pôde ser lido"]).causa).toBe("outro");
   });
 });
+
+describe("AdaptadorDeEventosDoClaudeCode — comandos em segundo plano", () => {
+  it("task_started local_bash vira papel de comando e a falha conclui como concluído", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const iniciado = adaptador.traduzir({
+      type: "system",
+      subtype: "task_started",
+      task_id: "bpzexapo0",
+      tool_use_id: "chamada-b",
+      task_type: "local_bash",
+      description: "Rodar testes",
+    });
+    expect(iniciado[0]).toMatchObject({ tipo: "subagente_iniciado", subagenteId: "bpzexapo0", papel: "comando" });
+    const concluido = adaptador.traduzir({
+      type: "system",
+      subtype: "task_notification",
+      task_id: "bpzexapo0",
+      status: "failed",
+      summary: "saiu com 1",
+      usage: {},
+    });
+    expect(concluido[0]).toMatchObject({ tipo: "subagente_concluido", situacao: "concluido" });
+  });
+
+  it("sem task_type, o prefixo b do id marca o comando", () => {
+    const eventos = new AdaptadorDeEventosDoClaudeCode().traduzir({
+      type: "system",
+      subtype: "task_started",
+      task_id: "b123",
+      tool_use_id: "c",
+      description: "x",
+    });
+    expect(eventos[0]).toMatchObject({ papel: "comando" });
+  });
+
+  it("um agente que falha continua falhou", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir({
+      type: "system",
+      subtype: "task_started",
+      task_id: "a1",
+      tool_use_id: "c",
+      task_type: "local_agent",
+      description: "x",
+      prompt: "p",
+    });
+    const eventos = adaptador.traduzir({
+      type: "system",
+      subtype: "task_notification",
+      task_id: "a1",
+      status: "failed",
+      summary: "",
+      usage: {},
+    });
+    expect(eventos[0]).toMatchObject({ tipo: "subagente_concluido", situacao: "falhou" });
+  });
+});

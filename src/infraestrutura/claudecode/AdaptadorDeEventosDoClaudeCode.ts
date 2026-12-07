@@ -176,6 +176,18 @@ function ehWorkflow(mensagem: Objeto): boolean {
   return texto(mensagem, "task_type") === "local_workflow" || texto(mensagem, "workflow_name") !== "";
 }
 
+/** Papel com que um comando de terminal em segundo plano aparece no mapa. */
+export const PAPEL_DO_COMANDO = "comando";
+
+/** `task_type` local_bash/local_shell; sem ele, o id de comando começa com "b" (agentes, com "a"). */
+function ehComando(mensagem: Objeto): boolean {
+  const tipo = texto(mensagem, "task_type");
+  if (tipo !== "") {
+    return tipo === "local_bash" || tipo === "local_shell";
+  }
+  return texto(mensagem, "task_id").startsWith("b");
+}
+
 function situacaoDoSubagente(situacao: string): SituacaoFinalDoSubagente {
   if (situacao === "completed") {
     return "concluido";
@@ -346,6 +358,8 @@ function pistaPeloTipoDeErro(tipo: string, status: number | null): FalhaClassifi
  */
 export class AdaptadorDeEventosDoClaudeCode {
   private readonly subagentePorChamada = new Map<string, string>();
+  /** Ids de tarefas que são comandos em segundo plano (não subagentes). */
+  private readonly comandos = new Set<string>();
   private resultadoDoTurno: ResultadoDoTurno | null = null;
   private usoAcumulado: UsoDoTurno | null = null;
   private sessaoAnunciada = false;
@@ -479,6 +493,18 @@ export class AdaptadorDeEventosDoClaudeCode {
             },
           ];
         }
+        if (ehComando(mensagem)) {
+          this.comandos.add(subagenteId);
+          return [
+            {
+              tipo: "subagente_iniciado",
+              subagenteId,
+              descricao: texto(mensagem, "description"),
+              tarefa: texto(mensagem, "command") || texto(mensagem, "description"),
+              papel: PAPEL_DO_COMANDO,
+            },
+          ];
+        }
         return [
           {
             tipo: "subagente_iniciado",
@@ -509,7 +535,8 @@ export class AdaptadorDeEventosDoClaudeCode {
           {
             tipo: "subagente_concluido",
             subagenteId,
-            situacao: situacaoDoSubagente(texto(mensagem, "status")),
+            // Comando em segundo plano termina "concluído" com qualquer código de saída.
+            situacao: this.comandos.has(subagenteId) ? "concluido" : situacaoDoSubagente(texto(mensagem, "status")),
             resumo: texto(mensagem, "summary"),
             tokens: numero(uso, "total_tokens"),
             duracaoMs: numero(uso, "duration_ms"),

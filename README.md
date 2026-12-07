@@ -2039,6 +2039,10 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
   - a primeira consulta no Windows paga a chamada ao PowerShell (limite de 15 s); depois é cache;
   - só essa consulta usa o repositório do sistema; as demais chamadas de rede não mudaram.
 
+**ADR-63 — Comando em segundo plano não é Subagente de verdade: conclui sem "deu ruim" e some sozinho do mapa.**
+- *Contexto:* o Claude Code emite `task_started`/`task_notification` também para comandos de terminal em segundo plano, e um comando com saída diferente de zero virava `subagente_concluido` "falhou" (cartão de erro que ficava no mapa).
+- *Decisão:* `AdaptadorDeEventosDoClaudeCode` reconhece o comando por `task_type` `local_bash`/`local_shell` (reserva: id com prefixo "b") e o emite com `papel: "comando"`; o `task_notification` dele sai sempre "concluido". Na web, `useSaidaDosBixinhos` tira o cartão do mapa 5 s depois de concluído, mesmo com "manter bixinhos". O histórico de eventos não é apagado. Agentes e workflows seguem como antes, inclusive "falhou".
+- *Consequências:* o código de saída do comando continua no resumo do evento, mas não mais na situação.
 #### Nota: limites de desenho para poupar memória do renderer
 
 - A transcrição do terminal desenha só os últimos 20 pedidos, e o chat rápido só as últimas 100 mensagens; o botão "Mostrar N anteriores" revela mais 20 e 100 por clique. O estado (`turnos`, `chat.mensagens`) continua completo, então a paleta de comandos e a pesquisa enxergam tudo.
