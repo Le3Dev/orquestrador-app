@@ -12,7 +12,7 @@ const LIMITE_DE_TEMPO_EM_MS = 10_000;
 const LIMITE_DE_AVISO = 0.8;
 
 export type LeitorDoToken = () => Promise<string | null>;
-export type BuscadorHttp = (endereco: string, opcoes: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{
+export type BuscadorHttp = (endereco: string, opcoes: { headers: Record<string, string>; limiteDeTempoEmMs: number }) => Promise<{
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
@@ -27,11 +27,13 @@ export function buscadorHttpsComCertificadosDoSistema(
   requisitar: typeof https.request = https.request,
 ): BuscadorHttp {
   return async (endereco, opcoes) => {
+    // A leitura dos certificados (lenta no Node 20) não conta no limite: o relógio só parte depois dela.
     const certificados = await obterCertificados();
+    const signal = AbortSignal.timeout(opcoes.limiteDeTempoEmMs);
     return new Promise((resolver, rejeitar) => {
       const requisicao = requisitar(
         endereco,
-        { method: "GET", headers: opcoes.headers, ca: [...tls.rootCertificates, ...certificados], signal: opcoes.signal },
+        { method: "GET", headers: opcoes.headers, ca: [...tls.rootCertificates, ...certificados], signal },
         (resposta) => {
           const pedacos: Buffer[] = [];
           resposta.on("data", (pedaco: Buffer) => pedacos.push(pedaco));
@@ -133,7 +135,7 @@ export class ConsultorDeUsoDaConta {
       }
       const resposta = await buscar(ENDERECO_DO_USO, {
         headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
-        signal: AbortSignal.timeout(limiteDeTempoEmMs),
+        limiteDeTempoEmMs,
       });
       if (!resposta.ok) {
         this.avisarFalha(`HTTP ${resposta.status}`);

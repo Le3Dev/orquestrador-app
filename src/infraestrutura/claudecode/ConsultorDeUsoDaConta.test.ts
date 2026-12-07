@@ -106,12 +106,33 @@ describe("buscadorHttpsComCertificadosDoSistema", () => {
   it("confia nas raízes do Node mais as do sistema e devolve o JSON", async () => {
     const { requisitar, opcoesRecebidas } = requisitarFalso(200, JSON.stringify(corpo));
     const buscar = buscadorHttpsComCertificadosDoSistema(() => Promise.resolve(["PEM-DO-SISTEMA"]), requisitar);
-    const resposta = await buscar("https://api.anthropic.com/api/oauth/usage", { headers: { A: "b" }, signal: new AbortController().signal });
+    const resposta = await buscar("https://api.anthropic.com/api/oauth/usage", { headers: { A: "b" }, limiteDeTempoEmMs: 10_000 });
     expect(resposta.ok).toBe(true);
     expect(await resposta.json()).toEqual(corpo);
     const ca = opcoesRecebidas[0]?.ca as string[];
     expect(ca).toEqual([...tls.rootCertificates, "PEM-DO-SISTEMA"]);
     expect(opcoesRecebidas[0]?.headers).toEqual({ A: "b" });
+  });
+
+  it("certificados lentos não consomem o tempo da requisição", async () => {
+    const { requisitar } = requisitarFalso(200, JSON.stringify(corpo));
+    const eventos: string[] = [];
+    const armar = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      eventos.push(`timeout:${ms}`);
+      return new AbortController().signal;
+    });
+    try {
+      const lentos = async () => {
+        await new Promise((resolver) => setTimeout(resolver, 20));
+        eventos.push("certificados");
+        return ["PEM"];
+      };
+      const buscar = buscadorHttpsComCertificadosDoSistema(lentos, requisitar);
+      await buscar("https://api.anthropic.com/api/oauth/usage", { headers: {}, limiteDeTempoEmMs: 10_000 });
+      expect(eventos).toEqual(["certificados", "timeout:10000"]);
+    } finally {
+      armar.mockRestore();
+    }
   });
 });
 

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import tls from "node:tls";
 
-const LIMITE_DE_TEMPO_EM_MS = 15_000;
+const LIMITE_DE_TEMPO_EM_MS = 60_000;
 const TAMANHO_MAXIMO = 32 * 1024 * 1024;
 
 export type ExecutorDeComando = (comando: string, argumentos: string[]) => Promise<string>;
