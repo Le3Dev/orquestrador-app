@@ -241,6 +241,8 @@ h3 { font-size: 12px; font-weight: 600; }
 /* Ação principal: o degradê terracota → champanhe, texto escuro e a sombra quente por baixo. */
 .btn-cta {
   background: var(--botao-fundo);
+  /* O degradê cobre também a borda transparente do .btn; senão ele se repete nela e deixa uma lasca nas beiradas. */
+  background-origin: border-box;
   color: var(--botao-texto);
   font-weight: 600;
   box-shadow: var(--botao-sombra);
