@@ -16,6 +16,8 @@ import { criarAlteracoesRoutes } from "./controllers/alteracoesRoutes";
 import { criarArquivosRoutes } from "./controllers/arquivosRoutes";
 import { temCorpoComLimiteProprio } from "./controllers/artefatosRoutes";
 import { CanalDoChat, criarChatRoutes } from "./controllers/chatRoutes";
+import { AgendadorDoUsoDaConta } from "./infraestrutura/claudecode/AgendadorDoUsoDaConta";
+import { ConsultorDeUsoDaConta, leitorDoTokenDoClaudeCode } from "./infraestrutura/claudecode/ConsultorDeUsoDaConta";
 import { criarEscutaRoutes } from "./controllers/escutaRoutes";
 import { criarNotasRoutes } from "./controllers/notasRoutes";
 import { criarVinculosRoutes } from "./controllers/vinculosRoutes";
@@ -280,7 +282,9 @@ async function iniciar(): Promise<void> {
 
   const canal = new CanalDeEventos();
   // O registro congela e descongela os processos de um Orquestrador pausado (ADR-51).
-  const execucoes = new ControleDeExecucoesEmMemoria(registro);
+  // Cada turno que termina agenda a consulta do uso da assinatura (o agendador nasce depois do chat).
+  let aoTerminarUmTurno: () => void = () => undefined;
+  const execucoes = new ControleDeExecucoesEmMemoria(registro, () => aoTerminarUmTurno());
   const anexos = new ArmazemDeAnexosEmArquivo(path.join(configuracao.pastaDeDados, "anexos"));
   const worktrees = new GerenciadorDeWorktreesGit(configuracao.pastaDeDados);
 
@@ -528,6 +532,19 @@ async function iniciar(): Promise<void> {
     console.warn("[chat] A resposta em andamento foi marcada como interrompida pelo reinício.");
   }
 
+  // Uso da assinatura do Claude (sessão de 5 h e semana): ao subir, a cada 5 min e depois de cada turno.
+  // Só vale quando o motor do chat é o Claude Code; o Codex traz o próprio uso.
+  const consultorDeUso = new ConsultorDeUsoDaConta({ lerToken: leitorDoTokenDoClaudeCode() });
+  const agendadorDoUso = new AgendadorDoUsoDaConta({
+    consultar: async () => {
+      const motorDoChat = repositorioDoChat.preferencias().motor ?? (await motorPadraoDoChat.efetivo());
+      return motorDoChat === "claude-code" ? consultorDeUso.consultar() : { tipo: "indisponivel", limitado: false };
+    },
+    publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
+  });
+  aoTerminarUmTurno = () => agendadorDoUso.aoTerminarTurno();
+  agendadorDoUso.iniciar();
+
   // Melhorar prompt: chamada curta, sem ferramentas, no motor do chat (no Claude Code, o Haiku). O
   // mesmo controle dos turnos: ao desligar, a melhoria em andamento é cancelada.
   const melhoriaNoClaude = new MotorDeMelhoriaDePromptClaudeCodeCli(new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro));
@@ -723,6 +740,7 @@ async function iniciar(): Promise<void> {
       .then(() => navegador.encerrar())
       .catch((erro: unknown) => console.warn("[mcp] Falha ao encerrar o servidor MCP do app:", erro));
     monitor.parar();
+    agendadorDoUso.parar();
     rastreador.parar();
     artefatos
       .encerrar()

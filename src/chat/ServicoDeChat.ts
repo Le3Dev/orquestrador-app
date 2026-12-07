@@ -520,6 +520,11 @@ export class ServicoDeChat {
     }
   }
 
+  /** Publica (e grava no histórico) o uso da assinatura consultado fora de um turno. */
+  registrarUsoDaCota(janelas: JanelaDaCota[]): void {
+    this.publicar({ tipo: "uso_da_cota", janelas });
+  }
+
   private publicar(evento: EventoDoChat): void {
     const registrado = this.dependencias.repositorio.anexarEvento(evento);
     this.dependencias.publicador.publicar(registrado);
