@@ -74,13 +74,16 @@ export function aparenciaDoBixinho(subagenteId: string): AparenciaDoBixinho {
   return aparencia;
 }
 
+/** O papel de um comando de terminal em segundo plano (igual ao `PAPEL_DO_COMANDO` do servidor). */
+export const PAPEL_DO_COMANDO = "comando";
+
 /**
  * O papel que dá nome ao bixinho: o de um subagente pronto (ou de outro tipo
  * com papel, como "revisor"). O executor comum, o workflow e os eventos
  * antigos, sem papel, não têm: o bixinho fica com o nome do bicho.
  */
 export function papelQueNomeia(papel: string | null): string | null {
-  return papel === null || papel === "executor" || papel === "workflow" ? null : papel;
+  return papel === null || papel === "executor" || papel === "workflow" || papel === PAPEL_DO_COMANDO ? null : papel;
 }
 
 /** A fala do balão "digita" no máximo isto, por mais longa que seja (o balão corta com reticências mesmo). */

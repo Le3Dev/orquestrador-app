@@ -143,6 +143,26 @@ describe("useSaidaDosBixinhos", () => {
     expect(result.current.size).toBe(0);
   });
 
+  it("comando em segundo plano concluído some em 5 s, mesmo com manter ligado", () => {
+    const inicial = aplicar(trabalhando("s1"), "2026-11-08T11:59:30Z", {
+      tipo: "subagente_iniciado",
+      turnoId: "t1",
+      subagenteId: "b1",
+      descricao: "npm test",
+      tarefa: "npm test",
+      papel: "comando",
+    });
+    const { result, rerender, limpar } = montar({ conversa: inicial, manter: true });
+    rerender({ conversa: terminar(terminar(inicial, "b1", "concluido"), "s1", "concluido"), manter: true });
+
+    avancar(ESPERA_ANTES_DE_SAIR_MS);
+    expect([...result.current]).toEqual([idDoBixinho("o1", "b1")]);
+    avancar(DURACAO_DA_SAIDA_MS);
+    // O subagente de verdade (s1) fica: "manter" vale para ele.
+    expect(limpar).toHaveBeenCalledTimes(1);
+    expect(limpar).toHaveBeenCalledWith("o1", ["b1"]);
+  });
+
   it("cancelado também sai; quem falhou fica até a pessoa limpar", () => {
     const { rerender, limpar } = montar({ conversa: trabalhando("s1", "s2") });
     rerender({ conversa: terminar(terminar(trabalhando("s1", "s2"), "s1", "cancelado"), "s2", "falhou") });
