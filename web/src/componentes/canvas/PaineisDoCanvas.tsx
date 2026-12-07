@@ -244,7 +244,7 @@ function ResumoDoStatus({
   memoria,
   gatilho,
 }: Omit<PropsDoStatus, "trabalhando"> & { gatilho: GatilhoDoUso }) {
-  const leituras: LeituraDoResumo[] = (cota ?? []).map((janela) => ({
+  const leituras: LeituraDoResumo[] = (cota ?? []).filter((janela) => janela.vencida !== true).map((janela) => ({
     rotulo: rotuloCurtoDaCota(janela.nome),
     uso: janela.utilizacao,
     alto: janela.utilizacao >= COTA_ALTA,
@@ -326,15 +326,15 @@ function ConteudoDoStatus({ trabalhando, bixinhosAtivos, cota, memoria }: PropsD
             key={janela.nome}
             {...propsDoGatilho(gatilho)}
             className="status-detalhe status-da-cota flex items-center gap-1.5 mono text-muted whitespace-nowrap"
-            aria-label={`Cota de ${janela.nome}: ${formatarPercentual(janela.utilizacao)}`}
-            title={`${janela.renovaEm ? `Renova ${formatarMomento(janela.renovaEm)} · ` : ""}Clique para ver o uso`}
+            aria-label={`Cota de ${janela.nome}: ${janela.vencida === true ? "renovou, uso desconhecido" : formatarPercentual(janela.utilizacao)}`}
+            title={`${janela.renovaEm && janela.vencida !== true ? `Renova ${formatarMomento(janela.renovaEm)} · ` : ""}Clique para ver o uso`}
           >
             <span className="rotulo-completo">{janela.nome}</span>
             <span className="rotulo-curto">{rotuloCurtoDaCota(janela.nome)}</span>
             <span className={`medidor ${janela.utilizacao >= COTA_ALTA ? "medidor-alto" : ""}`}>
-              <span style={{ width: `${Math.min(100, Math.round(janela.utilizacao * 100))}%` }} />
+              <span style={{ width: `${janela.vencida === true ? 0 : Math.min(100, Math.round(janela.utilizacao * 100))}%` }} />
             </span>
-            {formatarPercentual(janela.utilizacao)}
+            {janela.vencida === true ? "–" : formatarPercentual(janela.utilizacao)}
           </button>
         ))
       ) : (
