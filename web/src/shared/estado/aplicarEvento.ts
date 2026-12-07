@@ -21,7 +21,7 @@ import type {
 } from "../api/tipos";
 import { CERCAS_DO_ORQUESTRADOR, semBlocosDoApp } from "../blocosDoApp";
 import { juntarEnderecos, normalizarEndereco } from "../enderecosLocais";
-import { formatarDuracao, formatarMomento, formatarTokens, idCurto } from "../formatacao";
+import { formatarDuracao, formatarMomento, formatarTokens, idCurto, mesclarCota } from "../formatacao";
 import { MOTOR_PADRAO, nomeCurtoDoMotor, rotuloDoMotor } from "../modelos";
 
 export interface SubagenteNaTela {
@@ -879,7 +879,7 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
   // A cota não é atividade do turno. A `recuperacao_do_turno`, sim: segue abaixo
   // como os demais eventos do turno e renova a `ultimaAtividadeEm` dele.
   if (evento.tipo === "uso_da_cota") {
-    return { ...proximo, cota: evento.janelas };
+    return { ...proximo, cota: mesclarCota(proximo.cota, evento.janelas) };
   }
   if (evento.tipo === "pedido_enfileirado") {
     const { pedido } = evento;

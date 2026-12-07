@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { ConsumoDoOrquestrador, JanelaDaCota } from "../../shared/api/tipos";
-import { descreverRenovacao, formatarPercentual, formatarTokens } from "../../shared/formatacao";
+import { descreverRenovacao, formatarPercentual, TEXTO_DA_JANELA_RENOVADA, formatarTokens } from "../../shared/formatacao";
 
 /** A partir daqui o medidor da cota fica vermelho. */
 export const COTA_ALTA = 0.8;
@@ -35,27 +35,33 @@ function nomeLegivel(nome: string): string {
 function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
   const percentual = Math.min(100, Math.round(janela.utilizacao * 100));
   const nome = nomeLegivel(janela.nome);
+  const vencida = janela.vencida === true;
   return (
     <div className="linha-do-uso">
       <div className="cabeca-da-linha-do-uso">
         <span>{nome}</span>
-        <span className={`mono ${janela.utilizacao >= COTA_ALTA ? "text-error" : ""}`}>
-          {formatarPercentual(janela.utilizacao)}
+        <span className={`mono ${!vencida && janela.utilizacao >= COTA_ALTA ? "text-error" : ""}`}>
+          {vencida ? "–" : formatarPercentual(janela.utilizacao)}
         </span>
       </div>
       <span
-        className={`medidor medidor-largo ${janela.utilizacao >= COTA_ALTA ? "medidor-alto" : ""}`}
+        className={`medidor medidor-largo ${!vencida && janela.utilizacao >= COTA_ALTA ? "medidor-alto" : ""}`}
         role="progressbar"
         aria-label={nome}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={percentual}
+        aria-valuenow={vencida ? undefined : percentual}
+        aria-valuetext={vencida ? "uso desconhecido" : undefined}
       >
-        <span style={{ width: `${percentual}%` }} />
+        <span style={{ width: `${vencida ? 0 : percentual}%` }} />
       </span>
       <span className="mono text-muted">
         {janela.situacao === "rejected" && <span className="text-error">no limite · </span>}
-        {janela.renovaEm === null ? "sem horário de renovação" : descreverRenovacao(janela.renovaEm, agora)}
+        {vencida
+          ? TEXTO_DA_JANELA_RENOVADA
+          : janela.renovaEm === null
+            ? "sem horário de renovação"
+            : descreverRenovacao(janela.renovaEm, agora)}
       </span>
     </div>
   );

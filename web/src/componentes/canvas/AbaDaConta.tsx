@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { JanelaDaCota } from "../../shared/api/tipos";
-import { descreverRenovacao } from "../../shared/formatacao";
+import { descreverRenovacao, TEXTO_DA_JANELA_RENOVADA } from "../../shared/formatacao";
 import {
   mascararCodigoDeAtivacao,
   obterPonteDaLicenca,
@@ -14,8 +14,13 @@ import { nomeLegivelDaCota } from "./usoDoSistema";
 function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
   const percentual = Math.min(100, Math.max(0, Math.round(janela.utilizacao * 100)));
   const nome = nomeLegivelDaCota(janela.nome);
-  const renovacao = janela.renovaEm === null ? "sem horário de renovação" : descreverRenovacao(janela.renovaEm, agora);
-  const alta = janela.utilizacao >= COTA_ALTA;
+  const vencida = janela.vencida === true;
+  const renovacao = vencida
+    ? TEXTO_DA_JANELA_RENOVADA
+    : janela.renovaEm === null
+      ? "sem horário de renovação"
+      : descreverRenovacao(janela.renovaEm, agora);
+  const alta = !vencida && janela.utilizacao >= COTA_ALTA;
   return (
     <div className="cfgapp-linha">
       <div className="cfgapp-linha-texto" title={janela.nome}>
@@ -26,13 +31,14 @@ function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
           aria-label={nome}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={percentual}
-          aria-valuetext={`${percentual}% usada`}
+          aria-valuenow={vencida ? undefined : percentual}
+          aria-valuetext={vencida ? "uso desconhecido" : `${percentual}% usada`}
         >
-          <i style={{ width: `${percentual}%` }} />
+          <i style={{ width: `${vencida ? 0 : percentual}%` }} />
         </span>
         <span>
-          {percentual}% usada · {janela.situacao === "rejected" && <em className="cfgapp-no-limite">no limite · </em>}
+          {!vencida && `${percentual}% usada · `}
+          {janela.situacao === "rejected" && <em className="cfgapp-no-limite">no limite · </em>}
           {renovacao}
         </span>
       </div>
