@@ -36,12 +36,17 @@ const BUNDLES_DO_LINUX = [
   "/etc/ssl/ca-bundle.pem",
 ];
 
+/** Ambiente sem o PSModulePath herdado: o do PowerShell 7 impede o Windows PowerShell de carregar a unidade Cert:. */
+function ambienteSemPSModulePath(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([chave]) => chave.toLowerCase() !== "psmodulepath"));
+}
+
 const executarPadrao: ExecutorDeComando = (comando, argumentos) =>
   new Promise((resolver, rejeitar) => {
     execFile(
       comando,
       argumentos,
-      { windowsHide: true, timeout: LIMITE_DE_TEMPO_EM_MS, maxBuffer: TAMANHO_MAXIMO },
+      { windowsHide: true, timeout: LIMITE_DE_TEMPO_EM_MS, maxBuffer: TAMANHO_MAXIMO, env: ambienteSemPSModulePath() },
       (erro, saida) => (erro === null ? resolver(saida) : rejeitar(erro)),
     );
   });
