@@ -28,7 +28,7 @@ import {
   usePredefinicoes,
   usePreferencias,
 } from "../../shared/hooks/useDadosDaConfiguracao";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import {
   comoModeloClaude,
   comPredefinicao,
@@ -40,7 +40,7 @@ import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
 import { IconeAlerta, IconeFechar } from "../Icones";
 import { PreviaDoPromptFinal } from "../PreviaDoPromptFinal";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
-import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoComputador, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
 import { NavegadorDePastas } from "./NavegadorDePastas";
 import { QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 
@@ -448,7 +448,6 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             </div>
 
             <LinhaDoNavegador valor={configuracao} aoMudar={setConfiguracao} />
-            <LinhaDoComputador valor={configuracao} aoMudar={setConfiguracao} />
             <LinhaDaCompactacao valor={configuracao} aoMudar={setConfiguracao} />
 
             <div className="linha-da-criacao">
@@ -498,7 +497,6 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                   spellCheck
                   onChange={(evento) => mudar("instrucoesPersonalizadas", evento.target.value)}
                 />
-                <span className="hint">{DICA_DAS_VARIAVEIS}</span>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <PreviaDoPromptFinal
