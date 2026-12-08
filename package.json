@@ -141,7 +141,10 @@
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
       "installerIcon": "electron/icones/icone.ico",
-      "uninstallerIcon": "electron/icones/icone.ico"
+      "uninstallerIcon": "electron/icones/icone.ico",
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Go subagents"
     }
   }
 }
