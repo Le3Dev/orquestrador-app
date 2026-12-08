@@ -52,7 +52,11 @@ export async function prepararPastaDeArtefatos(pasta: string): Promise<string> {
  * gravada, o turno a retoma (`--resume`).
  */
 export async function sessaoJaGravada(
-  pedido: Pick<PedidoDeTurno, "sessaoId" | "pastaDeTrabalho" | "pastaDeConfiguracaoDoClaude">,
+  pedido: {
+    sessaoId: string;
+    pastaDeTrabalho: { caminho: string };
+    pastaDeConfiguracaoDoClaude?: string | null;
+  },
   ambiente: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
   if (pedido.sessaoId === "") {
