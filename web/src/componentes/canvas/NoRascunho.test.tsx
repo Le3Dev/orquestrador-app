@@ -36,7 +36,7 @@ const ECONOMICO: DadosDaPredefinicao = {
   },
 };
 
-function abrir(conectado = true) {
+function abrir(conectado = true, orquestradores: ReadonlyMap<string, ResumoDoOrquestrador> = new Map()) {
   const acoes = {
     abrirTerminal: vi.fn(),
     fecharTerminal: vi.fn(),
@@ -53,7 +53,7 @@ function abrir(conectado = true) {
     fecharPrevia: vi.fn(),
   };
   const valor = {
-    orquestradores: new Map(),
+    orquestradores,
     conversas: new Map(),
     conexoes: new Map(),
     sinais: new Map(),
@@ -96,8 +96,8 @@ function escolherEsforco(dono: "do orquestrador" | "dos subagentes", nivel: stri
 }
 
 /** Abre e escolhe o projeto /p/app da lista. */
-async function abrirComPasta() {
-  const acoes = abrir();
+async function abrirComPasta(orquestradores?: ReadonlyMap<string, ResumoDoOrquestrador>) {
+  const acoes = abrir(true, orquestradores);
   await screen.findByRole("option", { name: "app" });
   fireEvent.change(campoDaPasta(), { target: { value: "/p/app" } });
   return acoes;
@@ -150,7 +150,7 @@ describe("NoRascunho", () => {
     expect(screen.getByRole("textbox", { name: "Instruções" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Navegador do agente" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
     // Os dois motores, no Claude Code; as únicas caixas são as da reserva (os outros três motores), desmarcadas.
     expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
     expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("claude-code");
@@ -189,6 +189,18 @@ describe("NoRascunho", () => {
     expect(botaoDeComecar()).toBeEnabled();
     expect(screen.getByText("Somente leitura, Sonnet (esforço médio) com até 3 subagentes Sonnet (esforço médio).")).toBeInTheDocument();
     expect(screen.getByText("/p/app · instruções gerais")).toBeInTheDocument();
+  });
+
+  it("com um orquestrador 'app' já na pasta /p/app, sugere 'app 2' em vez de repetir o nome", async () => {
+    const existentes = new Map<string, ResumoDoOrquestrador>([
+      ["ja-existe", { id: "ja-existe", nome: "app", pastaDeTrabalho: "/p/app" } as ResumoDoOrquestrador],
+      // Mesmo nome, mas em outra pasta: não deve contar na colisão.
+      ["outra-pasta", { id: "outra-pasta", nome: "app", pastaDeTrabalho: "/p/site" } as ResumoDoOrquestrador],
+    ]);
+
+    await abrirComPasta(existentes);
+
+    expect(campoDoNome()).toHaveValue("app 2");
   });
 
   it("um nome digitado não é trocado ao mudar de pasta; o sugerido segue a pasta", async () => {
@@ -692,13 +704,13 @@ describe("NoRascunho", () => {
     expect(botaoDeComecar()).toBeDisabled();
   });
 
-  it("as instruções não mostram a dica das variáveis e a prévia leva a pasta e o nome escolhidos", async () => {
+  it("as instruções dão a dica das variáveis e a prévia leva a pasta e o nome escolhidos", async () => {
     const previa = vi
       .spyOn(api, "previaDoPrompt")
       .mockResolvedValue({ instrucoesIniciais: "x", mensagem: "y", origemDasInstrucoes: null });
     await abrirComPasta();
 
-    expect(screen.queryByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).not.toBeInTheDocument();
+    expect(screen.getByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar prompt final" }));
 
     await waitFor(() =>

@@ -9,6 +9,7 @@ import {
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
 } from "../../shared/api/tipos";
 import { useAcoesDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
+import { nomeLivre } from "../../shared/nomeLivre";
 import {
   ESCALA_DA_LETRA_PADRAO,
   OPCOES_DA_ESCALA_DA_LETRA,
@@ -27,7 +28,7 @@ import {
   usePredefinicoes,
   usePreferencias,
 } from "../../shared/hooks/useDadosDaConfiguracao";
-import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import {
   comoModeloClaude,
   comPredefinicao,
@@ -39,7 +40,7 @@ import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
 import { IconeAlerta, IconeFechar } from "../Icones";
 import { PreviaDoPromptFinal } from "../PreviaDoPromptFinal";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
-import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoComputador, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
 import { NavegadorDePastas } from "./NavegadorDePastas";
 import { QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 
@@ -53,6 +54,12 @@ function nomeDaPasta(caminho: string): string {
   return partes[partes.length - 1] ?? caminho;
 }
 
+/** Se dois caminhos são a mesma pasta: ignora maiúsculas, `\` vs `/` e barra final. */
+function mesmaPasta(a: string, b: string): boolean {
+  const normalizar = (pasta: string) => pasta.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return normalizar(a) === normalizar(b);
+}
+
 /**
  * O terminal que abre ao clicar em "Novo orquestrador": tudo o que dá para
  * escolher numa tela só, já num padrão bom, para começar rápido. Ao começar,
@@ -61,6 +68,7 @@ function nomeDaPasta(caminho: string): string {
 export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   const acoes = useAcoesDoCanvas();
   const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
+  const orquestradores = useSeletorDoCanvas((canvas) => canvas.orquestradores);
   const idDoCampo = useId();
   const idDaPermissao = useId();
   const idDaLetra = useId();
@@ -146,16 +154,21 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
     return opcoes?.pastas.find((opcao) => opcao.caminho === caminho)?.nome ?? "";
   }
 
-  /** Sugere o nome da pasta como nome do orquestrador, sem apagar um nome digitado. */
-  function sugerirNome(escolhida: string): void {
+  /**
+   * Sugere o nome da pasta como nome do orquestrador, sem apagar um nome digitado, e sem repetir o de um
+   * orquestrador já existente na mesma pasta (ex.: "projeto 2", como no fluxo das ações sugeridas pelo chat).
+   */
+  function sugerirNome(escolhida: string, caminho: string): void {
     const anterior = nomeDoCaminho(pasta).slice(0, TAMANHO_MAXIMO_DO_NOME);
     if (nome.trim() === "" || nome === anterior) {
-      setNome(escolhida.slice(0, TAMANHO_MAXIMO_DO_NOME));
+      const daPasta = [...orquestradores.values()].filter((item) => mesmaPasta(item.pastaDeTrabalho, caminho));
+      const sugestao = nomeLivre(escolhida, daPasta.map((item) => item.nome));
+      setNome(sugestao.slice(0, TAMANHO_MAXIMO_DO_NOME));
     }
   }
 
   function escolherPasta(caminho: string): void {
-    sugerirNome(nomeDoCaminho(caminho));
+    sugerirNome(nomeDoCaminho(caminho), caminho);
     setPasta(caminho);
     setErro(null);
   }
@@ -163,7 +176,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   /** Confirma a pasta vinda do navegador do computador e a deixa selecionada. */
   function escolherPastaExterna(caminho: string): void {
     const externa = { nome: nomeDaPasta(caminho), caminho };
-    sugerirNome(externa.nome);
+    sugerirNome(externa.nome, caminho);
     setPastaExterna(externa);
     setPasta(caminho);
     setErro(null);
@@ -435,6 +448,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             </div>
 
             <LinhaDoNavegador valor={configuracao} aoMudar={setConfiguracao} />
+            <LinhaDoComputador valor={configuracao} aoMudar={setConfiguracao} />
             <LinhaDaCompactacao valor={configuracao} aoMudar={setConfiguracao} />
 
             <div className="linha-da-criacao">
@@ -484,6 +498,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                   spellCheck
                   onChange={(evento) => mudar("instrucoesPersonalizadas", evento.target.value)}
                 />
+                <span className="hint">{DICA_DAS_VARIAVEIS}</span>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <PreviaDoPromptFinal
