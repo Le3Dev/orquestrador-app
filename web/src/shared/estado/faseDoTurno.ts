@@ -55,7 +55,7 @@ export function faseDoTurno(turno: TurnoNaTela): SituacaoDaFase {
             ? "Investigando para montar o plano…"
             : "Planejando as subtarefas…"
           : atual === "executar"
-            ? `${rodando} de ${total} ${plural} em execução`
+            ? `${rodando} ${rodando === 1 ? "agente" : "agentes"} em execução`
             : "Sintetizando a resposta…";
       return { atual, parado: false, descricao, direto: false };
     }
