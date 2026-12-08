@@ -158,6 +158,8 @@ O build de teste grava `"buildDeTeste": true` no `package.json` empacotado; serv
 
 **Nunca publique o build de teste** (`dist:win:teste`): ele abre sem licença e não deve chegar aos apps instalados.
 
+**Atalhos do instalador (ADR-64).** O instalador cria um atalho "Go subagents" na Área de Trabalho e outro no Menu Iniciar; nas atualizações automáticas o atalho da Área de Trabalho é recriado.
+
 **Religar a licença:** só depois do checklist de *Serviço de licenças* abaixo. Mude `exigirLicenca` para `true` em `electron/config.js` e publique uma versão nova (passos acima). Todos os apps instalados passam a pedir o login por e-mail na versão nova, então **avise os testadores antes**.
 
 **Proteção do app instalado (fuses do Electron, ADR-43).** O `electron-builder` 25.1.8 ainda não tem a opção `electronFuses`; por isso `build.afterPack` aponta para **`scripts/ligarFuses.cjs`**, que usa `@electron/fuses` (devDependency) para virar os fuses no executável empacotado (`dist:win`, `dist:win:teste` e `release:win`). Ligados:
@@ -2043,6 +2045,14 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
 - *Contexto:* o Claude Code emite `task_started`/`task_notification` também para comandos de terminal em segundo plano, e um comando com saída diferente de zero virava `subagente_concluido` "falhou" (cartão de erro que ficava no mapa).
 - *Decisão:* `AdaptadorDeEventosDoClaudeCode` reconhece o comando por `task_type` `local_bash`/`local_shell` (reserva: id com prefixo "b") e o emite com `papel: "comando"`; o `task_notification` dele sai sempre "concluido". Na web, `useSaidaDosBixinhos` tira o cartão do mapa 5 s depois de concluído, mesmo com "manter bixinhos". O histórico de eventos não é apagado. Agentes e workflows seguem como antes, inclusive "falhou".
 - *Consequências:* o código de saída do comando continua no resumo do evento, mas não mais na situação.
+
+**ADR-64 — Atalho na Área de Trabalho e no Menu Iniciar criados pelo instalador.**
+- *Contexto:* o instalador NSIS (`oneClick: false`, por usuário) não deixava um atalho na Área de Trabalho garantido, e quem já tinha o app instalado sem atalho não o ganhava ao atualizar.
+- *Decisão:* em `build.nsis`, `createDesktopShortcut: "always"`, `createStartMenuShortcut: true` e `shortcutName: "Go subagents"` (igual ao `productName`).
+- *Consequências:*
+  - `"always"` recria o atalho da Área de Trabalho a cada instalação e a cada atualização do electron-updater, mesmo que o usuário o tenha apagado de propósito;
+  - quem não quer o atalho precisa apagá-lo de novo após cada atualização;
+  - o nome do atalho fica fixo e deve acompanhar o `productName` se ele mudar.
 #### Nota: limites de desenho para poupar memória do renderer
 
 - A transcrição do terminal desenha só os últimos 20 pedidos, e o chat rápido só as últimas 100 mensagens; o botão "Mostrar N anteriores" revela mais 20 e 100 por clique. O estado (`turnos`, `chat.mensagens`) continua completo, então a paleta de comandos e a pesquisa enxergam tudo.
