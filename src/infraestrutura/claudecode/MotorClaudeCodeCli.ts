@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -29,6 +29,7 @@ import {
 } from "./ArgumentosDoClaudeCode";
 import { FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "./SondaDeEnderecoLocal";
+import { pastaDoClaude, slugDaPasta } from "./TranscricoesDoClaudeCode";
 
 /**
  * Cria a pasta de artefatos (vai em `--add-dir`, precisa existir antes de o
@@ -40,6 +41,38 @@ import { SondaDeEndereco, sondarEnderecoLocal } from "./SondaDeEnderecoLocal";
 export async function prepararPastaDeArtefatos(pasta: string): Promise<string> {
   await mkdir(pasta, { recursive: true });
   return realpath(pasta);
+}
+
+/**
+ * Se a sessão do turno já tem transcrição gravada na pasta da conta
+ * (`<config>/projects/<slug da pasta>/<sessao>.jsonl`), embora o app não a
+ * tenha visto nascer: acontece quando o turno caiu (limite de uso, parada)
+ * depois de o Claude Code gravar a sessão e antes do `init`. Criá-la de novo
+ * com `--session-id` falharia com "Session ID … is already in use"; com ela
+ * gravada, o turno a retoma (`--resume`).
+ */
+export async function sessaoJaGravada(
+  pedido: Pick<PedidoDeTurno, "sessaoId" | "pastaDeTrabalho" | "pastaDeConfiguracaoDoClaude">,
+  ambiente: NodeJS.ProcessEnv = process.env,
+): Promise<boolean> {
+  if (pedido.sessaoId === "") {
+    return false;
+  }
+  const pastaDaConta = pedido.pastaDeConfiguracaoDoClaude;
+  const configuracao =
+    pastaDaConta !== undefined && pastaDaConta !== null && pastaDaConta !== "" ? pastaDaConta : pastaDoClaude(ambiente);
+  const transcricao = path.join(
+    configuracao,
+    "projects",
+    slugDaPasta(pedido.pastaDeTrabalho.caminho),
+    `${pedido.sessaoId}.jsonl`,
+  );
+  try {
+    await access(transcricao);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Intervalo mínimo entre dois avisos de `aoReceberLinha`. */
@@ -125,7 +158,11 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
     try {
       // Só o dono lê a pasta: o `mcp.json` leva o token do turno.
       await mkdir(pastaTemporaria, { recursive: true, mode: 0o700 });
-      const pedido = { ...pedidoRecebido, pastaDeArtefatos: await prepararPastaDeArtefatos(pedidoRecebido.pastaDeArtefatos) };
+      const pedido = {
+        ...pedidoRecebido,
+        pastaDeArtefatos: await prepararPastaDeArtefatos(pedidoRecebido.pastaDeArtefatos),
+        sessaoIniciada: pedidoRecebido.sessaoIniciada || (await sessaoJaGravada(pedidoRecebido)),
+      };
       const ligadasPeloApp = this.ferramentasDoTurno(pedido);
       try {
         registroMcp = abrirTurnoNoServidorMcp(this.servidorMcp, ligadasPeloApp, pedido.orquestradorId);
