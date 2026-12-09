@@ -8,12 +8,15 @@
 // atualizador falso. O main.js cria o serviço e liga os eventos à tela.
 //
 // Fluxo:
-//   1. ~10 s depois que a janela principal aparece, a primeira verificação;
-//      depois, a cada 4 h.
+//   1. ~2 s depois que a janela principal aparece, a primeira verificação
+//      (cedo, para o download começar logo ao abrir); depois, a cada 4 h.
 //   2. Versão nova encontrada → baixa sozinha em segundo plano ("baixando",
 //      com progresso de 0 a 100).
 //   3. Baixada → "pronta". A tela pergunta se quer reiniciar agora
 //      (instalarAgora); se não, ela é instalada quando o app for fechado.
+//      A versão baixada também é avisada por `aoBaixar` (o main a registra):
+//      se ela não chegar a ser instalada, entra na próxima abertura do app
+//      (electron/atualizacaoAoAbrir.js).
 //   4. Erro numa verificação automática: só vai para o log e a situação volta
 //      a ser a de antes (sem incomodar). Erro numa verificação pedida pelo
 //      usuário (ou na instalação): situação "erro" com a mensagem.
@@ -29,7 +32,7 @@
 // Fora do app instalado o serviço fica inativo: "indisponivel" para sempre.
 // Ativo e ainda sem nenhuma verificação concluída, a situação é "em-dia".
 
-const ATRASO_DA_PRIMEIRA_VERIFICACAO_MS = 10_000;
+const ATRASO_DA_PRIMEIRA_VERIFICACAO_MS = 2_000;
 const INTERVALO_ENTRE_VERIFICACOES_MS = 4 * 60 * 60_000;
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -175,6 +178,8 @@ function agendarComTimeout(funcao, atrasoMs) {
 // ativo: true só no app instalado normal.
 // registrar(texto): grava no log.
 // aoMudar(estado): chamado a cada mudança do estado público.
+// aoBaixar(versao): chamado quando uma versão termina de baixar (inclusive
+//   quando o instalador em cache é reaproveitado).
 // agendar(funcao, atrasoMs): agenda e devolve a função que cancela.
 function criarServicoDeAtualizacao({
   atualizador = null,
@@ -182,6 +187,7 @@ function criarServicoDeAtualizacao({
   ativo = false,
   registrar = () => {},
   aoMudar = () => {},
+  aoBaixar = () => {},
   agendar = agendarComTimeout,
 } = {}) {
   const ligado = Boolean(ativo && atualizador);
@@ -248,6 +254,11 @@ function criarServicoDeAtualizacao({
       const versao = info && info.version;
       registrarSeguro(`Versão ${versao || "nova"} baixada: instala ao reiniciar ou ao fechar o app.`);
       ciclo = null;
+      try {
+        aoBaixar(versaoOu(versao, null));
+      } catch (erro) {
+        registrarSeguro(`Falha ao registrar a versão baixada: ${detalheDoErro(erro)}`);
+      }
       aplicar({ tipo: "baixada", versao });
     });
     atualizador.on("error", (erro) => aoFalhar(erro));

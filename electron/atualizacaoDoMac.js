@@ -25,8 +25,8 @@
 //      "Orquestrador de Agentes.app" em uso vai para o backup e não fica para
 //      trás) e o abre; o app encerra o servidor e sai. Fechar o app com
 //      a versão em "pronta" (ou "aguardando") também troca, sem reabrir.
-// Verificação automática como no Windows (~10 s depois da janela e a cada
-// 4 h). Um erro na busca automática (sem internet, pasta com alterações) só vai
+// Verificação automática (~10 s depois da janela e a cada 4 h, o intervalo do
+// Windows). Um erro na busca automática (sem internet, pasta com alterações) só vai
 // para o log; depois que a geração começou, um erro aparece sempre. Uma
 // geração por vez.
 //
@@ -67,7 +67,11 @@ const path = require("node:path");
 const { Transform } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 
-const { ATRASO_DA_PRIMEIRA_VERIFICACAO_MS, INTERVALO_ENTRE_VERIFICACOES_MS, estadoInicial, mensagemDoErro } = require("./atualizacao");
+const { INTERVALO_ENTRE_VERIFICACOES_MS, estadoInicial, mensagemDoErro } = require("./atualizacao");
+
+// No Mac a primeira verificação continua ~10 s depois da janela (a do Windows
+// passou a ser mais cedo, por causa da instalação ao abrir).
+const ATRASO_DA_PRIMEIRA_VERIFICACAO_MS = 10_000;
 
 const INTERVALO_DA_ESPERA_MS = 15_000;
 
@@ -1271,6 +1275,7 @@ module.exports = {
   NOME_DO_APP,
   NOMES_ANTIGOS_DO_APP,
   PUBLICACAO_PADRAO,
+  ATRASO_DA_PRIMEIRA_VERIFICACAO_DO_MAC_MS: ATRASO_DA_PRIMEIRA_VERIFICACAO_MS,
   ambienteDosComandos,
   caminhoDoAppGerado,
   caminhoDoAppInstalado,

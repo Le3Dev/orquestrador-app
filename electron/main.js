@@ -26,11 +26,14 @@
 //   4. Grava o cookie de acesso, espera /api/saude responder e carrega
 //      http://127.0.0.1:<PORTA> na janela.
 //   5. Atualização automática (só no app empacotado normal; electron/
-//      atualizacao.js): ~10 s depois que a janela principal aparece e a cada
+//      atualizacao.js): ~2 s depois que a janela principal aparece e a cada
 //      4 h, procura versão nova nas Releases públicas do GitHub
 //      (Le3Dev/orquestrador-app), baixa em segundo plano e avisa a tela
 //      (canal "atualizacao:estado"). A tela pergunta se reinicia agora; se
-//      não, a versão baixada é instalada quando o app fecha. No Mac (electron/
+//      não, a versão baixada é instalada quando o app fecha. Se ela não
+//      chegou a ser instalada (app morto, PC desligado), entra na abertura
+//      seguinte, antes da janela principal, com o aviso "Atualizando para a
+//      versão X…" (electron/atualizacaoAoAbrir.js; só Windows). No Mac (electron/
 //      atualizacaoDoMac.js) há dois modos: o build distribuído baixa o zip da
 //      arquitetura da última release, confere sha512, assinatura e o requisito
 //      designado (DR) do app em execução, e se troca ao reiniciar; o build de
@@ -109,6 +112,13 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { criarServicoDeAtualizacao, estadoInicial: estadoInicialDaAtualizacao } = require("./atualizacao");
+const {
+  NOME_DO_REGISTRO_DA_VERSAO_BAIXADA,
+  TOKENS_DO_AVISO: TOKENS_DO_AVISO_DE_ATUALIZACAO,
+  criarRegistroDaVersaoBaixada,
+  tentarInstalarAoAbrir,
+  urlDoAvisoDeAtualizacao,
+} = require("./atualizacaoAoAbrir");
 const {
   completarEstado: completarEstadoDaAtualizacao,
   contarOrquestradoresTrabalhando,
@@ -828,6 +838,91 @@ function trocarAppDoMac({ appGerado, reabrir = true }) {
 
 // O electron-updater só é carregado no app instalado normal; fora dele o
 // serviço fica inativo ("indisponivel").
+// O autoUpdater do electron-updater (null fora do app instalado normal e no
+// Mac) e o registro da versão baixada, usados pela instalação ao abrir.
+let atualizadorDoElectronUpdater = null;
+const registroDaVersaoBaixada = criarRegistroDaVersaoBaixada({
+  lerArquivo: () => fs.readFileSync(path.join(pastaDoUsuario(), NOME_DO_REGISTRO_DA_VERSAO_BAIXADA), "utf8"),
+  gravarArquivo: (texto) => fs.writeFileSync(path.join(pastaDoUsuario(), NOME_DO_REGISTRO_DA_VERSAO_BAIXADA), texto, "utf8"),
+  apagarArquivo: () => fs.rmSync(path.join(pastaDoUsuario(), NOME_DO_REGISTRO_DA_VERSAO_BAIXADA), { force: true }),
+});
+
+// Aviso "Atualizando para a versão X…" da instalação ao abrir. Devolve a
+// função que o tira da frente: a janela só é escondida (fechá-la sem outra
+// janela aberta encerraria o app pelo window-all-closed) e é destruída depois
+// da abertura (descartarAvisoDeAtualizacaoAoAbrir).
+let janelaDoAvisoDeAtualizacao = null;
+// Quanto esperar o app fechar depois de disparar a instalação ao abrir, antes
+// de desistir e abrir normalmente.
+const TEMPO_PARA_O_APP_FECHAR_APOS_INSTALAR_MS = 30_000;
+function mostrarAvisoDeAtualizacaoAoAbrir(versao) {
+  const janela = new BrowserWindow({
+    width: 360,
+    height: 150,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    center: true,
+    title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
+    backgroundColor: TOKENS_DO_AVISO_DE_ATUALIZACAO.surface,
+    icon: path.join(__dirname, "icones", "icone.ico"),
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+  });
+  janelaDoAvisoDeAtualizacao = janela;
+  janela.on("closed", () => {
+    if (janelaDoAvisoDeAtualizacao === janela) janelaDoAvisoDeAtualizacao = null;
+  });
+  janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
+  janela
+    .loadURL(urlDoAvisoDeAtualizacao({ versao, nomeDoApp: config.nomeExibido }))
+    .catch((erro) => registrarNoLog("atualizacao", `Falha ao carregar o aviso da instalação ao abrir: ${erro.message || erro}`));
+  // O aviso toma o lugar da tela de carregamento (já há outra janela aberta).
+  telaDeCarregamento.fechar();
+  return () => {
+    telaDeCarregamento.abrir();
+    if (!janela.isDestroyed()) janela.hide();
+  };
+}
+
+function descartarAvisoDeAtualizacaoAoAbrir() {
+  const janela = janelaDoAvisoDeAtualizacao;
+  janelaDoAvisoDeAtualizacao = null;
+  try {
+    if (janela && !janela.isDestroyed()) janela.destroy();
+  } catch {
+    /* já fechada */
+  }
+}
+
+// Versão baixada numa sessão anterior e ainda não instalada: instala antes de
+// abrir a janela principal (electron/atualizacaoAoAbrir.js). Resolve true se a
+// instalação disparou (o app fecha e reabre); false → abertura normal. Só no
+// Windows instalado normal (sem o autoUpdater não faz nada).
+async function instalarAtualizacaoBaixadaAoAbrir() {
+  try {
+    const atualizador = atualizadorDoElectronUpdater;
+    const servico = servicoDeDentroDaAtualizacao;
+    if (!ATUALIZACAO_ATIVA || !atualizador || !servico) return false;
+    return await tentarInstalarAoAbrir({
+      registro: registroDaVersaoBaixada,
+      versaoAtual: app.getVersion(),
+      contarTrabalhando: () => contarOrquestradoresTrabalhando(lerProcessosEmExecucao(arquivoDosProcessosEmExecucao())),
+      atualizador,
+      verificar: () => servico.verificar({ manual: false }),
+      // O servidor ainda não subiu: não há o que encerrar antes.
+      instalar: () => servico.instalarAgora(),
+      mostrarAviso: mostrarAvisoDeAtualizacaoAoAbrir,
+      registrar: (texto) => registrarNoLog("atualizacao", texto),
+    });
+  } catch (erro) {
+    registrarNoLog("atualizacao", `Falha na instalação ao abrir: ${erro.message || erro}`);
+    return false;
+  }
+}
+
 function prepararAtualizacaoDoElectronUpdater(aoMudar) {
   let atualizador = null;
   if (ATUALIZACAO_ATIVA) {
@@ -849,12 +944,16 @@ function prepararAtualizacaoDoElectronUpdater(aoMudar) {
       atualizador = null;
     }
   }
+  atualizadorDoElectronUpdater = atualizador;
   return criarServicoDeAtualizacao({
     atualizador,
     versaoAtual: app.getVersion(),
     ativo: atualizador !== null,
     registrar: (texto) => registrarNoLog("atualizacao", texto),
     aoMudar,
+    // Fica registrada até entrar: se não for instalada nesta sessão, entra na
+    // próxima abertura (instalarAtualizacaoBaixadaAoAbrir).
+    aoBaixar: (versao) => registroDaVersaoBaixada.registrarDownload(versao),
   });
 }
 
@@ -1070,7 +1169,7 @@ async function abrirJanelaPrincipal() {
       janela.webContents.send("janela:maximizada", maximizada);
     }),
   );
-  // Primeira verificação de atualização ~10 s depois que a janela aparece
+  // Primeira verificação de atualização ~2 s depois que a janela aparece
   // (iniciar() só agenda uma vez por abertura do app).
   janela.once("show", () => {
     if (servicoDeAtualizacao) servicoDeAtualizacao.iniciar();
@@ -1995,6 +2094,22 @@ if (!conseguiuLock) {
     } catch (erro) {
       registrarNoLog("atualizacao", `Falha ao preparar a atualização automática: ${erro.message || erro}`);
     }
+    // Versão baixada e não instalada na sessão anterior: instala agora, antes
+    // da bandeja, do servidor e da janela principal; o app fecha e reabre já
+    // atualizado. Qualquer falha (ou o tempo limite) segue a abertura normal.
+    if (await instalarAtualizacaoBaixadaAoAbrir()) {
+      // A instalação disparou: o app deve fechar em instantes. Se ele continuar
+      // vivo (instalador que não iniciou e não avisou), não fica preso no aviso
+      // "Atualizando…": passado o limite, segue a abertura normal.
+      await new Promise((resolver) => setTimeout(resolver, TEMPO_PARA_O_APP_FECHAR_APOS_INSTALAR_MS));
+      registrarNoLog(
+        "atualizacao",
+        "A instalação ao abrir foi disparada, mas o app não fechou; abrindo normalmente na versão atual.",
+      );
+      telaDeCarregamento.abrir();
+      const aviso = janelaDoAvisoDeAtualizacao;
+      if (aviso && !aviso.isDestroyed()) aviso.hide();
+    }
     // Só no Windows; sem o ícone (falha ou outra plataforma) o app se comporta como antes.
     bandeja.iniciar();
     try {
@@ -2016,6 +2131,8 @@ if (!conseguiuLock) {
     }
     // Garantia: a tela de carregamento nunca fica presa depois da abertura.
     telaDeCarregamento.fechar();
+    // O aviso da instalação ao abrir que não deu certo ficou só escondido.
+    descartarAvisoDeAtualizacaoAoAbrir();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) abrirConformeEstado();

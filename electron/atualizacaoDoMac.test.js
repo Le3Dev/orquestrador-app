@@ -8,7 +8,8 @@ const path = require("node:path");
 // O vitest não pode ser carregado por require(); o resto do arquivo segue em CommonJS.
 import { afterEach, describe, expect, it } from "vitest";
 
-const { ATRASO_DA_PRIMEIRA_VERIFICACAO_MS, INTERVALO_ENTRE_VERIFICACOES_MS, criarServicoDeAtualizacao } = require("./atualizacao");
+const { INTERVALO_ENTRE_VERIFICACOES_MS, criarServicoDeAtualizacao } = require("./atualizacao");
+const { ATRASO_DA_PRIMEIRA_VERIFICACAO_DO_MAC_MS: ATRASO_DA_PRIMEIRA_VERIFICACAO_MS } = require("./atualizacaoDoMac");
 const {
   ETAPA_APP,
   ETAPA_CODIGO,
