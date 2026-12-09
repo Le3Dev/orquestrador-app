@@ -597,7 +597,7 @@ describe("delegação pelo app (ferramenta delegar_subtarefas)", () => {
 
     expect(instrucoesDoOrquestrador(pasta)).toBe(instrucoesDoOrquestrador(pasta, false));
     expect(instrucoesDoOrquestrador(pasta)).toContain(
-      "3. Lance os subagentes em paralelo: todas as chamadas de subagente na mesma mensagem, em primeiro plano (não use execução em segundo plano), e aguarde todos terminarem antes de responder.",
+      "3. Lance os subagentes em paralelo: todas as chamadas de subagente na mesma mensagem, cada uma com run_in_background: false (o padrão agora é segundo plano), e aguarde todos terminarem antes de responder.",
     );
     expect(instrucoesDoOrquestrador(pasta)).not.toContain(FERRAMENTA_DE_DELEGACAO);
     const texto = mensagemParaOOrquestrador("oi", claude, [], "execucao", PASTA_DE_ARTEFATOS);

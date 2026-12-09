@@ -303,7 +303,7 @@ function regrasDePedidosGrandes(): string[] {
 export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloApp = false): string {
   const regraDeParalelismo = delegacaoPeloApp
     ? `3. Delegue em paralelo: chame a ferramenta ${FERRAMENTA_DE_DELEGACAO} (servidor MCP "orquestrador") UMA vez por leva, com todas as subtarefas independentes de uma só vez; ela as executa em paralelo, em primeiro plano, e devolve o relatório de cada uma. Não use outro mecanismo de subagentes do seu CLI.`
-    : "3. Lance os subagentes em paralelo: todas as chamadas de subagente na mesma mensagem, em primeiro plano (não use execução em segundo plano), e aguarde todos terminarem antes de responder.";
+    : "3. Lance os subagentes em paralelo: todas as chamadas de subagente na mesma mensagem, cada uma com run_in_background: false (o padrão agora é segundo plano), e aguarde todos terminarem antes de responder.";
   return [
     "Você é o ORQUESTRADOR desta conversa. Seu papel é coordenar: entender o pedido, dividir o trabalho, delegar o que valer a pena e entregar a síntese.",
     "",

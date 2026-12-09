@@ -658,6 +658,15 @@ export function limitarSaidaDoBash(ambiente: NodeJS.ProcessEnv): NodeJS.ProcessE
 }
 
 /**
+ * No `-p`, o Claude Code só espera as tarefas em segundo plano (subagentes
+ * lançados sem `run_in_background: false`) até este teto (10 min no 2.1.327) e
+ * depois as para. `0` espera sem teto; o cancelar do usuário e a vigia do turno
+ * continuam valendo. Um valor herdado do ambiente é respeitado.
+ */
+export const VARIAVEL_DO_TETO_DE_ESPERA_EM_SEGUNDO_PLANO = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS";
+export const TETO_DE_ESPERA_EM_SEGUNDO_PLANO = "0";
+
+/**
  * Ambiente do processo do turno. Uma `CLAUDE_CODE_EFFORT_LEVEL` herdada do
  * servidor venceria o `--effort` e o `effort` do executor e anularia o esforço
  * escolhido na tela; por isso sai sempre que algum dos dois papéis tem esforço
@@ -678,6 +687,9 @@ export function montarAmbiente(base: NodeJS.ProcessEnv, pedido: PedidoDeTurno): 
     pedido.configuracao.quantidadeDeSubagentes.limite,
   );
   limitarSaidaDoBash(ambiente);
+  if (!ambiente[VARIAVEL_DO_TETO_DE_ESPERA_EM_SEGUNDO_PLANO]) {
+    ambiente[VARIAVEL_DO_TETO_DE_ESPERA_EM_SEGUNDO_PLANO] = TETO_DE_ESPERA_EM_SEGUNDO_PLANO;
+  }
   if (pedido.configuracao.compactarConversasLongas) {
     ambiente[VARIAVEL_DA_JANELA_DE_COMPACTACAO] = JANELA_DE_COMPACTACAO;
   }
