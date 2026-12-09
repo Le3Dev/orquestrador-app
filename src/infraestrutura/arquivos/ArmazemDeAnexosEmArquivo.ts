@@ -45,6 +45,12 @@ export class ArmazemDeAnexosEmArquivo implements ArmazemDeAnexos {
     return path.join(this.pasta, path.basename(orquestradorId));
   }
 
+  async remover(orquestradorId: string, anexo: Anexo): Promise<void> {
+    const caminho = this.caminhoDe(orquestradorId, anexo.arquivo);
+    await rm(caminho, { force: true });
+    await rm(`${caminho}${SUFIXO_DO_TEXTO_EXTRAIDO}`, { force: true });
+  }
+
   async removerTodos(orquestradorId: string): Promise<void> {
     await rm(this.pastaDe(orquestradorId), { recursive: true, force: true });
   }

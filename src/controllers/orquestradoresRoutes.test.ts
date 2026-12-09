@@ -749,14 +749,19 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       ["com modo inválido", { texto: "oi", modo: "turbo" }, "Modo do pedido inválido."],
       ["com texto longo demais", { texto: "a".repeat(50_001) }, "O pedido deve ter até 50000 caracteres."],
       [
-        "com anexos",
-        { texto: "oi", anexos: [{ nome: "a.pdf", tipoDeMidia: "application/pdf", base64: "AAAA" }] },
-        "A fila aceita só texto: envie os anexos quando o orquestrador estiver livre.",
-      ],
-      [
         "com o campo antigo imagens",
         { texto: "oi", imagens: [{ nome: "a.png" }] },
-        "A fila aceita só texto: envie os anexos quando o orquestrador estiver livre.",
+        "O campo `imagens` não é mais aceito: envie as imagens e os arquivos em `anexos`.",
+      ],
+      [
+        "com a 6ª imagem",
+        { texto: "oi", anexos: Array.from({ length: 6 }, () => ({ nome: "a.png", tipoDeMidia: "image/png", base64: "AAAA" })) },
+        "Anexe até 5 imagens por mensagem.",
+      ],
+      [
+        "com mais de 10 anexos",
+        { texto: "oi", anexos: Array.from({ length: 11 }, () => ({ nome: "a.pdf", tipoDeMidia: "application/pdf", base64: "AAAA" })) },
+        "Anexe até 10 arquivos por mensagem.",
       ],
     ])("POST /fila %s responde 400", async (_caso, corpo, mensagem) => {
       const resposta = await enfileirar(corpo);
@@ -764,6 +769,44 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(resposta.status).toBe(400);
       expect(await resposta.json()).toEqual({ erro: mensagem });
       expect(orquestrador.fila).toHaveLength(0);
+    });
+
+    it("POST /fila com anexo de formato fora da lista responde 400", async () => {
+      const resposta = await enfileirar({
+        texto: "oi",
+        anexos: [{ nome: "programa.exe", tipoDeMidia: "", base64: "AAAA" }],
+      });
+
+      expect(resposta.status).toBe(400);
+      expect(((await resposta.json()) as { erro: string }).erro).toContain("não dá para anexar");
+      expect(orquestrador.fila).toHaveLength(0);
+    });
+
+    it("POST /fila aceita anexos: grava os arquivos, guarda os dados no pedido e os leva ao turno ao enviar", async () => {
+      const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
+      const resposta = await enfileirar({
+        texto: "veja o print",
+        anexos: [{ nome: "tela.png", tipoDeMidia: "image/png", base64: PNG }],
+      });
+
+      expect(resposta.status).toBe(201);
+      const { pedidoId } = (await resposta.json()) as { pedidoId: string };
+      const dados = orquestrador.fila[0]?.paraDados();
+      expect(dados?.anexos).toMatchObject([{ nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 4 }]);
+      expect(repositorio.eventos.at(-1)).toMatchObject({
+        tipo: "pedido_enfileirado",
+        pedido: { id: pedidoId, anexos: [{ nome: "tela.png" }] },
+      });
+      const arquivo = dados?.anexos?.[0]?.arquivo ?? "";
+      const baixado = await fetch(`${base}/orquestradores/${orquestrador.id}/anexos/${arquivo}`);
+      expect(baixado.status).toBe(200);
+      expect(Buffer.from(await baixado.arrayBuffer()).toString("base64")).toBe(PNG);
+
+      const envio = await postar(`/orquestradores/${orquestrador.id}/fila/${pedidoId}/enviar`);
+      expect(envio.status).toBe(202);
+      await aguardarOcioso();
+      expect(orquestrador.ultimoTurno?.anexos.map((anexo) => anexo.arquivo)).toEqual([arquivo]);
+      expect(motor.pedidos.at(-1)?.anexos.map((anexo) => anexo.nome)).toEqual(["tela.png"]);
     });
 
     it("POST /fila com a fila cheia responde 409", async () => {

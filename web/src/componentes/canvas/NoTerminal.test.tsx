@@ -1450,9 +1450,46 @@ describe("NoTerminal · fila de pedidos", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
     await concluirPromessas();
 
-    expect(enfileirar).toHaveBeenCalledWith("o1", "depois planeje a migração", "planejamento");
+    expect(enfileirar).toHaveBeenCalledWith("o1", "depois planeje a migração", "planejamento", []);
     expect(enviar).not.toHaveBeenCalled();
     expect(campo).toHaveValue("");
+  });
+
+  it("enfileirar só com documento manda o base64 e o texto padrão, e limpa o anexo", async () => {
+    // A leitura do arquivo usa temporizadores reais.
+    vi.useRealTimers();
+    const enfileirar = vi.spyOn(api, "enfileirarPedido").mockResolvedValue({ pedidoId: "p9" });
+    render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal())} no={propsDoNo()} />);
+    const campo = campoDoPrompt();
+
+    fireEvent.paste(campo, { clipboardData: { files: [new File(["pdf"], "contrato.pdf", { type: "application/pdf" })] } });
+    await screen.findByRole("button", { name: "Remover contrato.pdf" });
+    fireEvent.keyDown(campo, { key: "Enter" });
+
+    // "cGRm" é o base64 de "pdf".
+    await waitFor(() =>
+      expect(enfileirar).toHaveBeenCalledWith(
+        "o1",
+        "Analise os anexos.",
+        "execucao",
+        [{ nome: "contrato.pdf", tipoDeMidia: "application/pdf", base64: "cGRm" }],
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remover contrato.pdf" })).not.toBeInTheDocument());
+  });
+
+  it("o item da fila com anexos mostra 📎 N; sem anexos, nada", () => {
+    const comAnexos: DadosDoPedidoNaFila = {
+      ...PEDIDO_B,
+      anexos: [
+        { id: "a1", nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 10 },
+        { id: "a2", nome: "x.pdf", tipoDeMidia: "application/pdf", tamanhoEmBytes: 20 },
+      ],
+    };
+    render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal(), comFila(PEDIDO_A, comAnexos))} no={propsDoNo()} />);
+
+    expect(screen.getAllByText("📎 2")).toHaveLength(1);
+    expect(screen.queryByText("📎 1")).not.toBeInTheDocument();
   });
 
   it("com a fila cheia, o erro do servidor aparece no terminal e o texto fica no prompt", async () => {
@@ -2346,7 +2383,7 @@ describe("NoTerminal · itens ligados", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     await waitFor(() =>
-      expect(enfileirar).toHaveBeenCalledWith("o1", "depois veja a prévia", "execucao", ITENS_PARA_ENVIO),
+      expect(enfileirar).toHaveBeenCalledWith("o1", "depois veja a prévia", "execucao", [], ITENS_PARA_ENVIO),
     );
   });
 });
@@ -2493,7 +2530,7 @@ describe("NoTerminal · previasAbertas no pedido", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     await waitFor(() =>
-      expect(enfileirar).toHaveBeenCalledWith("o1", "depois ajuste o botão", "execucao", [], [
+      expect(enfileirar).toHaveBeenCalledWith("o1", "depois ajuste o botão", "execucao", [], [], [
         "http://localhost:5173",
         "http://localhost:3000",
       ]),

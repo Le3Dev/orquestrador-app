@@ -291,12 +291,24 @@ describe("itens ligados no pedido", () => {
   it("o pedido na fila também", async () => {
     const buscar = vi.spyOn(globalThis, "fetch").mockResolvedValue(respostaJson({ pedidoId: "p1" }));
 
-    await api.enfileirarPedido("o1", "depois", "planejamento", itens);
+    await api.enfileirarPedido("o1", "depois", "planejamento", [], itens);
     expect(buscar.mock.calls[0]?.[0]).toBe("/api/orquestradores/o1/fila");
     expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "planejamento", itensLigados: itens });
 
     buscar.mockClear();
     await api.enfileirarPedido("o1", "depois");
+    expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao" });
+  });
+
+  it("o pedido na fila leva `anexos` só quando há algum", async () => {
+    const buscar = vi.spyOn(globalThis, "fetch").mockResolvedValue(respostaJson({ pedidoId: "p1" }));
+    const anexos = [{ nome: "contrato.pdf", tipoDeMidia: "application/pdf", base64: "cGRm" }];
+
+    await api.enfileirarPedido("o1", "depois", "execucao", anexos, itens);
+    expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao", anexos, itensLigados: itens });
+
+    buscar.mockClear();
+    await api.enfileirarPedido("o1", "depois", "execucao", []);
     expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao" });
   });
 
@@ -312,7 +324,7 @@ describe("itens ligados no pedido", () => {
     expect(corpoEnviado(buscar)).toEqual({ texto: "olá", anexos: [], modo: "execucao", itensLigados: itens });
 
     buscar.mockClear();
-    await api.enfileirarPedido("o1", "depois", "execucao", itens, previas);
+    await api.enfileirarPedido("o1", "depois", "execucao", [], itens, previas);
     expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao", itensLigados: itens, previasAbertas: previas });
   });
 

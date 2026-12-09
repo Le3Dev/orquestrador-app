@@ -118,6 +118,7 @@ class ArmazemFalso implements ArmazemDeAnexos {
   pastaDe(o: string): string {
     return `/anexos/${o}`;
   }
+  async remover(): Promise<void> {}
   async removerTodos(): Promise<void> {}
 }
 

@@ -330,28 +330,24 @@ describe("PromptDoTerminal", () => {
       expect(campo).toHaveValue("mais um");
     });
 
-    it("com imagens anexadas, avisa que elas não entram na fila e não envia nada", () => {
+    it("com imagens anexadas, enfileira o texto sem alerta (o terminal limpa os anexos)", async () => {
       const { aoEnviar, aoEnfileirar, campo } = renderizar({ trabalhando: true, anexos: [IMAGEM] });
 
       digitarEEnviar(campo, "veja a tela");
 
-      expect(screen.getByRole("alert")).toHaveTextContent("anexos não entram na fila");
-      expect(aoEnfileirar).not.toHaveBeenCalled();
+      await waitFor(() => expect(campo).toHaveValue(""));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(aoEnfileirar).toHaveBeenCalledWith("veja a tela");
       expect(aoEnviar).not.toHaveBeenCalled();
-      expect(campo).toHaveValue("veja a tela");
     });
 
-    it("com um documento anexado, o aviso é o mesmo: não entra na fila e nada é enviado", () => {
+    it("só com um documento anexado, sem texto, também enfileira", async () => {
       const { aoEnviar, aoEnfileirar, campo } = renderizar({ trabalhando: true, anexos: [DOCUMENTO] });
 
-      digitarEEnviar(campo, "resuma o relatório");
+      fireEvent.keyDown(campo, { key: "Enter" });
 
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "anexos não entram na fila — envie quando o orquestrador estiver livre, ou remova os anexos para pôr só o texto na fila",
-      );
-      expect(aoEnfileirar).not.toHaveBeenCalled();
+      await waitFor(() => expect(aoEnfileirar).toHaveBeenCalledWith(""));
       expect(aoEnviar).not.toHaveBeenCalled();
-      expect(campo).toHaveValue("resuma o relatório");
     });
 
     it("sem pedido rodando, Enter envia normalmente", async () => {

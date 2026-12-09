@@ -68,6 +68,7 @@ const armazem: ArmazemDeAnexos = {
   caminhoDe: (id, arquivo) => `/anexos/${id}/${arquivo}`,
   caminhoDoTextoDe: () => null,
   pastaDe: (id) => `/anexos/${id}`,
+  remover: async () => undefined,
   removerTodos: async () => undefined,
 };
 

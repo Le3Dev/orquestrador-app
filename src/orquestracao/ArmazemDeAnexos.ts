@@ -16,5 +16,7 @@ export interface ArmazemDeAnexos {
   caminhoDoTextoDe(orquestradorId: string, arquivo: string): string | null;
   /** Pasta com os anexos do Orquestrador, liberada para leitura dos agentes. */
   pastaDe(orquestradorId: string): string;
+  /** Apaga o arquivo do anexo e o texto extraído dele, se houver. Tolera arquivo que já não existe. */
+  remover(orquestradorId: string, anexo: Anexo): Promise<void>;
   removerTodos(orquestradorId: string): Promise<void>;
 }
