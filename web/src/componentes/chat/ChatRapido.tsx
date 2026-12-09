@@ -8,6 +8,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -838,10 +839,19 @@ export function ChatRapido({
     }
   }
 
+  // A altura acompanha o texto já aplicado no campo: depois de um envio (que limpa o campo após um
+  // `await`), um requestAnimationFrame podia medir o texto antigo e deixar o campo alto.
+  useLayoutEffect(() => {
+    const elemento = campo.current;
+    if (elemento !== null) {
+      elemento.style.height = "auto";
+      elemento.style.height = `${Math.min(elemento.scrollHeight, ALTURA_MAXIMA_DO_CAMPO)}px`;
+    }
+  }, [texto]);
+
   function limparCampo(): void {
     setTexto("");
     setOrigemDoComposer(null);
-    requestAnimationFrame(ajustarAltura);
   }
 
   /** O ✨ troca o texto do campo (e o "desfazer" o devolve); não envia nada. */
