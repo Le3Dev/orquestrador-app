@@ -7,7 +7,6 @@ import {
   RepositorioDeContasDoClaude,
   ServicoDeContasDoClaude,
   StatusDeAutenticacao,
-  VALIDADE_DO_STATUS_DA_CONTA_MS,
 } from "./ServicoDeContasDoClaude";
 
 const AGORA = new Date("2026-12-04T12:00:00Z");
@@ -178,28 +177,47 @@ describe("ServicoDeContasDoClaude", () => {
     };
     const assentar = (): Promise<void> => new Promise((resolver) => setTimeout(resolver, 0));
 
-    it("dentro da validade, o pedido usa o guardado e não relê", async () => {
+    it("com status guardado, o pedido usa o guardado e não relê", async () => {
       await servico.escolherParaPedidoNovo(AGORA);
       await servico.escolherParaPedidoNovo(AGORA);
       await assentar();
       expect(autenticacao.statusLidos).toHaveLength(2);
     });
 
-    it("vencido, responde na hora com o guardado e relê em segundo plano: o pedido seguinte vê o novo", async () => {
+    it("por mais antigo que seja o guardado, o pedido não dispara releitura; só a listagem relê", async () => {
       await servico.escolherParaPedidoNovo(AGORA);
-      agoraMs += VALIDADE_DO_STATUS_DA_CONTA_MS + 1;
+      agoraMs += 24 * 60 * MINUTO;
+      status.principal = deslogada;
       const pendentes = leiturasPendentes();
 
-      // As releituras nem terminaram, e o pedido já tem a resposta (a guardada).
+      // A conta saiu por fora do app, mas o pedido segue com o guardado e nenhum processo é lançado.
       expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
+      expect(await servico.alternativaA("principal", [], AGORA)).toMatchObject({ id: "secundaria" });
+      expect(await servico.primeiraLiberacao(AGORA)).toBeNull();
+      await assentar();
+      expect(pendentes).toHaveLength(0);
+
+      // A tela de contas relê, e o pedido seguinte já vê o novo status.
+      const lista = servico.listar();
+      await assentar();
+      expect(pendentes).toHaveLength(2);
+      pendentes.find((leitura) => leitura.pasta.endsWith("/principal"))?.concluir(deslogada);
+      pendentes.find((leitura) => leitura.pasta.endsWith("/secundaria"))?.concluir(logada("s@x.com"));
+      expect((await lista)[0]).toMatchObject({ id: "principal", conectada: false });
+      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("secundaria");
+      await assentar();
+      expect(pendentes).toHaveLength(2);
+    });
+
+    it("o pedido que chega durante o aquecimento espera a mesma leitura, sem outro processo", async () => {
+      const pendentes = leiturasPendentes();
+      servico.aquecerStatus();
+      const pedido = servico.escolherParaPedidoNovo(AGORA);
       await assentar();
       expect(pendentes).toHaveLength(2);
 
-      pendentes.find((leitura) => leitura.pasta.endsWith("/principal"))?.concluir(deslogada);
-      pendentes.find((leitura) => leitura.pasta.endsWith("/secundaria"))?.concluir(logada("s@x.com"));
-      await assentar();
-      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("secundaria");
-      await assentar();
+      pendentes.forEach((leitura) => leitura.concluir(logada("x@x.com")));
+      expect((await pedido)?.id).toBe("principal");
       expect(pendentes).toHaveLength(2);
     });
 
@@ -221,20 +239,19 @@ describe("ServicoDeContasDoClaude", () => {
       expect(pendentes).toHaveLength(2);
     });
 
-    it("a releitura em segundo plano que falha mantém o guardado", async () => {
+    it("a releitura da listagem que falha mantém o guardado para o pedido", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       await servico.escolherParaPedidoNovo(AGORA);
-      agoraMs += VALIDADE_DO_STATUS_DA_CONTA_MS + 1;
       autenticacao.status = async () => {
         throw new Error("sem claude");
       };
 
-      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
-      await assentar();
+      const lista = await servico.listar();
+      expect(lista[0]).toMatchObject({ id: "principal", conectada: false });
       expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
     });
 
-    it("listar continua relendo de verdade, mesmo com o status dentro da validade", async () => {
+    it("listar sempre relê de verdade, mesmo com status guardado", async () => {
       await servico.listar();
       status.principal = deslogada;
       const lista = await servico.listar();
