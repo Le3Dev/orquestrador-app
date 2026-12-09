@@ -192,6 +192,29 @@ describe("criarServicoDeAtualizacao", () => {
     expect(servico.obter().situacao).toBe("em-dia");
   });
 
+  it("avisa a versão baixada por aoBaixar, e uma falha nele não impede a situação pronta", () => {
+    const baixadas = [];
+    const logs = [];
+    const atualizador = criarAtualizadorFalso();
+    const servico = criarServicoDeAtualizacao({
+      atualizador,
+      versaoAtual: "0.2.0",
+      ativo: true,
+      registrar: (texto) => logs.push(texto),
+      aoBaixar: (versao) => {
+        baixadas.push(versao);
+        throw new Error("disco cheio");
+      },
+      agendar: () => () => {},
+    });
+
+    atualizador.emit("update-downloaded", { version: "0.3.0" });
+
+    expect(baixadas).toEqual(["0.3.0"]);
+    expect(servico.obter()).toMatchObject({ situacao: "pronta", versaoNova: "0.3.0" });
+    expect(logs.join("\n")).toMatch(/Falha ao registrar a versão baixada: disco cheio/);
+  });
+
   it("erro na verificação automática só vai para o log e volta à situação anterior", async () => {
     const falha = Object.assign(new Error("getaddrinfo ENOTFOUND github.com"), { code: "ENOTFOUND" });
     const atualizador = criarAtualizadorFalso({
