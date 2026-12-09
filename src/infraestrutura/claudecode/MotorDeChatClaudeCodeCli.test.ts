@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -285,5 +285,47 @@ describe("MotorDeChatClaudeCodeCli", () => {
     const resultado = await new MotorDeChatClaudeCodeCli(fachada).responder(pergunta(), () => undefined, new AbortController().signal);
 
     expect(resultado).toMatchObject({ sucesso: false, motivo: expect.stringContaining("Não foi possível iniciar") });
+  });
+
+  describe("sessão já gravada na pasta da conta", () => {
+    async function argumentosDoTurno(sessaoId: string, gravar: boolean): Promise<readonly string[]> {
+      const configuracao = mkdtempSync(path.join(pastaDoTeste, "conta-"));
+      const alvo = pergunta({ sessaoId });
+      if (gravar) {
+        const projeto = path.join(configuracao, "projects", alvo.pastaDaSessao.replace(/[^a-zA-Z0-9]/g, "-"));
+        mkdirSync(projeto, { recursive: true });
+        writeFileSync(path.join(projeto, `${sessaoId}.jsonl`), "{}\n");
+      }
+      const fachada = new FachadaFalsa(async (_execucao, aoReceber) => {
+        aoReceber(RESULTADO);
+        return { codigoDeSaida: 0, erroPadrao: "" };
+      });
+      await new MotorDeChatClaudeCodeCli(fachada, { CLAUDE_CONFIG_DIR: configuracao }).responder(
+        alvo,
+        () => undefined,
+        new AbortController().signal,
+      );
+      return fachada.execucao?.argumentos ?? [];
+    }
+
+    it("retoma com --resume quando o arquivo da sessão já existe", async () => {
+      const argumentos = await argumentosDoTurno("sessao-gravada", true);
+
+      expect(argumentos).toContain("--resume");
+      expect(argumentos).not.toContain("--session-id");
+    });
+
+    it("cria com --session-id quando o arquivo não existe", async () => {
+      const argumentos = await argumentosDoTurno("sessao-nova", false);
+
+      expect(argumentos).toContain("--session-id");
+      expect(argumentos).not.toContain("--resume");
+    });
+
+    it("cria com --session-id quando o id da sessão é vazio", async () => {
+      const argumentos = await argumentosDoTurno("", true);
+
+      expect(argumentos).not.toContain("--resume");
+    });
   });
 });

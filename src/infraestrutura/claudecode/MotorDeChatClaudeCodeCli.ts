@@ -15,7 +15,7 @@ import { AdaptadorDeEventosDoChat } from "./AdaptadorDeEventosDoChat";
 import { configuracoesDaSessaoDoChat, montarAmbienteDoChat, montarArgumentosDoChat } from "./ArgumentosDoChat";
 import { linhaDeEntrada } from "./ArgumentosDoClaudeCode";
 import { FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
-import { prepararPastaDeArtefatos } from "./MotorClaudeCodeCli";
+import { prepararPastaDeArtefatos, sessaoJaGravada } from "./MotorClaudeCodeCli";
 
 /** Dono dos processos do chat no registro de processos (não é um Orquestrador). */
 export const DONO_DOS_PROCESSOS_DO_CHAT = "chat";
@@ -78,16 +78,21 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
           })),
       );
 
+      // Turno anterior que caiu depois de o Claude gravar a sessão e antes do `init`: retoma, não recria.
+      const sessaoIniciada =
+        pergunta.sessaoIniciada ||
+        (await sessaoJaGravada({ sessaoId: pergunta.sessaoId, pastaDeTrabalho: { caminho: pergunta.pastaDaSessao } }, this.ambienteBase));
+
       const adaptador = new AdaptadorDeEventosDoChat(pergunta.alteracoesAutorizadas);
       const inicio = Date.now();
       const saida = await this.fachada.executar(
         {
           // Nunca um id estranho no `--model`: um modelo que não é do Claude cai no Sonnet.
-          argumentos: montarArgumentosDoChat({ ...pergunta, modelo: comoModeloClaude(pergunta.modelo), pastaDeArtefatos }, arquivos),
+          argumentos: montarArgumentosDoChat({ ...pergunta, modelo: comoModeloClaude(pergunta.modelo), pastaDeArtefatos, sessaoIniciada }, arquivos),
           pasta: pergunta.pastaDaSessao,
           ambiente: montarAmbienteDoChat(this.ambienteBase, pergunta.esforco, pergunta.permitirArtefatosOnline),
           // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem.
-          entrada: linhaDeEntrada(mensagemComHistorico(pergunta.mensagem, pergunta.historico, pergunta.sessaoIniciada), imagens),
+          entrada: linhaDeEntrada(mensagemComHistorico(pergunta.mensagem, pergunta.historico, sessaoIniciada), imagens),
           dono: { orquestradorId: DONO_DOS_PROCESSOS_DO_CHAT, sessaoId: pergunta.sessaoId },
         },
         (mensagem) => {
