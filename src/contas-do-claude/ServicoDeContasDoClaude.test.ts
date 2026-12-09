@@ -166,14 +166,115 @@ describe("ServicoDeContasDoClaude", () => {
     });
   });
 
-  it("guarda o status por um tempo (o pedido não espera um processo a cada mensagem) e o relê depois", async () => {
-    await servico.escolherParaPedidoNovo(AGORA);
-    await servico.escolherParaPedidoNovo(AGORA);
-    expect(autenticacao.statusLidos).toHaveLength(2);
+  describe("status guardado", () => {
+    /** Leituras que o teste termina quando quiser, na ordem em que foram pedidas. */
+    const leiturasPendentes = (): Array<{ pasta: string; concluir: (s: StatusDeAutenticacao) => void; falhar: (e: Error) => void }> => {
+      const pendentes: Array<{ pasta: string; concluir: (s: StatusDeAutenticacao) => void; falhar: (e: Error) => void }> = [];
+      autenticacao.status = (pasta) =>
+        new Promise<StatusDeAutenticacao>((concluir, falhar) => {
+          pendentes.push({ pasta, concluir, falhar });
+        });
+      return pendentes;
+    };
+    const assentar = (): Promise<void> => new Promise((resolver) => setTimeout(resolver, 0));
 
-    agoraMs += VALIDADE_DO_STATUS_DA_CONTA_MS + 1;
-    await servico.escolherParaPedidoNovo(AGORA);
-    expect(autenticacao.statusLidos).toHaveLength(4);
+    it("dentro da validade, o pedido usa o guardado e não relê", async () => {
+      await servico.escolherParaPedidoNovo(AGORA);
+      await servico.escolherParaPedidoNovo(AGORA);
+      await assentar();
+      expect(autenticacao.statusLidos).toHaveLength(2);
+    });
+
+    it("vencido, responde na hora com o guardado e relê em segundo plano: o pedido seguinte vê o novo", async () => {
+      await servico.escolherParaPedidoNovo(AGORA);
+      agoraMs += VALIDADE_DO_STATUS_DA_CONTA_MS + 1;
+      const pendentes = leiturasPendentes();
+
+      // As releituras nem terminaram, e o pedido já tem a resposta (a guardada).
+      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
+      await assentar();
+      expect(pendentes).toHaveLength(2);
+
+      pendentes.find((leitura) => leitura.pasta.endsWith("/principal"))?.concluir(deslogada);
+      pendentes.find((leitura) => leitura.pasta.endsWith("/secundaria"))?.concluir(logada("s@x.com"));
+      await assentar();
+      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("secundaria");
+      await assentar();
+      expect(pendentes).toHaveLength(2);
+    });
+
+    it("leituras simultâneas da mesma conta compartilham um processo só", async () => {
+      const pendentes = leiturasPendentes();
+      const pedidos = Promise.all([
+        servico.escolherParaPedidoNovo(AGORA),
+        servico.escolherParaPedidoNovo(AGORA),
+        servico.listar(),
+      ]);
+      await assentar();
+      expect(pendentes).toHaveLength(2);
+
+      pendentes.forEach((leitura) => leitura.concluir(logada("x@x.com")));
+      const [primeiro, segundo, lista] = await pedidos;
+      expect(primeiro?.id).toBe("principal");
+      expect(segundo?.id).toBe("principal");
+      expect(lista).toHaveLength(2);
+      expect(pendentes).toHaveLength(2);
+    });
+
+    it("a releitura em segundo plano que falha mantém o guardado", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await servico.escolherParaPedidoNovo(AGORA);
+      agoraMs += VALIDADE_DO_STATUS_DA_CONTA_MS + 1;
+      autenticacao.status = async () => {
+        throw new Error("sem claude");
+      };
+
+      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
+      await assentar();
+      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
+    });
+
+    it("listar continua relendo de verdade, mesmo com o status dentro da validade", async () => {
+      await servico.listar();
+      status.principal = deslogada;
+      const lista = await servico.listar();
+      expect(autenticacao.statusLidos).toHaveLength(4);
+      expect(lista[0]).toMatchObject({ id: "principal", conectada: false });
+    });
+
+    it("aquecerStatus lê as contas em segundo plano, e o primeiro pedido não dispara outro processo", async () => {
+      servico.aquecerStatus();
+      await assentar();
+      expect(autenticacao.statusLidos).toHaveLength(2);
+      expect((await servico.escolherParaPedidoNovo(AGORA))?.id).toBe("principal");
+      expect(autenticacao.statusLidos).toHaveLength(2);
+    });
+
+    it("aquecerStatus não lança quando a leitura falha", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      autenticacao.status = async () => {
+        throw new Error("sem claude");
+      };
+      expect(() => servico.aquecerStatus()).not.toThrow();
+      await assentar();
+      expect(await servico.escolherParaPedidoNovo(AGORA)).toBeNull();
+    });
+
+    it("uma leitura em andamento não regrava o status por cima de um entrar feito no meio", async () => {
+      const pendentes = leiturasPendentes();
+      const antiga = servico.escolherParaPedidoNovo(AGORA);
+      await assentar();
+      await servico.entrar("principal");
+
+      // A leitura de antes do login termina (deslogada), mas não é guardada: o pedido seguinte lê de novo.
+      pendentes.forEach((leitura) => leitura.concluir(deslogada));
+      await antiga;
+      const seguinte = servico.escolherParaPedidoNovo(AGORA);
+      await assentar();
+      expect(pendentes).toHaveLength(3);
+      pendentes[2]?.concluir(logada("p@x.com"));
+      expect((await seguinte)?.id).toBe("principal");
+    });
   });
 
   it("não conseguir ler o status vale como conta desconectada (e o pedido segue)", async () => {

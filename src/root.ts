@@ -359,6 +359,8 @@ async function iniciar(): Promise<void> {
     new AutenticacaoDoClaudeCli(configuracao.caminhoDoClaudeCode),
     await RepositorioDeContasDoClaudeEmArquivo.abrir(configuracao.pastaDeDados),
   );
+  // O status das contas já vai sendo lido: nem a primeira mensagem depois de abrir o app espera o `claude auth status`.
+  contasDoClaude.aquecerStatus();
 
   // Vínculos entre Orquestradores. A mensagem entra direto na fila do destino
   // pelo `servico` de orquestração, criado logo abaixo (que, por sua vez, usa
