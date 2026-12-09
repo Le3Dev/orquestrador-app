@@ -32,12 +32,6 @@ export interface RepositorioDeContasDoClaude {
   limparEsgotada(conta: ContaDoClaude): Promise<void>;
 }
 
-/**
- * Depois de quanto tempo o último status lido é considerado vencido. Vencido, ele ainda responde ao pedido na hora
- * (o envio nunca espera o processo `claude auth status`): só dispara a releitura em segundo plano, para o pedido seguinte.
- */
-export const VALIDADE_DO_STATUS_DA_CONTA_MS = 60_000;
-
 const DESCONECTADA: StatusDeAutenticacao = { conectada: false, email: null, plano: null };
 
 /**
@@ -49,12 +43,16 @@ const DESCONECTADA: StatusDeAutenticacao = { conectada: false, email: null, plan
  * principal está esgotada (ou desconectada). Com nenhuma conta conectada, não
  * há escolha — o Claude Code segue com o login padrão da máquina (`~/.claude`).
  *
- * O status de cada conta fica guardado: o pedido usa o guardado na hora e, se
- * ele venceu, a releitura corre em segundo plano. Só espera o processo quem
- * não tem status guardado nenhum ou pede a releitura (a listagem da tela).
+ * O status de cada conta fica guardado, e o pedido usa o guardado na hora, por
+ * mais antigo que seja, sem disparar releitura: lançar o `claude.exe` trava o
+ * servidor por segundos no Windows. O CLI só lê o status ao abrir o app
+ * (`aquecerStatus`), depois de entrar ou sair, na tela de contas (`listar`) e
+ * quando um pedido chega sem status guardado nenhum (esse espera a leitura).
+ * Uma conta desconectada por fora do app só é percebida na tela de contas ou
+ * ao reiniciar o app.
  */
 export class ServicoDeContasDoClaude {
-  private readonly statusLidos = new Map<ContaDoClaude, { lidoEm: number; status: StatusDeAutenticacao }>();
+  private readonly statusLidos = new Map<ContaDoClaude, StatusDeAutenticacao>();
   /** Leituras em andamento, uma por conta (`null`: a leitura falhou). Quem chega no meio compartilha a mesma. */
   private readonly leiturasEmAndamento = new Map<ContaDoClaude, Promise<StatusDeAutenticacao | null>>();
 
@@ -197,12 +195,8 @@ export class ServicoDeContasDoClaude {
   private async statusDe(conta: ContaDoClaude, reler: boolean): Promise<StatusDeAutenticacao> {
     const guardado = this.statusLidos.get(conta);
     if (!reler && guardado !== undefined) {
-      // O pedido nunca espera o processo: vencido, o guardado ainda responde, e a releitura fica para o pedido seguinte.
-      // Se ela falhar, o guardado continua valendo.
-      if (this.agora().getTime() - guardado.lidoEm >= VALIDADE_DO_STATUS_DA_CONTA_MS) {
-        void this.lerStatus(conta);
-      }
-      return guardado.status;
+      // O pedido nunca lança o processo quando há status guardado, por mais antigo que seja.
+      return guardado;
     }
     // Sem conseguir ler o status que o pedido espera, a conta vale como desconectada (o pedido segue com a outra ou com o login padrão).
     return (await this.lerStatus(conta)) ?? DESCONECTADA;
@@ -217,7 +211,6 @@ export class ServicoDeContasDoClaude {
     if (emAndamento !== undefined) {
       return emAndamento;
     }
-    const lidoEm = this.agora().getTime();
     // Só a leitura que ainda é a da conta grava: um entrar/sair no meio a descarta (`esquecerStatus`).
     const aindaVale = (): boolean => this.leiturasEmAndamento.get(conta) === leitura;
     const leitura: Promise<StatusDeAutenticacao | null> = Promise.resolve()
@@ -225,7 +218,7 @@ export class ServicoDeContasDoClaude {
       .then(
         (status) => {
           if (aindaVale()) {
-            this.statusLidos.set(conta, { lidoEm, status });
+            this.statusLidos.set(conta, status);
           }
           return status;
         },
