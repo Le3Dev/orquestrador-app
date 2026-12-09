@@ -542,6 +542,17 @@ describe("montarAmbiente", () => {
     expect(limitarSaidaDoBash({ BASH_MAX_OUTPUT_LENGTH: "40000" }).BASH_MAX_OUTPUT_LENGTH).toBe("40000");
   });
 
+  it("sem teto herdado, grava CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 para esperar os subagentes em segundo plano", () => {
+    expect(montarAmbiente({ PATH: "x" }, pedido(false)).CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS).toBe("0");
+  });
+
+  it("respeita CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS herdado do ambiente", () => {
+    expect(
+      montarAmbiente({ PATH: "x", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "1200000" }, pedido(false))
+        .CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS,
+    ).toBe("1200000");
+  });
+
   it("remove as variáveis da sessão pai e limita a concorrência ao teto configurado", () => {
     const ambiente = montarAmbiente(
       { PATH: "x", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "pai", CLAUDE_CODE_USE_FOUNDRY: "1" },
