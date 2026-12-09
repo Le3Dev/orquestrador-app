@@ -151,6 +151,12 @@ class ArmazemEmMemoria implements ArmazemDeAnexos {
   pastaDe(orquestradorId: string): string {
     return `/anexos/${orquestradorId}`;
   }
+  /** Os arquivos de anexos apagados um a um (`orquestradorId/arquivo`). */
+  readonly anexosRemovidos: string[] = [];
+  async remover(orquestradorId: string, anexo: Anexo): Promise<void> {
+    this.guardados.delete(this.caminhoDe(orquestradorId, anexo.arquivo));
+    this.anexosRemovidos.push(`${orquestradorId}/${anexo.arquivo}`);
+  }
   async removerTodos(orquestradorId: string): Promise<void> {
     this.removidos.push(orquestradorId);
   }
@@ -1323,6 +1329,87 @@ describe("ServicoDeOrquestracao", () => {
       expect(repositorio.buscarPorId(orquestrador.id)?.paraDados().fila?.map((pedido) => pedido.id)).toEqual([
         outro.pedidoId,
       ]);
+    });
+
+    describe("com anexos", () => {
+      const tela = { nome: "tela.png", tipoDeMidia: "image/png", conteudo: new Uint8Array([1, 2, 3]) };
+
+      it("enfileirar grava o arquivo e o pedido leva os dados do anexo no evento e no orquestrador.json", async () => {
+        const orquestrador = await criar();
+
+        const { pedidoId } = await servico.enfileirarPedido(orquestrador.id, "veja", "execucao", [], [], null, [tela]);
+
+        const arquivo = `/anexos/${orquestrador.id}/id4.png`;
+        expect(armazem.guardados.get(arquivo)).toBe(tela.conteudo);
+        const dadosDoAnexo = { nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 3, arquivo: "id4.png", categoria: "imagem" };
+        expect(publicados.at(-1)).toMatchObject({ tipo: "pedido_enfileirado", pedido: { id: pedidoId, anexos: [dadosDoAnexo] } });
+        expect(repositorio.buscarPorId(orquestrador.id)?.paraDados().fila?.[0]?.anexos).toEqual([
+          expect.objectContaining(dadosDoAnexo),
+        ]);
+      });
+
+      it("recusa anexo inválido sem gravar nada e sem enfileirar", async () => {
+        const orquestrador = await criar();
+
+        await expect(
+          servico.enfileirarPedido(orquestrador.id, "veja", "execucao", [], [], null, [tela, { nome: "a.exe", tipoDeMidia: "", conteudo: tela.conteudo }]),
+        ).rejects.toMatchObject({ motivo: "dados_invalidos" });
+
+        expect(armazem.guardados.size).toBe(0);
+        expect(orquestrador.fila).toHaveLength(0);
+      });
+
+      it("apaga o que gravou se a gravação do orquestrador falhar", async () => {
+        const orquestrador = await criar();
+        vi.spyOn(repositorio, "salvar").mockRejectedValueOnce(new Error("disco cheio"));
+
+        await expect(
+          servico.enfileirarPedido(orquestrador.id, "veja", "execucao", [], [], null, [tela]),
+        ).rejects.toThrow("disco cheio");
+
+        expect(armazem.anexosRemovidos).toEqual([`${orquestrador.id}/id4.png`]);
+        expect(armazem.guardados.size).toBe(0);
+      });
+
+      it("enviar da fila leva os anexos ao turno sem gravar os arquivos de novo", async () => {
+        const orquestrador = await criar();
+        const { pedidoId } = await servico.enfileirarPedido(orquestrador.id, "veja", "execucao", [], [], null, [tela]);
+        const guardar = vi.spyOn(armazem, "guardar");
+
+        const { conclusao } = await servico.enviarDaFila(orquestrador.id, pedidoId);
+        motor.terminar();
+        await conclusao;
+
+        expect(guardar).not.toHaveBeenCalled();
+        expect(orquestrador.ultimoTurno?.anexos.map((anexo) => anexo.arquivo)).toEqual(["id4.png"]);
+        expect(motor.pedidos[0]?.anexos.map((anexo) => [anexo.nome, anexo.caminho])).toEqual([
+          ["tela.png", `/anexos/${orquestrador.id}/id4.png`],
+        ]);
+        expect(armazem.anexosRemovidos).toEqual([]);
+      });
+
+      it("a saída automática da fila também leva os anexos", async () => {
+        const orquestrador = await criar();
+        const { conclusao, envioDaFila } = await servico.enviarMensagem(orquestrador.id, "primeiro");
+        await servico.enfileirarPedido(orquestrador.id, "segundo", "execucao", [], [], null, [tela]);
+
+        motor.terminar();
+        await conclusao;
+        await envioDaFila;
+
+        expect(orquestrador.ultimoTurno?.anexos.map((anexo) => anexo.nome)).toEqual(["tela.png"]);
+        expect(orquestrador.fila).toHaveLength(0);
+      });
+
+      it("remover da fila apaga os arquivos dos anexos do pedido", async () => {
+        const orquestrador = await criar();
+        const { pedidoId } = await servico.enfileirarPedido(orquestrador.id, "veja", "execucao", [], [], null, [tela]);
+
+        await servico.removerDaFila(orquestrador.id, pedidoId);
+
+        expect(armazem.anexosRemovidos).toEqual([`${orquestrador.id}/id4.png`]);
+        expect(armazem.guardados.size).toBe(0);
+      });
     });
 
     it("se o usuário inicia outro turno antes do envio automático, nada sai e o pedido fica para depois", async () => {
@@ -3247,6 +3334,24 @@ describe("ServicoDeOrquestracao e a pausa (ADR-51)", () => {
     expect(orquestrador.ultimoTurno?.situacao).toBe("concluido");
     expect(orquestrador.situacao).toBe("ocioso");
     expect(motor.pedidos).toHaveLength(1);
+  });
+
+  it("mensagem com anexos durante a pausa congelada entra na frente da fila com os anexos e sai com eles", async () => {
+    const { orquestrador, primeiro } = await trabalhando();
+    await servico.pausar(orquestrador.id);
+
+    const enviada = await servico.enviarMensagem(orquestrador.id, "veja", [
+      { nome: "tela.png", tipoDeMidia: "image/png", conteudo: new Uint8Array([1, 2, 3]) },
+    ]);
+
+    expect(enviada.pedidoId).toBeDefined();
+    expect(orquestrador.fila[0]?.anexos.map((anexo) => anexo.nome)).toEqual(["tela.png"]);
+    motor.terminar();
+    await primeiro.conclusao;
+    await primeiro.envioDaFila;
+    await vi.waitFor(() => expect(motor.pedidos).toHaveLength(2));
+    expect(orquestrador.ultimoTurno?.anexos.map((anexo) => anexo.nome)).toEqual(["tela.png"]);
+    expect(orquestrador.fila).toHaveLength(0);
   });
 
   it("recusa pausar sem pedido em andamento ou já pausado, e continuar sem pausa (409)", async () => {

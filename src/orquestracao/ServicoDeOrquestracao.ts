@@ -35,7 +35,7 @@ import { ABORTO_POR_SILENCIO, CausaDaFalha, MotorDeAgentes, PedidoDeTurno, Resul
 import { DadosDaRetomadaPendente, Orquestrador, TAMANHO_MAXIMO_DA_MENSAGEM } from "./Orquestrador";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
 import { DadosDaPausa, mensagemDeContinuacao, ModoDaPausa } from "./Pausa";
-import { OrigemDoPedido, PedidoNaFila } from "./PedidoNaFila";
+import { NovoPedidoNaFila, OrigemDoPedido, PedidoNaFila } from "./PedidoNaFila";
 import { predefinicaoPorNome } from "./PredefinicaoDeConfiguracao";
 import { GerenciadorDeWorktrees } from "./PreparoDeWorktree";
 import {
@@ -522,21 +522,74 @@ export class ServicoDeOrquestracao {
     itensLigados: readonly ItemLigado[] = [],
     previasAbertas: readonly string[] = [],
     origem: OrigemDoPedido | null = null,
+    anexosRecebidos: readonly AnexoRecebido[] = [],
   ): Promise<PedidoEnfileirado> {
     const { repositorio, gerarId, agora } = this.dependencias;
     const orquestrador = this.buscar(id);
-    const pedido = PedidoNaFila.criar({
-      id: gerarId(),
-      texto,
-      modo,
-      enfileiradoEm: agora(),
-      itensLigados: this.itensComCaminhos(orquestrador, itensLigados),
-      previasAbertas,
-      origem,
-    });
-    this.publicar(orquestrador, orquestrador.enfileirarPedido(pedido));
-    await repositorio.salvar(orquestrador);
+    // Os arquivos vão para o disco já ao enfileirar: o pedido sai mais tarde com eles.
+    const pedido = await this.criarPedidoComAnexos(
+      id,
+      {
+        id: gerarId(),
+        texto,
+        modo,
+        enfileiradoEm: agora(),
+        itensLigados: this.itensComCaminhos(orquestrador, itensLigados),
+        previasAbertas,
+        origem,
+      },
+      anexosRecebidos,
+    );
+    try {
+      this.publicar(orquestrador, orquestrador.enfileirarPedido(pedido));
+      await repositorio.salvar(orquestrador);
+    } catch (erro) {
+      await this.apagarAnexosDoPedido(id, pedido);
+      throw erro;
+    }
     return { pedidoId: pedido.id };
+  }
+
+  /**
+   * Cria o pedido da fila e grava no disco os arquivos recebidos. A validação
+   * (formato, tamanho e limites) vem antes de qualquer gravação; se gravar
+   * falhar, o que já foi gravado é apagado.
+   */
+  private async criarPedidoComAnexos(
+    orquestradorId: string,
+    novo: Omit<NovoPedidoNaFila, "anexos">,
+    anexosRecebidos: readonly AnexoRecebido[],
+  ): Promise<PedidoNaFila> {
+    const { anexos, gerarId } = this.dependencias;
+    const novosAnexos = anexosRecebidos.map((recebido) =>
+      Anexo.de({
+        id: gerarId(),
+        nome: recebido.nome,
+        tipoDeMidia: recebido.tipoDeMidia,
+        tamanhoEmBytes: recebido.conteudo.byteLength,
+      }),
+    );
+    const pedido = PedidoNaFila.criar({ ...novo, anexos: novosAnexos });
+    try {
+      for (const [indice, anexo] of novosAnexos.entries()) {
+        await anexos.guardar(orquestradorId, anexo, anexosRecebidos[indice]?.conteudo ?? new Uint8Array());
+      }
+    } catch (erro) {
+      await this.apagarAnexosDoPedido(orquestradorId, pedido);
+      throw erro;
+    }
+    return pedido;
+  }
+
+  /** Apaga do disco os arquivos dos anexos de um pedido que não vai virar turno. Nunca rejeita. */
+  private async apagarAnexosDoPedido(orquestradorId: string, pedido: PedidoNaFila): Promise<void> {
+    for (const anexo of pedido.anexos) {
+      try {
+        await this.dependencias.anexos.remover(orquestradorId, anexo);
+      } catch (falha) {
+        console.warn(`[orquestracao] Não foi possível apagar o anexo "${anexo.nome}" do pedido ${pedido.id}:`, descreverErro(falha));
+      }
+    }
   }
 
   /**
@@ -586,8 +639,10 @@ export class ServicoDeOrquestracao {
 
   async removerDaFila(id: string, pedidoId: string): Promise<void> {
     const orquestrador = this.buscar(id);
+    const pedido = orquestrador.pedidoDaFila(pedidoId);
     this.publicar(orquestrador, orquestrador.retirarDaFila(pedidoId, "removido"));
     await this.dependencias.repositorio.salvar(orquestrador);
+    await this.apagarAnexosDoPedido(id, pedido);
   }
 
   /**
@@ -608,7 +663,11 @@ export class ServicoDeOrquestracao {
         pedidoDaFila: pedido,
       });
     }
-    return this.iniciarTurno(orquestrador, pedido.texto, [], pedido.modo, pedido, null, pedido.itensLigados, pedido.previasAbertas);
+    // Os anexos do pedido já estão em disco: vão ao turno como guardados, sem regravar.
+    const destino = pedido.anexos.length === 0
+      ? null
+      : { ...(await this.destinoDoPedidoNovo(orquestrador)), anexosGuardados: pedido.anexos };
+    return this.iniciarTurno(orquestrador, pedido.texto, [], pedido.modo, pedido, null, pedido.itensLigados, pedido.previasAbertas, destino);
   }
 
   /**
@@ -698,6 +757,10 @@ export class ServicoDeOrquestracao {
     const extra = mensagem?.texto.trim() ?? "";
     const texto = extra === "" ? base : `${base}\n\nMensagem do usuário ao continuar:\n${extra}`;
     const destino = await this.destinoDoPedidoNovo(orquestrador, motor);
+    const anexosJaGuardados: readonly Anexo[] = [
+      ...(pedidoNaoChegou ? pausado.anexos.map((dados) => Anexo.reconstituir(dados)) : []),
+      ...(mensagem?.pedidoDaFila?.anexos ?? []),
+    ];
     return this.iniciarTurno(
       orquestrador,
       texto,
@@ -708,9 +771,7 @@ export class ServicoDeOrquestracao {
       mensagem?.itensLigados ?? [],
       mensagem?.previasAbertas ?? [],
       // O pedido reenviado leva os anexos dele, já guardados, antes dos da mensagem.
-      pedidoNaoChegou && pausado.anexos.length > 0
-        ? { ...destino, anexosGuardados: pausado.anexos.map((dados) => Anexo.reconstituir(dados)) }
-        : destino,
+      anexosJaGuardados.length > 0 ? { ...destino, anexosGuardados: anexosJaGuardados } : destino,
       pausa,
     );
   }
@@ -734,32 +795,40 @@ export class ServicoDeOrquestracao {
       // Congelado sem turno rodando: não deveria acontecer; segue como retomada.
       return this.continuarRetomada(orquestrador, mensagem);
     }
-    if (mensagem.anexosRecebidos.length > 0) {
-      throw new ErroDeOrquestracao(
-        "dados_invalidos",
-        "Com o orquestrador pausado no meio do pedido, a mensagem espera na fila, e a fila não leva anexos. " +
-          "Continue o orquestrador e mande os anexos quando ele terminar.",
-      );
-    }
     let pedidoId: string;
+    let novoPedido: PedidoNaFila | null = null;
     if (mensagem.pedidoDaFila !== null) {
       pedidoId = mensagem.pedidoDaFila.id;
     } else {
       const { gerarId, agora } = this.dependencias;
-      const pedido = PedidoNaFila.criar({
-        id: gerarId(),
-        texto: mensagem.texto,
-        modo: mensagem.modo,
-        enfileiradoEm: agora(),
-        itensLigados: mensagem.itensLigados,
-        previasAbertas: mensagem.previasAbertas,
-        origem: null,
-      });
-      this.publicar(orquestrador, orquestrador.enfileirarPedido(pedido, true));
-      pedidoId = pedido.id;
+      // Os anexos da mensagem vão para o disco e entram na fila junto com ela.
+      novoPedido = await this.criarPedidoComAnexos(
+        orquestrador.id,
+        {
+          id: gerarId(),
+          texto: mensagem.texto,
+          modo: mensagem.modo,
+          enfileiradoEm: agora(),
+          itensLigados: mensagem.itensLigados,
+          previasAbertas: mensagem.previasAbertas,
+          origem: null,
+        },
+        mensagem.anexosRecebidos,
+      );
+      pedidoId = novoPedido.id;
     }
-    this.prioridadesDaFila.set(orquestrador.id, { turnoId: turno.id, pedidoId });
-    await this.continuarCongelado(orquestrador);
+    try {
+      if (novoPedido !== null) {
+        this.publicar(orquestrador, orquestrador.enfileirarPedido(novoPedido, true));
+      }
+      this.prioridadesDaFila.set(orquestrador.id, { turnoId: turno.id, pedidoId });
+      await this.continuarCongelado(orquestrador);
+    } catch (erro) {
+      if (novoPedido !== null) {
+        await this.apagarAnexosDoPedido(orquestrador.id, novoPedido);
+      }
+      throw erro;
+    }
     return { ...emExecucao, pedidoId };
   }
 

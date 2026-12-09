@@ -276,20 +276,25 @@ export const api = {
     }),
 
   /**
-   * Guarda um pedido na fila do Orquestrador (texto, modo e os itens ligados
-   * agora e as prévias abertas: anexos não entram). Ele sai sozinho quando o turno atual terminar
+   * Guarda um pedido na fila do Orquestrador (texto, modo, anexos e os itens ligados
+   * agora e as prévias abertas). Ele sai sozinho quando o turno atual terminar
    * concluído, ou com `enviarDaFila`. Recusado (409) com a fila cheia.
    */
   enfileirarPedido: (
     id: string,
     texto: string,
     modo: ModoDoTurno = "execucao",
+    anexos: readonly AnexoParaEnvio[] = [],
     itensLigados?: readonly ItemLigadoParaEnvio[],
     previasAbertas?: readonly string[],
   ) =>
     requisitar<{ pedidoId: string }>(`/orquestradores/${encodeURIComponent(id)}/fila`, {
       method: "POST",
-      body: JSON.stringify({ texto, modo, ...comItensLigados(itensLigados), ...comPreviasAbertas(previasAbertas) }),
+      body: JSON.stringify({
+        texto,
+        modo,
+        ...(anexos.length > 0 ? { anexos } : {}),
+        ...comItensLigados(itensLigados), ...comPreviasAbertas(previasAbertas) }),
     }),
 
   removerDaFila: (id: string, pedidoId: string) =>

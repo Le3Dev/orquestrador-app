@@ -26,9 +26,6 @@ import "../../theme/animacao-fila.css";
 
 const ALTURA_MAXIMA = 140;
 
-const AVISO_DOS_ANEXOS =
-  "anexos não entram na fila — envie quando o orquestrador estiver livre, ou remova os anexos para pôr só o texto na fila";
-
 /** O que o terminal pode fazer no prompt de fora dele. */
 export interface ControleDoPrompt {
   /** Acrescenta o texto ao fim do prompt (numa linha nova, se já houver texto) e foca o campo. Não envia. */
@@ -107,6 +104,15 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
               <span className="min-w-0 flex-1 truncate" title={pedido.texto}>
                 {trechoDoPedido(pedido.texto)}
               </span>
+              {pedido.anexos !== undefined && pedido.anexos.length > 0 && (
+                <span
+                  className="shrink-0 text-[10px] text-muted"
+                  title={pedido.anexos.map((anexo) => anexo.nome).join(", ")}
+                  aria-label={`${pedido.anexos.length} anexo(s)`}
+                >
+                  {`📎 ${pedido.anexos.length}`}
+                </span>
+              )}
               {primeiro && !pausada && <span className="fila-selo-proximo shrink-0 text-[10px] uppercase text-active">próximo</span>}
               {pausada && primeiro && (
                 <button
@@ -193,7 +199,7 @@ interface Props {
  * cancela o pedido em andamento e Shift+Tab liga/desliga o Plan Mode. Imagens e
  * documentos entram colando (Ctrl+V), pelo botão de anexo ou arrastando para o terminal.
  * Continua editável durante o trabalho: aí o Enter põe o pedido na fila (com
- * o modo; anexos não entram), que sai sozinha quando o pedido atual termina
+ * o modo, com ou sem anexos), que sai sozinha quando o pedido atual termina
  * bem. "/clear" sozinho começa uma conversa nova (Tab completa o comando). O
  * Pausado, o Enter envia normalmente (o
  * servidor tira da pausa e manda junto). O microfone dita o pedido por voz. O ✨ reescreve o pedido para ficar mais
@@ -227,18 +233,10 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
 }: Props) {
   const [texto, setTexto] = useState(textoInicial);
   const [enviando, setEnviando] = useState(false);
-  // Tentou pôr anexos na fila; some quando eles saem ou o pedido acaba.
-  const [avisoDosAnexos, setAvisoDosAnexos] = useState(false);
-  // O aviso é do pedido em andamento: começou ou acabou um pedido, ele sai.
   // Pausado, o pedido não roda: o Enter envia em vez de pôr na fila.
   const rodando = trabalhando && !pausado;
   // Pausado ainda há um pedido pela metade: o /clear e o Esc valem como durante o trabalho.
   const comPedido = trabalhando || pausado;
-  const [rodandoAntes, setRodandoAntes] = useState(rodando);
-  if (rodando !== rodandoAntes) {
-    setRodandoAntes(rodando);
-    setAvisoDosAnexos(false);
-  }
   const seletor = useRef<HTMLInputElement>(null);
   const temConteudo = texto.trim() !== "" || anexos.length > 0;
   const planejando = modo === "planejamento";
@@ -325,13 +323,9 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     }
   }
 
-  /** Com um pedido rodando: o texto vai para a fila, com o modo. Anexos não entram: avisa e não envia. */
+  /** Com um pedido rodando: o texto e/ou os anexos vão para a fila, com o modo; o terminal limpa os anexos. */
   async function enfileirar(): Promise<void> {
-    if (anexos.length > 0) {
-      setAvisoDosAnexos(true);
-      return;
-    }
-    if (texto.trim() === "") {
+    if (!temConteudo) {
       return;
     }
     setEnviando(true);
@@ -363,7 +357,6 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     try {
       if (await aoEnviar(texto)) {
         setTexto("");
-        setAvisoDosAnexos(false);
         requestAnimationFrame(ajustarAltura);
       }
     } finally {
@@ -533,11 +526,6 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           </button>
         )}
       </div>
-      {avisoDosAnexos && rodando && anexos.length > 0 && (
-        <p className="mono hint-warning px-[14px] pb-0.5" role="alert">
-          {AVISO_DOS_ANEXOS}
-        </p>
-      )}
       <AvisoDaMelhoria melhoria={melhoria} className="px-[14px] pb-0.5" />
       {dica !== null && (
         <p className="mono hint px-[14px] pb-0.5" role="status">

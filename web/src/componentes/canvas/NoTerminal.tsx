@@ -1322,7 +1322,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
 
   /**
    * Com um pedido rodando, o Enter põe o texto na fila, com o modo escolhido
-   * (o prompt já barra os anexos). O pedido aparece na fila pelo evento
+   * e os anexos. O pedido aparece na fila pelo evento
    * `pedido_enfileirado`; com a fila cheia, o servidor recusa e o erro aparece
    * no terminal.
    */
@@ -1330,17 +1330,22 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     async (texto: string): Promise<boolean> => {
       setErro(null);
       try {
+        // Só anexos, sem texto: o servidor exige uma mensagem, então vai uma padrão.
+        const mensagem = texto.trim() === "" ? TEXTO_PADRAO_DOS_ANEXOS : texto;
+        const paraEnvio = anexos.length === 0 ? [] : await anexosParaEnvio(anexos);
         // A fila guarda os itens ligados como estão agora.
         const itensLigados = lerItensLigados?.(orquestradorId) ?? [];
         const previasAbertas = lerPreviasAbertas?.(orquestradorId) ?? [];
-        await api.enfileirarPedido(orquestradorId, texto, modo, ...argumentosDoContexto(itensLigados, previasAbertas));
+        await api.enfileirarPedido(orquestradorId, mensagem, modo, paraEnvio, ...argumentosDoContexto(itensLigados, previasAbertas));
+        liberarAnexos(anexosAtuais.current);
+        setAnexos([]);
         return true;
       } catch (falha) {
         setErro(mensagemDeErro(falha));
         return false;
       }
     },
-    [orquestradorId, modo, lerItensLigados, lerPreviasAbertas],
+    [orquestradorId, anexos, modo, lerItensLigados, lerPreviasAbertas],
   );
 
   const removerDaFila = useCallback(

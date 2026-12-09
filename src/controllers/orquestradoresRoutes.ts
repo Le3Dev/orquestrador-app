@@ -385,10 +385,10 @@ const esquemaDeMensagem = z.object({
   previasAbertas: esquemaDasPreviasAbertas,
 });
 
-const MENSAGEM_DA_FILA_SEM_ANEXOS =
-  "A fila aceita só texto: envie os anexos quando o orquestrador estiver livre.";
+const MENSAGEM_DA_FILA_SEM_IMAGENS =
+  "O campo `imagens` não é mais aceito: envie as imagens e os arquivos em `anexos`.";
 
-/** Pedido para a fila: só texto, modo e os itens ligados (anexos não entram na fila). */
+/** Pedido para a fila: texto, modo, anexos (mesmos limites de uma mensagem) e os itens ligados. */
 const esquemaDoPedidoNaFila = z.object({
   texto: z
     .string({ error: "Escreva o pedido." })
@@ -398,9 +398,9 @@ const esquemaDoPedidoNaFila = z.object({
       error: `O pedido deve ter até ${TAMANHO_MAXIMO_DA_MENSAGEM} caracteres.`,
     }),
   modo: z.enum(MODOS_DO_TURNO, { error: "Modo do pedido inválido." }).default("execucao"),
-  // Recusados em vez de descartados em silêncio (`imagens` é o nome que clientes antigos usavam).
-  anexos: z.array(z.unknown()).max(0, { error: MENSAGEM_DA_FILA_SEM_ANEXOS }).optional(),
-  imagens: z.array(z.unknown()).max(0, { error: MENSAGEM_DA_FILA_SEM_ANEXOS }).optional(),
+  anexos: esquemaDosAnexosDaMensagem,
+  // Recusado em vez de descartado em silêncio (`imagens` é o nome que clientes antigos usavam).
+  imagens: z.array(z.unknown()).max(0, { error: MENSAGEM_DA_FILA_SEM_IMAGENS }).optional(),
   // Congelados no pedido: ele sai mais tarde com o contexto ligado na hora de enfileirar.
   itensLigados: esquemaDosItensLigados,
   previasAbertas: esquemaDasPreviasAbertas,
@@ -841,13 +841,21 @@ export function criarOrquestradoresRoutes({
   rotas.post(
     "/orquestradores/:id/fila",
     rota(async (requisicao, resposta) => {
-      const { texto, modo, itensLigados, previasAbertas } = esquemaDoPedidoNaFila.parse(requisicao.body ?? {});
+      const { texto, modo, anexos: anexosRecebidos, itensLigados, previasAbertas } = esquemaDoPedidoNaFila.parse(
+        requisicao.body ?? {},
+      );
       const { pedidoId } = await servico.enfileirarPedido(
         requisicao.params.id,
         texto,
         modo,
         itensLigados,
         previasAbertas,
+        null,
+        anexosRecebidos.map((anexo) => ({
+          nome: anexo.nome,
+          tipoDeMidia: anexo.tipoDeMidia,
+          conteudo: Buffer.from(anexo.base64, "base64"),
+        })),
       );
       resposta.status(201).json({ pedidoId });
     }),

@@ -568,12 +568,14 @@ export const LIMITE_DA_FILA = 10;
 /**
  * Um pedido guardado na fila do Orquestrador, à espera da vez: sai sozinho
  * quando o turno atual termina concluído (sem plano pendente) ou quando o
- * usuário manda "enviar agora". Só texto e modo: anexos não entram na fila.
+ * usuário manda "enviar agora". Texto, modo e, se houver, os anexos.
  */
 export interface DadosDoPedidoNaFila {
   id: string;
   texto: string;
   modo: ModoDoTurno;
+  /** Ausente = nenhum anexo. */
+  anexos?: Pick<DadosDoAnexo, "id" | "nome" | "tipoDeMidia" | "tamanhoEmBytes">[];
   /** ISO 8601. */
   enfileiradoEm: string;
 }

@@ -1,3 +1,4 @@
+import { Anexo, DadosDoAnexo, problemaDosAnexosDaMensagem } from "./Anexo";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { ItemLigado } from "./InstrucoesDoOrquestrador";
 import { MODOS_DO_TURNO, ModoDoTurno } from "./ModoDoTurno";
@@ -36,6 +37,8 @@ export interface DadosDoPedidoNaFila {
   previasAbertas?: string[] | undefined;
   /** Quem enviou, se veio de um Orquestrador vinculado. Ausente: o pedido é do usuário (e nos pedidos antigos). */
   origem?: OrigemDoPedido | undefined;
+  /** Os arquivos anexados, já guardados em disco ao enfileirar. Ausente: nenhum (e nos pedidos antigos). */
+  anexos?: DadosDoAnexo[] | undefined;
 }
 
 export interface NovoPedidoNaFila {
@@ -46,12 +49,13 @@ export interface NovoPedidoNaFila {
   itensLigados?: readonly ItemLigado[] | undefined;
   previasAbertas?: readonly string[] | undefined;
   origem?: OrigemDoPedido | null | undefined;
+  anexos?: readonly Anexo[] | undefined;
 }
 
 /**
  * Um pedido guardado na fila de um Orquestrador, à espera da vez: sai sozinho
  * quando o turno atual termina bem, ou quando o usuário manda enviar agora.
- * Objeto de valor imutável — só texto e modo (anexos não entram na fila).
+ * Objeto de valor imutável — texto, modo e anexos (só os dados deles; os arquivos ficam em disco).
  *
  * Os itens ligados ao Orquestrador no canvas ficam congelados como estavam
  * ao enfileirar: o pedido sai mais tarde com o contexto que o usuário viu.
@@ -67,6 +71,7 @@ export class PedidoNaFila {
     private readonly enfileiradoEmMs: number,
     public readonly itensLigados: readonly ItemLigado[],
     public readonly previasAbertas: readonly string[],
+    public readonly anexos: readonly Anexo[],
     /** Nulo: pedido do usuário. */
     public readonly origem: Readonly<OrigemDoPedido> | null = null,
   ) {
@@ -87,6 +92,10 @@ export class PedidoNaFila {
     if (!(MODOS_DO_TURNO as readonly string[]).includes(novo.modo)) {
       throw new ErroDeOrquestracao("dados_invalidos", "Modo do pedido inválido.");
     }
+    const problemaDosAnexos = problemaDosAnexosDaMensagem(novo.anexos ?? []);
+    if (problemaDosAnexos !== null) {
+      throw new ErroDeOrquestracao("dados_invalidos", problemaDosAnexos);
+    }
     const itens = (novo.itensLigados ?? []).map((item) => Object.freeze({ ...item }));
     return new PedidoNaFila(
       novo.id,
@@ -95,6 +104,7 @@ export class PedidoNaFila {
       novo.enfileiradoEm.getTime(),
       Object.freeze(itens),
       Object.freeze([...(novo.previasAbertas ?? [])]),
+      Object.freeze([...(novo.anexos ?? [])]),
       novo.origem === undefined || novo.origem === null ? null : Object.freeze({ ...novo.origem }),
     );
   }
@@ -109,6 +119,7 @@ export class PedidoNaFila {
       Date.parse(dados.enfileiradoEm),
       Object.freeze(itens),
       Object.freeze([...(dados.previasAbertas ?? [])]),
+      Object.freeze((dados.anexos ?? []).map((anexo) => Anexo.reconstituir(anexo))),
       dados.origem === undefined ? null : Object.freeze({ ...dados.origem }),
     );
   }
@@ -127,6 +138,7 @@ export class PedidoNaFila {
       // Sem itens, o campo nem aparece: o `orquestrador.json` e a tela ficam como antes.
       ...(this.itensLigados.length === 0 ? {} : { itensLigados: this.itensLigados.map((item) => ({ ...item })) }),
       ...(this.previasAbertas.length === 0 ? {} : { previasAbertas: [...this.previasAbertas] }),
+      ...(this.anexos.length === 0 ? {} : { anexos: this.anexos.map((anexo) => anexo.paraDados()) }),
       ...(this.origem === null ? {} : { origem: { ...this.origem } }),
     };
   }

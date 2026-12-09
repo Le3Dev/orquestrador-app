@@ -122,6 +122,7 @@ class ArmazemFalso implements ArmazemDeAnexos {
   pastaDe(id: string): string {
     return path.join("/dados/anexos", id);
   }
+  async remover(): Promise<void> {}
   async removerTodos(): Promise<void> {}
 }
 

@@ -116,6 +116,9 @@ class ArmazemEmMemoria implements ArmazemDeAnexos {
   pastaDe(orquestradorId: string): string {
     return `/anexos/${orquestradorId}`;
   }
+  async remover(): Promise<void> {
+    return undefined;
+  }
   async removerTodos(): Promise<void> {
     return undefined;
   }
