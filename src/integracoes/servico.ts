@@ -5,6 +5,7 @@ import { AddressInfo } from "node:net";
 import { CATALOGO, definicaoDe, DefinicaoDeIntegracao, TokenLido } from "./catalogo";
 import { CofreDeTokens } from "./cofre";
 import { RepositorioDeIntegracoes } from "./repositorio";
+import { ClienteDoServidorDeLicencas, PedidoDeToken } from "./servidorDeLicencas";
 import { Credencial, ErroDeIntegracao, EstadoDaIntegracao, IdDaIntegracao, ModoDeLogin } from "./tipos";
 
 type Ambiente = Readonly<Record<string, string | undefined>>;
@@ -50,6 +51,8 @@ export interface DependenciasDoServico {
   /** Endereço de retorno do login em popup (porta do backend). */
   redirectDoPopup: string;
   busca?: Busca;
+  /** Servidor de licenças (client IDs e troca de tokens em produção). Ausente = só .env. */
+  servidor?: ClienteDoServidorDeLicencas;
   agora?: () => number;
   /** Chamado a cada mudança de estado (conectar, desconectar, ligar...). */
   aoMudar?: (id: IdDaIntegracao) => void;
@@ -73,6 +76,7 @@ export class ServicoDeIntegracoes {
   // ---- Leitura -----------------------------------------------------------
 
   listar(): EstadoDaIntegracao[] {
+    this.dep.servidor?.aquecer(() => CATALOGO.forEach((d) => this.dep.aoMudar?.(d.id)));
     return CATALOGO.map((definicao) => this.estadoDe(definicao));
   }
 
@@ -107,13 +111,35 @@ export class ServicoDeIntegracoes {
     };
   }
 
+  private segredoLocal(definicao: DefinicaoDeIntegracao): string | null {
+    const segredo = this.dep.ambiente[`INTEGRACAO_${definicao.prefixoDoAmbiente}_CLIENT_SECRET`]?.trim();
+    return segredo === undefined || segredo === "" ? null : segredo;
+  }
+
+  /** Produção: há servidor + licença e o provedor não tem secret no .env (o secret fica no servidor). */
+  private usaServidor(definicao: DefinicaoDeIntegracao): boolean {
+    return this.dep.servidor !== undefined && this.dep.servidor.disponivel() && this.segredoLocal(definicao) === null;
+  }
+
   private clienteDe(definicao: DefinicaoDeIntegracao): { id: string; segredo: string | null } | null {
-    const id = this.dep.ambiente[`INTEGRACAO_${definicao.prefixoDoAmbiente}_CLIENT_ID`]?.trim();
+    const idLocal = this.dep.ambiente[`INTEGRACAO_${definicao.prefixoDoAmbiente}_CLIENT_ID`]?.trim();
+    const segredo = this.segredoLocal(definicao);
+    if (segredo !== null && idLocal !== undefined && idLocal !== "") {
+      return { id: idLocal, segredo };
+    }
+    const idDoServidor = this.dep.servidor?.emCache()?.provedores[definicao.provedor]?.clientId;
+    const id = this.usaServidor(definicao) && idDoServidor !== undefined ? idDoServidor : idLocal;
     if (id === undefined || id === "") {
       return null;
     }
-    const segredo = this.dep.ambiente[`INTEGRACAO_${definicao.prefixoDoAmbiente}_CLIENT_SECRET`]?.trim();
-    return { id, segredo: segredo === undefined || segredo === "" ? null : segredo };
+    return { id, segredo };
+  }
+
+  /** Garante a configuração do servidor lida (ou a última conhecida) antes de usar os client IDs. */
+  private async prepararServidor(): Promise<void> {
+    if (this.dep.servidor?.disponivel()) {
+      await this.dep.servidor.configuracao();
+    }
   }
 
   private exigirCliente(definicao: DefinicaoDeIntegracao): { id: string; segredo: string | null } {
@@ -132,6 +158,7 @@ export class ServicoDeIntegracoes {
   /** Começa o login OAuth (PKCE). Popup: devolve a URL para a janela do app; navegador: abre o do sistema. */
   async iniciarConexao(id: IdDaIntegracao): Promise<ResultadoDoInicio> {
     const definicao = definicaoDe(id);
+    await this.prepararServidor();
     const cliente = this.exigirCliente(definicao);
     // Um login novo substitui o anterior da mesma integração.
     for (const [estado, pendente] of this.pendentes) {
@@ -145,6 +172,11 @@ export class ServicoDeIntegracoes {
     const estado = randomBytes(24).toString("base64url");
     const { verifier, challenge } = gerarPKCE();
     let redirectUri = this.dep.redirectDoPopup;
+    // O redirect do servidor só vale quando o .env não define INTEGRACAO_REDIRECT_POPUP.
+    const redirectDoServidor = this.dep.servidor?.emCache()?.redirectPopup;
+    if (redirectDoServidor && !this.dep.ambiente.INTEGRACAO_REDIRECT_POPUP?.trim()) {
+      redirectUri = redirectDoServidor;
+    }
     let servidor: Server | null = null;
 
     if (definicao.modoDeLogin === "navegador") {
@@ -244,6 +276,7 @@ export class ServicoDeIntegracoes {
       if (codigo === null) {
         throw new ErroDeIntegracao("falha_oauth", "O provedor não devolveu o código de autorização.");
       }
+      await this.prepararServidor();
       const cliente = this.exigirCliente(definicao);
       const corpo: Record<string, string> = {
         grant_type: "authorization_code",
@@ -370,11 +403,17 @@ export class ServicoDeIntegracoes {
     if (atual.refreshToken === null) {
       throw new ErroDeIntegracao("nao_conectada", `A conexão com ${definicao.nome} expirou. Conecte de novo.`);
     }
-    const cliente = this.exigirCliente(definicao);
     let lido: TokenLido;
     try {
+      await this.prepararServidor();
+      const cliente = this.exigirCliente(definicao);
       lido = await this.pedirToken(definicao, cliente, { grant_type: "refresh_token", refresh_token: atual.refreshToken });
     } catch (erro) {
+      if (erro instanceof ErroDeIntegracao && erro.motivo === "licenca_invalida") {
+        this.erros.set(definicao.id, erro.message);
+        this.dep.aoMudar?.(definicao.id);
+        throw erro;
+      }
       const mensagem = erro instanceof Error ? erro.message : "falha";
       this.erros.set(definicao.id, `Não foi possível renovar o acesso: ${mensagem}`);
       this.dep.aoMudar?.(definicao.id);
@@ -405,6 +444,14 @@ export class ServicoDeIntegracoes {
     corpo: Record<string, string>,
   ): Promise<TokenLido> {
     const { endpoints } = definicao;
+    if (this.usaServidor(definicao) && this.dep.servidor !== undefined) {
+      const pedido: PedidoDeToken = { provedor: definicao.provedor, tipo: corpo.grant_type === "refresh_token" ? "renovacao" : "codigo" };
+      for (const [de, para] of [["refresh_token", "refresh_token"], ["code", "code"], ["redirect_uri", "redirect_uri"], ["code_verifier", "code_verifier"]] as const) {
+        const valor = corpo[de];
+        if (valor !== undefined && valor !== "") pedido[para] = valor;
+      }
+      return this.dep.servidor.pedirToken(pedido);
+    }
     const cabecalhos: Record<string, string> = { Accept: "application/json" };
     const campos = { ...corpo };
     if (endpoints.autenticacaoDoCliente === "basic") {

@@ -513,6 +513,15 @@ function ambienteDoServidor(configuracao) {
     if (caminho) ambiente[variavel] = caminho;
     else delete ambiente[variavel];
   }
+  // Integrações em produção: o backend troca/renova tokens pelo servidor de licenças. Ele lê o token
+  // atual do licenca.json (que o app regrava a cada renovação) só sob demanda; nada disso vai ao front.
+  // Sem URL no config.js (dev/build de teste) ou sem licença, o backend segue o modo direto do .env.
+  delete ambiente.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS;
+  delete ambiente.ORQUESTRADOR_ARQUIVO_DA_LICENCA;
+  if (config.urlDoServicoDeLicencas && config.chavePublicaDaLicenca) {
+    ambiente.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS = config.urlDoServicoDeLicencas;
+    ambiente.ORQUESTRADOR_ARQUIVO_DA_LICENCA = path.join(pastaDoUsuario(), "licenca.json");
+  }
   // Só a URL do config.js vale; uma herdada do ambiente não é repassada.
   if (config.urlDeDownload) ambiente.ORQUESTRADOR_URL_DE_DOWNLOAD = config.urlDeDownload;
   else delete ambiente.ORQUESTRADOR_URL_DE_DOWNLOAD;

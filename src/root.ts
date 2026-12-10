@@ -122,6 +122,7 @@ import {
   RepositorioDeIntegracoes,
   ServicoDeIntegracoes,
 } from "./integracoes";
+import { ClienteDoServidorDeLicencas, licencaDoArquivo } from "./integracoes/servidorDeLicencas";
 
 type ConfiguracaoDaMontagem = Pick<
   Configuracao,
@@ -604,6 +605,11 @@ async function iniciar(): Promise<void> {
     repositorio: await RepositorioDeIntegracoes.abrir(pastaDeDados),
     cofre: await CofreDeTokens.abrir(pastaDeDados, process.env),
     ambiente: process.env,
+    // Produção: client IDs e troca de tokens pelo servidor de licenças (o Electron informa a URL e o arquivo da licença).
+    servidor: new ClienteDoServidorDeLicencas({
+      base: process.env.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS ?? null,
+      licenca: licencaDoArquivo(process.env.ORQUESTRADOR_ARQUIVO_DA_LICENCA),
+    }),
     abrirNavegador: abrirNoNavegadorDoSistema,
     redirectDoPopup:
       process.env.INTEGRACAO_REDIRECT_POPUP?.trim() || `http://127.0.0.1:${configuracao.porta}/api/integracoes/retorno`,

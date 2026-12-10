@@ -22,6 +22,7 @@ const STATUS_POR_MOTIVO: Readonly<Record<MotivoDoErroDeIntegracao, number>> = {
   nao_configurada: 409,
   nao_conectada: 409,
   falha_oauth: 502,
+  licenca_invalida: 403,
 };
 
 function responderErro(resposta: Response, erro: unknown): void {

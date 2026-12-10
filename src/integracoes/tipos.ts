@@ -15,7 +15,8 @@ export type MotivoDoErroDeIntegracao =
   | "nao_encontrada"
   | "nao_configurada"
   | "nao_conectada"
-  | "falha_oauth";
+  | "falha_oauth"
+  | "licenca_invalida";
 
 export class ErroDeIntegracao extends Error {
   constructor(
