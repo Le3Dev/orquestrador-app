@@ -53,6 +53,12 @@ contextBridge.exposeInMainWorld("electron", {
     },
   },
 
+  integracoes: {
+    // { url, prefixoDeRetorno }: abre o login numa janela do app e devolve a URL de retorno
+    // (com ?code=&state=), para a tela entregar a POST /api/integracoes/:id/concluir.
+    loginPopup: (dados) => ipcRenderer.invoke("integracoes:login-popup", dados),
+  },
+
   licenca: {
     // { email, codigo (ORQ-XXXX-XXXX-XXXX), substituirOutraMaquina? }: cliente que pagou.
     ativar: (dados) => ipcRenderer.invoke("licenca:ativar", dados),

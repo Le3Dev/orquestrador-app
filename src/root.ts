@@ -112,6 +112,14 @@ import { ServicoDeMelhoriaDePrompt } from "./prompts/ServicoDeMelhoriaDePrompt";
 import { LeitorDeSkills } from "./skills/LeitorDeSkills";
 import { ServicoDeTerminais } from "./terminais/ServicoDeTerminais";
 import { ServicoDeVinculos } from "./vinculos/ServicoDeVinculos";
+import { criarIntegracoesRoutes } from "./controllers/integracoesRoutes";
+import {
+  abrirNoNavegadorDoSistema,
+  CofreDeTokens,
+  registrarServicoDeIntegracoes,
+  RepositorioDeIntegracoes,
+  ServicoDeIntegracoes,
+} from "./integracoes";
 
 type ConfiguracaoDaMontagem = Pick<
   Configuracao,
@@ -585,6 +593,17 @@ async function iniciar(): Promise<void> {
     gerarId: randomUUID,
   });
 
+  // Integrações (GitHub, Gmail, Agenda, Slack, Notion): conexões OAuth e tokens cifrados, só no backend.
+  const servicoDeIntegracoes = new ServicoDeIntegracoes({
+    repositorio: await RepositorioDeIntegracoes.abrir(pastaDeDados),
+    cofre: await CofreDeTokens.abrir(pastaDeDados, process.env),
+    ambiente: process.env,
+    abrirNavegador: abrirNoNavegadorDoSistema,
+    redirectDoPopup:
+      process.env.INTEGRACAO_REDIRECT_POPUP?.trim() || `http://127.0.0.1:${configuracao.porta}/api/integracoes/retorno`,
+  });
+  registrarServicoDeIntegracoes(servicoDeIntegracoes);
+
   // Artefatos: coleta o que os agentes gravam na pasta de entrada e serve na tela.
   const artefatos = await montarArtefatos({ pastaDeDados });
 
@@ -649,6 +668,7 @@ async function iniciar(): Promise<void> {
       }),
     );
     rotas.use("/api", criarVinculosRoutes({ servico: vinculos }));
+    rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));

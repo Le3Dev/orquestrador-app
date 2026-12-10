@@ -446,6 +446,27 @@ const servidor = {
 // Processos que o próprio app mandou encerrar: a saída deles não é queda.
 const encerramentosPedidos = new WeakSet();
 
+// Chave (32 bytes, hex) do cofre de tokens das Integrações: gerada na primeira vez e guardada
+// cifrada pelo safeStorage do sistema. Sem safeStorage devolve null e o servidor cai no
+// arquivo de desenvolvimento (dados/integracoes.chave).
+function chaveDoCofreDasIntegracoes() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const arquivo = path.join(pastaDoUsuario(), "cofre-integracoes.bin");
+    if (fs.existsSync(arquivo)) {
+      const lida = safeStorage.decryptString(fs.readFileSync(arquivo));
+      if (/^[0-9a-f]{64}$/i.test(lida)) return lida;
+    }
+    const nova = require("node:crypto").randomBytes(32).toString("hex");
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    fs.writeFileSync(arquivo, safeStorage.encryptString(nova), { mode: 0o600 });
+    return nova;
+  } catch (erro) {
+    registrarNoLog("integracoes", `Não foi possível preparar a chave do cofre: ${erro.message || erro}`);
+    return null;
+  }
+}
+
 function ambienteDoServidor(configuracao) {
   const ambiente = { ...process.env };
   // O app nunca libera o acesso pelo navegador.
@@ -457,6 +478,9 @@ function ambienteDoServidor(configuracao) {
     PASTA_DA_TELA: path.join(app.getAppPath(), "web", "dist"),
     ORQUESTRADOR_CHAVE_DE_ACESSO: CHAVE_DE_ACESSO,
   });
+  const chaveDoCofre = chaveDoCofreDasIntegracoes();
+  if (chaveDoCofre) ambiente.ORQUESTRADOR_CHAVE_DO_COFRE = chaveDoCofre;
+  else delete ambiente.ORQUESTRADOR_CHAVE_DO_COFRE;
   // Só os motores configurados; um caminho herdado do ambiente não vale sem o campo.
   for (const [variavel, caminho] of [
     ["CLAUDE_CODE_BIN", configuracao.caminhoDoClaudeCode],
@@ -1351,6 +1375,55 @@ ipcMain.handle(CANAL_FIM_DO_PEDIDO, (evento, dados) => {
 function janelaDoEvento(evento) {
   return BrowserWindow.fromWebContents(evento.sender);
 }
+
+// Login OAuth das Integrações (GitHub, Slack, Notion): janela própria, sem Node, partição só
+// dela. Abre a URL de autorização, fecha sozinha ao capturar o redirect (começa com
+// `prefixoDeRetorno`) e devolve a URL de retorno completa (a tela a entrega ao servidor).
+ipcMain.handle("integracoes:login-popup", (evento, dados) => {
+  const { url, prefixoDeRetorno } = dados || {};
+  const urlOk = typeof url === "string" && url.toLowerCase().startsWith("https://");
+  const retornoOk = typeof prefixoDeRetorno === "string" && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(prefixoDeRetorno);
+  if (!urlOk || !retornoOk) {
+    return Promise.reject(new Error("Endereço de login inválido."));
+  }
+  return new Promise((resolver, rejeitar) => {
+    const pai = janelaDoEvento(evento);
+    const janela = new BrowserWindow({
+      width: 520,
+      height: 720,
+      parent: pai || undefined,
+      modal: Boolean(pai),
+      autoHideMenuBar: true,
+      title: "Conectar integração",
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+        partition: "integracoes-login",
+      },
+    });
+    let terminou = false;
+    const terminar = (valor, erro) => {
+      if (terminou) return;
+      terminou = true;
+      if (!janela.isDestroyed()) janela.close();
+      if (erro) rejeitar(erro);
+      else resolver(valor);
+    };
+    const interceptar = (e, destino) => {
+      if (destino.startsWith(prefixoDeRetorno)) {
+        e.preventDefault();
+        terminar(destino);
+      }
+    };
+    janela.webContents.on("will-redirect", interceptar);
+    janela.webContents.on("will-navigate", interceptar);
+    janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janela.on("closed", () => terminar(null, new Error("Login cancelado.")));
+    janela.loadURL(url).catch((erro) => terminar(null, erro));
+  });
+});
 
 ipcMain.handle("janela:minimizar", (e) => janelaDoEvento(e)?.minimize());
 ipcMain.handle("janela:maximizar", (e) => {
