@@ -65,7 +65,7 @@ export class ErroDaApi extends Error {
  * Chama a API e devolve o corpo já decodificado. Em caso de erro, lança um
  * `ErroDaApi` com a mensagem que o servidor preparou para o usuário.
  */
-async function requisitar<Resposta>(caminho: string, opcoes: RequestInit = {}): Promise<Resposta> {
+export async function requisitar<Resposta>(caminho: string, opcoes: RequestInit = {}): Promise<Resposta> {
   let resposta: Response;
   try {
     resposta = await fetch(`/api${caminho}`, {

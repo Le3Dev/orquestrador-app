@@ -1,4 +1,5 @@
 import { api } from "./cliente";
+import { lerEventoDeConfirmacao, publicarConfirmacao } from "./integracoes";
 import type { EventoRegistrado, SinalDeVida } from "./tipos";
 
 export type SituacaoDaConexao = "conectando" | "conectado" | "reconectando";
@@ -9,7 +10,10 @@ export interface FonteDeEventos {
   onopen: ((evento: Event) => unknown) | null;
   onerror: ((evento: Event) => unknown) | null;
   onmessage: ((evento: MessageEvent<string>) => unknown) | null;
-  addEventListener(tipo: "sinal", ouvinte: (evento: MessageEvent<string>) => void): void;
+  addEventListener(
+    tipo: "sinal" | "confirmacao-de-integracao" | "confirmacao-de-integracao-resolvida",
+    ouvinte: (evento: MessageEvent<string>) => void,
+  ): void;
   close(): void;
 }
 
@@ -123,6 +127,22 @@ export class ConexoesDeEventos {
         // Um sinal malformado não importa: o próximo chega em instantes.
       }
     });
+    // Confirmações de escrita das integrações: passageiras, vão direto aos cartões do canvas.
+    for (const [nome, resolvida] of [
+      ["confirmacao-de-integracao", false],
+      ["confirmacao-de-integracao-resolvida", true],
+    ] as const) {
+      fonte.addEventListener(nome, (mensagem) => {
+        try {
+          const evento = lerEventoDeConfirmacao(JSON.parse(mensagem.data), resolvida);
+          if (evento !== null && this.fonte === fonte && this.ids.has(evento.orquestradorId)) {
+            publicarConfirmacao(evento);
+          }
+        } catch {
+          // O cartão também busca as pendentes ao montar e de tempos em tempos.
+        }
+      });
+    }
   }
 
   private avisarTodos(situacao: SituacaoDaConexao): void {

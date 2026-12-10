@@ -105,6 +105,7 @@ describe("ConfiguracoesDoApp", () => {
       expect(abas.map((item) => item.textContent)).toEqual([
         "Padrões",
         "Agentes de IA",
+        "Integrações",
         "Sistema",
         "Conta",
         "Atualização",
@@ -175,6 +176,8 @@ describe("ConfiguracoesDoApp", () => {
       expect(aba("Agentes de IA")).toHaveAttribute("aria-selected", "true");
       expect(aba("Agentes de IA")).toHaveFocus();
       fireEvent.keyDown(aba("Agentes de IA"), { key: "ArrowRight" });
+      expect(aba("Integrações")).toHaveFocus();
+      fireEvent.keyDown(aba("Integrações"), { key: "ArrowRight" });
       expect(aba("Sistema")).toHaveAttribute("aria-selected", "true");
       expect(aba("Sistema")).toHaveFocus();
       fireEvent.keyDown(aba("Sistema"), { key: "ArrowRight" });
