@@ -81,18 +81,68 @@ describe("AbaDeIntegracoes", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/ainda não foi configurada/);
   });
 
-  it("popup fora do Electron avisa que só funciona no app desktop", async () => {
+  it("mostra a dica de onde ligar por orquestrador no cartão desconectado", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] })));
+    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    expect(await screen.findByText(/Depois de conectar, escolha aqui quais orquestradores/)).toBeInTheDocument();
+  });
+
+  it("a mensagem de não configurada aponta README e variáveis do .env", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((_url: string, opcoes?: RequestInit) =>
-        opcoes?.method === "POST"
-          ? resposta({ modo: "popup", url: "https://x/auth", redirectUri: "http://127.0.0.1/retorno" })
-          : resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }),
+        opcoes?.method === "POST" ? resposta({ erro: "x" }, 409) : resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }),
       ),
     );
     render(<AbaDeIntegracoes orquestradores={orquestradores} />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(/README/);
+    expect(alerta).toHaveTextContent(/INTEGRACAO_<PROVEDOR>_CLIENT_ID/);
+  });
+
+  it("popup fora do Electron só avisa, cancela no backend e volta a desconectada", async () => {
+    const fetchFalso = vi.fn<(url: string, opcoes?: RequestInit) => Promise<Response>>((url, opcoes) => {
+      if (url.endsWith("/conectar")) return resposta({ modo: "popup", url: "https://x/auth", redirectUri: "http://127.0.0.1/retorno" });
+      if (url.endsWith("/cancelar")) return resposta({ integracao: estado({ id: "github", nome: "GitHub" }) });
+      return opcoes?.method === undefined ? resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }) : resposta({});
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/app desktop/);
+    await waitFor(() => expect(within(screen.getByRole("listitem")).getByRole("button", { name: "Conectar" })).toBeEnabled());
+    expect(screen.getByText("desconectada")).toBeInTheDocument();
+    expect(fetchFalso.mock.calls.some(([url]) => url.endsWith("/cancelar"))).toBe(true);
+  });
+
+  it("janela do popup fechada cancela o login no backend", async () => {
+    (window as unknown as { electron: unknown }).electron = { integracoes: { loginPopup: vi.fn().mockResolvedValue(null) } };
+    const fetchFalso = vi.fn<(url: string, opcoes?: RequestInit) => Promise<Response>>((url, opcoes) => {
+      if (url.endsWith("/conectar")) return resposta({ modo: "popup", url: "https://x/auth", redirectUri: "http://127.0.0.1/retorno" });
+      if (url.endsWith("/cancelar")) return resposta({ integracao: estado({ id: "github", nome: "GitHub" }) });
+      return opcoes?.method === undefined ? resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }) : resposta({});
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
+    expect(await screen.findByText(/Login cancelado/)).toBeInTheDocument();
+    expect(fetchFalso.mock.calls.some(([url]) => url.endsWith("/cancelar"))).toBe(true);
+  });
+
+  it("falha no concluir cancela o login no backend", async () => {
+    (window as unknown as { electron: unknown }).electron = { integracoes: { loginPopup: vi.fn().mockResolvedValue("http://127.0.0.1/retorno?code=1") } };
+    const fetchFalso = vi.fn<(url: string, opcoes?: RequestInit) => Promise<Response>>((url, opcoes) => {
+      if (url.endsWith("/conectar")) return resposta({ modo: "popup", url: "https://x/auth", redirectUri: "http://127.0.0.1/retorno" });
+      if (url.endsWith("/concluir")) return resposta({ erro: "falhou" }, 502);
+      if (url.endsWith("/cancelar")) return resposta({ integracao: estado({ id: "github", nome: "GitHub" }) });
+      return opcoes?.method === undefined ? resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }) : resposta({});
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/falhou/);
+    expect(fetchFalso.mock.calls.some(([url]) => url.endsWith("/cancelar"))).toBe(true);
   });
 
   it("popup no Electron: abre a janela e conclui com a URL de retorno", async () => {
@@ -142,20 +192,19 @@ describe("AbaDeIntegracoes", () => {
     expect(screen.queryByText(/Termine o login/)).not.toBeInTheDocument();
   });
 
-  it("cancelar interrompe a espera do navegador", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((_url: string, opcoes?: RequestInit) =>
-        opcoes?.method === "POST"
-          ? resposta({ modo: "navegador", url: "https://g/auth", redirectUri: "http://127.0.0.1:1/cb" })
-          : resposta({ integracoes: [estado({ id: "gmail", nome: "Gmail", modoDeLogin: "navegador" })] }),
-      ),
-    );
+  it("cancelar interrompe a espera do navegador e encerra o login no backend", async () => {
+    const fetchFalso = vi.fn<(url: string, opcoes?: RequestInit) => Promise<Response>>((url, opcoes) => {
+      if (url.endsWith("/cancelar")) return resposta({ integracao: estado({ id: "gmail", nome: "Gmail", modoDeLogin: "navegador" }) });
+      if (opcoes?.method === "POST") return resposta({ modo: "navegador", url: "https://g/auth", redirectUri: "http://127.0.0.1:1/cb" });
+      return resposta({ integracoes: [estado({ id: "gmail", nome: "Gmail", modoDeLogin: "navegador" })] });
+    });
+    vi.stubGlobal("fetch", fetchFalso);
     render(<AbaDeIntegracoes orquestradores={orquestradores} />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
     const cartao = screen.getByRole("listitem");
     expect(within(cartao).getByText("Conexão cancelada.")).toBeInTheDocument();
     expect(within(cartao).getByRole("button", { name: "Conectar" })).toBeEnabled();
+    await waitFor(() => expect(fetchFalso.mock.calls.some(([url]) => url === "/api/integracoes/gmail/cancelar")).toBe(true));
   });
 });

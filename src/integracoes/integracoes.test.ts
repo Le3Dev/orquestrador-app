@@ -170,6 +170,28 @@ describe("núcleo das integrações", () => {
     });
   });
 
+  describe("cancelar e falhas do login", () => {
+    it("cancelar fecha o loopback e limpa conectando", async () => {
+      const inicio = await servico.iniciarConexao("gmail");
+      expect(servico.buscar("gmail").conectando).toBe(true);
+      const estado = servico.cancelarConexao("gmail");
+      expect(estado).toMatchObject({ conectando: false, conectada: false, erro: null });
+      await expect(fetch(`${inicio.redirectUri}?code=zz&state=x`)).rejects.toThrow();
+    });
+
+    it("cancelar sem login pendente é inofensivo; id inválido falha", () => {
+      expect(servico.cancelarConexao("github").conectando).toBe(false);
+      expect(() => servico.cancelarConexao("xyz" as never)).toThrow();
+    });
+
+    it("retorno recusado não deixa a integração em conectando", async () => {
+      const inicio = await servico.iniciarConexao("github");
+      const estado = new URL(inicio.url).searchParams.get("state");
+      await expect(servico.concluir(`${inicio.redirectUri}?error=access_denied&state=${estado}`)).rejects.toBeInstanceOf(ErroDeIntegracao);
+      expect(servico.buscar("github")).toMatchObject({ conectando: false, conectada: false });
+    });
+  });
+
   describe("tokenValido e renovação", () => {
     it("devolve o token vigente sem renovar", async () => {
       await conectarGitHub(3600, "rr");

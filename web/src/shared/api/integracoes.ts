@@ -44,6 +44,7 @@ export const apiDeIntegracoes = {
   conectar: (id: string) => requisitar<InicioDaConexao>(`${base(id)}/conectar`, { method: "POST" }),
   concluir: (id: string, urlDeRetorno: string) =>
     requisitar<{ integracao: EstadoDaIntegracao }>(`${base(id)}/concluir`, corpo({ urlDeRetorno })),
+  cancelar: (id: string) => requisitar<{ integracao: EstadoDaIntegracao }>(`${base(id)}/cancelar`, { method: "POST" }),
   desconectar: (id: string) => requisitar<{ integracao: EstadoDaIntegracao }>(`${base(id)}/desconectar`, { method: "POST" }),
   testar: (id: string) => requisitar<{ ok: boolean; conta?: string | null }>(`${base(id)}/testar`, { method: "POST" }),
   ligar: (id: string, orquestradorId: string, ligada: boolean) =>

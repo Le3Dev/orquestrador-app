@@ -36,7 +36,7 @@ function urlDeRetorno(resultado: unknown): string | null {
 
 function mensagemAmigavel(erro: unknown): string {
   if (erro instanceof ErroDaApi && erro.status === 409) {
-    return "Esta integração ainda não foi configurada neste app: falta o client ID do provedor. Veja a documentação para cadastrá-lo.";
+    return "Esta integração ainda não foi configurada neste app: falta o client ID do provedor. Veja o README (seção Integrações) e defina INTEGRACAO_<PROVEDOR>_CLIENT_ID e INTEGRACAO_<PROVEDOR>_CLIENT_SECRET no arquivo .env.";
   }
   return mensagemDeErro(erro);
 }
@@ -116,6 +116,16 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
     };
   }, []);
 
+  /** Encerra de verdade o login pendente no backend (loopback, "conectando"); falhas aqui são ignoradas. */
+  const abandonar = async (id: string) => {
+    try {
+      const { integracao } = await apiDeIntegracoes.cancelar(id);
+      if (montada.current) trocar(integracao);
+    } catch {
+      // Sem o backend não há o que limpar; o login expira sozinho.
+    }
+  };
+
   /** Login pelo navegador do sistema: o backend recebe o retorno; aqui só se espera ficar conectado. */
   const esperarNavegador = (id: string) => {
     marcar("aguardando", id, true);
@@ -136,6 +146,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
             avisar(id, atual.erro, true);
           } else if (Date.now() - inicio > LIMITE_DA_ESPERA_MS) {
             pararConsulta(id);
+            void abandonar(id);
             avisar(id, "O login demorou demais e foi interrompido. Tente conectar de novo.", true);
           }
         })
@@ -149,26 +160,31 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
   const conectar = async (item: EstadoDaIntegracao) => {
     marcar("ocupadas", item.id, true);
     avisar(item.id, null);
+    let iniciado = false;
     try {
       const inicio = await apiDeIntegracoes.conectar(item.id);
+      iniciado = true;
       if (inicio.modo === "navegador") {
         esperarNavegador(item.id);
         return;
       }
       const ponte = ponteDasIntegracoes();
       if (ponte?.loginPopup === undefined) {
+        await abandonar(item.id);
         avisar(item.id, "Este login só funciona no app desktop. Abra o Go subagents pelo aplicativo para conectar.", true);
         return;
       }
       marcar("aguardando", item.id, true);
       const retorno = urlDeRetorno(await ponte.loginPopup({ url: inicio.url, prefixoDeRetorno: inicio.redirectUri }));
       if (retorno === null) {
+        await abandonar(item.id);
         avisar(item.id, "Login cancelado: a janela foi fechada antes do fim.");
         return;
       }
       const { integracao } = await apiDeIntegracoes.concluir(item.id, retorno);
       if (montada.current) trocar(integracao);
     } catch (erro) {
+      if (iniciado) await abandonar(item.id);
       if (montada.current) avisar(item.id, mensagemAmigavel(erro), true);
     } finally {
       if (montada.current) {
@@ -181,6 +197,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
   const cancelar = (id: string) => {
     pararConsulta(id);
     avisar(id, "Conexão cancelada.");
+    void abandonar(id);
   };
 
   const executar = async (id: string, acao: () => Promise<void>) => {
@@ -265,6 +282,9 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                 <p className="integ-conta">
                   Conectada como <strong>{item.conta ?? "conta sem nome"}</strong>
                 </p>
+              )}
+              {situacao === "desconectada" && (
+                <p className="integ-vazio">Depois de conectar, escolha aqui quais orquestradores podem usá-la.</p>
               )}
               {aviso !== undefined && (
                 <p className={aviso.erro ? "integ-aviso integ-aviso-erro" : "integ-aviso"} role={aviso.erro ? "alert" : "status"}>

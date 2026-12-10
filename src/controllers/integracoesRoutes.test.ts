@@ -67,6 +67,18 @@ describe("rotas de integrações", () => {
     expect((await chamar("POST", "/integracoes/xyz/conectar")).status).toBe(404);
   });
 
+  it("cancelar limpa o login pendente; id inválido dá 404", async () => {
+    await chamar("POST", "/integracoes/github/conectar");
+    const antes = (await (await chamar("GET", "/integracoes")).json()) as { integracoes: Array<{ id: string; conectando: boolean }> };
+    expect(antes.integracoes.find((i) => i.id === "github")?.conectando).toBe(true);
+    const r = await chamar("POST", "/integracoes/github/cancelar");
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { integracao: { conectando: boolean } }).integracao.conectando).toBe(false);
+    const depois = (await (await chamar("GET", "/integracoes")).json()) as { integracoes: Array<{ id: string; conectando: boolean }> };
+    expect(depois.integracoes.find((i) => i.id === "github")?.conectando).toBe(false);
+    expect((await chamar("POST", "/integracoes/xyz/cancelar")).status).toBe(404);
+  });
+
   it("fluxo completo: conectar, concluir, ligar, testar e desconectar", async () => {
     const inicio = (await (await chamar("POST", "/integracoes/github/conectar")).json()) as { modo: string; url: string; redirectUri: string };
     expect(inicio.modo).toBe("popup");

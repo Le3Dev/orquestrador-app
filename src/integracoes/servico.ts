@@ -280,6 +280,20 @@ export class ServicoDeIntegracoes {
     return this.buscar(definicao.id);
   }
 
+  /** Abandona o login pendente (fecha o loopback, limpa "conectando" e o erro). */
+  cancelarConexao(id: IdDaIntegracao): EstadoDaIntegracao {
+    definicaoDe(id);
+    for (const [estado, pendente] of this.pendentes) {
+      if (pendente.id === id) {
+        pendente.encerrar();
+        this.pendentes.delete(estado);
+      }
+    }
+    this.erros.delete(id);
+    this.dep.aoMudar?.(id);
+    return this.buscar(id);
+  }
+
   async desconectar(id: IdDaIntegracao): Promise<EstadoDaIntegracao> {
     definicaoDe(id);
     await this.dep.repositorio.remover(id);

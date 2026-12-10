@@ -92,6 +92,13 @@ export function criarIntegracoesRoutes({ servico, confirmacoes }: Dependencias):
   );
 
   rotas.post(
+    "/integracoes/:id/cancelar",
+    rota((requisicao, resposta) => {
+      resposta.json({ integracao: servico.cancelarConexao(idDe(requisicao.params.id)) });
+    }),
+  );
+
+  rotas.post(
     "/integracoes/:id/desconectar",
     rota(async (requisicao, resposta) => {
       resposta.json({ integracao: await servico.desconectar(idDe(requisicao.params.id)) });
