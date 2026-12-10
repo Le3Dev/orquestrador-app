@@ -1016,6 +1016,9 @@ export function criarOrquestradoresRoutes({
           canal.assinar(orquestradorId, {
             aoEvento: enviar,
             aoSinal: (sinal) => resposta.write(`event: sinal\ndata: ${JSON.stringify({ orquestradorId, sinal })}\n\n`),
+            // Avisos passageiros (confirmação de escrita das integrações): `data` = { orquestradorId, ...dados }.
+            aoAviso: (nome, dados) =>
+              resposta.write(`event: ${nome}\ndata: ${JSON.stringify({ orquestradorId, ...(dados as object) })}\n\n`),
           }),
         );
       }

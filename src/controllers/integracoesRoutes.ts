@@ -2,12 +2,19 @@ import { Response, Router } from "express";
 import { z } from "zod";
 
 import { ErroDeIntegracao, ehIdDeIntegracao, IdDaIntegracao, MotivoDoErroDeIntegracao } from "../integracoes/tipos";
+import { ServicoDeConfirmacoes } from "../integracoes/confirmacoes";
 import { ServicoDeIntegracoes } from "../integracoes/servico";
 import { criarRota, responderErroGenerico } from "./respostasHttp";
 
 interface Dependencias {
   servico: ServicoDeIntegracoes;
+  confirmacoes?: ServicoDeConfirmacoes;
 }
+
+const esquemaDaResposta = z.object(
+  { aprovar: z.boolean({ error: "Informe se aprova a ação." }) },
+  { error: "Envie a resposta." },
+);
 
 const STATUS_POR_MOTIVO: Readonly<Record<MotivoDoErroDeIntegracao, number>> = {
   dados_invalidos: 400,
@@ -48,7 +55,7 @@ function idDe(texto: string): IdDaIntegracao {
 }
 
 /** Integrações: estado, conexão OAuth, teste e ligação por orquestrador. Nenhuma resposta traz token. */
-export function criarIntegracoesRoutes({ servico }: Dependencias): Router {
+export function criarIntegracoesRoutes({ servico, confirmacoes }: Dependencias): Router {
   const rotas = Router();
 
   rotas.get("/integracoes", rota((_req, resposta) => void resposta.json({ integracoes: servico.listar() })));
@@ -104,6 +111,29 @@ export function criarIntegracoesRoutes({ servico }: Dependencias): Router {
     rota(async (requisicao, resposta) => {
       const { orquestradorId, ligada } = esquemaDaLigacao.parse(requisicao.body);
       resposta.json({ integracao: await servico.ligar(idDe(requisicao.params.id), orquestradorId, ligada) });
+    }),
+  );
+
+  // Confirmação de escrita: o agente espera o usuário aprovar ou recusar na tela.
+  rotas.get(
+    "/integracoes/confirmacoes",
+    rota((requisicao, resposta) => {
+      const orquestradorId = requisicao.query.orquestradorId;
+      if (typeof orquestradorId !== "string" || orquestradorId === "") {
+        throw new ErroDeIntegracao("dados_invalidos", "Informe o orquestrador.");
+      }
+      resposta.json({ confirmacoes: confirmacoes?.pendentes(orquestradorId) ?? [] });
+    }),
+  );
+
+  rotas.post(
+    "/integracoes/confirmacoes/:id",
+    rota((requisicao, resposta) => {
+      const { aprovar } = esquemaDaResposta.parse(requisicao.body);
+      if (confirmacoes?.responder(requisicao.params.id, aprovar) !== true) {
+        throw new ErroDeIntegracao("nao_encontrada", "Confirmação não encontrada: ela já foi respondida ou expirou.");
+      }
+      resposta.json({ ok: true, aprovada: aprovar });
     }),
   );
 

@@ -9,6 +9,7 @@ import express from "express";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CofreDeTokens } from "../integracoes/cofre";
+import { ServicoDeConfirmacoes } from "../integracoes/confirmacoes";
 import { RepositorioDeIntegracoes } from "../integracoes/repositorio";
 import { ServicoDeIntegracoes } from "../integracoes/servico";
 import { criarIntegracoesRoutes } from "./integracoesRoutes";
@@ -18,6 +19,7 @@ describe("rotas de integrações", () => {
   let servidor: Server;
   let base: string;
   let respostas: unknown[];
+  let confirmacoes: ServicoDeConfirmacoes;
 
   beforeEach(async () => {
     pasta = await mkdtemp(path.join(tmpdir(), "rotas-integracoes-"));
@@ -32,7 +34,8 @@ describe("rotas de integrações", () => {
     });
     const aplicacao = express();
     aplicacao.use(express.json());
-    aplicacao.use("/api", criarIntegracoesRoutes({ servico }));
+    confirmacoes = new ServicoDeConfirmacoes({ avisador: { avisar: () => undefined } });
+    aplicacao.use("/api", criarIntegracoesRoutes({ servico, confirmacoes }));
     servidor = aplicacao.listen(0, "127.0.0.1");
     await once(servidor, "listening");
     base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api`;
@@ -85,6 +88,28 @@ describe("rotas de integrações", () => {
     const fim = (await (await chamar("POST", "/integracoes/github/desconectar")).json()) as { integracao: { conectada: boolean } };
     expect(fim.integracao.conectada).toBe(false);
     expect((await chamar("POST", "/integracoes/github/testar")).status).toBe(409);
+  });
+
+  it("lista as confirmações pendentes do orquestrador e aprova ou recusa pelo id", async () => {
+    const pedido = { orquestradorId: "o1", integracao: "gmail" as const, titulo: "Enviar", detalhes: "corpo" };
+    const aprovada = confirmacoes.confirmarEscrita(pedido, new AbortController().signal);
+    const recusada = confirmacoes.confirmarEscrita(pedido, new AbortController().signal);
+
+    const lista = (await (await chamar("GET", "/integracoes/confirmacoes?orquestradorId=o1")).json()) as {
+      confirmacoes: Array<{ id: string; titulo: string }>;
+    };
+    expect(lista.confirmacoes).toHaveLength(2);
+    expect(lista.confirmacoes[0]).toMatchObject({ orquestradorId: "o1", integracao: "gmail", titulo: "Enviar", detalhes: "corpo" });
+    expect(((await (await chamar("GET", "/integracoes/confirmacoes?orquestradorId=o2")).json()) as { confirmacoes: unknown[] }).confirmacoes).toEqual([]);
+    expect((await chamar("GET", "/integracoes/confirmacoes")).status).toBe(400);
+
+    const [primeira, segunda] = lista.confirmacoes;
+    expect((await chamar("POST", `/integracoes/confirmacoes/${primeira?.id}`, { aprovar: true })).status).toBe(200);
+    expect((await chamar("POST", `/integracoes/confirmacoes/${segunda?.id}`, { aprovar: false })).status).toBe(200);
+    expect(await aprovada).toBe(true);
+    expect(await recusada).toBe(false);
+    expect((await chamar("POST", `/integracoes/confirmacoes/${primeira?.id}`, { aprovar: true })).status).toBe(404);
+    expect((await chamar("POST", "/integracoes/confirmacoes/x", { aprovar: "sim" })).status).toBe(400);
   });
 
   it("concluir com URL ou estado inválido dá 400", async () => {

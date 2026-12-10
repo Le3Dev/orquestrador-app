@@ -81,6 +81,7 @@ import { ControleDeExecucoesEmMemoria } from "./infraestrutura/execucoes/Control
 import { ExecutorDePedidosDaOrquestracao } from "./infraestrutura/ExecutorDePedidosDaOrquestracao";
 import { montarArtefatos, pastaDeEntradaDosArtefatos } from "./infraestrutura/montarArtefatos";
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/FerramentasDoNavegador";
+import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
@@ -116,6 +117,7 @@ import { criarIntegracoesRoutes } from "./controllers/integracoesRoutes";
 import {
   abrirNoNavegadorDoSistema,
   CofreDeTokens,
+  esquecerOrquestrador as esquecerOrquestradorNasIntegracoes,
   registrarServicoDeIntegracoes,
   RepositorioDeIntegracoes,
   ServicoDeIntegracoes,
@@ -320,6 +322,8 @@ async function iniciar(): Promise<void> {
   // as ferramentas `navegador_*` ao Claude Code. Fora do app (`npm run dev`), a porta é nula e as
   // ferramentas respondem que o navegador só existe no desktop.
   const navegador = montarNavegador({ portaDoProcessoPai: portaDoProcessoPai() });
+  // Integrações: um grupo MCP por integração no mesmo servidor; cada turno liga só as do Orquestrador.
+  const integracoes = montarIntegracoes({ servidorMcp: navegador.servidorMcp, avisador: canal });
 
   // Motores (ADR-48): o Claude Code, o Codex (`codex app-server`) e o GitHub Copilot CLI (ACP), e o
   // roteador que manda cada turno ao motor do papel (com a reserva). O roteador é o único ponto de entrada
@@ -407,6 +411,8 @@ async function iniciar(): Promise<void> {
     // Removido o Orquestrador, vão junto os terminais do canvas ligados a ele
     // e os processos que os agentes dele deixaram rodando.
     aoRemover: async (orquestradorId) => {
+      integracoes.confirmacoes.esquecerOrquestrador(orquestradorId);
+      await esquecerOrquestradorNasIntegracoes(orquestradorId);
       const fechados = terminais.encerrarDoOrquestrador(orquestradorId);
       const encerrados = await rastreador.encerrarDoOrquestrador(orquestradorId);
       if (fechados + encerrados > 0) {
@@ -668,7 +674,7 @@ async function iniciar(): Promise<void> {
       }),
     );
     rotas.use("/api", criarVinculosRoutes({ servico: vinculos }));
-    rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes }));
+    rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes, confirmacoes: integracoes.confirmacoes }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));

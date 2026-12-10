@@ -1,3 +1,4 @@
+import { integracoesLigadas } from "../../integracoes";
 import {
   instrucoesDoOrquestrador,
   instrucoesDoSubagente,
@@ -38,6 +39,7 @@ export function mensagemDoTurno(pedido: PedidoDeTurno, plataforma: Plataforma): 
     precisaDeDelegacaoPeloApp(pedido.configuracao),
     pedido.vinculados ?? [],
     pedido.origemDaMensagem ?? null,
+    integracoesLigadas(pedido.orquestradorId),
   );
 }
 

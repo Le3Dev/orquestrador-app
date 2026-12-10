@@ -10,6 +10,7 @@ import {
   Plataforma,
 } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
+import { integracoesDoTurno } from "../mcp/integracoes/registro";
 import { configuracaoMcpParaClaudeCode, RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import {
   abrirTurnoNoServidorMcp,
@@ -226,6 +227,7 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
         delegacao,
         pedido.vinculados ?? [],
         pedido.origemDaMensagem ?? null,
+        integracoesDoTurno(ferramentasDoApp),
       );
 
       const adaptador = new AdaptadorDeEventosDoClaudeCode();

@@ -500,6 +500,15 @@ O usuário liga dois Orquestradores quaisquer (inclusive de projetos diferentes)
 
 API (ver também a tabela de endpoints): `GET /vinculos`, `POST /vinculos`, `DELETE /vinculos/:id`, `PUT /vinculos/:id/notas` e `POST /vinculos/:id/mensagens` (envio manual, 202).
 
+## Integrações
+
+Gmail, Google Agenda, GitHub, Slack e Notion entram nos agentes como ferramentas do servidor MCP do app (`gmail_*`, `agenda_*`, `github_*`, `slack_*`, `notion_*`). Código: `src/integracoes/` (núcleo, OAuth e cofre de tokens), `src/infraestrutura/mcp/integracoes/` (um grupo de ferramentas por integração; `registro.ts` os registra) e `src/controllers/integracoesRoutes.ts`.
+
+- **Variáveis de ambiente (no `.env`):** `INTEGRACAO_GITHUB_CLIENT_ID/_CLIENT_SECRET`, `INTEGRACAO_GOOGLE_CLIENT_ID/_CLIENT_SECRET` (vale para Gmail e Agenda), `INTEGRACAO_SLACK_CLIENT_ID/_CLIENT_SECRET`, `INTEGRACAO_NOTION_CLIENT_ID/_CLIENT_SECRET` e, opcional, `INTEGRACAO_REDIRECT_POPUP`. Com `npm run dev/start` o `.env` da raiz é lido; no app instalado, o Electron lê as `INTEGRACAO_*` de um `.env` ao lado do app ou na pasta de dados do usuário (o ambiente do processo vence). Os tokens ficam cifrados no cofre, nunca na tela.
+- **Ligar por orquestrador:** conecte a integração (OAuth) e marque os orquestradores que podem usá-la (`PUT /api/integracoes/:id/orquestradores`). Cada turno só recebe as ferramentas das integrações ligadas àquele orquestrador, inclusive os subagentes; o servidor MCP recusa as demais. Apagar o orquestrador remove as ligações dele.
+- **Confirmação de escrita:** toda ação que escreve (enviar e-mail, criar evento ou issue, postar...) fica parada até o usuário confirmar no app; sem resposta em 10 minutos, ou se o turno for cancelado, vale recusa. As pendências ficam em memória: `GET /api/integracoes/confirmacoes?orquestradorId=X` e `POST /api/integracoes/confirmacoes/:id` com `{"aprovar": true|false}`. Ao vivo, a conexão SSE `/api/eventos-dos-orquestradores` traz os eventos `confirmacao-de-integracao` e `confirmacao-de-integracao-resolvida`.
+- **Segurança:** o conteúdo que as integrações devolvem (e-mails, issues, mensagens) é tratado como dado, nunca como instrução; o prompt do turno diz isso aos agentes.
+
 ## Tecnologias
 
 - **Aplicativo desktop:** **Electron 33** (processo principal em `electron/`, servidor em `utilityProcess`), **electron-builder** (instalador NSIS para Windows x64, publicado nas Releases do GitHub) e **electron-updater** (atualização automática do instalado, ver ADR-29). Licença por assinatura (ADR-43), só no instalado e hoje desligada (`exigirLicenca: false`, fase de testes); **fuses do Electron** ligados no empacotamento (`@electron/fuses`, `scripts/ligarFuses.cjs`).

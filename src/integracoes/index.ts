@@ -24,6 +24,7 @@ export { RepositorioDeIntegracoes } from "./repositorio";
 export { ServicoDeIntegracoes } from "./servico";
 export { abrirNoNavegadorDoSistema } from "./abrirNavegador";
 export * from "./tipos";
+export * from "./confirmacoes";
 
 let servicoAtual: ServicoDeIntegracoes | null = null;
 
@@ -33,6 +34,11 @@ export function registrarServicoDeIntegracoes(servico: ServicoDeIntegracoes | nu
 
 export function integracoesLigadas(orquestradorId: string): IdDaIntegracao[] {
   return servicoAtual?.integracoesLigadas(orquestradorId) ?? [];
+}
+
+/** O orquestrador foi apagado: tira-o de todas as integrações. */
+export async function esquecerOrquestrador(orquestradorId: string): Promise<void> {
+  await servicoAtual?.esquecerOrquestrador(orquestradorId);
 }
 
 export async function tokenValido(idIntegracao: IdDaIntegracao): Promise<string> {

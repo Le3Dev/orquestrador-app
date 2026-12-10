@@ -10,6 +10,7 @@ import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
 import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { NOME_DO_GRUPO_DO_NAVEGADOR, NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
+import { integracoesDoTurno, nomesDasFerramentasDaIntegracao } from "../mcp/integracoes/registro";
 import { FerramentasDoTurno, nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
 
 /** Ferramenta do Claude Code que lança subagentes (aparece como `Task` em versões antigas). */
@@ -300,6 +301,17 @@ export function ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp: Ferramentas
 }
 
 /**
+ * As ferramentas das integrações (`mcp__orquestrador__gmail_*` etc.) dos grupos
+ * que o turno ligou: só as integrações ligadas ao Orquestrador. Valem também
+ * para os subagentes, que têm uma lista fechada de ferramentas.
+ */
+export function ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return integracoesDoTurno(ferramentasDoApp).flatMap((id) =>
+    nomesDasFerramentasDaIntegracao(id).map(nomeDaFerramentaNoClaudeCode),
+  );
+}
+
+/**
  * O Orquestrador delega pela ferramenta `delegar_subtarefas` do app (servidor
  * MCP) em vez de lançar subagentes do Claude Code: o turno ligou esse grupo
  * (`precisaDeDelegacaoPeloApp`: os subagentes são do Codex ou do Copilot).
@@ -316,6 +328,7 @@ export function delegaPeloApp(ferramentasDoApp: FerramentasDoTurno): boolean {
 export function ferramentasDoAppNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
   return [
     ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp),
     ...(delegaPeloApp(ferramentasDoApp) ? [nomeDaFerramentaNoClaudeCode(FERRAMENTA_DE_DELEGACAO)] : []),
   ];
 }
@@ -452,6 +465,7 @@ function ferramentasDoSubagente(
     ...ferramentasDeSkill(pedido),
     ...ferramentasDeArtefatoOnline(podePublicarOnline && publicaOnlineNoTurno(pedido)),
     ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp),
   ];
 }
 

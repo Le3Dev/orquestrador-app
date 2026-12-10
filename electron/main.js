@@ -467,8 +467,30 @@ function chaveDoCofreDasIntegracoes() {
   }
 }
 
+// Credenciais OAuth das Integrações (INTEGRACAO_*): o app não carrega o .env sozinho (só `npm run dev/start`
+// o fazem), então lê só estas variáveis de um `.env` na pasta de dados do usuário ou ao lado do app. O que já
+// está no ambiente do processo tem prioridade.
+function variaveisDasIntegracoesDoDotenv() {
+  const lidas = {};
+  const candidatos = [path.join(app.getAppPath(), ".env"), path.join(pastaDoUsuario(), ".env")];
+  for (const arquivo of candidatos) {
+    try {
+      if (!fs.existsSync(arquivo)) continue;
+      for (const linha of fs.readFileSync(arquivo, "utf8").split(/\r?\n/)) {
+        const m = /^\s*(?:export\s+)?(INTEGRACAO_[A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(linha);
+        if (!m) continue;
+        const valor = m[2].replace(/^(['"])(.*)\1$/, "$2");
+        if (valor) lidas[m[1]] = valor;
+      }
+    } catch (erro) {
+      registrarNoLog("integracoes", `Não foi possível ler ${arquivo}: ${erro.message || erro}`);
+    }
+  }
+  return lidas;
+}
+
 function ambienteDoServidor(configuracao) {
-  const ambiente = { ...process.env };
+  const ambiente = { ...variaveisDasIntegracoesDoDotenv(), ...process.env };
   // O app nunca libera o acesso pelo navegador.
   delete ambiente.ORQUESTRADOR_PERMITIR_NAVEGADOR;
   Object.assign(ambiente, {
