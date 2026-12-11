@@ -1413,7 +1413,12 @@ function janelaDoEvento(evento) {
 ipcMain.handle("integracoes:login-popup", (evento, dados) => {
   const { url, prefixoDeRetorno } = dados || {};
   const urlOk = typeof url === "string" && url.toLowerCase().startsWith("https://");
-  const retornoOk = typeof prefixoDeRetorno === "string" && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(prefixoDeRetorno);
+  // Retorno local (dev) ou um endereço https fixo com caminho (INTEGRACAO_REDIRECT_POPUP / servidor de
+  // licenças): a janela o intercepta antes de carregar, então a página nem precisa existir.
+  const retornoOk =
+    typeof prefixoDeRetorno === "string" &&
+    (/^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(prefixoDeRetorno) ||
+      /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s]+$/i.test(prefixoDeRetorno));
   if (!urlOk || !retornoOk) {
     return Promise.reject(new Error("Endereço de login inválido."));
   }
