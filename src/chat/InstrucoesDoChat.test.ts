@@ -276,6 +276,38 @@ describe("separarAcoesDoApp", () => {
     expect(Object.isFrozen(acoes[0])).toBe(true);
   });
 
+  describe("criar_rotina", () => {
+    const rotina = {
+      nome: "Revisar PRs",
+      gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", filtro: { repositorios: ["a/b"] } },
+      etapas: [{ tipo: "pedido", orquestradorId: "o1", texto: "Revise.", modo: "execucao" }],
+      planoNaPrimeiraEtapa: true,
+    };
+
+    it("vira uma ação com a rotina como veio", () => {
+      const { texto, acoes, avisos } = separarAcoesDoApp(
+        ["Sugestão:", bloco(JSON.stringify({ tipo: "criar_rotina", rotina }))].join("\n"),
+        projetos,
+      );
+
+      expect(texto).toBe("Sugestão:");
+      expect(acoes).toEqual([{ tipo: "criar_rotina", rotina }]);
+      expect(avisos).toEqual([]);
+    });
+
+    it.each([
+      ["sem nome", { ...rotina, nome: " " }],
+      ["sem etapas", { ...rotina, etapas: [] }],
+      ["gatilho sem tipo", { ...rotina, gatilho: {} }],
+      ["etapa que não é objeto", { ...rotina, etapas: ["x"] }],
+    ])("descarta a malformada: %s", (_caso, malformada) => {
+      const { acoes, avisos } = separarAcoesDoApp(bloco(JSON.stringify({ tipo: "criar_rotina", rotina: malformada })), projetos);
+
+      expect(acoes).toEqual([]);
+      expect(avisos).toHaveLength(1);
+    });
+  });
+
   describe("subagentes prontos", () => {
     it("criar_subagente sai com os campos limpos e modelo herdar quando ausente ou nulo", () => {
       const resposta = [
@@ -461,6 +493,7 @@ describe("mensagemParaOChat", () => {
       "criar_subagente",
       "editar_subagente",
       "pausar_orquestrador",
+      "criar_rotina",
     ]);
     expect(avisos).toEqual([]);
   });

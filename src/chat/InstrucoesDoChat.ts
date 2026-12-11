@@ -15,10 +15,12 @@ import { linhasDaRegraDaPrevia, linhasDasPreviasAbertas, MARCA_DA_PREVIA } from 
 import {
   AcaoDoApp,
   abrirOrquestrador,
+  criarRotina,
   criarSubagente,
   editarSubagente,
   MODELOS_DO_SUBAGENTE_NO_CHAT,
   pausaDoOrquestrador,
+  RotinaSugerida,
 } from "./AcaoDoApp";
 import type { AnexoDaPergunta } from "./MotorDeChat";
 import type { OrquestradorExistente, ProjetoDoChat } from "./ProjetosDoChat";
@@ -64,6 +66,20 @@ const esquemaDeCriarSubagente = z.object({
   descricao: z.string().trim().min(1),
   prompt: z.string().trim().min(1),
   modelo: esquemaDoModeloDoSubagente,
+});
+
+const objetoComTipo = z.looseObject({ tipo: z.string().trim().min(1) });
+
+/** Só o formato básico: gatilho e etapas são conferidos pelo servidor de rotinas no clique. */
+const esquemaDeCriarRotina = z.object({
+  tipo: z.literal("criar_rotina"),
+  rotina: z.object({
+    nome: z.string().trim().min(1),
+    gatilho: objetoComTipo,
+    etapas: z.array(objetoComTipo).min(1).max(10),
+    aoPerder: z.enum(["executar_ao_abrir", "pular"]).optional(),
+    planoNaPrimeiraEtapa: z.boolean().optional(),
+  }),
 });
 
 /** Vazio, só espaços, nulo ou ausente: o campo fica como está. */
@@ -114,6 +130,7 @@ const esquemaDeContinuarOrquestrador = z.object({
 const esquemaDaAcao = z.discriminatedUnion("tipo", [
   esquemaDeAbrirOrquestrador,
   esquemaDeCriarSubagente,
+  esquemaDeCriarRotina,
   esquemaDeEditarSubagente,
   esquemaDePausarOrquestrador,
   esquemaDeContinuarOrquestrador,
@@ -354,6 +371,18 @@ function regrasDosSubagentes(): string[] {
   ];
 }
 
+/** A regra da ação de criar rotina: só a pedido, com orquestradores da lista; o usuário confirma no cartão. */
+function regrasDasRotinas(): string[] {
+  return [
+    'Rotinas (fluxos que rodam sozinhos num horário ou quando algo acontece): só quando o usuário pedir para criar uma rotina, responda explicando e inclua UM bloco "criar_rotina". O app só a cria quando o usuário clica no cartão. Formato:',
+    "```" + MARCA_DA_ACAO,
+    '{"tipo":"criar_rotina","rotina":{"nome":"<até 100 caracteres>","gatilho":{"tipo":"diario","hora":"09:00"},"etapas":[{"tipo":"pedido","orquestradorId":"<id exato de um orquestrador da lista>","texto":"<o pedido>","modo":"execucao"}]}}',
+    "```",
+    'Gatilhos: {"tipo":"diario","hora":"HH:MM"}; {"tipo":"semanal","dias":[1,3],"hora":"HH:MM"} (0 domingo a 6 sábado); {"tipo":"intervalo","minutos":60} (de 15 a 525600); {"tipo":"uma_vez","em":"2026-12-01T09:00:00-03:00"}; ou por evento: {"tipo":"evento","fonte":"github","evento":"pr_aberto|issue_nova|ci_quebrado","filtro":{"repositorios":["dono/repo"],"palavraChave":"opcional"}} e {"tipo":"evento","fonte":"slack","evento":"mensagem","filtro":{"canais":["<id do canal>"],"palavraChave":"opcional","ignorarMinhasMensagens":true}}. No gatilho por evento, o filtro de repositórios (GitHub) ou canais (Slack) é obrigatório.',
+    'Etapas (1 a 10): {"tipo":"pedido","orquestradorId":"<id da lista>","texto":"...","modo":"execucao"|"planejamento"}, {"tipo":"aprovacao","mensagem":"..."} (a rotina para até o usuário aprovar) e {"tipo":"espera","minutos":N}. Opcionais: "planoNaPrimeiraEtapa":true|false (padrão true; nas rotinas por evento a primeira etapa de pedido só planeja e espera aprovação) e "aoPerder":"pular"|"executar_ao_abrir". Use só orquestradores da lista acima. Diga que o usuário confirma clicando no cartão.',
+  ];
+}
+
 /**
  * A regra das ações de pausa: só a pedido do usuário, e só para quem está no
  * estado certo (pausar quem trabalha, continuar quem está pausado).
@@ -431,6 +460,8 @@ export function mensagemParaOChat(
     ...regrasDosSubagentes(),
     "",
     ...regrasDaPausa(),
+    "",
+    ...regrasDasRotinas(),
     "",
     ...linhasDaRegraDasPerguntas(),
     "",
@@ -535,6 +566,10 @@ export function separarAcoesDoApp(
     if (lida.data.tipo === "criar_subagente") {
       const { nome, descricao, prompt, modelo } = lida.data;
       acoes.push(criarSubagente(nome, descricao, prompt, modelo ?? "herdar"));
+      return "";
+    }
+    if (lida.data.tipo === "criar_rotina") {
+      acoes.push(criarRotina(lida.data.rotina as RotinaSugerida));
       return "";
     }
     if (lida.data.tipo === "editar_subagente") {

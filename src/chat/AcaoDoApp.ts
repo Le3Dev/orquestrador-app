@@ -13,6 +13,7 @@
  *   para o orquestrador que for criado (ex.: "Correção da memória"); quem
  *   reaproveita um existente o ignora.
  * - `criar_subagente`: acrescentar um subagente pronto à biblioteca global.
+ * - `criar_rotina`: uma rotina nova (corpo de `POST /api/rotinas`).
  * - `editar_subagente`: trocar campos de um subagente pronto existente, pelo
  *   nome; os campos nulos ficam como estão.
  *
@@ -28,6 +29,7 @@
  */
 export type AcaoDoApp =
   | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarRotina
   | AcaoDeCriarSubagente
   | AcaoDeEditarSubagente
   | AcaoDePausaDoOrquestrador;
@@ -63,6 +65,29 @@ export interface AcaoDeCriarSubagente {
   readonly prompt: string;
   /** `herdar` quando o Claude não indicou. */
   readonly modelo: ModeloDoSubagenteNoChat;
+}
+
+/**
+ * A rotina sugerida, no formato do corpo de `POST /api/rotinas` (gatilho e
+ * etapas como a tela os envia). Só o formato básico é conferido ao interpretar
+ * o bloco; o servidor de rotinas valida tudo de novo quando o usuário clica.
+ */
+export interface RotinaSugerida {
+  readonly nome: string;
+  readonly gatilho: Readonly<Record<string, unknown>> & { readonly tipo: string };
+  readonly etapas: ReadonlyArray<Readonly<Record<string, unknown>> & { readonly tipo: string }>;
+  readonly aoPerder?: "executar_ao_abrir" | "pular";
+  readonly planoNaPrimeiraEtapa?: boolean;
+}
+
+/** `criar_rotina`: uma rotina nova, criada só quando o usuário clica no cartão. */
+export interface AcaoDeCriarRotina {
+  readonly tipo: "criar_rotina";
+  readonly rotina: RotinaSugerida;
+}
+
+export function criarRotina(rotina: RotinaSugerida): AcaoDeCriarRotina {
+  return Object.freeze({ tipo: "criar_rotina", rotina: Object.freeze(rotina) });
 }
 
 export interface AcaoDeEditarSubagente {
