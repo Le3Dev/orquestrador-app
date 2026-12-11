@@ -243,7 +243,9 @@ export const CATALOGO: readonly DefinicaoDeIntegracao[] = [
     nome: "Outlook",
     descricao: "Lê e envia e-mails e gerencia eventos da agenda do Outlook.",
     provedor: "microsoft",
-    modoDeLogin: "navegador",
+    // Janela do app com retorno https fixo: o app no Entra ID é do tipo "Web" (cliente confidencial), o único
+    // que aceita o client secret que o servidor de licenças envia. Loopback exigiria cliente público, sem secret.
+    modoDeLogin: "popup",
     escopos: ["offline_access", "openid", "email", "User.Read", "Mail.Read", "Mail.Send", "Calendars.ReadWrite"],
     prefixoDoAmbiente: "MICROSOFT",
     endpoints: {

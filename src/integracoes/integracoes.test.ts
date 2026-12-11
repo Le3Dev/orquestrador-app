@@ -172,10 +172,10 @@ describe("núcleo das integrações", () => {
       }
     });
 
-    it("Outlook usa o navegador, a Microsoft (tenant common) e PKCE", async () => {
+    it("Outlook usa a janela do app, a Microsoft (tenant common) e PKCE", async () => {
       const inicio = await servico.iniciarConexao("outlook");
       const url = new URL(inicio.url);
-      expect(inicio.modo).toBe("navegador");
+      expect(inicio.modo).toBe("popup");
       expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
       expect(url.searchParams.get("client_id")).toBe("m-id");
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
