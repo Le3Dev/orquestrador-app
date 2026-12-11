@@ -1,13 +1,13 @@
 import { requisitar } from "./cliente";
 
 /** Espelha `src/integracoes/tipos.ts`: o que a API mostra de cada integração (nunca há token). */
-export type IdDaIntegracao = "github" | "gmail" | "agenda" | "slack" | "notion";
+export type IdDaIntegracao = "github" | "gmail" | "agenda" | "slack" | "notion" | "drive" | "docs" | "planilhas" | "outlook" | "jira" | "confluence" | "netlify";
 
 export interface EstadoDaIntegracao {
   id: IdDaIntegracao;
   nome: string;
   descricao: string;
-  provedor: "github" | "google" | "slack" | "notion";
+  provedor: "github" | "google" | "slack" | "notion" | "microsoft" | "atlassian" | "netlify";
   modoDeLogin: "popup" | "navegador";
   escopos: readonly string[];
   configurada: boolean;

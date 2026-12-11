@@ -3,9 +3,16 @@ import { GrupoDeFerramentasMcp } from "../GrupoDeFerramentasMcp";
 import { FerramentasDoTurno } from "../ServidorMcpDoApp";
 import { criarGrupoDaAgenda } from "./agenda";
 import { DependenciasDaIntegracao } from "./DependenciasDaIntegracao";
+import { criarGrupoDoConfluence } from "./confluence";
+import { criarGrupoDosDocs } from "./docs";
+import { criarGrupoDoDrive } from "./drive";
 import { criarGrupoDoGithub } from "./github";
 import { criarGrupoDoGmail } from "./gmail";
+import { criarGrupoDoJira } from "./jira";
+import { criarGrupoDoNetlify } from "./netlify";
 import { criarGrupoDoNotion } from "./notion";
+import { criarGrupoDoOutlook } from "./outlook";
+import { criarGrupoDasPlanilhas } from "./planilhas";
 import { criarGrupoDoSlack } from "./slack";
 
 type Fabrica = (deps: DependenciasDaIntegracao) => GrupoDeFerramentasMcp;
@@ -17,6 +24,13 @@ export const FABRICAS_DAS_INTEGRACOES: Readonly<Record<IdDaIntegracao, Fabrica>>
   github: criarGrupoDoGithub,
   slack: criarGrupoDoSlack,
   notion: criarGrupoDoNotion,
+  drive: criarGrupoDoDrive,
+  docs: criarGrupoDosDocs,
+  planilhas: criarGrupoDasPlanilhas,
+  outlook: criarGrupoDoOutlook,
+  jira: criarGrupoDoJira,
+  confluence: criarGrupoDoConfluence,
+  netlify: criarGrupoDoNetlify,
 };
 
 export interface RegistroDosGrupos {

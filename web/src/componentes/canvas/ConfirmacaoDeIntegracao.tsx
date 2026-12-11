@@ -12,6 +12,13 @@ const NOME_DA_INTEGRACAO: Record<string, string> = {
   agenda: "Google Agenda",
   slack: "Slack",
   notion: "Notion",
+  drive: "Google Drive",
+  docs: "Google Docs",
+  planilhas: "Google Planilhas",
+  outlook: "Outlook",
+  jira: "Jira",
+  confluence: "Confluence",
+  netlify: "Netlify",
 };
 
 interface PropsDoCartao {

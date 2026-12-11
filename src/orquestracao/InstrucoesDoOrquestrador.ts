@@ -255,6 +255,13 @@ const NOMES_DAS_INTEGRACOES: Readonly<Record<string, string>> = {
   github: "GitHub",
   slack: "Slack",
   notion: "Notion",
+  drive: "Google Drive",
+  docs: "Google Docs",
+  planilhas: "Google Planilhas",
+  outlook: "Outlook",
+  jira: "Jira",
+  confluence: "Confluence",
+  netlify: "Netlify",
 };
 
 /** Regra do bloco do pedido quando há integrações ligadas a este Orquestrador (ferramentas `<id>_*` do servidor MCP "orquestrador"). */

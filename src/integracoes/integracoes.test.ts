@@ -41,6 +41,9 @@ describe("núcleo das integrações", () => {
     INTEGRACAO_GOOGLE_CLIENT_ID: "g-id",
     INTEGRACAO_NOTION_CLIENT_ID: "n-id",
     INTEGRACAO_NOTION_CLIENT_SECRET: "n-seg",
+    INTEGRACAO_MICROSOFT_CLIENT_ID: "m-id",
+    INTEGRACAO_ATLASSIAN_CLIENT_ID: "a-id",
+    INTEGRACAO_ATLASSIAN_CLIENT_SECRET: "a-seg",
   };
 
   beforeEach(async () => {
@@ -152,6 +155,58 @@ describe("núcleo das integrações", () => {
       expect(chamadas[0]?.cabecalhos.Authorization).toMatch(/^Basic /);
       expect(JSON.parse(chamadas[0]?.corpo ?? "{}")).toMatchObject({ grant_type: "authorization_code", code: "c" });
       expect(servico.buscar("notion").conta).toBe("Bot");
+    });
+
+    it("Drive, Docs e Planilhas pedem só o escopo próprio no Google", async () => {
+      for (const [id, escopo] of [
+        ["drive", "https://www.googleapis.com/auth/drive.readonly"],
+        ["docs", "https://www.googleapis.com/auth/documents"],
+        ["planilhas", "https://www.googleapis.com/auth/spreadsheets"],
+      ] as const) {
+        const inicio = await servico.iniciarConexao(id);
+        expect(inicio.modo).toBe("navegador");
+        const escopos = (new URL(inicio.url).searchParams.get("scope") ?? "").split(" ");
+        expect(escopos).toContain(escopo);
+        expect(escopos).toContain("email");
+        servico.cancelarConexao(id);
+      }
+    });
+
+    it("Outlook usa o navegador, a Microsoft (tenant common) e PKCE", async () => {
+      const inicio = await servico.iniciarConexao("outlook");
+      const url = new URL(inicio.url);
+      expect(inicio.modo).toBe("navegador");
+      expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+      expect(url.searchParams.get("client_id")).toBe("m-id");
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+      expect(url.searchParams.get("scope")).toContain("Mail.Send");
+      respostas.push(() => ({ json: { access_token: "mt", refresh_token: "mr", expires_in: 3600 } }));
+      respostas.push(() => ({ json: { userPrincipalName: "eu@empresa.com" } }));
+      const estado = url.searchParams.get("state");
+      const retorno = `${inicio.redirectUri}?code=c&state=${estado}`;
+      await servico.concluir(retorno);
+      expect(new URLSearchParams(chamadas[0]?.corpo).get("code_verifier")).toBeTruthy();
+      expect(servico.buscar("outlook")).toMatchObject({ conectada: true, conta: "eu@empresa.com" });
+    });
+
+    it("Jira e Confluence compartilham o app da Atlassian (JSON, audience e consent)", async () => {
+      const inicio = await servico.iniciarConexao("jira");
+      const url = new URL(inicio.url);
+      expect(inicio.modo).toBe("popup");
+      expect(url.searchParams.get("audience")).toBe("api.atlassian.com");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+      expect(url.searchParams.get("code_challenge")).toBeNull();
+      expect(url.searchParams.get("scope")).toContain("write:jira-work");
+      respostas.push(() => ({ json: { access_token: "at", refresh_token: "ar", expires_in: 3600 } }));
+      respostas.push(() => ({ json: { email: "eu@empresa.com" } }));
+      await servico.concluir(`${inicio.redirectUri}?code=c&state=${url.searchParams.get("state")}`);
+      expect(JSON.parse(chamadas[0]?.corpo ?? "{}")).toMatchObject({ grant_type: "authorization_code", client_id: "a-id", client_secret: "a-seg" });
+      expect(servico.buscar("jira").conta).toBe("eu@empresa.com");
+      expect(servico.buscar("confluence").configurada).toBe(true);
+    });
+
+    it("Netlify sem client ID fica não configurada", () => {
+      expect(servico.buscar("netlify")).toMatchObject({ provedor: "netlify", configurada: false, escopos: [] });
     });
 
     it("Google abre o navegador e conclui pelo retorno em loopback", async () => {
