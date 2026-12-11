@@ -57,6 +57,9 @@ describe("Rotina: criar", () => {
       criadaEm: local(17, 8).toISOString(),
       ultimaExecucaoEm: null,
       proximaExecucaoEm: local(17, 9).toISOString(),
+      planoNaPrimeiraEtapa: true,
+      marcadorDeEventos: null,
+      disparosPorEventoEm: [],
     });
   });
 

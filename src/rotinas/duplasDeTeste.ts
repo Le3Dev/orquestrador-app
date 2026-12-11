@@ -1,8 +1,10 @@
 import { ControleDeExecucoesDeRotinas } from "./ControleDeExecucoesDeRotinas";
 import { DadosDaEtapa } from "./EtapaDaRotina";
 import { EventoDeRotina, PublicadorDeRotinas } from "./EventoDeRotina";
+import { DadosDoEventoExterno, EventoExterno } from "./EventoExterno";
 import { DadosDaExecucao, ExecucaoDaRotina } from "./ExecucaoDaRotina";
 import { ExecutorDePedidos, PedidoDaRotina, ResultadoDoPedidoDaRotina } from "./ExecutorDePedidos";
+import { ConsultaDeEventos, FonteDeEventos, ResultadoDaConsultaDeEventos } from "./FonteDeEventos";
 import { DiaDoCalendario, FusoHorario } from "./Gatilho";
 import { RepositorioDeExecucoes } from "./RepositorioDeExecucoes";
 import { RepositorioDeRotinas } from "./RepositorioDeRotinas";
@@ -222,6 +224,55 @@ export class RepositorioDeRotinasEmMemoria implements RepositorioDeRotinas, Repo
   }
 }
 
+/**
+ * A fonte de eventos de mentira: guarda os eventos "ocorridos" e entrega os
+ * posteriores ao marcador, como a de verdade. Sem marcador, só inicializa.
+ */
+export class FonteDeEventosFalsa implements FonteDeEventos {
+  readonly consultas: ConsultaDeEventos[] = [];
+  falha: Error | null = null;
+  private readonly ocorridos: EventoExterno[] = [];
+
+  constructor(private readonly agora: () => Date) {}
+
+  acontecer(...eventos: EventoExterno[]): void {
+    this.ocorridos.push(...eventos);
+  }
+
+  buscar(consulta: ConsultaDeEventos): Promise<ResultadoDaConsultaDeEventos> {
+    this.consultas.push(consulta);
+    if (this.falha !== null) {
+      return Promise.reject(this.falha);
+    }
+    if (consulta.desde === null) {
+      return Promise.resolve({ eventos: [], marcador: this.agora().toISOString() });
+    }
+    const desde = Date.parse(consulta.desde);
+    const eventos = this.ocorridos
+      .filter((evento) => evento.ocorridoEm.getTime() > desde)
+      .sort((a, b) => a.ocorridoEm.getTime() - b.ocorridoEm.getTime());
+    const ultimo = eventos.at(-1);
+    return Promise.resolve({ eventos, marcador: ultimo === undefined ? consulta.desde : ultimo.ocorridoEm.toISOString() });
+  }
+}
+
+/** Um PR aberto no GitHub, `depoisDeMs` milissegundos depois de `inicio`; `extras` sobrescreve o que o teste precisar. */
+export function eventoDeTeste(inicio: Date, depoisDeMs: number, extras: Partial<DadosDoEventoExterno> = {}): EventoExterno {
+  return EventoExterno.criar({
+    fonte: "github",
+    tipo: "pr_aberto",
+    id: `dono/repo#${depoisDeMs}`,
+    titulo: "Corrige o erro de login",
+    texto: "Descrição do PR.",
+    autor: "maria",
+    url: "https://github.com/dono/repo/pull/1",
+    ocorridoEm: new Date(inicio.getTime() + depoisDeMs).toISOString(),
+    repositorio: "dono/repo",
+    canal: null,
+    ...extras,
+  });
+}
+
 export class PublicadorEmLista implements PublicadorDeRotinas {
   readonly eventos: EventoDeRotina[] = [];
 
@@ -245,6 +296,8 @@ export interface ContextoDoServico {
   repositorio: RepositorioDeRotinasEmMemoria;
   publicador: PublicadorEmLista;
   controle: ControleDeExecucoesDeRotinas;
+  github: FonteDeEventosFalsa;
+  slack: FonteDeEventosFalsa;
 }
 
 /** Terça-feira, 17/11/2026, 8h no relógio local: os gatilhos de teste usam horas locais, e assim valem em qualquer fuso. */
@@ -261,6 +314,8 @@ export function montarContextoDoServico(anterior?: Partial<ContextoDoServico>): 
   const repositorio = anterior?.repositorio ?? new RepositorioDeRotinasEmMemoria();
   const publicador = anterior?.publicador ?? new PublicadorEmLista();
   const controle = new ControleDeExecucoesDeRotinas();
+  const github = anterior?.github ?? new FonteDeEventosFalsa(relogio.agora);
+  const slack = anterior?.slack ?? new FonteDeEventosFalsa(relogio.agora);
   // Cada serviço sorteia de uma faixa própria: reabrir o app sobre os mesmos dados não repete identidades.
   let numero = ++contextosMontados * 1_000;
   const servico = new ServicoDeRotinas({
@@ -272,8 +327,9 @@ export function montarContextoDoServico(anterior?: Partial<ContextoDoServico>): 
     temporizador: relogio,
     gerarId: () => `id-${++numero}`,
     agora: relogio.agora,
+    fontesDeEventos: { github, slack },
   });
-  return { servico, relogio, executor, repositorio, publicador, controle };
+  return { servico, relogio, executor, repositorio, publicador, controle, github, slack };
 }
 
 export const PEDIDO_DE_TESTE: Extract<DadosDaEtapa, { tipo: "pedido" }> = {

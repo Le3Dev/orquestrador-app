@@ -11,6 +11,9 @@ export const AO_PERDER_PADRAO: AoPerder = "pular";
 export const TAMANHO_MAXIMO_DO_NOME = 100;
 export const MINIMO_DE_ETAPAS = 1;
 export const MAXIMO_DE_ETAPAS = 10;
+/** Teto de execuções disparadas por eventos, por rotina, em qualquer janela de uma hora. */
+export const LIMITE_DE_DISPAROS_POR_HORA = 10;
+const UMA_HORA_EM_MS = 3_600_000;
 
 export const MENSAGEM_DE_NOME_INVALIDO = `O nome da rotina deve ter entre 1 e ${TAMANHO_MAXIMO_DO_NOME} caracteres.`;
 export const MENSAGEM_DE_ETAPAS_INVALIDAS = `A rotina deve ter de ${MINIMO_DE_ETAPAS} a ${MAXIMO_DE_ETAPAS} etapas.`;
@@ -32,6 +35,15 @@ export interface DadosDaRotina {
   ultimaExecucaoEm: string | null;
   /** ISO 8601; `null` quando desativada ou sem mais ocorrências. */
   proximaExecucaoEm: string | null;
+  /**
+   * Só vale para gatilho `evento`: a 1ª etapa de pedido roda em planejamento
+   * (Plan Mode) e espera aprovação, não importa o modo configurado nela.
+   */
+  planoNaPrimeiraEtapa: boolean;
+  /** ISO 8601; até onde a rotina já viu eventos (`evento`); `null` até a primeira consulta. */
+  marcadorDeEventos: string | null;
+  /** ISO 8601; os disparos por evento da última hora (para o teto de 10 por hora). */
+  disparosPorEventoEm: string[];
 }
 
 export interface NovaRotina {
@@ -42,6 +54,8 @@ export interface NovaRotina {
   aoPerder?: AoPerder | undefined;
   /** Padrão: ativa. */
   ativa?: boolean | undefined;
+  /** Padrão: sim (só tem efeito com gatilho por evento). */
+  planoNaPrimeiraEtapa?: boolean | undefined;
   agora: Date;
 }
 
@@ -51,6 +65,16 @@ export interface AlteracoesDaRotina {
   gatilho?: DadosDoGatilho | undefined;
   etapas?: readonly DadosDaEtapa[] | undefined;
   aoPerder?: AoPerder | undefined;
+  planoNaPrimeiraEtapa?: boolean | undefined;
+}
+
+export const MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO = "Informe se a primeira etapa deve rodar em planejamento (verdadeiro ou falso).";
+
+function planoValido(valor: unknown): boolean {
+  if (typeof valor !== "boolean") {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO);
+  }
+  return valor;
 }
 
 function nomeValido(nome: unknown): string {
@@ -94,15 +118,27 @@ export class Rotina {
     private readonly criadaEmMs: number,
     private ultimaExecucaoEmMs: number | null,
     private proximaExecucaoEmMs: number | null,
+    private planoNaPrimeiraEtapaAtual: boolean,
+    private marcadorAtual: string | null,
+    private disparosPorEventoEmMs: readonly number[],
   ) {}
 
-  static criar({ id, nome, gatilho, etapas, aoPerder = AO_PERDER_PADRAO, ativa = true, agora }: NovaRotina): Rotina {
+  static criar({
+    id,
+    nome,
+    gatilho,
+    etapas,
+    aoPerder = AO_PERDER_PADRAO,
+    ativa = true,
+    planoNaPrimeiraEtapa = true,
+    agora,
+  }: NovaRotina): Rotina {
     const nomeCerto = nomeValido(nome);
     const gatilhoCerto = Gatilho.criar(gatilho);
     const etapasCertas = etapasValidas(etapas);
     const aoPerderCerto = aoPerderValido(aoPerder);
     const proxima = ativa ? gatilhoCerto.proximaOcorrencia(agora) : null;
-    if (ativa && proxima === null) {
+    if (ativa && proxima === null && !gatilhoCerto.porEvento) {
       throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_DATA_PASSADA);
     }
     return new Rotina(
@@ -115,6 +151,9 @@ export class Rotina {
       agora.getTime(),
       null,
       proxima?.getTime() ?? null,
+      planoValido(planoNaPrimeiraEtapa),
+      null,
+      [],
     );
   }
 
@@ -130,6 +169,9 @@ export class Rotina {
       Date.parse(dados.criadaEm),
       dados.ultimaExecucaoEm === null ? null : Date.parse(dados.ultimaExecucaoEm),
       dados.proximaExecucaoEm === null ? null : Date.parse(dados.proximaExecucaoEm),
+      dados.planoNaPrimeiraEtapa ?? true,
+      dados.marcadorDeEventos ?? null,
+      (dados.disparosPorEventoEm ?? []).map((instante) => Date.parse(instante)),
     );
   }
 
@@ -153,6 +195,15 @@ export class Rotina {
     return this.aoPerderAtual;
   }
 
+  get planoNaPrimeiraEtapa(): boolean {
+    return this.planoNaPrimeiraEtapaAtual;
+  }
+
+  /** Até onde a rotina por evento já viu eventos; `null` até a fonte ser consultada pela primeira vez. */
+  get marcadorDeEventos(): string | null {
+    return this.marcadorAtual;
+  }
+
   get criadaEm(): Date {
     return new Date(this.criadaEmMs);
   }
@@ -174,14 +225,18 @@ export class Rotina {
     const etapas = alteracoes.etapas === undefined ? this.etapasAtuais : etapasValidas(alteracoes.etapas);
     const aoPerder = alteracoes.aoPerder === undefined ? this.aoPerderAtual : aoPerderValido(alteracoes.aoPerder);
     const gatilho = alteracoes.gatilho === undefined ? this.gatilhoAtual : Gatilho.criar(alteracoes.gatilho);
+    const plano = alteracoes.planoNaPrimeiraEtapa === undefined ? this.planoNaPrimeiraEtapaAtual : planoValido(alteracoes.planoNaPrimeiraEtapa);
 
     let proxima = this.proximaExecucaoEmMs;
+    let marcador = this.marcadorAtual;
     if (!gatilho.igualA(this.gatilhoAtual)) {
       const calculada = this.ativaAtual ? gatilho.proximaOcorrencia(agora) : null;
-      if (this.ativaAtual && calculada === null) {
+      if (this.ativaAtual && calculada === null && !gatilho.porEvento) {
         throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_DATA_PASSADA);
       }
       proxima = calculada?.getTime() ?? null;
+      // Outro gatilho, outro filtro: o que já foi visto não vale mais.
+      marcador = null;
     }
 
     this.nomeAtual = nome;
@@ -189,6 +244,8 @@ export class Rotina {
     this.aoPerderAtual = aoPerder;
     this.gatilhoAtual = gatilho;
     this.proximaExecucaoEmMs = proxima;
+    this.planoNaPrimeiraEtapaAtual = plano;
+    this.marcadorAtual = marcador;
   }
 
   /** Ativar a rotina que já está ativa não muda nada. A agenda parte de `agora`: o que passou não volta. */
@@ -197,16 +254,44 @@ export class Rotina {
       return;
     }
     const proxima = this.gatilhoAtual.proximaOcorrencia(agora);
-    if (proxima === null) {
+    if (proxima === null && !this.gatilhoAtual.porEvento) {
       throw new ErroDeRotina("conflito", MENSAGEM_DE_ATIVACAO_PASSADA);
     }
     this.ativaAtual = true;
-    this.proximaExecucaoEmMs = proxima.getTime();
+    this.proximaExecucaoEmMs = proxima?.getTime() ?? null;
+    // O que aconteceu enquanto a rotina estava desligada não dispara.
+    this.marcadorAtual = null;
   }
 
   desativar(): void {
     this.ativaAtual = false;
     this.proximaExecucaoEmMs = null;
+    this.marcadorAtual = null;
+  }
+
+  /** A rotina está ativa e espera eventos externos. */
+  get vigiaEventos(): boolean {
+    return this.ativaAtual && this.gatilhoAtual.porEvento;
+  }
+
+  definirMarcadorDeEventos(marcador: string): void {
+    this.marcadorAtual = marcador;
+  }
+
+  /** Quantas execuções por evento começaram na última hora. */
+  disparosNaUltimaHora(agora: Date): number {
+    return this.disparosPorEventoEmMs.filter((instante) => instante > agora.getTime() - UMA_HORA_EM_MS).length;
+  }
+
+  podeDispararPorEvento(agora: Date): boolean {
+    return this.disparosNaUltimaHora(agora) < LIMITE_DE_DISPAROS_POR_HORA;
+  }
+
+  registrarDisparoPorEvento(agora: Date): void {
+    this.disparosPorEventoEmMs = [
+      ...this.disparosPorEventoEmMs.filter((instante) => instante > agora.getTime() - UMA_HORA_EM_MS),
+      agora.getTime(),
+    ];
   }
 
   /** Ativa e com a hora marcada já chegada (ou passada). */
@@ -248,6 +333,9 @@ export class Rotina {
       criadaEm: new Date(this.criadaEmMs).toISOString(),
       ultimaExecucaoEm: this.ultimaExecucaoEmMs === null ? null : new Date(this.ultimaExecucaoEmMs).toISOString(),
       proximaExecucaoEm: this.proximaExecucaoEmMs === null ? null : new Date(this.proximaExecucaoEmMs).toISOString(),
+      planoNaPrimeiraEtapa: this.planoNaPrimeiraEtapaAtual,
+      marcadorDeEventos: this.marcadorAtual,
+      disparosPorEventoEm: this.disparosPorEventoEmMs.map((instante) => new Date(instante).toISOString()),
     };
   }
 }

@@ -1,4 +1,5 @@
 import { ErroDeRotina } from "./ErroDeRotina";
+import { EventoExterno, FONTES_DE_EVENTO, FonteDoEvento, TIPOS_DE_EVENTO_POR_FONTE, TipoDeEvento } from "./EventoExterno";
 
 export const MINUTOS_MINIMOS_DO_INTERVALO = 15;
 /** Um ano: mais que isso é um erro de digitação, e evita datas fora do alcance do `Date`. */
@@ -11,11 +12,48 @@ export const MENSAGEM_DE_INTERVALO_INVALIDO = `O intervalo deve ser de ${MINUTOS
 export const MENSAGEM_DE_DATA_INVALIDA = "Informe a data e a hora da execução única (por exemplo, 2026-12-01T09:00:00-03:00).";
 export const MENSAGEM_DE_GATILHO_INVALIDO = "O gatilho deve ser diário, semanal, intervalo ou uma vez.";
 
+export const MAXIMO_DE_REPOSITORIOS_VIGIADOS = 10;
+/** Cada canal vigiado é uma consulta a cada 2 minutos: o limite protege o limite de uso do Slack. */
+export const MAXIMO_DE_CANAIS_VIGIADOS = 5;
+export const TAMANHO_MAXIMO_DA_PALAVRA_CHAVE = 100;
+
+export const MENSAGEM_DE_EVENTO_DO_GATILHO_INVALIDO =
+  "Escolha a fonte do evento (GitHub ou Slack) e um tipo de evento que ela ofereça.";
+export const MENSAGEM_DE_REPOSITORIOS_INVALIDOS = `Informe de 1 a ${MAXIMO_DE_REPOSITORIOS_VIGIADOS} repositórios no formato dono/repositório.`;
+export const MENSAGEM_DE_CANAIS_INVALIDOS = `Informe de 1 a ${MAXIMO_DE_CANAIS_VIGIADOS} canais (pelo identificador do canal).`;
+export const MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA = `A palavra-chave deve ter até ${TAMANHO_MAXIMO_DA_PALAVRA_CHAVE} caracteres.`;
+export const MENSAGEM_DE_FILTRO_INVALIDO = "O filtro do evento deve ser um objeto com repositórios, canais, palavra-chave e se ignora as suas mensagens.";
+
+const FORMATO_DO_REPOSITORIO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const FORMATO_DO_CANAL = /^[A-Za-z0-9_-]{1,40}$/;
+
+/**
+ * O que restringe um gatilho por evento. Repositórios valem para o GitHub
+ * (obrigatório); canais, para o Slack (obrigatório). A palavra-chave vale para
+ * todos e ignora maiúsculas. `ignorarMinhasMensagens` (padrão: sim) vale para o
+ * Slack: as mensagens do próprio usuário não disparam.
+ */
+export interface FiltroDoEvento {
+  repositorios?: string[] | undefined;
+  canais?: string[] | undefined;
+  palavraChave?: string | undefined;
+  ignorarMinhasMensagens?: boolean | undefined;
+}
+
 export type DadosDoGatilho =
   | { tipo: "diario"; hora: string }
   | { tipo: "semanal"; dias: number[]; hora: string }
   | { tipo: "intervalo"; minutos: number }
-  | { tipo: "uma_vez"; /** ISO 8601 */ em: string };
+  | { tipo: "uma_vez"; /** ISO 8601 */ em: string }
+  | { tipo: "evento"; fonte: FonteDoEvento; evento: TipoDeEvento; filtro?: FiltroDoEvento | undefined };
+
+/** O gatilho por evento como a Rotina o guarda: o filtro sempre completo. */
+export interface DadosDoGatilhoPorEvento {
+  tipo: "evento";
+  fonte: FonteDoEvento;
+  evento: TipoDeEvento;
+  filtro: FiltroDoEvento & { ignorarMinhasMensagens: boolean };
+}
 
 export type TipoDeGatilho = DadosDoGatilho["tipo"];
 
@@ -96,6 +134,63 @@ function dataValida(em: unknown): number {
   return Date.parse(em);
 }
 
+function listaDeTextos(valor: unknown, formato: RegExp, maximo: number, mensagem: string): string[] {
+  if (!Array.isArray(valor) || valor.length === 0 || valor.length > maximo) {
+    throw new ErroDeRotina("dados_invalidos", mensagem);
+  }
+  const unicos = new Set<string>();
+  for (const item of valor as unknown[]) {
+    if (typeof item !== "string" || !formato.test(item.trim())) {
+      throw new ErroDeRotina("dados_invalidos", mensagem);
+    }
+    unicos.add(item.trim());
+  }
+  return [...unicos];
+}
+
+function eventoValido(dados: unknown): DadosDoGatilhoPorEvento {
+  const bruto = dados as { fonte?: unknown; evento?: unknown; filtro?: unknown };
+  const fonte = FONTES_DE_EVENTO.find((candidata) => candidata === bruto.fonte);
+  const tipos: readonly unknown[] = fonte === undefined ? [] : TIPOS_DE_EVENTO_POR_FONTE[fonte];
+  if (fonte === undefined || !tipos.includes(bruto.evento)) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_EVENTO_DO_GATILHO_INVALIDO);
+  }
+  const filtroBruto: unknown = bruto.filtro ?? {};
+  if (typeof filtroBruto !== "object" || filtroBruto === null || Array.isArray(filtroBruto)) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+  }
+  const { repositorios, canais, palavraChave, ignorarMinhasMensagens } = filtroBruto as Record<string, unknown>;
+
+  const filtro: DadosDoGatilhoPorEvento["filtro"] = { ignorarMinhasMensagens: true };
+  if (fonte === "github") {
+    if (canais !== undefined) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+    }
+    filtro.repositorios = listaDeTextos(repositorios, FORMATO_DO_REPOSITORIO, MAXIMO_DE_REPOSITORIOS_VIGIADOS, MENSAGEM_DE_REPOSITORIOS_INVALIDOS);
+  } else {
+    if (repositorios !== undefined) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+    }
+    filtro.canais = listaDeTextos(canais, FORMATO_DO_CANAL, MAXIMO_DE_CANAIS_VIGIADOS, MENSAGEM_DE_CANAIS_INVALIDOS);
+  }
+  if (palavraChave !== undefined && palavraChave !== null) {
+    const aparada = typeof palavraChave === "string" ? palavraChave.trim() : null;
+    if (aparada === null || aparada.length > TAMANHO_MAXIMO_DA_PALAVRA_CHAVE) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA);
+    }
+    if (aparada !== "") {
+      filtro.palavraChave = aparada;
+    }
+  }
+  if (ignorarMinhasMensagens !== undefined) {
+    if (typeof ignorarMinhasMensagens !== "boolean") {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+    }
+    filtro.ignorarMinhasMensagens = ignorarMinhasMensagens;
+  }
+  return { tipo: "evento", fonte, evento: bruto.evento as TipoDeEvento, filtro };
+}
+
 /**
  * Objeto de valor: quando uma Rotina dispara. Imutável; dois gatilhos com os
  * mesmos dados são iguais.
@@ -104,6 +199,8 @@ function dataValida(em: unknown): number {
  * - `semanal`: nos dias da semana (0 = domingo ... 6 = sábado), na hora local.
  * - `intervalo`: a cada N minutos (no mínimo 15), contados da última ocorrência.
  * - `uma_vez`: numa data e hora só.
+ * - `evento`: quando algo acontece numa fonte externa (PR aberto, mensagem...).
+ *   Não tem horário: `proximaOcorrencia` é sempre `null`.
  */
 export class Gatilho {
   private constructor(private readonly dados: Readonly<DadosDoGatilho>) {
@@ -134,6 +231,8 @@ export class Gatilho {
         return new Gatilho(
           Object.freeze({ tipo: "uma_vez", em: new Date(dataValida((dados as { em?: unknown }).em)).toISOString() }),
         );
+      case "evento":
+        return new Gatilho(Object.freeze(eventoValido(dados)));
       default:
         throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_GATILHO_INVALIDO);
     }
@@ -145,6 +244,41 @@ export class Gatilho {
 
   get tipo(): TipoDeGatilho {
     return this.dados.tipo;
+  }
+
+  /** Dispara por um evento externo, e não por horário. */
+  get porEvento(): boolean {
+    return this.dados.tipo === "evento";
+  }
+
+  /** O gatilho por evento completo (uma cópia), ou `null` se o gatilho é de horário. */
+  dadosDoEvento(): DadosDoGatilhoPorEvento | null {
+    const dados = this.paraDados();
+    return dados.tipo === "evento" ? (dados as DadosDoGatilhoPorEvento) : null;
+  }
+
+  /**
+   * Este evento atende ao gatilho? Confere fonte, tipo, repositório, canal e
+   * palavra-chave (sem diferenciar maiúsculas; procura no título e no texto).
+   * `ignorarMinhasMensagens` é da fonte, que conhece o usuário.
+   */
+  aceita(evento: EventoExterno): boolean {
+    const dados = this.dadosDoEvento();
+    if (dados === null || dados.fonte !== evento.fonte || dados.evento !== evento.tipo) {
+      return false;
+    }
+    const { repositorios, canais, palavraChave } = dados.filtro;
+    if (repositorios !== undefined && !repositorios.some((repo) => repo.toLowerCase() === evento.repositorio?.toLowerCase())) {
+      return false;
+    }
+    if (canais !== undefined && !canais.some((canal) => canal === evento.canal)) {
+      return false;
+    }
+    if (palavraChave !== undefined) {
+      const conteudo = `${evento.titulo ?? ""}\n${evento.texto}`.toLowerCase();
+      return conteudo.includes(palavraChave.toLowerCase());
+    }
+    return true;
   }
 
   /**
@@ -162,6 +296,8 @@ export class Gatilho {
         const em = Date.parse(dados.em);
         return em > depoisDe.getTime() ? new Date(em) : null;
       }
+      case "evento":
+        return null;
       case "diario":
         return proximoHorarioDoDia(depoisDe, fuso, dados.hora, null);
       case "semanal":
@@ -185,6 +321,20 @@ export class Gatilho {
         return { tipo: "intervalo", minutos: dados.minutos };
       case "uma_vez":
         return { tipo: "uma_vez", em: dados.em };
+      case "evento": {
+        const { repositorios, canais, palavraChave, ignorarMinhasMensagens } = dados.filtro ?? {};
+        return {
+          tipo: "evento",
+          fonte: dados.fonte,
+          evento: dados.evento,
+          filtro: {
+            ...(repositorios === undefined ? {} : { repositorios: [...repositorios] }),
+            ...(canais === undefined ? {} : { canais: [...canais] }),
+            ...(palavraChave === undefined ? {} : { palavraChave }),
+            ignorarMinhasMensagens: ignorarMinhasMensagens ?? true,
+          },
+        } satisfies DadosDoGatilhoPorEvento;
+      }
     }
   }
 }

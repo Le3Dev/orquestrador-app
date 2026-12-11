@@ -83,6 +83,8 @@ import { montarArtefatos, pastaDeEntradaDosArtefatos } from "./infraestrutura/mo
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/FerramentasDoNavegador";
 import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
+import { FonteDeEventosDoGitHub } from "./infraestrutura/eventos/FonteDeEventosDoGitHub";
+import { FonteDeEventosDoSlack } from "./infraestrutura/eventos/FonteDeEventosDoSlack";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
 import { procurarExecutavel } from "./infraestrutura/motores/ExecutavelDoCli";
@@ -624,6 +626,12 @@ async function iniciar(): Promise<void> {
   const rotinas = await montarRotinas({
     pastaDeDados,
     executorDePedidos: new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal }),
+    // Rotinas por evento: consulta periódica ao GitHub e ao Slack com o token das Integrações (ADR-48).
+    fontesDeEventos: {
+      github: new FonteDeEventosDoGitHub({ obterToken: () => servicoDeIntegracoes.tokenValido("github") }),
+      slack: new FonteDeEventosDoSlack({ obterToken: () => servicoDeIntegracoes.tokenValido("slack") }),
+    },
+    fonteConectada: (fonte) => servicoDeIntegracoes.buscar(fonte).conectada,
   });
 
   // A tela consulta /api/saude a cada poucos segundos para saber se o servidor
