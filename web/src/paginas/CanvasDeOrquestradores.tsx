@@ -2392,7 +2392,7 @@ function Canvas() {
   );
   // Os orquestradores como a aba Sistema das Configurações os lista (a tabela de memória por orquestrador).
   const orquestradoresDasConfiguracoes = useMemo(
-    () => (orquestradores ?? []).map(({ id, nome, situacao }) => ({ id, nome, situacao })),
+    () => (orquestradores ?? []).map(({ id, nome, situacao, pastaDeTrabalho }) => ({ id, nome, situacao, pastaDeTrabalho })),
     [orquestradores],
   );
   // Fora do viewport: o chat não se move com o canvas e só re-renderiza com novidades dele.

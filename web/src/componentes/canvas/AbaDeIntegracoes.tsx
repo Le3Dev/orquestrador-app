@@ -4,17 +4,65 @@ import { ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import { apiDeIntegracoes, type EstadoDaIntegracao } from "../../shared/api/integracoes";
 import "../../theme/integracoes.css";
 import { IconeDeIntegracao } from "./IconesDeIntegracao";
+import { SeletorDeOrquestradores, type OrquestradorEscolhivel } from "./SeletorDeOrquestradores";
 
 export const INTERVALO_DA_CONSULTA_MS = 2_000;
 const LIMITE_DA_ESPERA_MS = 5 * 60_000;
 
-interface Orquestrador {
-  id: string;
-  nome: string;
+interface Props {
+  orquestradores?: readonly OrquestradorEscolhivel[];
 }
 
-interface Props {
-  orquestradores?: readonly Orquestrador[];
+const MAXIMO_DE_CHIPS = 3;
+
+/** Resumo do acesso: quantos orquestradores usam a integração, com até 3 nomes em chips e o botão Escolher. */
+function FaixaDeAcesso({
+  item,
+  orquestradores,
+  ocupada,
+  aoEscolher,
+}: {
+  item: EstadoDaIntegracao;
+  orquestradores: readonly OrquestradorEscolhivel[];
+  ocupada: boolean;
+  aoEscolher: (botao: HTMLButtonElement) => void;
+}) {
+  const total = orquestradores.length;
+  if (total === 0) {
+    return (
+      <div className="integ-acesso">
+        <span className="integ-acesso-rotulo">Acesso</span>
+        <p className="integ-vazio">Nenhum orquestrador no canvas ainda.</p>
+      </div>
+    );
+  }
+  const ligados = orquestradores.filter((orq) => item.orquestradoresLigados.includes(orq.id));
+  const resumo = ligados.length === 0 ? "Nenhum orquestrador pode usar" : ligados.length === total ? `Todos os ${total}` : `${ligados.length} de ${total} orquestradores`;
+  return (
+    <div className="integ-acesso">
+      <span className="integ-acesso-rotulo">Acesso</span>
+      <span className={ligados.length === 0 ? "integ-acesso-resumo integ-acesso-alerta" : "integ-acesso-resumo"}>{resumo}</span>
+      {ligados.length > 0 && (
+        <ul className="integ-chips" aria-label="Orquestradores com acesso">
+          {ligados.slice(0, MAXIMO_DE_CHIPS).map((orq) => (
+            <li key={orq.id} className="integ-chip" title={orq.nome}>
+              {orq.nome}
+            </li>
+          ))}
+          {ligados.length > MAXIMO_DE_CHIPS && <li className="integ-chip integ-chip-mais">+{ligados.length - MAXIMO_DE_CHIPS}</li>}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="btn btn-outline btn-sm integ-escolher"
+        disabled={ocupada}
+        aria-label={`Escolher orquestradores de ${item.nome}`}
+        onClick={(evento) => aoEscolher(evento.currentTarget)}
+      >
+        Escolher
+      </button>
+    </div>
+  );
 }
 
 interface Ponte {
@@ -71,6 +119,9 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
   const [aguardando, setAguardando] = useState<ReadonlySet<string>>(new Set());
   const [ocupadas, setOcupadas] = useState<ReadonlySet<string>>(new Set());
   const [avisos, setAvisos] = useState<Readonly<Record<string, { texto: string; erro: boolean }>>>({});
+  const [seletorDe, setSeletorDe] = useState<string | null>(null);
+  const [erroDoSeletor, setErroDoSeletor] = useState<string | null>(null);
+  const botaoDoSeletor = useRef<HTMLButtonElement | null>(null);
   const consultas = useRef(new Map<string, ReturnType<typeof setInterval>>());
   const montada = useRef(true);
 
@@ -232,10 +283,34 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
       trocar((await apiDeIntegracoes.desconectar(item.id)).integracao);
     });
 
-  const alternar = (item: EstadoDaIntegracao, orquestradorId: string, ligada: boolean) =>
-    executar(item.id, async () => {
-      trocar((await apiDeIntegracoes.ligar(item.id, orquestradorId, ligada)).integracao);
-    });
+  /** Liga/desliga só os orquestradores informados (um a um); a falha aparece dentro do diálogo. */
+  const aplicarNoSeletor = async (item: EstadoDaIntegracao, ids: readonly string[], ligada: boolean) => {
+    if (ids.length === 0) return;
+    marcar("ocupadas", item.id, true);
+    setErroDoSeletor(null);
+    try {
+      for (const orquestradorId of ids) {
+        const { integracao } = await apiDeIntegracoes.ligar(item.id, orquestradorId, ligada);
+        if (montada.current) trocar(integracao);
+      }
+    } catch (erro) {
+      if (montada.current) setErroDoSeletor(`Não foi possível atualizar o acesso: ${mensagemAmigavel(erro)}`);
+    } finally {
+      if (montada.current) marcar("ocupadas", item.id, false);
+    }
+  };
+
+  const fecharSeletor = () => {
+    setSeletorDe(null);
+    setErroDoSeletor(null);
+    const botao = botaoDoSeletor.current;
+    // Depois do desmonte do diálogo, devolve o foco a quem o abriu.
+    setTimeout(() => {
+      if (botao?.isConnected === true) botao.focus();
+    }, 0);
+  };
+
+  const itemDoSeletor = seletorDe === null ? undefined : lista?.find((item) => item.id === seletorDe && item.conectada);
 
   if (falhaAoListar !== null) {
     return (
@@ -336,39 +411,39 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
               )}
 
               {situacao === "conectada" && (
-                <fieldset className="integ-orquestradores">
-                  <legend>Orquestradores que podem usar</legend>
-                  {orquestradores.length === 0 ? (
-                    <p className="integ-vazio">Nenhum orquestrador no canvas ainda.</p>
-                  ) : (
-                    orquestradores.map((orq) => {
-                      const ligado = item.orquestradoresLigados.includes(orq.id);
-                      return (
-                        <div className="integ-orq" key={orq.id}>
-                          <span>{orq.nome}</span>
-                          <button
-                            type="button"
-                            role="switch"
-                            className="interruptor"
-                            aria-checked={ligado}
-                            aria-label={`${orq.nome} usa ${item.nome}`}
-                            aria-disabled={ocupada}
-                            onClick={() => {
-                              if (!ocupada) void alternar(item, orq.id, !ligado);
-                            }}
-                          >
-                            <span className="interruptor-trilho" aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </fieldset>
+                <FaixaDeAcesso
+                  item={item}
+                  orquestradores={orquestradores}
+                  ocupada={ocupada}
+                  aoEscolher={(botao) => {
+                    botaoDoSeletor.current = botao;
+                    setErroDoSeletor(null);
+                    setSeletorDe(item.id);
+                  }}
+                />
               )}
             </li>
           );
         })}
       </ul>
+      {itemDoSeletor !== undefined && (
+        <SeletorDeOrquestradores
+          integracao={itemDoSeletor.nome}
+          orquestradores={orquestradores}
+          ligados={itemDoSeletor.orquestradoresLigados}
+          ocupado={ocupadas.has(itemDoSeletor.id)}
+          erro={erroDoSeletor}
+          aoAlternar={(orquestradorId, ligada) => void aplicarNoSeletor(itemDoSeletor, [orquestradorId], ligada)}
+          aoAplicarEmLote={(ligada) =>
+            void aplicarNoSeletor(
+              itemDoSeletor,
+              orquestradores.filter((orq) => itemDoSeletor.orquestradoresLigados.includes(orq.id) !== ligada).map((orq) => orq.id),
+              ligada,
+            )
+          }
+          aoFechar={fecharSeletor}
+        />
+      )}
     </>
   );
 }

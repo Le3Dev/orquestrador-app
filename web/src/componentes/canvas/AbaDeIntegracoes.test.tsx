@@ -56,12 +56,18 @@ describe("AbaDeIntegracoes", () => {
     expect(await screen.findByText("le3dev")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Testar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Conectar" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Backend usa GitHub" })).toHaveAttribute("aria-checked", "true");
-    const site = screen.getByRole("switch", { name: "Site usa GitHub" });
-    expect(site).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("1 de 2 orquestradores")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Orquestradores com acesso" })).getByText("Backend")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Escolher orquestradores de GitHub" }));
+    const dialogo = await screen.findByRole("dialog");
+    const site = within(dialogo).getByRole("checkbox", { name: /Site/ });
+    expect(within(dialogo).getByRole("checkbox", { name: /Backend/ })).toBeChecked();
+    expect(site).not.toBeChecked();
 
     fireEvent.click(site);
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Site usa GitHub" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("checkbox", { name: /Site/ })).toBeChecked());
+    expect(screen.getByText("Todos os 2")).toBeInTheDocument();
     const put = fetchFalso.mock.calls.find(([, opcoes]) => opcoes?.method === "PUT");
     expect(put?.[0]).toBe("/api/integracoes/github/orquestradores");
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ orquestradorId: "o2", ligada: true });
@@ -87,10 +93,124 @@ describe("AbaDeIntegracoes", () => {
     expect(within(embreve).getByText("em breve")).toBeInTheDocument();
     expect(within(embreve).getByText("Disponível em breve.")).toBeInTheDocument();
     expect(within(embreve).queryByRole("button")).toBeNull();
-    expect(within(embreve).queryByRole("switch")).toBeNull();
+    expect(within(embreve).queryByText("Acesso")).toBeNull();
     expect(within(embreve).queryByText(/Depois de conectar/)).toBeNull();
     expect(within(pronto).getByRole("button", { name: "Conectar" })).toBeInTheDocument();
     expect(within(pronto).getByText("desconectada")).toBeInTheDocument();
+  });
+
+  describe("seletor de orquestradores", () => {
+    const muitos = [
+      { id: "o1", nome: "Backend", pastaDeTrabalho: "C:\\projetos\\api" },
+      { id: "o2", nome: "Site", pastaDeTrabalho: "C:\\projetos\\site" },
+      { id: "o3", nome: "Site" },
+      { id: "o4", nome: "Docs" },
+      { id: "o5", nome: "Infra" },
+    ];
+
+    function simular(ligados: string[], falhar = false) {
+      let atuais = ligados;
+      const fetchFalso = vi.fn((_url: string, opcoes?: RequestInit) => {
+        if (opcoes?.method === "PUT") {
+          if (falhar) return resposta({ erro: "banco fora do ar" }, 500);
+          const { orquestradorId, ligada } = JSON.parse(String(opcoes.body)) as { orquestradorId: string; ligada: boolean };
+          atuais = ligada ? [...atuais, orquestradorId] : atuais.filter((id) => id !== orquestradorId);
+          return resposta({ integracao: estado({ id: "github", nome: "GitHub", conectada: true, conta: "x", orquestradoresLigados: atuais }) });
+        }
+        return resposta({ integracoes: [estado({ id: "github", nome: "GitHub", conectada: true, conta: "x", orquestradoresLigados: atuais })] });
+      });
+      vi.stubGlobal("fetch", fetchFalso);
+      return fetchFalso;
+    }
+
+    const puts = (fetchFalso: ReturnType<typeof simular>) => fetchFalso.mock.calls.filter(([, opcoes]) => opcoes?.method === "PUT");
+
+    it("resume o acesso: nenhum (alerta), parcial com +N e todos", async () => {
+      simular([]);
+      const { unmount } = render(<AbaDeIntegracoes orquestradores={muitos} />);
+      expect(await screen.findByText("Nenhum orquestrador pode usar")).toBeInTheDocument();
+      unmount();
+
+      simular(["o1", "o2", "o4", "o5"]);
+      const outro = render(<AbaDeIntegracoes orquestradores={muitos} />);
+      expect(await screen.findByText("4 de 5 orquestradores")).toBeInTheDocument();
+      expect(screen.getByText("+1")).toBeInTheDocument();
+      outro.unmount();
+
+      simular(["o1", "o2", "o3", "o4", "o5"]);
+      render(<AbaDeIntegracoes orquestradores={muitos} />);
+      expect(await screen.findByText("Todos os 5")).toBeInTheDocument();
+    });
+
+    it("abre com foco na busca; Esc fecha com preventDefault e devolve o foco ao botão", async () => {
+      simular([]);
+      render(<AbaDeIntegracoes orquestradores={muitos} />);
+      const botao = await screen.findByRole("button", { name: "Escolher orquestradores de GitHub" });
+      fireEvent.click(botao);
+      const dialogo = await screen.findByRole("dialog");
+      expect(dialogo).toHaveAttribute("aria-modal", "true");
+      expect(within(dialogo).getByRole("searchbox")).toHaveFocus();
+
+      const naoCancelado = fireEvent.keyDown(within(dialogo).getByRole("searchbox"), { key: "Escape" });
+      expect(naoCancelado).toBe(false);
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(botao).toHaveFocus());
+    });
+
+    it("fecha ao clicar no fundo e pelo botão Pronto", async () => {
+      simular([]);
+      render(<AbaDeIntegracoes orquestradores={muitos} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Escolher orquestradores de GitHub" }));
+      const dialogo = await screen.findByRole("dialog");
+      fireEvent.mouseDown(dialogo.parentElement as HTMLElement);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Escolher orquestradores de GitHub" }));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Pronto" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("filtra por nome, mostra a pasta sob o nome e marca nomes repetidos", async () => {
+      simular([]);
+      render(<AbaDeIntegracoes orquestradores={muitos} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Escolher orquestradores de GitHub" }));
+      const dialogo = await screen.findByRole("dialog");
+      expect(within(dialogo).getByText("C:\\projetos\\api")).toBeInTheDocument();
+      expect(within(dialogo).getAllByText("mesmo nome")).toHaveLength(2);
+      expect(within(dialogo).getByText("0 de 5 selecionados")).toBeInTheDocument();
+
+      fireEvent.change(within(dialogo).getByRole("searchbox"), { target: { value: "sít" } });
+      expect(within(dialogo).getAllByRole("checkbox")).toHaveLength(2);
+      fireEvent.change(within(dialogo).getByRole("searchbox"), { target: { value: "back" } });
+      expect(within(dialogo).getAllByRole("checkbox")).toHaveLength(1);
+      fireEvent.change(within(dialogo).getByRole("searchbox"), { target: { value: "zzz" } });
+      expect(within(dialogo).getByText("Nenhum orquestrador com esse nome.")).toBeInTheDocument();
+    });
+
+    it("Todos e Nenhum só chamam ligar para quem muda", async () => {
+      const fetchFalso = simular(["o1", "o2"]);
+      render(<AbaDeIntegracoes orquestradores={muitos} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Escolher orquestradores de GitHub" }));
+      const dialogo = await screen.findByRole("dialog");
+
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Todos" }));
+      await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("5 de 5 selecionados")).toBeInTheDocument());
+      expect(puts(fetchFalso).map(([, opcoes]) => (JSON.parse(String(opcoes?.body)) as { orquestradorId: string }).orquestradorId)).toEqual(["o3", "o4", "o5"]);
+
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Nenhum" }));
+      await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("0 de 5 selecionados")).toBeInTheDocument());
+      expect(puts(fetchFalso)).toHaveLength(8);
+    });
+
+    it("mostra o erro dentro do diálogo quando ligar falha", async () => {
+      simular([], true);
+      render(<AbaDeIntegracoes orquestradores={muitos} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Escolher orquestradores de GitHub" }));
+      const dialogo = await screen.findByRole("dialog");
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Todos" }));
+      expect(await within(dialogo).findByRole("alert")).toHaveTextContent(/Não foi possível atualizar o acesso/);
+      await waitFor(() => expect(within(dialogo).getByRole("button", { name: "Todos" })).toBeEnabled());
+    });
   });
 
   it("explica de forma amigável quando falta o client ID (409)", async () => {

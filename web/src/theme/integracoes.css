@@ -60,15 +60,40 @@
 .integ-acoes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
 .integ-acoes .btn { min-height: 36px; }
 
-.integ-orquestradores { grid-column: 1 / -1; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px dashed var(--border-forte); }
-.integ-orquestradores legend { padding: 0; float: left; width: 100%; margin-bottom: 4px; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--caption); }
-.integ-orq { clear: both; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 12.5px; color: var(--primary); }
-.integ-orq > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.integ-orq .interruptor[aria-disabled="true"] { opacity: 0.5; cursor: default; }
-.integ-orq .interruptor-trilho { width: 38px; height: 22px; border-radius: 999px; }
-.integ-orq .interruptor-trilho::after { top: 3px; left: 3px; width: 16px; height: 16px; }
-.integ-orq .interruptor[aria-checked="true"] .interruptor-trilho::after { left: 19px; }
-.integ-orq .interruptor:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+/* Faixa "Acesso": resumo + até 3 chips + Escolher. */
+.integ-acesso { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-width: 0; padding-top: 8px; border-top: 1px dashed var(--border-forte); }
+.integ-acesso-rotulo { flex: none; font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--caption); }
+.integ-acesso-resumo { flex: none; font-size: 12.5px; color: var(--primary); }
+.integ-acesso-alerta { color: var(--warning); }
+.integ-chips { flex: 1; min-width: 0; display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; overflow: hidden; }
+.integ-chip { flex: 0 1 auto; min-width: 0; max-width: 140px; padding: 1px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--secondary); border: 1px solid var(--border-forte); border-radius: 999px; }
+.integ-chip-mais { flex: none; color: var(--primary); }
+.integ-escolher { flex: none; margin-left: auto; min-height: 36px; }
+.integ-escolher:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+
+/* Diálogo de escolha de orquestradores (fora do painel, em document.body). */
+.seletor-fundo { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--screen-bg) 70%, transparent); }
+.seletor { width: min(460px, 100%); max-height: min(560px, 100%); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-forte); border-radius: var(--radius-card); animation: integ-entra 0.18s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.seletor-topo { padding: 14px 14px 10px; }
+.seletor-topo h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--primary); overflow-wrap: anywhere; }
+.seletor-topo p { margin: 2px 0 0; font-size: 11.5px; color: var(--caption); }
+.seletor-ferr { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; }
+.seletor-busca { flex: 1; min-width: 0; min-height: 36px; }
+.seletor-ferr .btn { min-height: 36px; }
+.seletor-erro { margin: 0; padding: 0 14px 8px; }
+.seletor-lista { flex: 1; min-height: 120px; margin: 0; padding: 4px 6px; overflow-y: auto; list-style: none; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.seletor-vazio { padding: 14px 8px; }
+.seletor-item { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px; border-radius: var(--radius-input); cursor: pointer; }
+.seletor-item:hover { background: var(--surface-2); }
+.seletor-item input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--active); }
+.seletor-item:has(input:focus-visible) { outline: 2px solid var(--active); outline-offset: -2px; }
+.seletor-nome { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.seletor-linha { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.seletor-linha b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--primary); }
+.seletor-etiqueta { flex: none; padding: 0 6px; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent); border-radius: 999px; }
+.seletor-pasta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--caption); }
+.seletor-rodape { display: flex; justify-content: flex-end; padding: 10px 14px 12px; }
+.seletor-rodape .btn { min-height: 36px; }
 
 @keyframes integ-entra { from { opacity: 0; transform: translateY(6px); } }
 
@@ -115,5 +140,5 @@
 @keyframes integ-confirma-chega { from { opacity: 0; transform: translateY(-8px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .integ-cartao, .confirmacao-integ { animation: none; }
+  .integ-cartao, .confirmacao-integ, .seletor { animation: none; }
 }
