@@ -16,7 +16,17 @@ import {
   usePreferenciasDaTela,
 } from "../../shared/hooks/usePreferenciasDaTela";
 import "../../theme/configuracoes-do-app.css";
-import { IconeFechar } from "../Icones";
+import {
+  IconeAlerta,
+  IconeBrilho,
+  IconeEngrenagem,
+  IconeFechar,
+  IconeOrquestrador,
+  IconePessoas,
+  IconeRaio,
+  IconeRecarregar,
+  IconeSkills,
+} from "../Icones";
 import { AbaDaConta } from "./AbaDaConta";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
 import { AbaDosAgentes } from "./AbaDosAgentes";
@@ -29,19 +39,21 @@ import {
   type OpcaoDoSegmentado,
   SegmentadoDaConfiguracao,
 } from "./ControlesDasConfiguracoes";
+import { type AbaDasConfiguracoes, contarResultados, GRUPOS, normalizarParaBusca, SECOES } from "./secoesDasConfiguracoes";
 
-export type AbaDasConfiguracoes = "padroes" | "agentes" | "integracoes" | "sistema" | "conta" | "atualizacao" | "aparencia";
+export type { AbaDasConfiguracoes };
 
-/** As abas, na ordem do protótipo; os Agentes de IA logo depois dos Padrões (que escolhem o motor). */
-const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
-  { aba: "padroes", rotulo: "Padrões" },
-  { aba: "agentes", rotulo: "Agentes de IA" },
-  { aba: "integracoes", rotulo: "Integrações" },
-  { aba: "sistema", rotulo: "Sistema" },
-  { aba: "conta", rotulo: "Conta" },
-  { aba: "atualizacao", rotulo: "Atualização" },
-  { aba: "aparencia", rotulo: "Aparência" },
-];
+/** O ícone de cada seção do menu lateral. */
+const ICONES: Record<AbaDasConfiguracoes, (props: { tamanho?: number }) => ReactNode> = {
+  padroes: IconeOrquestrador,
+  agentes: IconeSkills,
+  integracoes: IconeRaio,
+  aparencia: IconeBrilho,
+  notificacoes: IconeAlerta,
+  sistema: IconeEngrenagem,
+  conta: IconePessoas,
+  atualizacao: IconeRecarregar,
+};
 
 /** O topo do painel por padrão: logo abaixo da ilha da direita (topo 16 + altura 50 + respiro de 8). */
 const TOPO_PADRAO = 74;
@@ -60,7 +72,7 @@ interface Props {
   /** As janelas da cota do Claude (aba Conta); nulo até o primeiro pedido. */
   cota?: JanelaDaCota[] | null;
   /** Os orquestradores da tabela de uso da aba Sistema. */
-  orquestradores?: { id: string; nome: string; situacao: SituacaoDoOrquestrador }[];
+  orquestradores?: { id: string; nome: string; situacao: SituacaoDoOrquestrador; pastaDeTrabalho?: string }[];
   /** Pedidos rodando agora: reiniciar para instalar a atualização os cancela. */
   pedidosEmAndamento?: number;
   /** Depois de salvar as instruções gerais: a página recarrega o que depende delas. */
@@ -93,14 +105,29 @@ function PainelAberto({
   topo = TOPO_PADRAO,
 }: Props) {
   const [aba, setAba] = useState<AbaDasConfiguracoes>(() =>
-    ABAS.some((item) => item.aba === abaInicial) ? (abaInicial as AbaDasConfiguracoes) : "padroes",
+    SECOES.some((item) => item.aba === abaInicial) ? (abaInicial as AbaDasConfiguracoes) : "padroes",
   );
+  const [busca, setBusca] = useState("");
   const id = useId();
   const painel = useRef<HTMLElement>(null);
   const corpo = useRef<HTMLDivElement>(null);
   const botoesDasAbas = useRef(new Map<AbaDasConfiguracoes, HTMLButtonElement>());
   const idDaAba = (item: AbaDasConfiguracoes) => `${id}-aba-${item}`;
   const idDoPainelDaAba = (item: AbaDasConfiguracoes) => `${id}-painel-${item}`;
+  const { estado: estadoDaAtualizacao } = useAtualizacao();
+  const versaoNova =
+    estadoDaAtualizacao?.situacao === "baixando" ||
+    estadoDaAtualizacao?.situacao === "pronta" ||
+    estadoDaAtualizacao?.situacao === "aguardando";
+
+  const temBusca = busca.trim() !== "";
+  const resultados = (consulta: string) =>
+    new Map(SECOES.map((secao) => [secao.aba, contarResultados(secao, consulta)] as const));
+  const contagens = resultados(busca);
+  const visiveis = temBusca ? SECOES.filter((secao) => (contagens.get(secao.aba) ?? 0) > 0) : SECOES;
+  const secaoAtual = SECOES.find((secao) => secao.aba === aba) ?? SECOES[0];
+  // Com a busca ativa e a seção atual fora dos resultados, o primeiro item visível leva o foco do teclado.
+  const abaFocavel = visiveis.some((secao) => secao.aba === aba) ? aba : visiveis[0]?.aba;
 
   // O foco vai para a aba ativa ao abrir e volta para quem abriu ao fechar.
   useEffect(() => {
@@ -122,6 +149,37 @@ function PainelAberto({
     }
   }, [aba]);
 
+  // Destaca no conteúdo as linhas cujo título casa com a busca. O conteúdo de algumas abas chega
+  // depois (pedidos ao servidor), então o observador remarca quando as linhas mudam.
+  useLayoutEffect(() => {
+    const raiz = corpo.current;
+    if (raiz === null) {
+      return undefined;
+    }
+    const consulta = normalizarParaBusca(busca);
+    const marcar = () => {
+      let primeira: Element | null = null;
+      for (const linha of raiz.querySelectorAll(".cfgapp-linha")) {
+        const titulo = linha.querySelector(".cfgapp-linha-texto b")?.textContent ?? "";
+        const casa = consulta !== "" && normalizarParaBusca(titulo).includes(consulta);
+        if (casa) {
+          linha.setAttribute("data-achado", "");
+          primeira ??= linha;
+        } else {
+          linha.removeAttribute("data-achado");
+        }
+      }
+      return primeira;
+    };
+    const primeira = marcar();
+    if (primeira !== null && typeof primeira.scrollIntoView === "function") {
+      primeira.scrollIntoView({ block: "nearest" });
+    }
+    const observador = new MutationObserver(() => void marcar());
+    observador.observe(raiz, { childList: true, subtree: true });
+    return () => observador.disconnect();
+  }, [aba, busca]);
+
   // Esc fecha. Só o Esc dado no painel (ou sem nada focado): o painel não é
   // modal, e um Esc num terminal ou num menu aberto não pode fechá-lo.
   useEffect(() => {
@@ -136,26 +194,52 @@ function PainelAberto({
     return () => document.removeEventListener("keydown", aoTeclar);
   }, [aoFechar]);
 
+  const mudarBusca = (texto: string) => {
+    setBusca(texto);
+    if (texto.trim() === "") {
+      return;
+    }
+    // A seção atual sem resultado, e outra com: vai para a primeira que tem.
+    const novas = resultados(texto);
+    if ((novas.get(aba) ?? 0) === 0) {
+      const primeira = SECOES.find((secao) => (novas.get(secao.aba) ?? 0) > 0);
+      if (primeira !== undefined) {
+        setAba(primeira.aba);
+      }
+    }
+  };
+
+  const aoTeclarNaBusca = (evento: EventoDeTeclado<HTMLInputElement>) => {
+    if (evento.key === "Escape" && busca !== "") {
+      // O primeiro Esc limpa a busca; o painel só fecha no seguinte.
+      evento.preventDefault();
+      setBusca("");
+    } else if (evento.key === "ArrowDown" && abaFocavel !== undefined) {
+      evento.preventDefault();
+      botoesDasAbas.current.get(abaFocavel)?.focus();
+    }
+  };
+
   const aoTeclarNasAbas = (evento: EventoDeTeclado<HTMLButtonElement>, indice: number) => {
     let destino: number;
     switch (evento.key) {
-      case "ArrowRight":
-        destino = (indice + 1) % ABAS.length;
+      case "ArrowDown":
+        destino = (indice + 1) % visiveis.length;
         break;
-      case "ArrowLeft":
-        destino = (indice - 1 + ABAS.length) % ABAS.length;
+      case "ArrowUp":
+        destino = (indice - 1 + visiveis.length) % visiveis.length;
         break;
       case "Home":
         destino = 0;
         break;
       case "End":
-        destino = ABAS.length - 1;
+        destino = visiveis.length - 1;
         break;
       default:
         return;
     }
     evento.preventDefault();
-    const proxima = ABAS[destino]?.aba;
+    const proxima = visiveis[destino]?.aba;
     if (proxima === undefined) {
       return;
     }
@@ -163,122 +247,160 @@ function PainelAberto({
     botoesDasAbas.current.get(proxima)?.focus();
   };
 
+  const totalAchado = visiveis.reduce((soma, secao) => soma + (contagens.get(secao.aba) ?? 0), 0);
+
   return (
     <section
       ref={painel}
       tabIndex={-1}
       aria-label="Configurações"
       className="configuracoes-do-app painel-flutuante surgir no-drag"
-      style={{ top: topo, maxHeight: `calc(100% - ${topo + 16}px)` }}
+      style={{ top: topo, height: `min(640px, calc(100% - ${topo + 16}px))` }}
     >
-      <header className="configuracoes-do-app-cabecalho">
-        <div className="min-w-0">
+      <nav className="configuracoes-do-app-menu" aria-label="Menu de Configurações">
+        <div className="configuracoes-do-app-menu-topo">
           <span className="text-support">Computador e app</span>
-          <h2 className="text-[16px]">Configurações</h2>
+          <strong>Configurações</strong>
         </div>
-        <button type="button" className="botao-icone shrink-0" aria-label="Fechar Configurações" title="Fechar (Esc)" onClick={aoFechar}>
-          <IconeFechar tamanho={16} />
-        </button>
-      </header>
-
-      <div className="configuracoes-do-app-abas" role="tablist" aria-label="Seções de Configurações">
-        {ABAS.map((item, indice) => (
-          <button
-            key={item.aba}
-            ref={(elemento) => {
-              if (elemento === null) {
-                botoesDasAbas.current.delete(item.aba);
-              } else {
-                botoesDasAbas.current.set(item.aba, elemento);
-              }
-            }}
-            id={idDaAba(item.aba)}
-            type="button"
-            role="tab"
-            aria-selected={aba === item.aba}
-            aria-controls={idDoPainelDaAba(item.aba)}
-            tabIndex={aba === item.aba ? 0 : -1}
-            onClick={() => setAba(item.aba)}
-            onKeyDown={(evento) => aoTeclarNasAbas(evento, indice)}
-          >
-            {item.rotulo}
-          </button>
-        ))}
-      </div>
-
-      <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
-        {/* Padrões fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
+        <input
+          type="search"
+          className="configuracoes-do-app-busca"
+          aria-label="Buscar nas configurações"
+          placeholder="Buscar…"
+          autoComplete="off"
+          value={busca}
+          onChange={(evento) => mudarBusca(evento.target.value)}
+          onKeyDown={aoTeclarNaBusca}
+        />
+        <p className="sr-only" role="status">
+          {temBusca ? (totalAchado === 0 ? "Nada encontrado" : `${totalAchado} resultados em ${visiveis.length} seções`) : ""}
+        </p>
         <div
-          role="tabpanel"
-          id={idDoPainelDaAba("padroes")}
-          aria-labelledby={idDaAba("padroes")}
-          hidden={aba !== "padroes"}
-          className="configuracoes-do-app-aba"
+          className="configuracoes-do-app-abas"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label="Seções de Configurações"
         >
-          <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} />
+          {GRUPOS.map((grupo) => {
+            const doGrupo = grupo.secoes.filter((secao) => visiveis.includes(secao));
+            if (doGrupo.length === 0) {
+              return null;
+            }
+            return (
+              <div key={grupo.rotulo} role="presentation" className="configuracoes-do-app-grupo">
+                <span className="configuracoes-do-app-grupo-rotulo" aria-hidden="true">
+                  {grupo.rotulo}
+                </span>
+                {doGrupo.map((secao) => {
+                  const Icone = ICONES[secao.aba];
+                  const contagem = contagens.get(secao.aba) ?? 0;
+                  const comBolinha = secao.aba === "atualizacao" && versaoNova;
+                  return (
+                    <button
+                      key={secao.aba}
+                      ref={(elemento) => {
+                        if (elemento === null) {
+                          botoesDasAbas.current.delete(secao.aba);
+                        } else {
+                          botoesDasAbas.current.set(secao.aba, elemento);
+                        }
+                      }}
+                      id={idDaAba(secao.aba)}
+                      type="button"
+                      role="tab"
+                      aria-selected={aba === secao.aba}
+                      aria-controls={idDoPainelDaAba(secao.aba)}
+                      tabIndex={abaFocavel === secao.aba ? 0 : -1}
+                      title={comBolinha ? `${secao.rotulo} (há uma versão nova)` : secao.rotulo}
+                      onClick={() => setAba(secao.aba)}
+                      onKeyDown={(evento) => aoTeclarNasAbas(evento, visiveis.indexOf(secao))}
+                    >
+                      <Icone tamanho={16} />
+                      <span className="configuracoes-do-app-rotulo">{secao.rotulo}</span>
+                      {temBusca && contagem > 0 && (
+                        <span className="configuracoes-do-app-contagem" aria-hidden="true">
+                          {contagem}
+                        </span>
+                      )}
+                      {comBolinha && <span className="configuracoes-do-app-bolinha" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
-        {aba === "agentes" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("agentes")}
-            aria-labelledby={idDaAba("agentes")}
-            className="configuracoes-do-app-aba"
-          >
+        {temBusca && totalAchado === 0 && <p className="configuracoes-do-app-nada">Nada encontrado</p>}
+      </nav>
+
+      <div className="configuracoes-do-app-conteudo">
+        <header className="configuracoes-do-app-cabecalho">
+          <div className="min-w-0">
+            <h2 className="text-[16px]">{secaoAtual?.rotulo}</h2>
+            <p className="text-support">{secaoAtual?.descricao}</p>
+          </div>
+          <button type="button" className="botao-icone shrink-0" aria-label="Fechar Configurações" title="Fechar (Esc)" onClick={aoFechar}>
+            <IconeFechar tamanho={16} />
+          </button>
+        </header>
+
+        <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
+          {/* Padrões fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
+          <Painel aba="padroes" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba} sempreMontado>
+            <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} />
+          </Painel>
+          <Painel aba="agentes" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
             <AbaDosAgentes />
-          </div>
-        )}
-        {aba === "sistema" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("sistema")}
-            aria-labelledby={idDaAba("sistema")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDoSistema ajustes={ajustes} sistema={sistema} memoria={memoria} orquestradores={orquestradores} />
-          </div>
-        )}
-        {aba === "conta" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("conta")}
-            aria-labelledby={idDaAba("conta")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDaConta cota={cota} />
-          </div>
-        )}
-        {aba === "integracoes" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("integracoes")}
-            aria-labelledby={idDaAba("integracoes")}
-            className="configuracoes-do-app-aba"
-          >
+          </Painel>
+          <Painel aba="integracoes" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
             <AbaDeIntegracoes orquestradores={orquestradores} />
-          </div>
-        )}
-        {aba === "atualizacao" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("atualizacao")}
-            aria-labelledby={idDaAba("atualizacao")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
-          </div>
-        )}
-        {aba === "aparencia" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("aparencia")}
-            aria-labelledby={idDaAba("aparencia")}
-            className="configuracoes-do-app-aba"
-          >
+          </Painel>
+          <Painel aba="aparencia" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
             <AbaDeAparencia />
-          </div>
-        )}
+          </Painel>
+          <Painel aba="notificacoes" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
+            <AbaDeNotificacoes />
+          </Painel>
+          <Painel aba="sistema" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
+            <AbaDoSistema ajustes={ajustes} sistema={sistema} memoria={memoria} orquestradores={orquestradores} />
+          </Painel>
+          <Painel aba="conta" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
+            <AbaDaConta cota={cota} />
+          </Painel>
+          <Painel aba="atualizacao" atual={aba} idDaAba={idDaAba} idDoPainel={idDoPainelDaAba}>
+            <AbaDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
+          </Painel>
+        </div>
       </div>
     </section>
+  );
+}
+
+interface PropsDoPainel {
+  aba: AbaDasConfiguracoes;
+  atual: AbaDasConfiguracoes;
+  idDaAba: (aba: AbaDasConfiguracoes) => string;
+  idDoPainel: (aba: AbaDasConfiguracoes) => string;
+  /** Fica montado (só escondido) fora da aba, para não perder o que está sendo editado. */
+  sempreMontado?: boolean;
+  children: ReactNode;
+}
+
+/** O tabpanel de uma seção: só a atual é montada, salvo `sempreMontado`. */
+function Painel({ aba, atual, idDaAba, idDoPainel, sempreMontado = false, children }: PropsDoPainel) {
+  if (aba !== atual && !sempreMontado) {
+    return null;
+  }
+  return (
+    <div
+      role="tabpanel"
+      id={idDoPainel(aba)}
+      aria-labelledby={idDaAba(aba)}
+      hidden={aba !== atual}
+      className="configuracoes-do-app-aba"
+    >
+      {children}
+    </div>
   );
 }
 
@@ -505,6 +627,23 @@ function AbaDeAparencia() {
         ligado={preferencias.manterBixinhosAteLimpar}
         aoAlternar={() => mudarPreferencias({ manterBixinhosAteLimpar: !preferencias.manterBixinhosAteLimpar })}
       />
+      <SegmentadoDaConfiguracao
+        titulo="Controles das janelas"
+        opcoes={ESTILOS_DOS_CONTROLES}
+        valor={preferencias.controlesDasJanelas}
+        aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
+      />
+    </div>
+  );
+}
+
+// ---------------- Notificações e sons ----------------
+
+function AbaDeNotificacoes() {
+  const { preferencias, mudarPreferencias } = usePreferenciasDaTela();
+
+  return (
+    <div className="cfgapp-cartao">
       <InterruptorDaConfiguracao
         titulo="Som ao receber uma pergunta"
         descricao="Dois tons subindo quando o Claude pergunta e espera sua resposta."
@@ -528,12 +667,6 @@ function AbaDeAparencia() {
         descricao="Avisa quando um pedido termina, pergunta ou falha com o app em segundo plano."
         ligado={preferencias.notificacaoNoComputador}
         aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
-      />
-      <SegmentadoDaConfiguracao
-        titulo="Controles das janelas"
-        opcoes={ESTILOS_DOS_CONTROLES}
-        valor={preferencias.controlesDasJanelas}
-        aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
       />
     </div>
   );

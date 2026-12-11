@@ -94,7 +94,7 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     });
 
-    it("aberto: painel posicionado à direita, abaixo da ilha, e seis abas", async () => {
+    it("aberto: painel posicionado à direita, abaixo da ilha, e oito seções no menu lateral", async () => {
       renderizar();
       await esperar();
 
@@ -106,10 +106,11 @@ describe("ConfiguracoesDoApp", () => {
         "Padrões",
         "Agentes de IA",
         "Integrações",
+        "Aparência",
+        "Notificações e sons",
         "Sistema",
         "Conta",
         "Atualização",
-        "Aparência",
       ]);
       expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
       expect(aba("Padrões")).toHaveAttribute("tabindex", "0");
@@ -167,34 +168,52 @@ describe("ConfiguracoesDoApp", () => {
       expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
     });
 
-    it("as setas trocam de aba (com volta), Home e End vão às pontas, e o foco acompanha", async () => {
+    it("o menu é um tablist vertical em três grupos com rótulo", async () => {
+      renderizar();
+      await esperar();
+      expect(screen.getByRole("tablist", { name: "Seções de Configurações" })).toHaveAttribute("aria-orientation", "vertical");
+      for (const grupo of ["Orquestradores", "App", "Conta"]) {
+        expect(screen.getAllByText(grupo).length).toBeGreaterThan(0);
+      }
+      expect(screen.getByText("Computador e app")).toBeInTheDocument();
+      // O cabeçalho da coluna de conteúdo traz o título e a descrição da seção.
+      expect(screen.getByRole("heading", { name: "Padrões" })).toBeInTheDocument();
+      fireEvent.click(aba("Notificações e sons"));
+      expect(screen.getByRole("heading", { name: "Notificações e sons" })).toBeInTheDocument();
+    });
+
+    it("as setas de cima e de baixo trocam de seção (com volta), Home e End vão às pontas, e o foco acompanha", async () => {
       renderizar();
       await esperar();
       expect(aba("Padrões")).toHaveFocus();
 
-      fireEvent.keyDown(aba("Padrões"), { key: "ArrowRight" });
+      fireEvent.keyDown(aba("Padrões"), { key: "ArrowDown" });
       expect(aba("Agentes de IA")).toHaveAttribute("aria-selected", "true");
       expect(aba("Agentes de IA")).toHaveFocus();
-      fireEvent.keyDown(aba("Agentes de IA"), { key: "ArrowRight" });
+      fireEvent.keyDown(aba("Agentes de IA"), { key: "ArrowDown" });
       expect(aba("Integrações")).toHaveFocus();
-      fireEvent.keyDown(aba("Integrações"), { key: "ArrowRight" });
-      expect(aba("Sistema")).toHaveAttribute("aria-selected", "true");
-      expect(aba("Sistema")).toHaveFocus();
-      fireEvent.keyDown(aba("Sistema"), { key: "ArrowRight" });
-      expect(aba("Conta")).toHaveFocus();
-      fireEvent.keyDown(aba("Conta"), { key: "ArrowRight" });
-      expect(aba("Atualização")).toHaveFocus();
-      fireEvent.keyDown(aba("Atualização"), { key: "ArrowRight" });
+      fireEvent.keyDown(aba("Integrações"), { key: "ArrowDown" });
       expect(aba("Aparência")).toHaveFocus();
-      fireEvent.keyDown(aba("Aparência"), { key: "ArrowRight" });
+      fireEvent.keyDown(aba("Aparência"), { key: "ArrowDown" });
+      expect(aba("Notificações e sons")).toHaveFocus();
+      fireEvent.keyDown(aba("Notificações e sons"), { key: "ArrowDown" });
+      expect(aba("Sistema")).toHaveFocus();
+      fireEvent.keyDown(aba("Sistema"), { key: "ArrowDown" });
+      expect(aba("Conta")).toHaveFocus();
+      fireEvent.keyDown(aba("Conta"), { key: "ArrowDown" });
+      expect(aba("Atualização")).toHaveFocus();
+      fireEvent.keyDown(aba("Atualização"), { key: "ArrowDown" });
       expect(aba("Padrões")).toHaveFocus();
       expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
-      fireEvent.keyDown(aba("Padrões"), { key: "ArrowLeft" });
-      expect(aba("Aparência")).toHaveAttribute("aria-selected", "true");
-      fireEvent.keyDown(aba("Aparência"), { key: "Home" });
+      fireEvent.keyDown(aba("Padrões"), { key: "ArrowUp" });
+      expect(aba("Atualização")).toHaveAttribute("aria-selected", "true");
+      fireEvent.keyDown(aba("Atualização"), { key: "Home" });
       expect(aba("Padrões")).toHaveFocus();
       fireEvent.keyDown(aba("Padrões"), { key: "End" });
-      expect(aba("Aparência")).toHaveFocus();
+      expect(aba("Atualização")).toHaveFocus();
+      // Setas de lado não fazem nada no menu vertical.
+      fireEvent.keyDown(aba("Atualização"), { key: "ArrowRight" });
+      expect(aba("Atualização")).toHaveFocus();
     });
 
     it("clicar numa aba mostra só o painel dela", async () => {
@@ -603,6 +622,79 @@ describe("ConfiguracoesDoApp", () => {
     });
   });
 
+  describe("busca no menu lateral", () => {
+    const campo = () => screen.getByRole("searchbox", { name: "Buscar nas configurações" });
+
+    it("filtra as seções, mostra a contagem e muda para a primeira com resultado", async () => {
+      renderizar();
+      await esperar();
+      fireEvent.change(campo(), { target: { value: "notificacao" } });
+
+      const abas = within(screen.getByRole("tablist")).getAllByRole("tab");
+      expect(abas).toHaveLength(1);
+      expect(abas[0]).toHaveTextContent("Notificações e sons");
+      expect(abas[0]).toHaveTextContent("1");
+      expect(aba("Notificações e sons")).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("switch", { name: "Notificação no computador" })).toBeInTheDocument();
+    });
+
+    it("sem resultado mostra 'Nada encontrado' e mantém a seção atual", async () => {
+      renderizar();
+      await esperar();
+      fireEvent.change(campo(), { target: { value: "xyzxyz" } });
+
+      expect(screen.getAllByText("Nada encontrado").length).toBeGreaterThan(0);
+      expect(within(screen.getByRole("tablist")).queryAllByRole("tab")).toHaveLength(0);
+      expect(screen.getByRole("heading", { name: "Padrões" })).toBeInTheDocument();
+    });
+
+    it("destaca a linha encontrada no conteúdo", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      fireEvent.change(campo(), { target: { value: "visualizador" } });
+
+      const linha = screen.getByRole("switch", { name: "Visualizador de código" }).closest(".cfgapp-linha");
+      expect(linha).toHaveAttribute("data-achado");
+      fireEvent.change(campo(), { target: { value: "" } });
+      expect(linha).not.toHaveAttribute("data-achado");
+    });
+
+    it("Esc limpa a busca primeiro e só o seguinte fecha; seta para baixo vai ao menu", async () => {
+      const { aoFechar } = renderizar();
+      await esperar();
+      fireEvent.change(campo(), { target: { value: "som" } });
+      campo().focus();
+
+      fireEvent.keyDown(campo(), { key: "Escape" });
+      expect(campo()).toHaveValue("");
+      expect(aoFechar).not.toHaveBeenCalled();
+      fireEvent.keyDown(campo(), { key: "Escape" });
+      expect(aoFechar).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(campo(), { key: "ArrowDown" });
+      expect(aba("Notificações e sons")).toHaveFocus();
+    });
+  });
+
+  describe("aba Notificações e sons", () => {
+    it("tem os três sons e a notificação, e a Aparência já não os tem", async () => {
+      renderizar({ abaInicial: "notificacoes" });
+      await esperar();
+      for (const nome of [
+        "Som ao receber uma pergunta",
+        "Som ao terminar um pedido",
+        "Som quando um pedido falha",
+        "Notificação no computador",
+      ]) {
+        expect(screen.getByRole("switch", { name: nome })).toBeInTheDocument();
+      }
+      fireEvent.click(aba("Aparência"));
+      expect(screen.queryByRole("switch", { name: "Som ao terminar um pedido" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch", { name: "Notificação no computador" })).not.toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Visualizador de código" })).toBeInTheDocument();
+    });
+  });
+
   describe("aba Aparência", () => {
     const posicao = (nome: string) => screen.getByRole("radio", { name: nome });
 
@@ -675,7 +767,7 @@ describe("ConfiguracoesDoApp", () => {
     });
 
     it("Sons da pergunta, do término e do erro: ligados por padrão; cada um desliga sozinho e grava só no front (localStorage)", async () => {
-      renderizar({ abaInicial: "aparencia" });
+      renderizar({ abaInicial: "notificacoes" });
       await esperar();
       const pergunta = screen.getByRole("switch", { name: "Som ao receber uma pergunta" });
       const termino = screen.getByRole("switch", { name: "Som ao terminar um pedido" });
@@ -698,7 +790,7 @@ describe("ConfiguracoesDoApp", () => {
     });
 
     it("Notificação no computador: ligada por padrão, independente dos sons; desligar grava", async () => {
-      renderizar({ abaInicial: "aparencia" });
+      renderizar({ abaInicial: "notificacoes" });
       await esperar();
       const notificacao = screen.getByRole("switch", { name: "Notificação no computador" });
       expect(notificacao).toHaveAttribute("aria-checked", "true");
