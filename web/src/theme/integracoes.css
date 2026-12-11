@@ -19,6 +19,10 @@
 .integ-cartao[data-situacao="conectada"] { border-left-color: var(--success); }
 .integ-cartao[data-situacao="conectando"] { border-left-color: var(--warning); }
 .integ-cartao[data-situacao="erro"] { border-left-color: var(--error); }
+/* "Em breve": atenua só o conteúdo (o cartão em si anima opacity na entrada). */
+.integ-cartao[data-situacao="embreve"] { border-left-color: var(--border); background: transparent; }
+.integ-cartao[data-situacao="embreve"] > * { opacity: 0.6; }
+.integ-selo[data-situacao="embreve"] { border-style: dashed; }
 
 .integ-topo { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
 .integ-icone {

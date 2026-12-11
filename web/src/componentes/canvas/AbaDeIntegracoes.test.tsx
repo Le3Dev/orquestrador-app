@@ -67,6 +67,32 @@ describe("AbaDeIntegracoes", () => {
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ orquestradorId: "o2", ligada: true });
   });
 
+  it("integração não configurada aparece como Em breve, sem botões nem interruptores, depois das configuradas", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        resposta({
+          integracoes: [
+            estado({ id: "slack", nome: "Slack", configurada: false }),
+            estado({ id: "github", nome: "GitHub" }),
+          ],
+        }),
+      ),
+    );
+    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+
+    const [pronto, embreve] = (await screen.findAllByRole("listitem")) as [HTMLElement, HTMLElement];
+    expect(pronto).toHaveTextContent("GitHub");
+    expect(embreve).toHaveTextContent("Slack");
+    expect(within(embreve).getByText("em breve")).toBeInTheDocument();
+    expect(within(embreve).getByText("Disponível em breve.")).toBeInTheDocument();
+    expect(within(embreve).queryByRole("button")).toBeNull();
+    expect(within(embreve).queryByRole("switch")).toBeNull();
+    expect(within(embreve).queryByText(/Depois de conectar/)).toBeNull();
+    expect(within(pronto).getByRole("button", { name: "Conectar" })).toBeInTheDocument();
+    expect(within(pronto).getByText("desconectada")).toBeInTheDocument();
+  });
+
   it("explica de forma amigável quando falta o client ID (409)", async () => {
     vi.stubGlobal(
       "fetch",

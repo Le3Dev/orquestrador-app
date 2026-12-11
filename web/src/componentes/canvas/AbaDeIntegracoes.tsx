@@ -41,10 +41,11 @@ function mensagemAmigavel(erro: unknown): string {
   return mensagemDeErro(erro);
 }
 
-type Situacao = "desconectada" | "conectando" | "conectada" | "erro";
+type Situacao = "desconectada" | "conectando" | "conectada" | "erro" | "embreve";
 
 function situacaoDe(item: EstadoDaIntegracao, aguardando: boolean): Situacao {
   if (item.conectada) return "conectada";
+  if (!item.configurada) return "embreve";
   if (aguardando || item.conectando) return "conectando";
   return item.erro !== null ? "erro" : "desconectada";
 }
@@ -54,7 +55,14 @@ const ROTULO: Record<Situacao, string> = {
   conectando: "conectando",
   conectada: "conectada",
   erro: "com erro",
+  embreve: "em breve",
 };
+
+/** Configuradas (ou conectadas) primeiro; "em breve" depois; a ordem do catálogo vale dentro de cada grupo. */
+function ordenar(lista: readonly EstadoDaIntegracao[]): EstadoDaIntegracao[] {
+  const pronta = (item: EstadoDaIntegracao) => item.configurada || item.conectada;
+  return [...lista.filter(pronta), ...lista.filter((item) => !pronta(item))];
+}
 
 /** Integrações (GitHub, Gmail, Agenda, Slack, Notion): conectar, testar e escolher quais orquestradores as usam. */
 export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
@@ -251,7 +259,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
         sempre pedem a sua confirmação no canvas.
       </p>
       <ul className="integ-lista" aria-label="Integrações">
-        {lista.map((item, indice) => {
+        {ordenar(lista).map((item, indice) => {
           const espera = aguardando.has(item.id);
           const situacao = situacaoDe(item, espera);
           const ocupada = ocupadas.has(item.id);
@@ -283,6 +291,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                   Conectada como <strong>{item.conta ?? "conta sem nome"}</strong>
                 </p>
               )}
+              {situacao === "embreve" && <p className="integ-vazio">Disponível em breve.</p>}
               {situacao === "desconectada" && (
                 <p className="integ-vazio">Depois de conectar, escolha aqui quais orquestradores podem usá-la.</p>
               )}
@@ -297,6 +306,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                 </p>
               )}
 
+              {situacao !== "embreve" && (
               <div className="integ-acoes">
                 {situacao === "conectada" ? (
                   <>
@@ -323,6 +333,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                   </button>
                 )}
               </div>
+              )}
 
               {situacao === "conectada" && (
                 <fieldset className="integ-orquestradores">
