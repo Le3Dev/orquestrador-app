@@ -71,6 +71,7 @@ const INTERVALO_PADRAO_MS = 15_000;
 export class MonitorDeMemoria {
   private leitura: LeituraDeMemoria | null = null;
   private intervalo: ReturnType<typeof setInterval> | null = null;
+  private medindo = false;
 
   constructor(
     private readonly registro: RegistroDeProcessos,
@@ -97,10 +98,27 @@ export class MonitorDeMemoria {
   }
 
   /**
+   * Uma medição por vez: numa máquina carregada (antivírus inspecionando cada
+   * processo) o `tasklist` pode levar minutos, e o intervalo empilharia um
+   * novo a cada disparo.
+   */
+  async medir(): Promise<void> {
+    if (this.medindo) {
+      return;
+    }
+    this.medindo = true;
+    try {
+      await this.medirAgora();
+    } finally {
+      this.medindo = false;
+    }
+  }
+
+  /**
    * Soma, por dono, o Claude Code e o que ele abriu (pwsh, cmd, conhost,
    * node...), mais o que os agentes deixaram rodando. Cada pid conta uma vez.
    */
-  async medir(): Promise<void> {
+  private async medirAgora(): Promise<void> {
     const donoDoPid = new Map<number, string>();
     for (const processo of this.registro.emExecucao()) {
       donoDoPid.set(processo.pid, processo.orquestradorId);
