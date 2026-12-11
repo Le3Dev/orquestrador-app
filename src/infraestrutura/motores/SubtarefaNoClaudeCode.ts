@@ -13,6 +13,7 @@ import {
   comandosProibidosDoTurno,
   comFerramentasDeArtefato,
   configuracoesDaSessao,
+  ferramentasDasIntegracoesNoClaudeCode,
   ferramentasDeSkill,
   ferramentasDoTurno,
   liberadasComArtefatos,
@@ -22,7 +23,13 @@ import {
 } from "../claudecode/ArgumentosDoClaudeCode";
 import { FachadaClaudeCodeCli } from "../claudecode/FachadaClaudeCodeCli";
 import { MOTIVO_DO_SILENCIO, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
-import { mensagemDoErro } from "./ApoioDosMotores";
+import { configuracaoMcpParaClaudeCode, FerramentasDoTurno, RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
+import {
+  abrirTurnoNoServidorMcp,
+  ferramentasDasIntegracoesDoPedido,
+  mensagemDoErro,
+  PonteParaOServidorMcp,
+} from "./ApoioDosMotores";
 import { regrasDoSubagente, textoDaSubtarefa } from "./PromptDoTurno";
 import { ConversorParaSubagente, ExecucaoDeSubtarefa, ExecutorDeSubtarefa, ResultadoDaSubtarefa } from "./SubtarefaDoApp";
 
@@ -42,6 +49,8 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
   constructor(
     private readonly fachada: FachadaClaudeCodeCli,
     private readonly plataforma: Plataforma = "unix",
+    /** O servidor MCP do app, para a subtarefa receber as integrações ligadas ao Orquestrador. */
+    private readonly servidorMcp: PonteParaOServidorMcp | null = null,
   ) {}
 
   async executarSubtarefa(execucao: ExecucaoDeSubtarefa): Promise<ResultadoDaSubtarefa> {
@@ -58,8 +67,10 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
     }
 
     const pastaTemporaria = path.join(tmpdir(), "orquestrador-agentes", randomUUID());
+    let registroMcp: RegistroDoTurnoMcp | null = null;
     try {
-      await mkdir(pastaTemporaria, { recursive: true });
+      // Só o dono lê a pasta: o `mcp.json` leva o token do turno.
+      await mkdir(pastaTemporaria, { recursive: true, mode: 0o700 });
       const pedido: PedidoDeTurno = {
         ...execucao.pedido,
         pastaDeArtefatos: await prepararPastaDeArtefatos(execucao.pedido.pastaDeArtefatos),
@@ -67,7 +78,16 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
       const arquivos = {
         instrucoes: path.join(pastaTemporaria, "instrucoes.txt"),
         configuracoes: path.join(pastaTemporaria, "configuracoes.json"),
+        mcp: path.join(pastaTemporaria, "mcp.json"),
       };
+      const integracoes = ferramentasDasIntegracoesDoPedido(pedido);
+      registroMcp = abrirTurnoNoServidorMcp(this.servidorMcp, integracoes, pedido.orquestradorId);
+      if (registroMcp !== null) {
+        await writeFile(arquivos.mcp, JSON.stringify(configuracaoMcpParaClaudeCode(registroMcp)), {
+          encoding: "utf8",
+          mode: 0o600,
+        });
+      }
       await writeFile(arquivos.instrucoes, regrasDoSubagente(pedido, execucao.especialidade, this.plataforma), "utf8");
       const configuracoes = configuracoesDaSessao(pedido);
       if (configuracoes !== null) {
@@ -78,7 +98,7 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
       const conversor = new ConversorParaSubagente(execucao.subagenteId, inicio);
       const saida = await this.fachada.executar(
         {
-          argumentos: argumentosDaSubtarefa(pedido, execucao, arquivos, randomUUID()),
+          argumentos: argumentosDaSubtarefa(pedido, execucao, arquivos, randomUUID(), registroMcp === null ? {} : integracoes),
           pasta: pedido.pastaDeTrabalho.caminho,
           ambiente: montarAmbiente(process.env, pedido),
           entrada: linhaDeEntrada(textoDaSubtarefa(execucao.subtarefa), []),
@@ -114,6 +134,7 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
     } catch (erro) {
       return falhou(`Falha ao executar a subtarefa no Claude Code: ${mensagemDoErro(erro)}`);
     } finally {
+      registroMcp?.encerrar();
       await rm(pastaTemporaria, { recursive: true, force: true }).catch(() => undefined);
     }
   }
@@ -128,12 +149,15 @@ export class SubtarefaNoClaudeCode implements ExecutorDeSubtarefa {
 export function argumentosDaSubtarefa(
   pedido: PedidoDeTurno,
   execucao: Pick<ExecucaoDeSubtarefa, "especialidade">,
-  arquivos: { instrucoes: string; configuracoes: string },
+  arquivos: { instrucoes: string; configuracoes: string; mcp?: string },
   sessaoId: string,
+  ferramentasDoApp: FerramentasDoTurno = {},
 ): string[] {
   const doNivel = [...ferramentasDoTurno(pedido), ...ferramentasDeSkill(pedido)];
   const ferramentas = comFerramentasDeArtefato(doNivel);
-  const liberadas = liberadasComArtefatos(doNivel, pedido.pastaDeArtefatos);
+  // Só as integrações ligadas ao Orquestrador; o navegador e a delegação ficam com o Orquestrador.
+  const integracoes = ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp);
+  const liberadas = [...liberadasComArtefatos(doNivel, pedido.pastaDeArtefatos), ...integracoes];
   const modeloBase = comoModeloClaude(pedido.configuracao.modeloDosSubagentes);
   const modelo = execucao.especialidade === null ? modeloBase : modeloDoSubagentePronto(execucao.especialidade, modeloBase);
   const esforco = nivelDeEsforcoDosSubagentes(pedido.configuracao.esforcoDosSubagentes, pedido.configuracao.esforcoDoOrquestrador);
@@ -154,6 +178,7 @@ export function argumentosDaSubtarefa(
     ...(esforco === null ? [] : ["--effort", esforco]),
     "--append-system-prompt-file",
     arquivos.instrucoes,
+    ...(integracoes.length === 0 || arquivos.mcp === undefined ? [] : ["--mcp-config", arquivos.mcp]),
     "--strict-mcp-config",
     ...(configuracoesDaSessao(pedido) === null ? [] : ["--settings", arquivos.configuracoes]),
     "--permission-mode",

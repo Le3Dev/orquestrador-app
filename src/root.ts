@@ -81,6 +81,7 @@ import { ControleDeExecucoesEmMemoria } from "./infraestrutura/execucoes/Control
 import { ExecutorDePedidosDaOrquestracao } from "./infraestrutura/ExecutorDePedidosDaOrquestracao";
 import { montarArtefatos, pastaDeEntradaDosArtefatos } from "./infraestrutura/montarArtefatos";
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/FerramentasDoNavegador";
+import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
@@ -112,6 +113,16 @@ import { ServicoDeMelhoriaDePrompt } from "./prompts/ServicoDeMelhoriaDePrompt";
 import { LeitorDeSkills } from "./skills/LeitorDeSkills";
 import { ServicoDeTerminais } from "./terminais/ServicoDeTerminais";
 import { ServicoDeVinculos } from "./vinculos/ServicoDeVinculos";
+import { criarIntegracoesRoutes } from "./controllers/integracoesRoutes";
+import {
+  abrirNoNavegadorDoSistema,
+  CofreDeTokens,
+  esquecerOrquestrador as esquecerOrquestradorNasIntegracoes,
+  registrarServicoDeIntegracoes,
+  RepositorioDeIntegracoes,
+  ServicoDeIntegracoes,
+} from "./integracoes";
+import { ClienteDoServidorDeLicencas, licencaDoArquivo } from "./integracoes/servidorDeLicencas";
 
 type ConfiguracaoDaMontagem = Pick<
   Configuracao,
@@ -312,6 +323,8 @@ async function iniciar(): Promise<void> {
   // as ferramentas `navegador_*` ao Claude Code. Fora do app (`npm run dev`), a porta é nula e as
   // ferramentas respondem que o navegador só existe no desktop.
   const navegador = montarNavegador({ portaDoProcessoPai: portaDoProcessoPai() });
+  // Integrações: um grupo MCP por integração no mesmo servidor; cada turno liga só as do Orquestrador.
+  const integracoes = montarIntegracoes({ servidorMcp: navegador.servidorMcp, avisador: canal });
 
   // Motores (ADR-48): o Claude Code, o Codex (`codex app-server`) e o GitHub Copilot CLI (ACP), e o
   // roteador que manda cada turno ao motor do papel (com a reserva). O roteador é o único ponto de entrada
@@ -399,6 +412,8 @@ async function iniciar(): Promise<void> {
     // Removido o Orquestrador, vão junto os terminais do canvas ligados a ele
     // e os processos que os agentes dele deixaram rodando.
     aoRemover: async (orquestradorId) => {
+      integracoes.confirmacoes.esquecerOrquestrador(orquestradorId);
+      await esquecerOrquestradorNasIntegracoes(orquestradorId);
       const fechados = terminais.encerrarDoOrquestrador(orquestradorId);
       const encerrados = await rastreador.encerrarDoOrquestrador(orquestradorId);
       if (fechados + encerrados > 0) {
@@ -585,6 +600,22 @@ async function iniciar(): Promise<void> {
     gerarId: randomUUID,
   });
 
+  // Integrações (GitHub, Gmail, Agenda, Slack, Notion): conexões OAuth e tokens cifrados, só no backend.
+  const servicoDeIntegracoes = new ServicoDeIntegracoes({
+    repositorio: await RepositorioDeIntegracoes.abrir(pastaDeDados),
+    cofre: await CofreDeTokens.abrir(pastaDeDados, process.env),
+    ambiente: process.env,
+    // Produção: client IDs e troca de tokens pelo servidor de licenças (o Electron informa a URL e o arquivo da licença).
+    servidor: new ClienteDoServidorDeLicencas({
+      base: process.env.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS ?? null,
+      licenca: licencaDoArquivo(process.env.ORQUESTRADOR_ARQUIVO_DA_LICENCA),
+    }),
+    abrirNavegador: abrirNoNavegadorDoSistema,
+    redirectDoPopup:
+      process.env.INTEGRACAO_REDIRECT_POPUP?.trim() || `http://127.0.0.1:${configuracao.porta}/api/integracoes/retorno`,
+  });
+  registrarServicoDeIntegracoes(servicoDeIntegracoes);
+
   // Artefatos: coleta o que os agentes gravam na pasta de entrada e serve na tela.
   const artefatos = await montarArtefatos({ pastaDeDados });
 
@@ -649,6 +680,7 @@ async function iniciar(): Promise<void> {
       }),
     );
     rotas.use("/api", criarVinculosRoutes({ servico: vinculos }));
+    rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes, confirmacoes: integracoes.confirmacoes }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));

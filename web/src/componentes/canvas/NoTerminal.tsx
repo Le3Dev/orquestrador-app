@@ -101,6 +101,7 @@ import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
 import type { AcoesDoPlano } from "./CartaoDoPlano";
 import { ChipDaFila } from "./ChipDaFila";
 import { ChipDaPergunta } from "./ChipDaPergunta";
+import { ConfirmacaoDeIntegracaoDoOrquestrador } from "./ConfirmacaoDeIntegracao";
 import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
@@ -1690,6 +1691,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         }
       }}
     >
+      <ConfirmacaoDeIntegracaoDoOrquestrador orquestradorId={orquestradorId} />
       {arraste === "anexos" && (
         <div className="soltar-imagens">solte para anexar os arquivos a este orquestrador</div>
       )}

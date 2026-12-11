@@ -20,6 +20,7 @@ import { IconeFechar } from "../Icones";
 import { AbaDaConta } from "./AbaDaConta";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
 import { AbaDosAgentes } from "./AbaDosAgentes";
+import { AbaDeIntegracoes } from "./AbaDeIntegracoes";
 import { AbaDoSistema } from "./AbaDoSistema";
 import { DetalhesDoErro, ErroCompacto } from "./AvisoDeAtualizacao";
 import {
@@ -29,12 +30,13 @@ import {
   SegmentadoDaConfiguracao,
 } from "./ControlesDasConfiguracoes";
 
-export type AbaDasConfiguracoes = "padroes" | "agentes" | "sistema" | "conta" | "atualizacao" | "aparencia";
+export type AbaDasConfiguracoes = "padroes" | "agentes" | "integracoes" | "sistema" | "conta" | "atualizacao" | "aparencia";
 
 /** As abas, na ordem do protótipo; os Agentes de IA logo depois dos Padrões (que escolhem o motor). */
 const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
   { aba: "padroes", rotulo: "Padrões" },
   { aba: "agentes", rotulo: "Agentes de IA" },
+  { aba: "integracoes", rotulo: "Integrações" },
   { aba: "sistema", rotulo: "Sistema" },
   { aba: "conta", rotulo: "Conta" },
   { aba: "atualizacao", rotulo: "Atualização" },
@@ -243,6 +245,16 @@ function PainelAberto({
             className="configuracoes-do-app-aba"
           >
             <AbaDaConta cota={cota} />
+          </div>
+        )}
+        {aba === "integracoes" && (
+          <div
+            role="tabpanel"
+            id={idDoPainelDaAba("integracoes")}
+            aria-labelledby={idDaAba("integracoes")}
+            className="configuracoes-do-app-aba"
+          >
+            <AbaDeIntegracoes orquestradores={orquestradores} />
           </div>
         )}
         {aba === "atualizacao" && (

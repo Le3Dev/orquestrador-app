@@ -186,7 +186,7 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     gemini: motorGemini,
     ...(opcoes.fachadaClaudeCode === undefined
       ? {}
-      : { "claude-code": new SubtarefaNoClaudeCode(opcoes.fachadaClaudeCode, plataforma) }),
+      : { "claude-code": new SubtarefaNoClaudeCode(opcoes.fachadaClaudeCode, plataforma, opcoes.servidorMcp) }),
   };
   const delegacao = criarGrupoDeFerramentasDeDelegacao({
     turnos,

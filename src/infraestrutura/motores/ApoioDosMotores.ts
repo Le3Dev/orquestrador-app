@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+import { integracoesLigadas } from "../../integracoes";
 import { UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { FERRAMENTA_DE_DELEGACAO, precisaDeDelegacaoPeloApp } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
@@ -31,7 +32,13 @@ export const FERRAMENTAS_DO_APP_POR_PADRAO: FerramentasDoAppNoTurno = (pedido) =
 export const FERRAMENTAS_DO_APP_NO_TURNO: FerramentasDoAppNoTurno = (pedido) => ({
   ...FERRAMENTAS_DO_APP_POR_PADRAO(pedido),
   [NOME_DO_GRUPO_DO_NAVEGADOR]: pedido.configuracao.permiteNavegador(pedido.modo),
+  ...ferramentasDasIntegracoesDoPedido(pedido),
 });
+
+/** Um grupo por integração ligada a este Orquestrador (conectada e marcada para ele); o servidor MCP só expõe esses. */
+export function ferramentasDasIntegracoesDoPedido(pedido: Pick<PedidoDeTurno, "orquestradorId">): FerramentasDoTurno {
+  return Object.fromEntries(integracoesLigadas(pedido.orquestradorId).map((id) => [id, true]));
+}
 
 /**
  * Abre o turno no servidor MCP do app para os grupos de ferramentas ligados;

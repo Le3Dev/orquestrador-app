@@ -4,6 +4,8 @@ import { EventoRegistrado, SinalDeVida } from "../../orquestracao/EventoDeOrques
 export interface Assinante {
   aoEvento: (evento: EventoRegistrado) => void;
   aoSinal: (sinal: SinalDeVida) => void;
+  /** Avisos passageiros com nome próprio (ex.: `confirmacao-de-integracao`); fora do histórico. */
+  aoAviso?: (nome: string, dados: unknown) => void;
 }
 
 /** Distribui os eventos (e os sinais de vida) de cada Orquestrador para as telas conectadas a ele. */
@@ -30,6 +32,11 @@ export class CanalDeEventos implements PublicadorDeEventos {
 
   sinalizar(orquestradorId: string, sinal: SinalDeVida): void {
     this.entregar(orquestradorId, (assinante) => assinante.aoSinal(sinal));
+  }
+
+  /** Aviso passageiro: vai à tela ao vivo como evento SSE de nome `nome`, sem entrar no histórico. */
+  avisar(orquestradorId: string, nome: string, dados: unknown): void {
+    this.entregar(orquestradorId, (assinante) => assinante.aoAviso?.(nome, dados));
   }
 
   private entregar(orquestradorId: string, entrega: (assinante: Assinante) => void): void {
