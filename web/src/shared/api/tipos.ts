@@ -863,7 +863,27 @@ export interface MotoresDoChat {
  * Ação que o Claude sugere no app; só é executada quando o usuário clica.
  * As mensagens gravadas antes das ações de subagente só têm `abrir_orquestrador`.
  */
-export type AcaoDoApp = AcaoDeAbrirOrquestrador | AcaoDeCriarSubagente | AcaoDeEditarSubagente | AcaoDePausaDoOrquestrador;
+export type AcaoDoApp =
+  | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarRotina
+  | AcaoDeCriarSubagente
+  | AcaoDeEditarSubagente
+  | AcaoDePausaDoOrquestrador;
+
+/** A rotina sugerida: o corpo de `POST /api/rotinas`; o servidor valida tudo no clique. */
+export interface RotinaSugeridaNoChat {
+  nome: string;
+  gatilho: { tipo: string; [campo: string]: unknown };
+  etapas: Array<{ tipo: string; [campo: string]: unknown }>;
+  aoPerder?: "executar_ao_abrir" | "pular";
+  planoNaPrimeiraEtapa?: boolean;
+}
+
+/** Criar uma rotina nova, só quando o usuário clica no cartão. */
+export interface AcaoDeCriarRotina {
+  tipo: "criar_rotina";
+  rotina: RotinaSugeridaNoChat;
+}
 
 /** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes. */
 export type ModeloDoSubagenteNoChat = "herdar" | "opus" | "sonnet" | "haiku";

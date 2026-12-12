@@ -87,6 +87,7 @@ import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
 import { CartaoDeAutorizacao } from "./CartaoDeAutorizacao";
 import { CartaoDePausaDoOrquestrador } from "./CartaoDePausaDoOrquestrador";
 import { CartaoDePergunta } from "./CartaoDePergunta";
+import { CartaoDeRotina } from "./CartaoDeRotina";
 import { CartaoDeSubagente } from "./CartaoDeSubagente";
 import { HoraDaMensagem } from "./HoraDaMensagem";
 import { MenuDeMaisAcoes, type ItemDoMenuDeMaisAcoes } from "./MenuDeMaisAcoes";
@@ -657,6 +658,8 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
           />
         ) : ehAcaoDePausaDoOrquestrador(acao) ? (
           <CartaoDePausaDoOrquestrador key={`${acao.tipo}:${indice}`} acao={acao} orquestradores={orquestradores} aoAtualizarOrquestradores={aoAtualizarOrquestradores} />
+        ) : acao.tipo === "criar_rotina" ? (
+          <CartaoDeRotina key={`${acao.tipo}:${indice}`} acao={acao} orquestradores={orquestradores} />
         ) : (
           <CartaoDeSubagente key={`${acao.tipo}:${indice}`} acao={acao} />
         ),
@@ -1834,7 +1837,7 @@ export function ChatRapido({
                   aoAtualizarOrquestradores={aoAtualizarOrquestradores}
                   // Só quem tem cartões de abrir orquestrador acompanha a lista: as outras não re-renderizam a cada consulta.
                   orquestradores={
-                    mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador" || ehAcaoDePausaDoOrquestrador(acao)) ? orquestradores : SEM_ORQUESTRADORES
+                    mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador" || acao.tipo === "criar_rotina" || ehAcaoDePausaDoOrquestrador(acao)) ? orquestradores : SEM_ORQUESTRADORES
                   }
                 />
                 {/* Fora da mensagem memorizada: o cartão depende do estado do chat, não só da mensagem. */}

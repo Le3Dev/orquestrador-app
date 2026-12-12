@@ -1,5 +1,6 @@
 import { DadosDaEtapa, EtapaDaRotina, TipoDeEtapa } from "./EtapaDaRotina";
 import { ErroDeRotina, resumirTexto } from "./ErroDeRotina";
+import { DadosDoEventoExterno, EventoExterno } from "./EventoExterno";
 import { Rotina } from "./Rotina";
 
 /** A execução `pulada` nunca começou: não tem etapas, então só as outras valem para uma etapa. */
@@ -17,8 +18,11 @@ export type SituacaoDaEtapaExecutada = (typeof SITUACOES_DA_ETAPA_EXECUTADA)[num
 export const SITUACOES_DA_EXECUCAO = [...SITUACOES_DA_ETAPA_EXECUTADA, "pulada"] as const;
 export type SituacaoDaExecucao = (typeof SITUACOES_DA_EXECUCAO)[number];
 
-export const ORIGENS_DA_EXECUCAO = ["agendada", "manual", "perdida"] as const;
-/** `agendada`: a hora chegou; `manual`: o usuário pediu; `perdida`: recuperação de uma hora que passou com o app fechado. */
+export const ORIGENS_DA_EXECUCAO = ["agendada", "manual", "perdida", "evento"] as const;
+/**
+ * `agendada`: a hora chegou; `manual`: o usuário pediu; `perdida`: recuperação de uma hora que passou com o app
+ * fechado; `evento`: um evento externo (PR, issue, mensagem...) disparou a rotina.
+ */
 export type OrigemDaExecucao = (typeof ORIGENS_DA_EXECUCAO)[number];
 
 export const TAMANHO_MAXIMO_DA_RESPOSTA = 4_000;
@@ -67,6 +71,8 @@ export interface DadosDaExecucao {
   /** Por que não concluiu: erro, cancelamento, recusa, interrupção ou salto. */
   motivo: string | null;
   pendencia: PendenciaDeAprovacao | null;
+  /** O evento que disparou a execução (`origem` "evento"); `null` nas demais. */
+  evento: DadosDoEventoExterno | null;
 }
 
 export interface NovaExecucao {
@@ -74,6 +80,24 @@ export interface NovaExecucao {
   rotina: Rotina;
   origem: OrigemDaExecucao;
   agora: Date;
+  /** O evento que disparou a execução. */
+  evento?: EventoExterno | undefined;
+}
+
+/**
+ * As etapas com que uma execução disparada por evento começa: com a rotina
+ * pedindo Plan Mode, o primeiro pedido roda em planejamento e espera aprovação.
+ */
+function etapasParaOEvento(rotina: Rotina): readonly EtapaDaRotina[] {
+  if (!rotina.planoNaPrimeiraEtapa) {
+    return rotina.etapas;
+  }
+  const primeiroPedido = rotina.etapas.findIndex((etapa) => etapa.dados.tipo === "pedido");
+  return rotina.etapas.map((etapa, indice) =>
+    indice === primeiroPedido && etapa.dados.tipo === "pedido"
+      ? EtapaDaRotina.criar({ ...etapa.dados, modo: "planejamento" })
+      : etapa,
+  );
 }
 
 export interface ExecucaoPulada extends NovaExecucao {
@@ -111,16 +135,17 @@ export class ExecucaoDaRotina {
     private encerradaEmMs: number | null,
     private motivoAtual: string | null,
     private pendenciaAtual: PendenciaDeAprovacao | null,
+    public readonly evento: EventoExterno | null,
   ) {}
 
   /** Começa a rodar a primeira etapa (quem conduz chama `iniciarEtapa`). */
-  static iniciar({ id, rotina, origem, agora }: NovaExecucao): ExecucaoDaRotina {
+  static iniciar({ id, rotina, origem, agora, evento }: NovaExecucao): ExecucaoDaRotina {
     return new ExecucaoDaRotina(
       id,
       rotina.id,
       rotina.nome,
       origem,
-      rotina.etapas,
+      evento === undefined ? rotina.etapas : etapasParaOEvento(rotina),
       "em_andamento",
       0,
       [],
@@ -128,11 +153,12 @@ export class ExecucaoDaRotina {
       null,
       null,
       null,
+      evento ?? null,
     );
   }
 
   /** O registro de uma hora que passou sem rodar: já nasce encerrada, com o motivo. */
-  static pular({ id, rotina, origem, agora, motivo }: ExecucaoPulada): ExecucaoDaRotina {
+  static pular({ id, rotina, origem, agora, motivo, evento }: ExecucaoPulada): ExecucaoDaRotina {
     return new ExecucaoDaRotina(
       id,
       rotina.id,
@@ -146,6 +172,7 @@ export class ExecucaoDaRotina {
       agora.getTime(),
       resumirTexto(motivo, TAMANHO_MAXIMO_DO_MOTIVO),
       null,
+      evento ?? null,
     );
   }
 
@@ -170,6 +197,7 @@ export class ExecucaoDaRotina {
       dados.encerradaEm === null ? null : Date.parse(dados.encerradaEm),
       dados.motivo,
       dados.pendencia === null ? null : { ...dados.pendencia },
+      dados.evento === null || dados.evento === undefined ? null : EventoExterno.reconstituir(dados.evento),
     );
   }
 
@@ -318,6 +346,7 @@ export class ExecucaoDaRotina {
       encerradaEm: this.encerradaEmMs === null ? null : new Date(this.encerradaEmMs).toISOString(),
       motivo: this.motivoAtual,
       pendencia: this.pendencia,
+      evento: this.evento?.paraDados() ?? null,
     };
   }
 

@@ -1,8 +1,11 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
 import {
+  apiDasRotinas,
   type DadosDoGatilho,
+  type FonteDeEvento,
+  type FontesDeEventos,
   LIMITES_DAS_ROTINAS,
   type AoPerder,
   type ModoDoPedido,
@@ -12,12 +15,15 @@ import { Dica } from "../Dica";
 import {
   type EtapaEmEdicao,
   etapaVazia,
+  EVENTOS_DAS_FONTES,
   gatilhoParaOServidor,
   type GatilhoEmEdicao,
+  itensDoFiltro,
+  MAXIMO_DE_ITENS_DO_FILTRO,
   problemaDaRotina,
   type RotinaEmEdicao,
 } from "./edicao";
-import { descreverGatilho, ROTULOS_DOS_TIPOS_DE_ETAPA } from "./textos";
+import { descreverGatilho, ROTULOS_CURTOS_DOS_EVENTOS, ROTULOS_DOS_TIPOS_DE_ETAPA } from "./textos";
 
 /** Um orquestrador que um pedido pode receber (a tela tem a lista toda; aqui só o id e o nome importam). */
 export interface OrquestradorEscolhivel {
@@ -30,6 +36,7 @@ const OPCOES_DE_GATILHO: { valor: TipoDeGatilho; rotulo: string }[] = [
   { valor: "semanal", rotulo: "Em dias da semana" },
   { valor: "intervalo", rotulo: "A cada tantos minutos" },
   { valor: "uma_vez", rotulo: "Uma vez só" },
+  { valor: "evento", rotulo: "Quando acontecer…" },
 ];
 
 /** Na ordem em que a semana aparece (começa na segunda); o número é o do servidor (0 = domingo). */
@@ -50,7 +57,10 @@ const OPCOES_DE_AO_PERDER: { valor: AoPerder; rotulo: string }[] = [
 
 const OPCOES_DE_MODO: { valor: ModoDoPedido; rotulo: string }[] = [
   { valor: "execucao", rotulo: "Executar" },
-  { valor: "planejamento", rotulo: "Só planejar (o plano espera sua aprovação)" },
+  {
+    valor: "planejamento",
+    rotulo: "Só planejar (o plano espera sua aprovação)",
+  },
 ];
 
 const formatoDeInteiro = new Intl.NumberFormat("pt-BR");
@@ -60,11 +70,138 @@ interface PropsDoGatilho {
   aoMudar: (alteracao: Partial<GatilhoEmEdicao>) => void;
 }
 
+const NOMES_DAS_FONTES: Record<FonteDeEvento, string> = {
+  github: "GitHub",
+  slack: "Slack",
+};
+
+/** Os campos do gatilho por evento: a fonte, o evento, o filtro e o aviso se a integração não está conectada. */
+function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string }) {
+  const [fontes, setFontes] = useState<FontesDeEventos | null>(null);
+  useEffect(() => {
+    let atual = true;
+    apiDasRotinas
+      .fontesDeEventos()
+      .then((resposta) => {
+        if (atual) {
+          setFontes(resposta);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      atual = false;
+    };
+  }, []);
+
+  const github = gatilho.fonte === "github";
+  const disponivel = fontes?.fontes.find((fonte) => fonte.fonte === gatilho.fonte);
+  const desconectada = disponivel !== undefined && !disponivel.conectada;
+  const maximo = disponivel?.maximoDeItensDoFiltro ?? MAXIMO_DE_ITENS_DO_FILTRO[gatilho.fonte];
+  const eventos = disponivel?.eventos.length ? disponivel.eventos : EVENTOS_DAS_FONTES[gatilho.fonte];
+  const quantidade = itensDoFiltro(gatilho.itens).length;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface-2 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          className="select campo-escuro select-do-subagente"
+          aria-label="Fonte do evento"
+          value={gatilho.fonte}
+          onChange={(evento) => {
+            const fonte = evento.target.value as FonteDeEvento;
+            aoMudar({
+              fonte,
+              evento: EVENTOS_DAS_FONTES[fonte][0] ?? "",
+              itens: "",
+            });
+          }}
+        >
+          {(Object.keys(NOMES_DAS_FONTES) as FonteDeEvento[]).map((fonte) => (
+            <option key={fonte} value={fonte}>
+              {NOMES_DAS_FONTES[fonte]}
+            </option>
+          ))}
+        </select>
+        <select
+          className="select campo-escuro select-do-subagente"
+          aria-label="Evento que dispara a rotina"
+          value={gatilho.evento}
+          onChange={(evento) => aoMudar({ evento: evento.target.value })}
+        >
+          {eventos.map((evento) => (
+            <option key={evento} value={evento}>
+              {ROTULOS_CURTOS_DOS_EVENTOS[evento] ?? evento}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {desconectada && (
+        <div className="alert alert-warning" role="status">
+          O {NOMES_DAS_FONTES[gatilho.fonte]} não está conectado, então esta rotina não vai disparar. Conecte em Integrações.
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1">
+        <label className="text-[12px] text-secondary" htmlFor={`${id}-itens`}>
+          {github ? "Repositórios (dono/repo, um por linha)" : "Canais (ID, um por linha)"}
+        </label>
+        <textarea
+          id={`${id}-itens`}
+          className="textarea campo-escuro mono custom-scrollbar"
+          rows={3}
+          spellCheck={false}
+          placeholder={github ? "minha-org/meu-repo" : "C0123ABCD"}
+          aria-invalid={quantidade > maximo}
+          value={gatilho.itens}
+          onChange={(evento) => aoMudar({ itens: evento.target.value })}
+        />
+        <span className={`hint ${quantidade > maximo ? "text-error" : ""}`}>
+          {quantidade} / {maximo} {github ? "repositórios" : "canais"}
+          {!github && ". O ID está nos detalhes do canal, no Slack."}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label className="text-[12px] text-secondary" htmlFor={`${id}-palavra`}>
+          Só se contiver a palavra (opcional)
+        </label>
+        <input
+          id={`${id}-palavra`}
+          className="input campo-escuro"
+          maxLength={LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave}
+          placeholder="Ex.: bug"
+          value={gatilho.palavraChave}
+          onChange={(evento) => aoMudar({ palavraChave: evento.target.value })}
+        />
+      </div>
+
+      {!github && (
+        <label className="flex min-h-[44px] items-center gap-2 text-[12px] text-secondary">
+          <input
+            type="checkbox"
+            checked={gatilho.ignorarMinhasMensagens}
+            onChange={(evento) => aoMudar({ ignorarMinhasMensagens: evento.target.checked })}
+          />
+          Ignorar as minhas mensagens
+        </label>
+      )}
+
+      <span className="hint">
+        O app consulta a fonte a cada {fontes ? Math.round(fontes.intervaloDeConsultaEmSegundos / 60) || 1 : 2} min. Eventos ocorridos com o
+        app fechado não disparam. No máximo {fontes?.limiteDeDisparosPorHora ?? 10} disparos por hora.
+      </span>
+    </div>
+  );
+}
+
 /** Os campos do "Quando": o tipo e, conforme ele, a hora, os dias, o intervalo ou a data. */
 function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
   const id = useId();
   const alternarDia = (dia: number) =>
-    aoMudar({ dias: gatilho.dias.includes(dia) ? gatilho.dias.filter((outro) => outro !== dia) : [...gatilho.dias, dia] });
+    aoMudar({
+      dias: gatilho.dias.includes(dia) ? gatilho.dias.filter((outro) => outro !== dia) : [...gatilho.dias, dia],
+    });
   const convertido: DadosDoGatilho | null = gatilhoParaOServidor(gatilho);
 
   return (
@@ -140,11 +277,13 @@ function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
           })}
         </div>
       )}
+      {gatilho.tipo === "evento" && <CamposDoEvento id={id} gatilho={gatilho} aoMudar={aoMudar} />}
       {convertido !== null ? (
         <span className="hint">{descreverGatilho(convertido)}</span>
       ) : gatilho.tipo === "intervalo" ? (
         <span className="hint">
-          De {LIMITES_DAS_ROTINAS.minimoDeMinutosDoIntervalo} a {formatoDeInteiro.format(LIMITES_DAS_ROTINAS.maximoDeMinutosDoIntervalo)} minutos.
+          De {LIMITES_DAS_ROTINAS.minimoDeMinutosDoIntervalo} a {formatoDeInteiro.format(LIMITES_DAS_ROTINAS.maximoDeMinutosDoIntervalo)}{" "}
+          minutos.
         </span>
       ) : null}
     </div>
@@ -316,11 +455,17 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
     () => (orquestradores === null ? null : new Set(orquestradores.map((orquestrador) => orquestrador.id))),
     [orquestradores],
   );
-  const problema = problemaDaRotina(rotina, { orquestradoresExistentes: existentes, ...(gatilhoSalvo ? { gatilhoSalvo } : {}) });
+  const problema = problemaDaRotina(rotina, {
+    orquestradoresExistentes: existentes,
+    ...(gatilhoSalvo ? { gatilhoSalvo } : {}),
+  });
   const cheia = rotina.etapas.length >= LIMITES_DAS_ROTINAS.maximoDeEtapas;
 
   function mudarGatilho(alteracao: Partial<GatilhoEmEdicao>): void {
-    setRotina((atual) => ({ ...atual, gatilho: { ...atual.gatilho, ...alteracao } }));
+    setRotina((atual) => ({
+      ...atual,
+      gatilho: { ...atual.gatilho, ...alteracao },
+    }));
   }
 
   function mudarEtapa(chave: string, alteracao: Partial<EtapaEmEdicao>): void {
@@ -349,7 +494,10 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
     // Um pedido novo já sai com o orquestrador do pedido anterior: o comum é a rotina falar com um só.
     const anterior = [...rotina.etapas].reverse().find((etapa) => etapa.tipo === "pedido");
     const orquestradorId = anterior?.tipo === "pedido" ? anterior.orquestradorId : "";
-    setRotina((atual) => ({ ...atual, etapas: [...atual.etapas, etapaVazia(tipo, orquestradorId)] }));
+    setRotina((atual) => ({
+      ...atual,
+      etapas: [...atual.etapas, etapaVazia(tipo, orquestradorId)],
+    }));
   }
 
   async function salvar(): Promise<void> {
@@ -394,8 +542,8 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
           <span className="rotulo-de-campo">
             Quando
             <Dica sobre="Quando" titulo="Quando a rotina roda sozinha.">
-              A rotina só roda com o Go subagents aberto (ou escondido na bandeja do Windows). Se a hora passar com ele
-              fechado, vale a opção "Se perder a hora".
+              A rotina só roda com o Go subagents aberto (ou escondido na bandeja do Windows). Se a hora passar com ele fechado, vale a
+              opção "Se perder a hora".
             </Dica>
           </span>
           <CamposDoGatilho gatilho={rotina.gatilho} aoMudar={mudarGatilho} />
@@ -405,8 +553,8 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
           <span className="rotulo-de-campo">
             Etapas
             <Dica sobre="Etapas" titulo="O que a rotina faz, em ordem.">
-              Pedido: manda um texto a um orquestrador. Aprovação: para e espera você. Espera: aguarda alguns minutos. De 1
-              a {LIMITES_DAS_ROTINAS.maximoDeEtapas} etapas.
+              Pedido: manda um texto a um orquestrador. Aprovação: para e espera você. Espera: aguarda alguns minutos. De 1 a{" "}
+              {LIMITES_DAS_ROTINAS.maximoDeEtapas} etapas.
             </Dica>
           </span>
           <div className="flex min-w-0 flex-col gap-2">
@@ -421,7 +569,10 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
                   aoMudar={(alteracao) => mudarEtapa(etapa.chave, alteracao)}
                   aoMover={(deslocamento) => moverEtapa(indice, deslocamento)}
                   aoRemover={() =>
-                    setRotina((atual) => ({ ...atual, etapas: atual.etapas.filter((outra) => outra.chave !== etapa.chave) }))
+                    setRotina((atual) => ({
+                      ...atual,
+                      etapas: atual.etapas.filter((outra) => outra.chave !== etapa.chave),
+                    }))
                   }
                 />
               ))}
@@ -443,26 +594,56 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
           </div>
         </div>
 
-        <div className="linha-de-campo">
-          <span className="rotulo-de-campo">
-            <label htmlFor={`${id}-ao-perder`}>Se perder a hora</label>
-            <Dica sobre="Se perder a hora" titulo="Quando o app estava fechado na hora marcada.">
-              Pular é o mais seguro: cada execução gasta sua cota e age com as permissões do orquestrador.
-            </Dica>
-          </span>
-          <select
-            id={`${id}-ao-perder`}
-            className="select campo-escuro select-do-subagente"
-            value={rotina.aoPerder}
-            onChange={(evento) => setRotina((atual) => ({ ...atual, aoPerder: evento.target.value as AoPerder }))}
-          >
-            {OPCOES_DE_AO_PERDER.map((opcao) => (
-              <option key={opcao.valor} value={opcao.valor}>
-                {opcao.rotulo}
-              </option>
-            ))}
-          </select>
-        </div>
+        {rotina.gatilho.tipo === "evento" ? (
+          <div className="linha-de-campo">
+            <span className="rotulo-de-campo">
+              Plan Mode
+              <Dica sobre="Plan Mode" titulo="Planejar antes de agir.">
+                O texto do evento vem de terceiros. Com esta opção, a 1ª etapa de pedido só planeja e espera sua aprovação antes de mexer em
+                qualquer coisa.
+              </Dica>
+            </span>
+            <label className="flex min-h-[44px] items-center gap-2 text-[12.5px] text-secondary">
+              <input
+                type="checkbox"
+                checked={rotina.planoNaPrimeiraEtapa}
+                onChange={(evento) =>
+                  setRotina((atual) => ({
+                    ...atual,
+                    planoNaPrimeiraEtapa: evento.target.checked,
+                  }))
+                }
+              />
+              1ª etapa em Plan Mode (recomendado)
+            </label>
+          </div>
+        ) : (
+          <div className="linha-de-campo">
+            <span className="rotulo-de-campo">
+              <label htmlFor={`${id}-ao-perder`}>Se perder a hora</label>
+              <Dica sobre="Se perder a hora" titulo="Quando o app estava fechado na hora marcada.">
+                Pular é o mais seguro: cada execução gasta sua cota e age com as permissões do orquestrador.
+              </Dica>
+            </span>
+            <select
+              id={`${id}-ao-perder`}
+              className="select campo-escuro select-do-subagente"
+              value={rotina.aoPerder}
+              onChange={(evento) =>
+                setRotina((atual) => ({
+                  ...atual,
+                  aoPerder: evento.target.value as AoPerder,
+                }))
+              }
+            >
+              {OPCOES_DE_AO_PERDER.map((opcao) => (
+                <option key={opcao.valor} value={opcao.valor}>
+                  {opcao.rotulo}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {erro !== null && (

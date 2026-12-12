@@ -55,7 +55,7 @@ describe("rotas de rotinas", () => {
 
     const aplicacao = express();
     aplicacao.use(express.json());
-    aplicacao.use("/api", criarRotinasRoutes({ servico, canal }));
+    aplicacao.use("/api", criarRotinasRoutes({ servico, canal, fonteConectada: (fonte) => fonte === "github" }));
     servidor = aplicacao.listen(0, "127.0.0.1");
     await once(servidor, "listening");
     base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api`;
@@ -98,6 +98,68 @@ describe("rotas de rotinas", () => {
     return encontrada as DadosDaExecucao;
   }
 
+  describe("rotinas por evento", () => {
+    const GATILHO_GITHUB = {
+      tipo: "evento",
+      fonte: "github",
+      evento: "pr_aberto",
+      filtro: { repositorios: ["dono/repo"], palavraChave: "  bug  " },
+    };
+
+    it("POST cria com o gatilho evento: filtro normalizado, sem horário e com Plan Mode na 1ª etapa", async () => {
+      const rotina = await criarRotina(corpoValido({ gatilho: GATILHO_GITHUB }));
+
+      expect(rotina.gatilho).toEqual({
+        tipo: "evento",
+        fonte: "github",
+        evento: "pr_aberto",
+        filtro: { repositorios: ["dono/repo"], palavraChave: "bug", ignorarMinhasMensagens: true },
+      });
+      expect(rotina).toMatchObject({ ativa: true, proximaExecucaoEm: null, planoNaPrimeiraEtapa: true, marcadorDeEventos: null });
+    });
+
+    it("PATCH desliga o Plan Mode e troca o gatilho por um de Slack", async () => {
+      const rotina = await criarRotina(corpoValido({ gatilho: GATILHO_GITHUB }));
+
+      const resposta = await enviar("PATCH", `/rotinas/${rotina.id}`, {
+        planoNaPrimeiraEtapa: false,
+        gatilho: { tipo: "evento", fonte: "slack", evento: "mensagem", filtro: { canais: ["C123"], ignorarMinhasMensagens: false } },
+      });
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toMatchObject({
+        planoNaPrimeiraEtapa: false,
+        gatilho: { fonte: "slack", filtro: { canais: ["C123"], ignorarMinhasMensagens: false } },
+      });
+    });
+
+    it.each([
+      ["GitHub sem repositórios", { tipo: "evento", fonte: "github", evento: "pr_aberto" }],
+      ["tipo de evento que a fonte não tem", { tipo: "evento", fonte: "slack", evento: "pr_aberto", filtro: { canais: ["C1"] } }],
+      ["repositório fora do formato", { tipo: "evento", fonte: "github", evento: "issue_nova", filtro: { repositorios: ["so-nome"] } }],
+      ["canais demais", { tipo: "evento", fonte: "slack", evento: "mensagem", filtro: { canais: ["C1", "C2", "C3", "C4", "C5", "C6"] } }],
+    ])("POST recusa com 400: %s", async (_nome, gatilho) => {
+      const resposta = await enviar("POST", "/rotinas", corpoValido({ gatilho }));
+
+      expect(resposta.status).toBe(400);
+      expect(await resposta.json()).toEqual({ erro: expect.any(String) });
+    });
+
+    it("GET /rotinas/fontes-de-eventos diz o que existe e o que está conectado", async () => {
+      const resposta = await fetch(`${base}/rotinas/fontes-de-eventos`);
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toEqual({
+        fontes: [
+          { fonte: "github", conectada: true, eventos: ["pr_aberto", "issue_nova", "ci_quebrado"], maximoDeItensDoFiltro: 10 },
+          { fonte: "slack", conectada: false, eventos: ["mensagem"], maximoDeItensDoFiltro: 5 },
+        ],
+        intervaloDeConsultaEmSegundos: 120,
+        limiteDeDisparosPorHora: 10,
+      });
+    });
+  });
+
   describe("rotinas", () => {
     it("GET sem rotinas responde 200 com lista vazia", async () => {
       const resposta = await fetch(`${base}/rotinas`);
@@ -120,6 +182,9 @@ describe("rotas de rotinas", () => {
         criadaEm: inicioDosTestes().toISOString(),
         ultimaExecucaoEm: null,
         proximaExecucaoEm: new Date(2026, 10, 17, 9, 0).toISOString(),
+        planoNaPrimeiraEtapa: true,
+        marcadorDeEventos: null,
+        disparosPorEventoEm: [],
         execucaoAtiva: null,
       });
     });
