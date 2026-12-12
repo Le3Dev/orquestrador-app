@@ -659,9 +659,22 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
         ) : ehAcaoDePausaDoOrquestrador(acao) ? (
           <CartaoDePausaDoOrquestrador key={`${acao.tipo}:${indice}`} acao={acao} orquestradores={orquestradores} aoAtualizarOrquestradores={aoAtualizarOrquestradores} />
         ) : acao.tipo === "criar_rotina" ? (
-          <CartaoDeRotina key={`${acao.tipo}:${indice}`} acao={acao} orquestradores={orquestradores} />
+          <CartaoDeRotina
+            key={`${acao.tipo}:${indice}`}
+            acao={acao}
+            orquestradores={orquestradores}
+            mensagemId={mensagem.id}
+            indice={indice}
+            resolvida={mensagem.acoesResolvidas?.[String(indice)]}
+          />
         ) : (
-          <CartaoDeSubagente key={`${acao.tipo}:${indice}`} acao={acao} />
+          <CartaoDeSubagente
+            key={`${acao.tipo}:${indice}`}
+            acao={acao}
+            mensagemId={mensagem.id}
+            indice={indice}
+            resolvida={mensagem.acoesResolvidas?.[String(indice)]}
+          />
         ),
       )}
       <footer className="rodape-da-mensagem mono text-muted">

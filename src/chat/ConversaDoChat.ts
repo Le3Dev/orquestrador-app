@@ -5,7 +5,7 @@ import type { AcaoDoApp } from "./AcaoDoApp";
 import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat } from "./EventoDoChat";
 import type { HistoricoDaConversa, TrocaDoChat } from "./HistoricoDoChat";
-import { AnexoDaMensagem, AutorizacaoPendente, DadosDaMensagemDoChat, MensagemDoChat } from "./MensagemDoChat";
+import { AnexoDaMensagem, AutorizacaoPendente, DadosDaMensagemDoChat, MensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
 import type { UsoDaResposta } from "./MotorDeChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 
@@ -315,6 +315,23 @@ export class ConversaDoChat {
     }
     this.alteracoesJaAutorizadas = false;
     return { tipo: "autorizacao_revogada" };
+  }
+
+  /**
+   * Registra que o usuário resolveu o cartão de ação `indice` de uma resposta
+   * (executou ou descartou), para o estado sobreviver a recarregar a tela.
+   * Repetir a mesma resolução não gera evento (nulo).
+   */
+  resolverAcao(mensagemId: string, indice: number, resolucao: ResolucaoDaAcao): EventoDoChat | null {
+    const mensagem = this.mensagensAtuais.find((candidata) => candidata.id === mensagemId);
+    if (mensagem === undefined || !Number.isInteger(indice) || indice < 0 || indice >= mensagem.quantidadeDeAcoes) {
+      throw new ErroDoChat("dados_invalidos", "Ação do chat não encontrada.");
+    }
+    if (mensagem.resolucaoDaAcao(indice) === resolucao) {
+      return null;
+    }
+    mensagem.resolverAcao(indice, resolucao);
+    return { tipo: "acao_resolvida", mensagemId, indice, resolucao };
   }
 
   falhar(motivo: string, uso: UsoDaResposta | null): EventoDoChat {
