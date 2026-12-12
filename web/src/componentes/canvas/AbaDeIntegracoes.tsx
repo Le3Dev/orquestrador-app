@@ -174,7 +174,13 @@ export function AbaDeIntegracoes() {
         return;
       }
       marcar("aguardando", item.id, true);
-      const retorno = urlDeRetorno(await ponte.loginPopup({ url: inicio.url, prefixoDeRetorno: inicio.redirectUri }));
+      // Fechar a janela faz o Electron rejeitar com "Login cancelado." (embrulhado em "Error invoking remote method..."):
+      // trata como cancelamento, igual a um retorno vazio, em vez de mostrar o erro técnico.
+      const bruto = await ponte.loginPopup({ url: inicio.url, prefixoDeRetorno: inicio.redirectUri }).catch((erro: unknown) => {
+        if (erro instanceof Error && /login cancelado/i.test(erro.message)) return null;
+        throw erro;
+      });
+      const retorno = urlDeRetorno(bruto);
       if (retorno === null) {
         await abandonar(item.id);
         avisar(item.id, "Login cancelado: a janela foi fechada antes do fim.");
