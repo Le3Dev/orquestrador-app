@@ -342,6 +342,8 @@ describe("NoRascunho", () => {
       ordemDeReserva: [],
       navegadorDoAgente: false,
       compactarConversasLongas: false,
+      // Orquestradores novos nascem no Automático.
+      modelosAutomaticos: true,
       quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
       nivelDePermissao: "leitura",
       permitirCommitEPush: false,

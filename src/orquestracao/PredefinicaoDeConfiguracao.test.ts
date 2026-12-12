@@ -27,7 +27,7 @@ function economico() {
 
 describe("PredefinicaoDeConfiguracao", () => {
   it("o catálogo tem o modo econômico e nome desconhecido devolve null", () => {
-    expect(PREDEFINICOES.map((predefinicao) => predefinicao.nome)).toEqual(["economico"]);
+    expect(PREDEFINICOES.map((predefinicao) => predefinicao.nome)).toEqual(["automatico", "economico"]);
     expect(economico().rotulo).toBe("Modo econômico");
     expect(predefinicaoPorNome("turbo")).toBeNull();
     expect(predefinicaoPorNome("")).toBeNull();
@@ -58,6 +58,7 @@ describe("PredefinicaoDeConfiguracao", () => {
       navegadorDoAgente: false,
       // Nem a compactação de conversas longas: a predefinição não a liga.
       compactarConversasLongas: false,
+      modelosAutomaticos: false,
     });
     // A configuração de origem não muda (objeto de valor).
     expect(configuracao.modeloDoOrquestrador).toBe("fable");
@@ -130,6 +131,7 @@ describe("PredefinicaoDeConfiguracao", () => {
         "modeloDoOrquestrador",
         "modeloDosSubagentes",
         "quantidadeDeSubagentes",
+        "modelosAutomaticos",
       ].sort(),
     );
     expect(predefinicao.descricao).not.toMatch(/plano|trivial/i);
