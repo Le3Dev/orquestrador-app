@@ -7,6 +7,7 @@ import path from "node:path";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registrarServicoDeIntegracoes, ServicoDeIntegracoes } from "../integracoes";
 import { ArmazemDeAnexosEmArquivo } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { ExploradorDePastas } from "../infraestrutura/arquivos/ExploradorDePastas";
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
@@ -322,6 +323,52 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(aprovar.status).toBe(409);
     expect(await aprovar.json()).toEqual({ erro: '"Painel" não tem plano aguardando aprovação.' });
     expect(descartar.status).toBe(409);
+  });
+
+  describe("POST /orquestradores/:id/permissoes/:pedidoId", () => {
+    const ligadas: string[] = [];
+    const pedido = { id: "p1", integracao: "gmail", nomeDaIntegracao: "Gmail", motivo: "ler e-mails", estado: "pendente" as const };
+
+    beforeEach(() => {
+      ligadas.length = 0;
+      registrarServicoDeIntegracoes({
+        ligar: async (id: string, orquestradorId: string) => void ligadas.push(`${id}:${orquestradorId}`),
+        integracoesParaPedir: () => [],
+        integracoesLigadas: () => [],
+      } as unknown as ServicoDeIntegracoes);
+      orquestrador.iniciarTurno("tp", "leia meus e-mails", new Date());
+      orquestrador.concluirTurno("tp", "preciso de acesso", { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 0 }, new Date(), false, [], [], [pedido]);
+    });
+
+    afterEach(() => registrarServicoDeIntegracoes(null));
+
+    const url = (pedidoId: string): string => `/orquestradores/${orquestrador.id}/permissoes/${pedidoId}`;
+
+    it("recusar responde 200 e não liga nada; repetir é idempotente", async () => {
+      const primeira = await postar(url("p1"), { resolucao: "recusada" });
+      expect(primeira.status).toBe(200);
+      expect(await primeira.json()).toEqual({ pedido: { ...pedido, estado: "recusada" } });
+      expect((await postar(url("p1"), { resolucao: "recusada" })).status).toBe(200);
+      expect(ligadas).toEqual([]);
+      expect((await postar(url("p1"), { resolucao: "permitida" })).status).toBe(400);
+    });
+
+    it("permitir liga a integração ao orquestrador e o retoma com a mensagem curta", async () => {
+      const resposta = await postar(url("p1"), { resolucao: "permitida" });
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toEqual({ pedido: { ...pedido, estado: "permitida" } });
+      expect(ligadas).toEqual([`gmail:${orquestrador.id}`]);
+      await aguardarOcioso();
+      expect(orquestrador.ultimoTurno?.texto).toBe("Permissão para Gmail concedida; continue.");
+    });
+
+    it("corpo inválido responde 400 e pedido desconhecido responde 404", async () => {
+      expect((await postar(url("p1"), { resolucao: "talvez" })).status).toBe(400);
+      const desconhecido = await postar(url("nada"), { resolucao: "permitida" });
+      expect(desconhecido.status).toBe(404);
+      expect(await desconhecido.json()).toEqual({ erro: "Pedido de permissão não encontrado." });
+    });
   });
 
   it("aprovar um plano pendente responde 202 com o turno de execução", async () => {

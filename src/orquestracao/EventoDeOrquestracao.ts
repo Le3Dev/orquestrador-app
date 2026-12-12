@@ -1,4 +1,5 @@
 import { CausaDaTrocaDeConta, ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
+import { PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { DadosDoAnexo } from "./Anexo";
 import { DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
@@ -155,6 +156,13 @@ export type EventoDeTurno =
        */
       perguntas: PerguntaDoApp[];
       /**
+       * Pedidos de permissão para integrações que o Orquestrador fez na
+       * resposta final (blocos ```permissao-do-app), já fora de `resposta` e
+       * aceitos pelo servidor (integração conectada e ainda não liberada).
+       * Ausente nos eventos gravados antes do campo: valem [].
+       */
+      permissoes: PedidoDePermissao[];
+      /**
        * Endereços das prévias ao vivo que o Orquestrador pediu para fechar na
        * resposta final (bloco ```previa-do-app), normalizados e já fora de
        * `resposta`: até 10. Ausente ou vazio quando não pediu.
@@ -254,6 +262,8 @@ export type EventoDeOrquestracao =
     }
   /** O usuário trocou o nome do Orquestrador (já aparado). Não pertence a nenhum turno. */
   | { tipo: "orquestrador_renomeado"; nome: string }
+  /** O usuário permitiu ou recusou um pedido de permissão para uma integração. Não pertence a nenhum turno. */
+  | { tipo: "permissao_resolvida"; orquestradorId: string; pedido: PedidoDePermissao }
   /**
    * A conversa foi limpa ("/clear"): o histórico anterior foi arquivado e o
    * próximo turno começa uma sessão nova. É o primeiro evento da conversa

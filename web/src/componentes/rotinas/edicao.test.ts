@@ -2,6 +2,7 @@ import type { DadosDaRotina } from "../../shared/api/rotinas";
 import {
   emEdicao,
   etapaVazia,
+  gatilhoPadrao,
   gatilhoParaOServidor,
   isoParaCampoLocal,
   paraAlteracoes,
@@ -18,9 +19,10 @@ const AGORA = new Date(2026, 10, 17, 10, 0);
 function valida(alteracoes: Partial<RotinaEmEdicao> = {}): RotinaEmEdicao {
   return {
     nome: "Relatório",
-    gatilho: { tipo: "diario", hora: "09:00", dias: [1], minutos: "60", em: "" },
+    gatilho: { ...gatilhoPadrao(), tipo: "diario", hora: "09:00", dias: [1], minutos: "60", em: "" },
     etapas: [{ chave: "a", tipo: "pedido", orquestradorId: "o1", texto: "Rode os testes", modo: "execucao" }],
     aoPerder: "pular",
+    planoNaPrimeiraEtapa: true,
     ...alteracoes,
   };
 }
@@ -133,7 +135,7 @@ describe("paraNovaRotina e paraAlteracoes", () => {
     const corpo = paraNovaRotina(
       valida({
         nome: "  Relatório  ",
-        gatilho: { tipo: "semanal", hora: "08:30", dias: [5, 1, 5], minutos: "60", em: "" },
+        gatilho: { ...gatilhoPadrao(), tipo: "semanal", hora: "08:30", dias: [5, 1, 5], minutos: "60", em: "" },
         etapas: [
           { chave: "a", tipo: "pedido", orquestradorId: "o1", texto: "Oi", modo: "planejamento" },
           { chave: "b", tipo: "aprovacao", mensagem: " Posso? " },
@@ -155,7 +157,7 @@ describe("paraNovaRotina e paraAlteracoes", () => {
   });
 
   it("a execução única vai como ISO", () => {
-    const gatilho = gatilhoParaOServidor({ tipo: "uma_vez", em: "2026-12-01T09:00", hora: "", dias: [], minutos: "" });
+    const gatilho = gatilhoParaOServidor({ ...gatilhoPadrao(), tipo: "uma_vez", em: "2026-12-01T09:00", hora: "", dias: [], minutos: "" });
 
     expect(gatilho).toEqual({ tipo: "uma_vez", em: new Date(2026, 11, 1, 9, 0).toISOString() });
   });
@@ -205,5 +207,41 @@ describe("paraNovaRotina e paraAlteracoes", () => {
   it("isoParaCampoLocal escreve a hora local do jeito do datetime-local", () => {
     expect(isoParaCampoLocal(new Date(2026, 11, 1, 9, 5).toISOString())).toBe("2026-12-01T09:05");
     expect(isoParaCampoLocal("lixo")).toBe("");
+  });
+});
+
+describe("gatilho por evento", () => {
+  const evento = (alteracoes: Partial<ReturnType<typeof gatilhoPadrao>>) =>
+    valida({ gatilho: { ...gatilhoPadrao(), tipo: "evento", itens: "dono/repo\nmaria/app", ...alteracoes } });
+
+  it("monta o gatilho do GitHub com o plano na primeira etapa", () => {
+    const corpo = paraNovaRotina(evento({ palavraChave: " bug " }));
+
+    expect(corpo.gatilho).toEqual({
+      tipo: "evento",
+      fonte: "github",
+      evento: "pr_aberto",
+      filtro: { repositorios: ["dono/repo", "maria/app"], palavraChave: "bug" },
+    });
+    expect(corpo.planoNaPrimeiraEtapa).toBe(true);
+  });
+
+  it("o Slack leva canais e 'ignorar minhas mensagens'", () => {
+    const corpo = paraNovaRotina(evento({ fonte: "slack", evento: "mensagem", itens: "C0123ABCD, C0456" }));
+
+    expect(corpo.gatilho).toEqual({
+      tipo: "evento",
+      fonte: "slack",
+      evento: "mensagem",
+      filtro: { canais: ["C0123ABCD", "C0456"], ignorarMinhasMensagens: true },
+    });
+  });
+
+  it("recusa repositório mal escrito, filtro vazio e excesso", () => {
+    expect(problema(evento({ itens: "" }))).toMatch(/ao menos um repositório/);
+    expect(problema(evento({ itens: "sem-barra" }))).toMatch(/dono\/repo/);
+    expect(problema(evento({ itens: Array.from({ length: 11 }, (_, i) => `a/r${i}`).join(" ") }))).toMatch(/no máximo 10/);
+    expect(problema(evento({ fonte: "slack", evento: "mensagem", itens: "a b c d e f" }))).toMatch(/no máximo 5/);
+    expect(problema(evento({}))).toBeNull();
   });
 });

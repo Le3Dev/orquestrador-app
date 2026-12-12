@@ -207,6 +207,11 @@ describe("aplicarEventoDoChat", () => {
       expect(limpo.ultimaSequencia).toBe(2);
     });
 
+    it("acao_resolvida marca a posição da ação na mensagem", () => {
+      const estado = aplicar([pergunta, { tipo: "acao_resolvida", mensagemId: "c1", indice: 1, resolucao: "feita" }]);
+      expect(estado.mensagens.find((mensagem) => mensagem.id === "c1")?.acoesResolvidas).toEqual({ "1": "feita" });
+    });
+
     it("eventos de autorização repetidos ou fora de ordem são ignorados pela sequência", () => {
       const revogado = aplicar([{ tipo: "alteracoes_autorizadas" }, { tipo: "autorizacao_revogada" }]);
 

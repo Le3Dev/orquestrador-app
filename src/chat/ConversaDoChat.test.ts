@@ -141,6 +141,21 @@ describe("ConversaDoChat", () => {
     expect(conversa.situacao).toBe("ocioso");
   });
 
+  it("resolverAcao guarda a resolução do cartão, não repete e sobrevive a reabrir", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    conversa.concluir("final", [abrirOrquestrador("app", "/p/app", null), abrirOrquestrador("api", "/p/api", null)], [], uso);
+
+    expect(conversa.mensagens[1]?.acoesResolvidas).toBeUndefined();
+    expect(conversa.resolverAcao("c1", 1, "feita")).toEqual({ tipo: "acao_resolvida", mensagemId: "c1", indice: 1, resolucao: "feita" });
+    expect(conversa.resolverAcao("c1", 1, "feita")).toBeNull();
+    expect(() => conversa.resolverAcao("c1", 2, "feita")).toThrow();
+    expect(() => conversa.resolverAcao("nao-existe", 0, "descartada")).toThrow();
+
+    const reaberta = ConversaDoChat.reconstituir(conversa.paraDados());
+    expect(reaberta.mensagens[1]?.acoesResolvidas).toEqual({ "1": "feita" });
+  });
+
   it("concluir com perguntas as leva ao evento e à mensagem, e elas sobrevivem a reabrir", () => {
     const conversa = ConversaDoChat.nova("s1");
     conversa.perguntar(pergunta());

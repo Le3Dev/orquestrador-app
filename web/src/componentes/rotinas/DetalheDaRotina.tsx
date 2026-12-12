@@ -68,8 +68,21 @@ export function DetalheDaRotina({
         <dd className="m-0 text-primary">{descreverProximaExecucao(rotina)}</dd>
         <dt className="text-muted">Última execução</dt>
         <dd className="m-0 text-primary">{rotina.ultimaExecucaoEm === null ? "nunca rodou" : formatarMomento(rotina.ultimaExecucaoEm)}</dd>
-        <dt className="text-muted">Se perder a hora</dt>
-        <dd className="m-0 text-primary">{TEXTO_DO_AO_PERDER[rotina.aoPerder]}</dd>
+        {rotina.gatilho.tipo === "evento" ? (
+          <>
+            <dt className="text-muted">1ª etapa</dt>
+            <dd className="m-0 text-primary">
+              {rotina.planoNaPrimeiraEtapa === false ? "executa direto" : "em Plan Mode (espera sua aprovação)"}
+            </dd>
+            <dt className="text-muted">Atenção</dt>
+            <dd className="m-0 text-secondary">Eventos ocorridos com o app fechado não disparam. No máximo 10 disparos por hora.</dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-muted">Se perder a hora</dt>
+            <dd className="m-0 text-primary">{TEXTO_DO_AO_PERDER[rotina.aoPerder]}</dd>
+          </>
+        )}
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -93,21 +106,14 @@ export function DetalheDaRotina({
         <button type="button" className="btn btn-sm btn-outline" disabled={ocupado} onClick={aoEditar}>
           Editar
         </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-danger ml-auto"
-          disabled={ocupado}
-          onClick={() => setConfirmandoApagar(true)}
-        >
+        <button type="button" className="btn btn-sm btn-danger ml-auto" disabled={ocupado} onClick={() => setConfirmandoApagar(true)}>
           Apagar
         </button>
       </div>
 
       {confirmandoApagar && (
         <div className="alert alert-warning flex flex-col gap-2" role="alertdialog" aria-label="Confirmar exclusão da rotina">
-          <span>
-            Apagar a rotina “{rotina.nome}” e o histórico dela? Uma execução em curso será cancelada. Isso não pode ser desfeito.
-          </span>
+          <span>Apagar a rotina “{rotina.nome}” e o histórico dela? Uma execução em curso será cancelada. Isso não pode ser desfeito.</span>
           <span className="flex justify-end gap-2">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmandoApagar(false)}>
               Manter
@@ -134,9 +140,7 @@ export function DetalheDaRotina({
         <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-input)] border border-border bg-surface-2 px-3 py-2">
           <EtiquetaDaSituacao situacao={execucaoAtiva.situacao} />
           <span className="text-[12.5px] text-primary">
-            {execucaoAtiva.etapaAtual === null
-              ? "Encerrando…"
-              : `Etapa ${execucaoAtiva.etapaAtual + 1} de ${execucaoAtiva.etapas.length}`}
+            {execucaoAtiva.etapaAtual === null ? "Encerrando…" : `Etapa ${execucaoAtiva.etapaAtual + 1} de ${execucaoAtiva.etapas.length}`}
           </span>
           <button
             type="button"

@@ -299,6 +299,7 @@ describe("Orquestrador no modo de planejamento", () => {
       uso,
       planoPendente: true,
       perguntas: [],
+      permissoes: [],
     });
   });
 
@@ -341,6 +342,50 @@ describe("Orquestrador no modo de planejamento", () => {
     expect(orquestrador.paraDados().turnos[0]).toMatchObject({ decisaoDoPlano: "pendente", perguntas });
     expect(orquestrador.ultimoTurno?.perguntas).toEqual(perguntas);
     expect(Orquestrador.reconstituir(orquestrador.paraDados()).paraDados().turnos[0]?.perguntas).toEqual(perguntas);
+  });
+
+  describe("pedidos de permissão", () => {
+    const pedido = { id: "p1", integracao: "gmail", nomeDaIntegracao: "Gmail", motivo: "ler e-mails", estado: "pendente" as const };
+
+    function comPedido(): Orquestrador {
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "leia meus e-mails", agora);
+      orquestrador.concluirTurno("t1", "preciso de acesso", uso, agora, false, [], [], [pedido]);
+      return orquestrador;
+    }
+
+    it("vão ao evento e ao turno e sobrevivem a reabrir; dados antigos valem []", () => {
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "x", agora);
+      const evento = orquestrador.concluirTurno("t1", "ok", uso, agora, false, [], [], [pedido]);
+
+      expect(evento).toMatchObject({ tipo: "turno_concluido", permissoes: [pedido] });
+      const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+      expect(reaberto.ultimoTurno?.permissoes).toEqual([pedido]);
+
+      const dados = orquestrador.paraDados();
+      delete dados.turnos[0]?.permissoes;
+      expect(Orquestrador.reconstituir(dados).ultimoTurno?.permissoes).toEqual([]);
+    });
+
+    it("resolver grava o estado, emite permissao_resolvida e repetir a mesma resolução vale", () => {
+      const orquestrador = comPedido();
+
+      const evento = orquestrador.resolverPermissao("p1", "permitida");
+
+      expect(evento).toEqual({
+        tipo: "permissao_resolvida",
+        orquestradorId: orquestrador.id,
+        pedido: { ...pedido, estado: "permitida" },
+      });
+      expect(orquestrador.ultimoTurno?.permissoes[0]?.estado).toBe("permitida");
+      expect(orquestrador.resolverPermissao("p1", "permitida")).toMatchObject({ pedido: { estado: "permitida" } });
+      expect(() => orquestrador.resolverPermissao("p1", "recusada")).toThrow("já foi permitido");
+    });
+
+    it("pedido inexistente é nao_encontrado", () => {
+      expect(() => comPedido().resolverPermissao("nada", "recusada")).toThrow("não encontrado");
+    });
   });
 
   it("um turno sem perguntas fica com perguntas vazias", () => {

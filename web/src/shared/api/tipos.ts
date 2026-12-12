@@ -669,6 +669,15 @@ export interface PerguntaDoApp {
   multipla: boolean;
 }
 
+/** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
+export interface PedidoDePermissao {
+  id: string;
+  integracao: string;
+  nomeDaIntegracao: string;
+  motivo: string;
+  estado: "pendente" | "permitida" | "recusada";
+}
+
 export interface UsoDoTurno {
   duracaoMs: number;
   tokensDeEntrada: number;
@@ -772,6 +781,8 @@ type EventoDeTurno =
       uso: UsoDoTurno;
       planoPendente?: boolean;
       perguntas?: PerguntaDoApp[];
+      // Pedidos de permissão para usar integrações (bloco ```permissao-do-app). Falta nos eventos antigos.
+      permissoes?: PedidoDePermissao[];
       previasParaFechar?: string[];
     }
   | { tipo: "turno_cancelado" }
@@ -788,6 +799,8 @@ export type EventoDeOrquestracao =
   | { tipo: "configuracao_alterada"; configuracao: DadosDaConfiguracaoGravada }
   // O usuário trocou o nome do Orquestrador (já aparado; sem `turnoId`: vale também durante um pedido).
   | { tipo: "orquestrador_renomeado"; nome: string }
+  // O pedido de permissão foi permitido ou recusado (sem `turnoId`): atualiza o estado do cartão.
+  | { tipo: "permissao_resolvida"; orquestradorId: string; pedido: PedidoDePermissao }
   // O usuário começou uma conversa nova (/clear): os pedidos anteriores ficam arquivados no servidor.
   // A fila de pedidos não muda: ela é do Orquestrador, não da conversa.
   | {
@@ -863,7 +876,27 @@ export interface MotoresDoChat {
  * Ação que o Claude sugere no app; só é executada quando o usuário clica.
  * As mensagens gravadas antes das ações de subagente só têm `abrir_orquestrador`.
  */
-export type AcaoDoApp = AcaoDeAbrirOrquestrador | AcaoDeCriarSubagente | AcaoDeEditarSubagente | AcaoDePausaDoOrquestrador;
+export type AcaoDoApp =
+  | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarRotina
+  | AcaoDeCriarSubagente
+  | AcaoDeEditarSubagente
+  | AcaoDePausaDoOrquestrador;
+
+/** A rotina sugerida: o corpo de `POST /api/rotinas`; o servidor valida tudo no clique. */
+export interface RotinaSugeridaNoChat {
+  nome: string;
+  gatilho: { tipo: string; [campo: string]: unknown };
+  etapas: Array<{ tipo: string; [campo: string]: unknown }>;
+  aoPerder?: "executar_ao_abrir" | "pular";
+  planoNaPrimeiraEtapa?: boolean;
+}
+
+/** Criar uma rotina nova, só quando o usuário clica no cartão. */
+export interface AcaoDeCriarRotina {
+  tipo: "criar_rotina";
+  rotina: RotinaSugeridaNoChat;
+}
 
 /** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes. */
 export type ModeloDoSubagenteNoChat = "herdar" | "opus" | "sonnet" | "haiku";
@@ -961,7 +994,12 @@ export interface MensagemDoChat {
    * congelado. Só existe durante a pausa; a situação continua "respondendo".
    */
   pausadaDesde?: string | null;
+  /** Como o usuário resolveu cada cartão de ação, pela posição em `acoes`. Falta nas mensagens antigas. */
+  acoesResolvidas?: Record<string, ResolucaoDaAcao>;
 }
+
+/** `feita`: o cartão foi executado; `descartada`: o usuário o dispensou. */
+export type ResolucaoDaAcao = "feita" | "descartada";
 
 /** O trecho transcrito pela escuta e, opcionalmente, o que veio logo antes, para dar sentido a ele. */
 export interface PedidoDeClassificacaoDaEscuta {
@@ -1023,7 +1061,9 @@ export type EventoDoChat =
   // O usuário autorizou o chat a editar arquivos e rodar comandos, até o próximo `/clear`.
   | { tipo: "alteracoes_autorizadas" }
   // O usuário revogou a autorização (o ✕ do selo).
-  | { tipo: "autorizacao_revogada" };
+  | { tipo: "autorizacao_revogada" }
+  // O usuário executou ou descartou o cartão de ação `indice` da resposta.
+  | { tipo: "acao_resolvida"; mensagemId: string; indice: number; resolucao: ResolucaoDaAcao };
 
 export type EventoDoChatRegistrado = EventoDoChat & { sequencia: number; em: string };
 

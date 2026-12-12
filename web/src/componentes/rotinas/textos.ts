@@ -22,8 +22,14 @@ const dataCompletaEHora = new Intl.DateTimeFormat("pt-BR", {
   hour: "2-digit",
   minute: "2-digit",
 });
-const diaEMes = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
-const horaEMinuto = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const diaEMes = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+});
+const horaEMinuto = new Intl.DateTimeFormat("pt-BR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 /** "Segunda, quarta e sexta". */
 function listarDias(dias: readonly number[]): string {
@@ -73,12 +79,32 @@ export function descreverGatilho(gatilho: DadosDoGatilho): string {
       return `A cada ${descreverMinutos(gatilho.minutos)}`;
     case "uma_vez": {
       const momento = new Date(gatilho.em);
-      return Number.isNaN(momento.getTime())
-        ? "Uma vez"
-        : `Uma vez, em ${dataCompletaEHora.format(momento).replace(", ", " às ")}`;
+      return Number.isNaN(momento.getTime()) ? "Uma vez" : `Uma vez, em ${dataCompletaEHora.format(momento).replace(", ", " às ")}`;
+    }
+    case "evento": {
+      const lugares = (gatilho.fonte === "github" ? gatilho.filtro.repositorios : gatilho.filtro.canais) ?? [];
+      const onde = gatilho.fonte === "github" ? lugares.join(", ") : `${lugares.length} ${lugares.length === 1 ? "canal" : "canais"}`;
+      const palavra = gatilho.filtro.palavraChave ? ` com “${gatilho.filtro.palavraChave}”` : "";
+      return `${ROTULOS_DOS_EVENTOS[gatilho.evento] ?? gatilho.evento}${onde === "" ? "" : ` (${onde})`}${palavra}`;
     }
   }
 }
+
+/** O evento em frase, já com a fonte. */
+export const ROTULOS_DOS_EVENTOS: Readonly<Record<string, string>> = {
+  pr_aberto: "Quando um PR for aberto no GitHub",
+  issue_nova: "Quando surgir uma issue nova no GitHub",
+  ci_quebrado: "Quando o CI quebrar no GitHub",
+  mensagem: "Quando chegar uma mensagem no Slack",
+};
+
+/** O evento em poucas palavras, para o seletor. */
+export const ROTULOS_CURTOS_DOS_EVENTOS: Readonly<Record<string, string>> = {
+  pr_aberto: "PR aberto",
+  issue_nova: "Issue nova",
+  ci_quebrado: "CI quebrado",
+  mensagem: "Mensagem em canal",
+};
 
 /** "hoje às 09:00", "amanhã às 09:00" ou "05/12 às 09:00". */
 export function descreverMomento(iso: string, agora: Date = new Date()): string {
@@ -99,9 +125,17 @@ export function descreverMomento(iso: string, agora: Date = new Date()): string 
 }
 
 /** Quando a rotina roda de novo; desativada ou sem mais ocorrências, diz isso. */
-export function descreverProximaExecucao(rotina: Pick<DadosDaRotina, "ativa" | "proximaExecucaoEm">, agora: Date = new Date()): string {
+export function descreverProximaExecucao(
+  rotina: Pick<DadosDaRotina, "ativa" | "proximaExecucaoEm"> & {
+    gatilho?: DadosDoGatilho;
+  },
+  agora: Date = new Date(),
+): string {
   if (!rotina.ativa) {
     return "Desativada: não roda sozinha";
+  }
+  if (rotina.proximaExecucaoEm === null && rotina.gatilho?.tipo === "evento") {
+    return "Aguardando evento";
   }
   return rotina.proximaExecucaoEm === null ? "Sem próxima execução" : descreverMomento(rotina.proximaExecucaoEm, agora);
 }
@@ -113,8 +147,14 @@ export interface RotuloDaSituacao {
 }
 
 export const ROTULOS_DAS_SITUACOES: Readonly<Record<SituacaoDaExecucao, RotuloDaSituacao>> = {
-  em_andamento: { texto: "Em andamento", classe: "etiqueta-ativa etiqueta-pulso" },
-  aguardando_aprovacao: { texto: "Aguardando aprovação", classe: "etiqueta-warning etiqueta-pulso" },
+  em_andamento: {
+    texto: "Em andamento",
+    classe: "etiqueta-ativa etiqueta-pulso",
+  },
+  aguardando_aprovacao: {
+    texto: "Aguardando aprovação",
+    classe: "etiqueta-warning etiqueta-pulso",
+  },
   concluida: { texto: "Concluída", classe: "etiqueta-success" },
   falhou: { texto: "Falhou", classe: "etiqueta-error" },
   cancelada: { texto: "Cancelada", classe: "" },
@@ -127,6 +167,7 @@ export const ROTULOS_DAS_ORIGENS: Readonly<Record<OrigemDaExecucao, string>> = {
   agendada: "agendada",
   manual: "manual",
   perdida: "recuperada ao abrir",
+  evento: "por evento",
 };
 
 export const ROTULOS_DOS_TIPOS_DE_ETAPA: Readonly<Record<TipoDeEtapa, string>> = {

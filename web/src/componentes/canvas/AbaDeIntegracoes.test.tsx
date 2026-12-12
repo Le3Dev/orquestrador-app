@@ -20,11 +20,6 @@ function estado(parcial: Partial<EstadoDaIntegracao> & Pick<EstadoDaIntegracao, 
   };
 }
 
-const orquestradores = [
-  { id: "o1", nome: "Backend" },
-  { id: "o2", nome: "Site" },
-];
-
 function resposta(corpo: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } }));
 }
@@ -36,35 +31,26 @@ describe("AbaDeIntegracoes", () => {
     delete (window as unknown as { electron?: unknown }).electron;
   });
 
-  it("mostra um cartão por integração, com a conta e os interruptores por orquestrador", async () => {
-    const fetchFalso = vi.fn((url: string, opcoes?: RequestInit) => {
-      if (url === "/api/integracoes" && opcoes?.method === undefined) {
-        return resposta({
+  it("mostra um cartão por integração, com a conta, sem lista de orquestradores", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        resposta({
           integracoes: [
             estado({ id: "github", nome: "GitHub", conectada: true, conta: "le3dev", orquestradoresLigados: ["o1"] }),
             estado({ id: "slack", nome: "Slack" }),
           ],
-        });
-      }
-      return resposta({
-        integracao: estado({ id: "github", nome: "GitHub", conectada: true, conta: "le3dev", orquestradoresLigados: ["o1", "o2"] }),
-      });
-    });
-    vi.stubGlobal("fetch", fetchFalso);
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+        }),
+      ),
+    );
+    render(<AbaDeIntegracoes />);
 
     expect(await screen.findByText("le3dev")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Testar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Conectar" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Backend usa GitHub" })).toHaveAttribute("aria-checked", "true");
-    const site = screen.getByRole("switch", { name: "Site usa GitHub" });
-    expect(site).toHaveAttribute("aria-checked", "false");
-
-    fireEvent.click(site);
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Site usa GitHub" })).toHaveAttribute("aria-checked", "true"));
-    const put = fetchFalso.mock.calls.find(([, opcoes]) => opcoes?.method === "PUT");
-    expect(put?.[0]).toBe("/api/integracoes/github/orquestradores");
-    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ orquestradorId: "o2", ligada: true });
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/Orquestradores que podem usar/)).toBeNull();
+    expect(screen.getByText(/pede a sua permissão/)).toBeInTheDocument();
   });
 
   it("integração não configurada aparece como Em breve, sem botões nem interruptores, depois das configuradas", async () => {
@@ -79,7 +65,7 @@ describe("AbaDeIntegracoes", () => {
         }),
       ),
     );
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
 
     const [pronto, embreve] = (await screen.findAllByRole("listitem")) as [HTMLElement, HTMLElement];
     expect(pronto).toHaveTextContent("GitHub");
@@ -102,15 +88,15 @@ describe("AbaDeIntegracoes", () => {
           : resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }),
       ),
     );
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/ainda não foi configurada/);
   });
 
-  it("mostra a dica de onde ligar por orquestrador no cartão desconectado", async () => {
+  it("explica no cartão desconectado que os orquestradores pedem permissão", async () => {
     vi.stubGlobal("fetch", vi.fn(() => resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] })));
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
-    expect(await screen.findByText(/Depois de conectar, escolha aqui quais orquestradores/)).toBeInTheDocument();
+    render(<AbaDeIntegracoes />);
+    expect(await screen.findByText(/Depois de conectar, os orquestradores pedem a sua permissão/)).toBeInTheDocument();
   });
 
   it("a mensagem de não configurada aponta README e variáveis do .env", async () => {
@@ -120,7 +106,7 @@ describe("AbaDeIntegracoes", () => {
         opcoes?.method === "POST" ? resposta({ erro: "x" }, 409) : resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }),
       ),
     );
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(/README/);
@@ -134,7 +120,7 @@ describe("AbaDeIntegracoes", () => {
       return opcoes?.method === undefined ? resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }) : resposta({});
     });
     vi.stubGlobal("fetch", fetchFalso);
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/app desktop/);
     await waitFor(() => expect(within(screen.getByRole("listitem")).getByRole("button", { name: "Conectar" })).toBeEnabled());
@@ -150,7 +136,7 @@ describe("AbaDeIntegracoes", () => {
       return opcoes?.method === undefined ? resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }) : resposta({});
     });
     vi.stubGlobal("fetch", fetchFalso);
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     expect(await screen.findByText(/Login cancelado/)).toBeInTheDocument();
     expect(fetchFalso.mock.calls.some(([url]) => url.endsWith("/cancelar"))).toBe(true);
@@ -165,7 +151,7 @@ describe("AbaDeIntegracoes", () => {
       return opcoes?.method === undefined ? resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] }) : resposta({});
     });
     vi.stubGlobal("fetch", fetchFalso);
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/falhou/);
     expect(fetchFalso.mock.calls.some(([url]) => url.endsWith("/cancelar"))).toBe(true);
@@ -184,7 +170,7 @@ describe("AbaDeIntegracoes", () => {
       return resposta({ integracoes: [estado({ id: "github", nome: "GitHub" })] });
     });
     vi.stubGlobal("fetch", fetchFalso);
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
 
     expect(await screen.findByText("le3dev")).toBeInTheDocument();
@@ -205,7 +191,7 @@ describe("AbaDeIntegracoes", () => {
         });
       }),
     );
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     expect(await screen.findByText(/Termine o login no navegador/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
@@ -225,7 +211,7 @@ describe("AbaDeIntegracoes", () => {
       return resposta({ integracoes: [estado({ id: "gmail", nome: "Gmail", modoDeLogin: "navegador" })] });
     });
     vi.stubGlobal("fetch", fetchFalso);
-    render(<AbaDeIntegracoes orquestradores={orquestradores} />);
+    render(<AbaDeIntegracoes />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
     const cartao = screen.getByRole("listitem");

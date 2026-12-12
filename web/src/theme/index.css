@@ -3258,6 +3258,18 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 /* O botão (ou a dupla fila/outro) fica no meio da altura, à direita. */
 .cartao-de-acao > :last-child { align-self: center; }
+/* Estreito: os botões descem para baixo do conteúdo, em largura total. */
+@media (max-width: 480px) {
+  .cartao-de-acao { flex-wrap: wrap; }
+  .cartao-de-acao > :nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .cartao-de-acao > :last-child:not(:nth-child(2)) {
+    flex: 1 0 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-self: stretch;
+  }
+  .cartao-de-acao > :last-child:not(:nth-child(2)) > .btn { flex: 1 1 auto; }
+}
 .icone-do-cartao {
   display: grid;
   place-items: center;
@@ -4344,6 +4356,19 @@ html.modo-invisivel .barra-de-titulo * {
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--border);
+}
+/* Tela estreita: lista em cima (altura limitada) e detalhe/editor embaixo. */
+@media (max-width: 640px) {
+  .subagentes-corpo {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+  }
+  .subagentes-lista {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .subagentes-corpo .subagentes-lista ul { flex: none; max-height: 30vh; }
 }
 .subagentes-lista ul {
   flex: 1;
