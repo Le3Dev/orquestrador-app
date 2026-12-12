@@ -1,7 +1,20 @@
-export const IDS_DE_INTEGRACAO = ["github", "gmail", "agenda", "slack", "notion"] as const;
+export const IDS_DE_INTEGRACAO = [
+  "github",
+  "gmail",
+  "agenda",
+  "slack",
+  "notion",
+  "drive",
+  "docs",
+  "planilhas",
+  "outlook",
+  "jira",
+  "confluence",
+  "netlify",
+] as const;
 export type IdDaIntegracao = (typeof IDS_DE_INTEGRACAO)[number];
 
-export type Provedor = "github" | "google" | "slack" | "notion";
+export type Provedor = "github" | "google" | "slack" | "notion" | "microsoft" | "atlassian" | "netlify";
 
 /** Como o login acontece: janela do próprio app (popup) ou navegador do sistema com retorno por loopback. */
 export type ModoDeLogin = "popup" | "navegador";

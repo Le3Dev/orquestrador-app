@@ -55,7 +55,20 @@ describe("rotas de integrações", () => {
 
   it("lista as cinco integrações sem tokens", async () => {
     const corpo = (await (await chamar("GET", "/integracoes")).json()) as { integracoes: Array<{ id: string; configurada: boolean }> };
-    expect(corpo.integracoes.map((i) => i.id)).toEqual(["github", "gmail", "agenda", "slack", "notion"]);
+    expect(corpo.integracoes.map((i) => i.id)).toEqual([
+      "github",
+      "gmail",
+      "agenda",
+      "slack",
+      "notion",
+      "drive",
+      "docs",
+      "planilhas",
+      "outlook",
+      "jira",
+      "confluence",
+      "netlify",
+    ]);
     expect(corpo.integracoes.find((i) => i.id === "github")?.configurada).toBe(true);
     expect(corpo.integracoes.find((i) => i.id === "slack")?.configurada).toBe(false);
   });
