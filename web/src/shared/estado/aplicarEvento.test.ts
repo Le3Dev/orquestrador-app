@@ -603,6 +603,38 @@ describe("aplicarEvento", () => {
     expect(novo?.configuracao).toMatchObject({ esforcoDoOrquestrador: "alto", esforcoDosSubagentes: "baixo" });
   });
 
+  describe("pedidos de permissão", () => {
+    const uso = { duracaoMs: 3000, tokensDeEntrada: 10, tokensDeSaida: 5, subagentesLancados: 0 };
+    const pedido = {
+      id: "p1",
+      integracao: "github",
+      nomeDaIntegracao: "GitHub",
+      motivo: "Abrir uma issue.",
+      estado: "pendente" as const,
+    };
+
+    it("o turno guarda os pedidos e permissao_resolvida atualiza o estado", () => {
+      const [turno] = reproduzir(
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "abra a issue", configuracao },
+          { tipo: "turno_concluido", turnoId: "t1", resposta: "Preciso de acesso.", uso, permissoes: [pedido] },
+          { tipo: "permissao_resolvida", orquestradorId: "o1", pedido: { ...pedido, estado: "permitida" } },
+        ]),
+      ).turnos;
+      expect(turno?.permissoes).toEqual([{ ...pedido, estado: "permitida" }]);
+    });
+
+    it("o bloco cru do pedido não aparece nos textos do orquestrador", () => {
+      const [turno] = reproduzir(
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "x", configuracao },
+          { tipo: "texto_do_orquestrador", turnoId: "t1", texto: "Preciso.\n```permissao-do-app\n{}\n```" },
+        ]),
+      ).turnos;
+      expect(turno?.textosDoOrquestrador).toEqual(["Preciso."]);
+    });
+  });
+
   describe("perguntas com opções", () => {
     const uso = { duracaoMs: 3000, tokensDeEntrada: 10, tokensDeSaida: 5, subagentesLancados: 0 };
     const perguntas = [

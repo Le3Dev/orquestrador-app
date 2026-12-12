@@ -15,6 +15,7 @@ import type {
   JanelaDaCota,
   ModoDoTurno,
   Motor,
+  PedidoDePermissao,
   PerguntaDoApp,
   SituacaoDoSubagente,
   SituacaoDoTurno,
@@ -94,6 +95,8 @@ export interface TurnoNaTela {
    * usuário (a resposta vai como o próximo pedido). Vazias, ou ausentes, sem perguntas.
    */
   perguntas?: PerguntaDoApp[];
+  /** Pedidos de permissão para usar integrações, com o estado mais recente. Vazios, ou ausentes, sem pedidos. */
+  permissoes?: PedidoDePermissao[];
   /** As falas do Orquestrador, com o texto completo (o log guarda só a primeira linha de cada uma). */
   textosDoOrquestrador: string[];
   /** A hora de cada fala de `textosDoOrquestrador`, na mesma ordem. Ausente nos estados antigos. */
@@ -542,6 +545,7 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
         decisaoDoPlano: ficouComPlanoPendente(turno, evento.planoPendente) ? "pendente" : turno.decisaoDoPlano,
         // As perguntas com opções esperam a escolha do usuário, como o plano espera a decisão.
         perguntas: evento.perguntas ?? [],
+        permissoes: evento.permissoes ?? [],
       });
 
     case "plano_aprovado":
@@ -895,6 +899,17 @@ export function aplicarEvento(estado: EstadoDaConversa, evento: EventoRegistrado
   }
   if (evento.tipo === "orquestrador_renomeado") {
     return { ...proximo, nome: evento.nome };
+  }
+  if (evento.tipo === "permissao_resolvida") {
+    const { pedido } = evento;
+    return {
+      ...proximo,
+      turnos: estado.turnos.map((turno) =>
+        turno.permissoes?.some((existente) => existente.id === pedido.id) === true
+          ? { ...turno, permissoes: turno.permissoes.map((existente) => (existente.id === pedido.id ? pedido : existente)) }
+          : turno,
+      ),
+    };
   }
   if (evento.tipo === "orquestrador_pausado" || evento.tipo === "orquestrador_continuado") {
     return aplicarPausa(proximo, evento);

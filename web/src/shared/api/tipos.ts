@@ -669,6 +669,15 @@ export interface PerguntaDoApp {
   multipla: boolean;
 }
 
+/** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
+export interface PedidoDePermissao {
+  id: string;
+  integracao: string;
+  nomeDaIntegracao: string;
+  motivo: string;
+  estado: "pendente" | "permitida" | "recusada";
+}
+
 export interface UsoDoTurno {
   duracaoMs: number;
   tokensDeEntrada: number;
@@ -772,6 +781,8 @@ type EventoDeTurno =
       uso: UsoDoTurno;
       planoPendente?: boolean;
       perguntas?: PerguntaDoApp[];
+      // Pedidos de permissão para usar integrações (bloco ```permissao-do-app). Falta nos eventos antigos.
+      permissoes?: PedidoDePermissao[];
       previasParaFechar?: string[];
     }
   | { tipo: "turno_cancelado" }
@@ -788,6 +799,8 @@ export type EventoDeOrquestracao =
   | { tipo: "configuracao_alterada"; configuracao: DadosDaConfiguracaoGravada }
   // O usuário trocou o nome do Orquestrador (já aparado; sem `turnoId`: vale também durante um pedido).
   | { tipo: "orquestrador_renomeado"; nome: string }
+  // O pedido de permissão foi permitido ou recusado (sem `turnoId`): atualiza o estado do cartão.
+  | { tipo: "permissao_resolvida"; orquestradorId: string; pedido: PedidoDePermissao }
   // O usuário começou uma conversa nova (/clear): os pedidos anteriores ficam arquivados no servidor.
   // A fila de pedidos não muda: ela é do Orquestrador, não da conversa.
   | {

@@ -92,6 +92,14 @@ export class ServicoDeIntegracoes {
       .map((r) => r.id);
   }
 
+  /** Integrações conectadas que ainda NÃO estão liberadas a este Orquestrador: o que ele pode pedir. */
+  integracoesParaPedir(orquestradorId: string): { id: IdDaIntegracao; nome: string }[] {
+    return this.dep.repositorio
+      .todos()
+      .filter((r) => !r.orquestradores.includes(orquestradorId))
+      .map((r) => ({ id: r.id, nome: definicaoDe(r.id).nome }));
+  }
+
   private estadoDe(definicao: DefinicaoDeIntegracao): EstadoDaIntegracao {
     const registro = this.dep.repositorio.buscar(definicao.id);
     return {

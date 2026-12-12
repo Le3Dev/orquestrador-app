@@ -254,7 +254,7 @@ function PainelAberto({
             aria-labelledby={idDaAba("integracoes")}
             className="configuracoes-do-app-aba"
           >
-            <AbaDeIntegracoes orquestradores={orquestradores} />
+            <AbaDeIntegracoes />
           </div>
         )}
         {aba === "atualizacao" && (

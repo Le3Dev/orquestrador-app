@@ -1,6 +1,8 @@
 import path from "node:path";
 
 import { CausaDaTrocaDeConta, ContaDoClaude, ContaEscolhida } from "../contas-do-claude/ContaDoClaude";
+import { ErroDeIntegracao, IdDaIntegracao, integracoesParaPedir, liberarIntegracao } from "../integracoes";
+import { PedidoDePermissao, PermissaoPedida, separarPermissoesDoApp } from "../integracoes/PermissaoDoApp";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
 import { separarBlocosDeVinculo, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
@@ -1181,6 +1183,75 @@ export class ServicoDeOrquestracao {
     );
   }
 
+  /**
+   * Dos pedidos de permissão que o modelo fez, só os de integração conectada e
+   * ainda não liberada a este Orquestrador viram pedido (pendente).
+   */
+  private pedidosDePermissaoAceitos(orquestradorId: string, pedidos: readonly PermissaoPedida[]): PedidoDePermissao[] {
+    const pediveis = integracoesParaPedir(orquestradorId);
+    const aceitos: PedidoDePermissao[] = [];
+    for (const pedido of pedidos) {
+      const integracao = pediveis.find((candidata) => candidata.id === pedido.integracao);
+      if (integracao !== undefined) {
+        aceitos.push({
+          id: this.dependencias.gerarId(),
+          integracao: integracao.id,
+          nomeDaIntegracao: integracao.nome,
+          motivo: pedido.motivo,
+          estado: "pendente",
+        });
+      }
+    }
+    return aceitos;
+  }
+
+  /**
+   * O usuário decide um pedido de permissão do Orquestrador. Permitida: liga a
+   * integração a ele (para sempre) e o retoma com uma mensagem curta, como a
+   * resposta a uma pergunta; se há turno em andamento, a mensagem entra na fila.
+   * Repetir a mesma resolução devolve o pedido sem refazer nada.
+   */
+  async resolverPermissao(id: string, pedidoId: string, resolucao: "permitida" | "recusada"): Promise<PedidoDePermissao> {
+    const orquestrador = this.buscar(id);
+    const atual = orquestrador.buscarPedidoDePermissao(pedidoId);
+    if (atual !== null && atual.estado === resolucao) {
+      return atual;
+    }
+    if (atual === null) {
+      throw new ErroDeOrquestracao("nao_encontrado", "Pedido de permissão não encontrado.");
+    }
+    if (atual.estado !== "pendente") {
+      throw new ErroDeOrquestracao("dados_invalidos", `Este pedido já foi ${atual.estado === "permitida" ? "permitido" : "recusado"}.`);
+    }
+    if (resolucao === "permitida") {
+      try {
+        await liberarIntegracao(atual.integracao as IdDaIntegracao, orquestrador.id);
+      } catch (erro) {
+        // Por exemplo, a integração foi desconectada depois do pedido.
+        throw erro instanceof ErroDeIntegracao ? new ErroDeOrquestracao("dados_invalidos", erro.message) : erro;
+      }
+    }
+    const evento = orquestrador.resolverPermissao(pedidoId, resolucao);
+    if (evento.tipo !== "permissao_resolvida") {
+      throw new ErroDeOrquestracao("dados_invalidos", "Não foi possível resolver o pedido.");
+    }
+    const { pedido } = evento;
+    this.publicar(orquestrador, evento);
+    if (resolucao === "recusada") {
+      await this.dependencias.repositorio.salvar(orquestrador);
+      return pedido;
+    }
+    const texto = `Permissão para ${pedido.nomeDaIntegracao} concedida; continue.`;
+    if (orquestrador.turnoEmAndamento !== null) {
+      await this.dependencias.repositorio.salvar(orquestrador);
+      await this.enfileirarPedido(id, texto);
+    } else {
+      // `iniciarTurno` grava o Orquestrador, já com a decisão registrada.
+      await this.enviarMensagem(id, texto);
+    }
+    return pedido;
+  }
+
   async descartarPlano(id: string): Promise<void> {
     const orquestrador = this.buscar(id);
     this.publicar(orquestrador, orquestrador.descartarPlano());
@@ -1526,7 +1597,13 @@ export class ServicoDeOrquestracao {
         // O marcador sai sempre da resposta; só vira Plano pendente num turno
         // de execução (no planejamento, o turno já termina em Plano).
         // O bloco das prévias a fechar também sai sempre; não tem aviso, o turno nunca quebra por ele.
-        const semPrevias = separarPreviasDoApp(semPerguntas.texto);
+        // Os pedidos de permissão também saem sempre; só valem os de integração conectada e ainda não liberada.
+        const semPermissoes = separarPermissoesDoApp(semPerguntas.texto);
+        for (const aviso of semPermissoes.avisos) {
+          console.warn(`[orquestracao] Turno ${turnoId}: ${aviso}`);
+        }
+        const permissoes = this.pedidosDePermissaoAceitos(orquestrador.id, semPermissoes.pedidos);
+        const semPrevias = separarPreviasDoApp(semPermissoes.texto);
         // Os blocos de vínculo também saem sempre; só valem num turno de execução sem Plano pendente.
         const semVinculos = separarBlocosDeVinculo(semPrevias.texto);
         const { resposta, planoProposto } = separarPropostaDePlano(semVinculos.texto);
@@ -1541,6 +1618,7 @@ export class ServicoDeOrquestracao {
             planoPendente,
             semPerguntas.perguntas,
             semPrevias.previasParaFechar,
+            permissoes,
           ),
         );
         if (concluiuNaPausa) {
