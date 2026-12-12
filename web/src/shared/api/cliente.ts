@@ -1,4 +1,5 @@
 import type {
+  ResolucaoDaAcao,
   AgenteAcp,
   ClassificacaoDaEscuta,
   ConsumoDoOrquestrador,
@@ -520,6 +521,13 @@ export const api = {
    */
   autorizarAlteracoesDoChat: (autorizado: boolean) =>
     requisitar<{ autorizado: boolean }>("/chat/autorizacao", { method: "PATCH", body: JSON.stringify({ autorizado }) }),
+
+  /** Grava no servidor como o usuário resolveu o cartão de ação `indice` da mensagem. */
+  resolverAcaoDoChat: (mensagemId: string, indice: number, resolucao: ResolucaoDaAcao) =>
+    requisitar<{ resolucao: ResolucaoDaAcao }>(`/chat/mensagens/${encodeURIComponent(mensagemId)}/acoes/${indice}`, {
+      method: "PUT",
+      body: JSON.stringify({ resolucao }),
+    }),
 
   cancelarRespostaDoChat: () => requisitar<{ cancelando: boolean }>("/chat/cancelar", { method: "POST" }),
 

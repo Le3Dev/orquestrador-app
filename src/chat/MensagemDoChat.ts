@@ -64,6 +64,19 @@ export interface DadosDaMensagemDoChat {
    * em ISO. Só existe enquanto a pausa dura: ausente nas demais mensagens.
    */
   pausadaDesde?: string;
+  /**
+   * Como o usuário resolveu cada cartão de ação da resposta, pela posição em
+   * `acoes` (texto). Só existe depois da primeira resolução: ausente nas
+   * mensagens gravadas antes do campo.
+   */
+  acoesResolvidas?: Record<string, ResolucaoDaAcao>;
+}
+
+/** `feita`: o cartão foi executado (criada, aplicada...); `descartada`: o usuário o dispensou. */
+export type ResolucaoDaAcao = "feita" | "descartada";
+
+export function ehResolucaoDaAcao(valor: unknown): valor is ResolucaoDaAcao {
+  return valor === "feita" || valor === "descartada";
 }
 
 /**
@@ -90,6 +103,7 @@ export class MensagemDoChat {
     public readonly origem?: OrigemDaPergunta,
     /** Desde quando a resposta está pausada (ms); nulo fora da pausa. */
     private pausadaDesdeMs: number | null = null,
+    private acoesResolvidasAtuais: Readonly<Record<string, ResolucaoDaAcao>> = {},
   ) {}
 
   static pergunta(
@@ -138,6 +152,7 @@ export class MensagemDoChat {
       dados.situacao === "respondendo" && typeof dados.pausadaDesde === "string"
         ? Date.parse(dados.pausadaDesde)
         : null,
+      copiarResolucoes(dados.acoesResolvidas),
     );
   }
 
@@ -164,6 +179,19 @@ export class MensagemDoChat {
 
   get perguntas(): readonly PerguntaDoApp[] {
     return this.perguntasAtuais;
+  }
+
+  get quantidadeDeAcoes(): number {
+    return this.acoesAtuais.length;
+  }
+
+  resolucaoDaAcao(indice: number): ResolucaoDaAcao | undefined {
+    return this.acoesResolvidasAtuais[String(indice)];
+  }
+
+  /** Guarda como o usuário resolveu o cartão da ação `indice`. */
+  resolverAcao(indice: number, resolucao: ResolucaoDaAcao): void {
+    this.acoesResolvidasAtuais = { ...this.acoesResolvidasAtuais, [String(indice)]: resolucao };
   }
 
   acrescentar(trecho: string): void {
@@ -226,8 +254,23 @@ export class MensagemDoChat {
       ...(this.origem === undefined ? {} : { origem: this.origem }),
       // Idem: só durante a pausa, as demais mensagens ficam como antes.
       ...(this.pausadaDesdeMs === null ? {} : { pausadaDesde: new Date(this.pausadaDesdeMs).toISOString() }),
+      // Idem: só depois da primeira resolução de um cartão.
+      ...(Object.keys(this.acoesResolvidasAtuais).length === 0 ? {} : { acoesResolvidas: { ...this.acoesResolvidasAtuais } }),
     };
   }
+}
+
+/** O arquivo pode trazer qualquer coisa: só índices numéricos com resolução conhecida sobrevivem. */
+function copiarResolucoes(dados: unknown): Record<string, ResolucaoDaAcao> {
+  const copia: Record<string, ResolucaoDaAcao> = {};
+  if (typeof dados === "object" && dados !== null) {
+    for (const [chave, valor] of Object.entries(dados)) {
+      if (/^\d+$/.test(chave) && ehResolucaoDaAcao(valor)) {
+        copia[chave] = valor;
+      }
+    }
+  }
+  return copia;
 }
 
 /** Cópia congelada, só com os dois campos: o objeto de valor não muda depois de criado. */

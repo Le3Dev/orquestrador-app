@@ -981,7 +981,12 @@ export interface MensagemDoChat {
    * congelado. Só existe durante a pausa; a situação continua "respondendo".
    */
   pausadaDesde?: string | null;
+  /** Como o usuário resolveu cada cartão de ação, pela posição em `acoes`. Falta nas mensagens antigas. */
+  acoesResolvidas?: Record<string, ResolucaoDaAcao>;
 }
+
+/** `feita`: o cartão foi executado; `descartada`: o usuário o dispensou. */
+export type ResolucaoDaAcao = "feita" | "descartada";
 
 /** O trecho transcrito pela escuta e, opcionalmente, o que veio logo antes, para dar sentido a ele. */
 export interface PedidoDeClassificacaoDaEscuta {
@@ -1043,7 +1048,9 @@ export type EventoDoChat =
   // O usuário autorizou o chat a editar arquivos e rodar comandos, até o próximo `/clear`.
   | { tipo: "alteracoes_autorizadas" }
   // O usuário revogou a autorização (o ✕ do selo).
-  | { tipo: "autorizacao_revogada" };
+  | { tipo: "autorizacao_revogada" }
+  // O usuário executou ou descartou o cartão de ação `indice` da resposta.
+  | { tipo: "acao_resolvida"; mensagemId: string; indice: number; resolucao: ResolucaoDaAcao };
 
 export type EventoDoChatRegistrado = EventoDoChat & { sequencia: number; em: string };
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type {
@@ -10,9 +10,10 @@ import type {
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import { avisarSubagentesProntosMudaram } from "../../shared/subagentesProntos";
 import { IconePessoas } from "../Icones";
+import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
 
-interface Props {
+interface Props extends PropsDeResolucaoDaAcao {
   acao: AcaoDeCriarSubagente | AcaoDeEditarSubagente;
 }
 
@@ -62,8 +63,12 @@ function aplicar(
  * No editar, o cartão lê a biblioteca ao aparecer para mostrar o antes e o
  * depois de cada campo trocado; sem ela, mostra só o valor novo.
  */
-export function CartaoDeSubagente({ acao }: Props) {
-  const [etapa, setEtapa] = useState<Etapa>({ tipo: "pronto" });
+export function CartaoDeSubagente({ acao, resolvida, ...posicao }: Props) {
+  const [localEtapa, setEtapa] = useState<Etapa>({ tipo: "pronto" });
+  // Guarda contra duplo clique: o estado só muda no próximo render.
+  const emExecucao = useRef(false);
+  // O que o servidor guardou vale depois de recarregar a página.
+  const etapa: Etapa = localEtapa.tipo === "pronto" || localEtapa.tipo === "erro" ? (resolvida === "feita" ? { tipo: "feito" } : localEtapa) : localEtapa;
   const [antes, setAntes] = useState<DadosDoSubagentePronto | null>(null);
   const editar = acao.tipo === "editar_subagente";
 
@@ -86,21 +91,25 @@ export function CartaoDeSubagente({ acao }: Props) {
   }, [editar, acao.nome]);
 
   async function executar(): Promise<void> {
-    if (etapa.tipo === "executando" || etapa.tipo === "feito") {
+    if (etapa.tipo === "executando" || etapa.tipo === "feito" || emExecucao.current) {
       return;
     }
+    emExecucao.current = true;
     setEtapa({ tipo: "executando" });
     try {
       const { subagentesProntos } = await api.lerPreferencias();
       const lista = aplicar(acao, subagentesProntos);
       if (typeof lista === "string") {
         setEtapa({ tipo: "erro", mensagem: lista });
+        emExecucao.current = false;
         return;
       }
       await api.alterarPreferencias({ subagentesProntos: lista });
       avisarSubagentesProntosMudaram();
       setEtapa({ tipo: "feito" });
+      registrarResolucaoDaAcao(posicao, "feita");
     } catch (falha) {
+      emExecucao.current = false;
       setEtapa({ tipo: "erro", mensagem: mensagemDeErro(falha) });
     }
   }
