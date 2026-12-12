@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { apiDasRotinas, type NovaRotina } from "../../shared/api/rotinas";
 import type { AcaoDeCriarRotina } from "../../shared/api/tipos";
 import { IconeRelogio } from "../Icones";
 import type { PropsDasAcoesDoChat } from "./CartaoDeAcao";
+import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
 
-interface Props {
+interface Props extends PropsDeResolucaoDaAcao {
   acao: AcaoDeCriarRotina;
   orquestradores: PropsDasAcoesDoChat["orquestradores"];
 }
@@ -82,20 +83,34 @@ function descreverEtapa(etapa: AcaoDeCriarRotina["rotina"]["etapas"][number], or
  * `POST /api/rotinas` da tela de Rotinas; o servidor valida tudo de novo e o
  * erro 400 aparece no cartão.
  */
-export function CartaoDeRotina({ acao, orquestradores }: Props) {
-  const [etapa, setEtapa] = useState<Etapa>({ tipo: "pronto" });
+export function CartaoDeRotina({ acao, orquestradores, resolvida, ...posicao }: Props) {
+  const [localEtapa, setEtapa] = useState<Etapa>({ tipo: "pronto" });
+  // Guarda contra duplo clique: o estado só muda no próximo render.
+  const emCriacao = useRef(false);
   const { rotina } = acao;
+  // O que o servidor guardou vale depois de recarregar; sem isso vale o estado local.
+  const etapa: Etapa =
+    localEtapa.tipo === "criando" || localEtapa.tipo === "criada" || localEtapa.tipo === "descartada"
+      ? localEtapa
+      : resolvida === "feita"
+        ? { tipo: "criada" }
+        : resolvida === "descartada"
+          ? { tipo: "descartada" }
+          : localEtapa;
   const encerrado = etapa.tipo === "criando" || etapa.tipo === "criada" || etapa.tipo === "descartada";
 
   async function criar(): Promise<void> {
-    if (encerrado) {
+    if (encerrado || emCriacao.current) {
       return;
     }
+    emCriacao.current = true;
     setEtapa({ tipo: "criando" });
     try {
       await apiDasRotinas.criar(rotina as unknown as NovaRotina);
       setEtapa({ tipo: "criada" });
+      registrarResolucaoDaAcao(posicao, "feita");
     } catch (falha) {
+      emCriacao.current = false;
       setEtapa({ tipo: "erro", mensagem: mensagemDeErro(falha) });
     }
   }
@@ -127,7 +142,10 @@ export function CartaoDeRotina({ acao, orquestradores }: Props) {
           {etapa.tipo === "criando" ? "criando…" : etapa.tipo === "criada" ? "criada ✓" : etapa.tipo === "descartada" ? "descartada" : etapa.tipo === "erro" ? "tentar de novo" : "criar"}
         </button>
         {!encerrado && (
-          <button type="button" className="btn btn-sm btn-outline" onClick={() => setEtapa({ tipo: "descartada" })}>
+          <button type="button" className="btn btn-sm btn-outline" onClick={() => {
+              setEtapa({ tipo: "descartada" });
+              registrarResolucaoDaAcao(posicao, "descartada");
+            }}>
             descartar
           </button>
         )}

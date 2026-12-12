@@ -10,7 +10,7 @@ import { ConversaDoChat, SituacaoDaConversa } from "./ConversaDoChat";
 import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat, EventoDoChatRegistrado, PublicadorDoChat } from "./EventoDoChat";
 import { instrucoesDoChat, mensagemParaOChat, separarAcoesDoApp } from "./InstrucoesDoChat";
-import type { DadosDaMensagemDoChat } from "./MensagemDoChat";
+import type { DadosDaMensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
 import type { AnexoDaPergunta, EventoDoMotorDeChat, MotorDeChat, ResultadoDaResposta } from "./MotorDeChat";
 import { motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
@@ -308,6 +308,17 @@ export class ServicoDeChat {
       await repositorio.salvar(conversa);
     }
     return { autorizado: conversa.alteracoesAutorizadas };
+  }
+
+  /** Grava como o usuário resolveu um cartão de ação (criada/descartada), para valer depois de recarregar. */
+  async resolverAcao(mensagemId: string, indice: number, resolucao: ResolucaoDaAcao): Promise<void> {
+    const { repositorio } = this.dependencias;
+    const conversa = repositorio.conversa();
+    const evento = conversa.resolverAcao(mensagemId, indice, resolucao);
+    if (evento !== null) {
+      this.publicar(evento);
+      await repositorio.salvar(conversa);
+    }
   }
 
   /**

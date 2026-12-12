@@ -1,7 +1,7 @@
 import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
 import type { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import type { AcaoDoApp } from "./AcaoDoApp";
-import type { AutorizacaoPendente, DadosDaMensagemDoChat } from "./MensagemDoChat";
+import type { AutorizacaoPendente, DadosDaMensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
 import type { UsoDaResposta } from "./MotorDeChat";
 import type { DadosDasPreferenciasDoChat } from "./PreferenciasDoChat";
 
@@ -50,6 +50,8 @@ export type EventoDoChat =
   | { tipo: "alteracoes_autorizadas" }
   /** O usuário tirou a autorização; vale a partir da próxima pergunta. */
   | { tipo: "autorizacao_revogada" }
+  /** O usuário resolveu o cartão da ação `indice` da resposta: executou-o (`feita`) ou o descartou. */
+  | { tipo: "acao_resolvida"; mensagemId: string; indice: number; resolucao: ResolucaoDaAcao }
   | { tipo: "preferencias_alteradas"; preferencias: DadosDasPreferenciasDoChat }
   | { tipo: "uso_da_cota"; janelas: JanelaDaCota[] };
 
