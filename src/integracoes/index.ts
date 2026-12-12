@@ -25,6 +25,7 @@ export { ServicoDeIntegracoes } from "./servico";
 export { abrirNoNavegadorDoSistema } from "./abrirNavegador";
 export * from "./tipos";
 export * from "./confirmacoes";
+export * from "./PermissaoDoApp";
 
 let servicoAtual: ServicoDeIntegracoes | null = null;
 
@@ -34,6 +35,19 @@ export function registrarServicoDeIntegracoes(servico: ServicoDeIntegracoes | nu
 
 export function integracoesLigadas(orquestradorId: string): IdDaIntegracao[] {
   return servicoAtual?.integracoesLigadas(orquestradorId) ?? [];
+}
+
+/** Integrações conectadas ainda não liberadas a este Orquestrador (o que ele pode pedir). */
+export function integracoesParaPedir(orquestradorId: string): { id: IdDaIntegracao; nome: string }[] {
+  return servicoAtual?.integracoesParaPedir(orquestradorId) ?? [];
+}
+
+/** Libera a integração ao Orquestrador (acesso permanente). Lança `ErroDeIntegracao` se não estiver conectada. */
+export async function liberarIntegracao(id: IdDaIntegracao, orquestradorId: string): Promise<void> {
+  if (servicoAtual === null) {
+    throw new Error("As integrações ainda não foram iniciadas.");
+  }
+  await servicoAtual.ligar(id, orquestradorId, true);
 }
 
 /** O orquestrador foi apagado: tira-o de todas as integrações. */

@@ -1,3 +1,4 @@
+import { copiarPedidoDePermissao, PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { Anexo, problemaDosAnexosDaMensagem } from "./Anexo";
 import {
@@ -788,9 +789,10 @@ export class Orquestrador {
     planoProposto = false,
     perguntas: readonly PerguntaDoApp[] = [],
     previasParaFechar: readonly string[] = [],
+    permissoes: readonly PedidoDePermissao[] = [],
   ): EventoDeOrquestracao {
     const turno = this.turnoAtivo(turnoId);
-    turno.concluir(resposta, uso, agora, planoProposto, perguntas);
+    turno.concluir(resposta, uso, agora, planoProposto, perguntas, permissoes);
     return {
       tipo: "turno_concluido",
       turnoId,
@@ -798,8 +800,36 @@ export class Orquestrador {
       uso,
       planoPendente: turno.planoPendente,
       perguntas: turno.perguntas.map(copiarPergunta),
+      permissoes: turno.permissoes.map(copiarPedidoDePermissao),
       ...(previasParaFechar.length === 0 ? {} : { previasParaFechar: [...previasParaFechar] }),
     };
+  }
+
+  /** O pedido de permissão com esse id, em qualquer turno; nulo se não existe. */
+  buscarPedidoDePermissao(pedidoId: string): PedidoDePermissao | null {
+    for (const turno of this.turnos) {
+      const pedido = turno.buscarPermissao(pedidoId);
+      if (pedido !== null) {
+        return copiarPedidoDePermissao(pedido);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Registra a decisão do usuário sobre um pedido de permissão. Idempotente
+   * para a mesma resolução; resolver de outro jeito um pedido já resolvido é erro.
+   */
+  resolverPermissao(pedidoId: string, resolucao: "permitida" | "recusada"): EventoDeOrquestracao {
+    const atual = this.buscarPedidoDePermissao(pedidoId);
+    if (atual === null) {
+      throw new ErroDeOrquestracao("nao_encontrado", "Pedido de permissão não encontrado.");
+    }
+    if (atual.estado !== "pendente" && atual.estado !== resolucao) {
+      throw new ErroDeOrquestracao("dados_invalidos", `Este pedido já foi ${atual.estado === "permitida" ? "permitido" : "recusado"}.`);
+    }
+    const pedido = this.turnos.map((turno) => turno.resolverPermissao(pedidoId, resolucao)).find((p) => p !== null);
+    return { tipo: "permissao_resolvida", orquestradorId: this.id, pedido: pedido ?? { ...atual, estado: resolucao } };
   }
 
   cancelarTurno(turnoId: string, agora: Date): EventoDeOrquestracao {

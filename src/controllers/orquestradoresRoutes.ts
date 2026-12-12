@@ -406,6 +406,10 @@ const esquemaDoPedidoNaFila = z.object({
   previasAbertas: esquemaDasPreviasAbertas,
 });
 
+const esquemaDaResolucaoDePermissao = z.object({
+  resolucao: z.enum(["permitida", "recusada"]),
+});
+
 const esquemaDeAprovacaoDoPlano = z.object({
   observacoes: z
     .string({ error: "As observações devem ser um texto." })
@@ -885,6 +889,19 @@ export function criarOrquestradoresRoutes({
       const { observacoes, commitarAoFinal } = esquemaDeAprovacaoDoPlano.parse(requisicao.body ?? {});
       const { turnoId } = await servico.aprovarPlano(requisicao.params.id, observacoes, commitarAoFinal);
       resposta.status(202).json({ turnoId });
+    }),
+  );
+
+  /** O usuário permite ou recusa o pedido de acesso a uma integração feito pelo Orquestrador. */
+  rotas.post(
+    "/orquestradores/:id/permissoes/:pedidoId",
+    rota<{ id: string; pedidoId: string }>(async (requisicao, resposta) => {
+      const lido = esquemaDaResolucaoDePermissao.safeParse(requisicao.body ?? {});
+      if (!lido.success) {
+        throw new ErroDeOrquestracao("dados_invalidos", 'Informe a resolução: "permitida" ou "recusada".');
+      }
+      const pedido = await servico.resolverPermissao(requisicao.params.id, requisicao.params.pedidoId, lido.data.resolucao);
+      resposta.status(200).json({ pedido });
     }),
   );
 

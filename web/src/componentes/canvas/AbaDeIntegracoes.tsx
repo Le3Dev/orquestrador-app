@@ -8,15 +8,6 @@ import { IconeDeIntegracao } from "./IconesDeIntegracao";
 export const INTERVALO_DA_CONSULTA_MS = 2_000;
 const LIMITE_DA_ESPERA_MS = 5 * 60_000;
 
-interface Orquestrador {
-  id: string;
-  nome: string;
-}
-
-interface Props {
-  orquestradores?: readonly Orquestrador[];
-}
-
 interface Ponte {
   loginPopup?: (dados: { url: string; prefixoDeRetorno: string }) => Promise<unknown>;
 }
@@ -64,8 +55,8 @@ function ordenar(lista: readonly EstadoDaIntegracao[]): EstadoDaIntegracao[] {
   return [...lista.filter(pronta), ...lista.filter((item) => !pronta(item))];
 }
 
-/** Integrações (GitHub, Gmail, Agenda, Slack, Notion): conectar, testar e escolher quais orquestradores as usam. */
-export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
+/** Integrações (GitHub, Gmail, Agenda, Slack, Notion): conectar, testar e desconectar. */
+export function AbaDeIntegracoes() {
   const [lista, setLista] = useState<EstadoDaIntegracao[] | null>(null);
   const [falhaAoListar, setFalhaAoListar] = useState<string | null>(null);
   const [aguardando, setAguardando] = useState<ReadonlySet<string>>(new Set());
@@ -232,11 +223,6 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
       trocar((await apiDeIntegracoes.desconectar(item.id)).integracao);
     });
 
-  const alternar = (item: EstadoDaIntegracao, orquestradorId: string, ligada: boolean) =>
-    executar(item.id, async () => {
-      trocar((await apiDeIntegracoes.ligar(item.id, orquestradorId, ligada)).integracao);
-    });
-
   if (falhaAoListar !== null) {
     return (
       <div className="alert alert-error" role="alert">
@@ -255,8 +241,9 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
   return (
     <>
       <p className="integ-intro">
-        Conecte contas para os orquestradores lerem e agirem nelas. Escritas (enviar e-mail, criar evento ou issue)
-        sempre pedem a sua confirmação no canvas.
+        Conecte contas aqui. Quando um orquestrador precisar de uma integração, ele pede a sua permissão numa conversa; o
+        acesso vale até você desconectar a conta. Escritas (enviar e-mail, criar evento ou issue) sempre pedem a sua
+        confirmação no canvas.
       </p>
       <ul className="integ-lista" aria-label="Integrações">
         {ordenar(lista).map((item, indice) => {
@@ -293,7 +280,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
               )}
               {situacao === "embreve" && <p className="integ-vazio">Disponível em breve.</p>}
               {situacao === "desconectada" && (
-                <p className="integ-vazio">Depois de conectar, escolha aqui quais orquestradores podem usá-la.</p>
+                <p className="integ-vazio">Depois de conectar, os orquestradores pedem a sua permissão quando precisarem dela.</p>
               )}
               {aviso !== undefined && (
                 <p className={aviso.erro ? "integ-aviso integ-aviso-erro" : "integ-aviso"} role={aviso.erro ? "alert" : "status"}>
@@ -333,37 +320,6 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                   </button>
                 )}
               </div>
-              )}
-
-              {situacao === "conectada" && (
-                <fieldset className="integ-orquestradores">
-                  <legend>Orquestradores que podem usar</legend>
-                  {orquestradores.length === 0 ? (
-                    <p className="integ-vazio">Nenhum orquestrador no canvas ainda.</p>
-                  ) : (
-                    orquestradores.map((orq) => {
-                      const ligado = item.orquestradoresLigados.includes(orq.id);
-                      return (
-                        <div className="integ-orq" key={orq.id}>
-                          <span>{orq.nome}</span>
-                          <button
-                            type="button"
-                            role="switch"
-                            className="interruptor"
-                            aria-checked={ligado}
-                            aria-label={`${orq.nome} usa ${item.nome}`}
-                            aria-disabled={ocupada}
-                            onClick={() => {
-                              if (!ocupada) void alternar(item, orq.id, !ligado);
-                            }}
-                          >
-                            <span className="interruptor-trilho" aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </fieldset>
               )}
             </li>
           );
