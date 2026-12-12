@@ -80,6 +80,16 @@ export class ServicoDeIntegracoes {
     return CATALOGO.map((definicao) => this.estadoDe(definicao));
   }
 
+  /** Como `listar()`, mas antes aguarda a configuração do servidor (cache vazio/velho); falha = responde com o que há. */
+  async listarAtualizado(): Promise<EstadoDaIntegracao[]> {
+    try {
+      await this.prepararServidor();
+    } catch {
+      // segue com a última configuração conhecida
+    }
+    return this.listar();
+  }
+
   buscar(id: IdDaIntegracao): EstadoDaIntegracao {
     return this.estadoDe(definicaoDe(id));
   }
