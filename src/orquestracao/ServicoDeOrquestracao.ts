@@ -1484,6 +1484,8 @@ export class ServicoDeOrquestracao {
           sessaoIniciada: sessaoDoMotor.iniciada,
           motor: motorDoTurno,
           contextoDaTroca,
+          blocoDaSessao: motorDoTurno === "claude-code" ? orquestrador.blocoDaSessao : null,
+          aoEnviarBloco: (estado) => orquestrador.registrarBlocoDaSessao(estado),
           pastaDeConfiguracaoDoClaude: contaDoTurno?.pastaDeConfiguracao ?? null,
           texto: turno?.texto ?? "",
           configuracao: configuracaoDoTurno,

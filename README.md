@@ -1712,7 +1712,12 @@ flowchart TD
 - *Consequências:*
   - sem o teto, o contexto **volta a crescer sem compactar** (o maior custo medido). *Atualizado pelo ADR-52:* a compactação voltou como opção por Orquestrador, desligada, com janela de 400 mil;
   - o Sonnet pode **coordenar pior pedidos grandes**: volte o Orquestrador para Opus;
-  - segunda fase (não feita): mandar o bloco `<configuracao-do-pedido>` só quando mudar; mostrar o tamanho do contexto e sugerir `/clear`; `maxTurns` nos subagentes.
+  - segunda fase: o bloco `<configuracao-do-pedido>` **só vai completo quando precisa** (ver abaixo); não feito: mostrar o tamanho do contexto e sugerir `/clear`; `maxTurns` nos subagentes.
+- *Bloco de configuração incremental (só Claude Code):*
+  - o primeiro pedido da sessão leva o bloco completo; os seguintes levam `<configuracao-do-pedido>sem mudanças; vale o último bloco completo</configuracao-do-pedido>` ou, se algo mudou, só as linhas alteradas (`+` passou a valer, `-` deixou de valer), sempre comparadas com o **último bloco completo**. Anexos do pedido (imagens e documentos) ficam fora da comparação e vão sempre; a regra 2 do prompt de sistema diz que vale o último bloco completo com as alterações enviadas depois;
+  - o bloco completo volta em sessão nova (sem `--resume`), troca de motor, modelo ou conta, quando o Claude Code compacta o histórico (evento `compact_boundary` do stream-json, que apaga o estado) e a cada 10 pedidos. Codex e ACP recebem sempre o bloco completo;
+  - o estado (hash, linhas e contador do último bloco completo, mais a chave sessão/motor/modelo/conta) fica em `blocoDaSessao` no `orquestrador.json`; ausente ou inválido vale "mandar completo". Código: `BlocoDeConfiguracaoIncremental.ts`, `MotorClaudeCodeCli.ts`;
+  - medição: cada turno do Claude Code registra no log os tokens do `result` do CLI (`input`, `cache_creation`, `cache_read`, `output`) e se o bloco foi completo ou incremental.
 
 ```mermaid
 flowchart LR
@@ -2132,6 +2137,14 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
   - sem a integração conectada (ou com o token vencido) a consulta falha: o erro vai ao log uma vez, a rotina fica quieta e a tela pode ler `GET /rotinas/fontes-de-eventos` para avisar;
   - a rotina por evento age com as permissões do Orquestrador escolhido, por conteúdo escrito por terceiros: por isso o Plan Mode padrão, o teto por hora e o marcador de dado não confiável (que reduz, mas não elimina, o risco de injeção de prompt);
   - se um dia for preciso reagir em segundos, o webhook entra como outra implementação da mesma porta `FonteDeEventos`, sem mexer no domínio.
+
+**ADR-68 — Predefinição "Automático": modelo e esforço pelo tipo de tarefa.** Complementa os ADR-12, 21 e 59.
+- *Contexto:* o limite do plano é gasto sem distinção: o Opus com esforço alto lê arquivos e cumpre subtarefas simples.
+- *Decisão:*
+  - novo campo `modelosAutomaticos` na configuração (ausente nos dados gravados vale `false`: orquestradores existentes não mudam, sem migração). A predefinição **Automático** o liga (e fixa Sonnet/médio nos dois papéis) e é o **padrão dos orquestradores novos** na tela; o Modo econômico o desliga. Escolher à mão o modelo ou o esforço do orquestrador também desliga o Automático;
+  - no Claude Code, o `--model`/`--effort` do orquestrador varia por turno (`src/orquestracao/EscolhaDeModelo.ts`): **Opus com esforço alto** nos turnos de planejamento, **Sonnet com esforço médio** nos de execução. O executor roda em **Sonnet**; o novo agente **`explorador`** (Haiku, esforço baixo, só `Read`, `Glob` e `Grep`) cuida das buscas amplas; os subagentes prontos mantêm o modelo próprio. O orquestrador pode pedir outro modelo a um subagente pontual com o parâmetro `model` da ferramenta `Agent` quando a tarefa exigir (as instruções saem de `linhasDaEscolhaDeModelo`);
+  - fora do Claude Code (e nos motores de reserva) o Automático não tem efeito.
+- *Consequências:* **trocar o modelo do orquestrador entre turnos invalida o cache do histórico naquele turno** (o primeiro turno depois da troca relê o contexto sem desconto). O usuário aceitou esse custo em troca de rodar a execução no Sonnet.
 #### Nota: limites de desenho para poupar memória do renderer
 
 - A transcrição do terminal desenha só os últimos 20 pedidos, e o chat rápido só as últimas 100 mensagens; o botão "Mostrar N anteriores" revela mais 20 e 100 por clique. O estado (`turnos`, `chat.mensagens`) continua completo, então a paleta de comandos e a pesquisa enxergam tudo.
