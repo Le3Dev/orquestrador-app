@@ -8,12 +8,11 @@ import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
 import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
 import urlDoLogotipo from "../../assets/marca/logotipo-escuro.svg?url";
 import urlDoMascote from "../../assets/marca/mascote.svg?url";
-import { IconeAlerta, IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade } from "../Icones";
+import { IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
 import { ControlesDaJanela } from "./ControlesDaJanela";
 import {
   IconeEnquadrar,
-  IconeInfo,
   IconeLupa,
   IconeMais,
   IconeMemoria,
@@ -443,7 +442,8 @@ const AVISO_DA_MEMORIA = {
 interface PropsDaNotificacao {
   /** A cor e o papel do aviso: memória baixa, crítica ou cota. */
   tom: "baixa" | "critica" | "cota";
-  icone: ReactNode;
+  /** O rótulo curto em fonte mono, ex.: "Cota · 7 dias". */
+  rotulo: string;
   titulo?: string;
   children: ReactNode;
   aoVerSistema: () => void;
@@ -451,12 +451,10 @@ interface PropsDaNotificacao {
   rotuloDoEntendi: string;
 }
 
-function Notificacao({ tom, icone, titulo, children, aoVerSistema, aoEntendi, rotuloDoEntendi }: PropsDaNotificacao) {
+function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoEntendi, rotuloDoEntendi }: PropsDaNotificacao) {
   return (
     <div className={`notificacao notificacao-${tom}`} role={tom === "critica" ? "alert" : "status"}>
-      <span className="icone-da-notificacao" aria-hidden="true">
-        {icone}
-      </span>
+      <span className="rotulo-da-notificacao">{rotulo}</span>
       <div className="corpo-da-notificacao">
         <p>
           {titulo !== undefined && <strong>{titulo} </strong>}
@@ -466,7 +464,12 @@ function Notificacao({ tom, icone, titulo, children, aoVerSistema, aoEntendi, ro
           <button type="button" className="botao-da-notificacao" onClick={aoVerSistema}>
             Ver Sistema
           </button>
-          <button type="button" className="botao-da-notificacao" onClick={aoEntendi} aria-label={rotuloDoEntendi}>
+          <button
+            type="button"
+            className="botao-da-notificacao botao-da-notificacao-principal"
+            onClick={aoEntendi}
+            aria-label={rotuloDoEntendi}
+          >
             Entendi
           </button>
         </div>
@@ -478,7 +481,7 @@ function Notificacao({ tom, icone, titulo, children, aoVerSistema, aoEntendi, ro
 /** Quanto o aviso da ligação recusada fica na tela antes de sumir sozinho. */
 export const DURACAO_DO_AVISO_DA_LIGACAO_MS = 4_000;
 /** A saída suave do aviso (com movimento reduzido, a animação é instantânea e só resta esta espera). */
-const DURACAO_DA_SAIDA_DO_AVISO_MS = 160;
+const DURACAO_DA_SAIDA_DO_AVISO_MS = 200;
 
 /** Um aviso passageiro da ligação recusada; `vez` distingue dois avisos de mesmo texto. */
 export interface AvisoDaLigacao {
@@ -514,9 +517,7 @@ function NotificacaoDaLigacao({ texto, aoFechar }: PropsDoAvisoDaLigacao) {
       className={`notificacao notificacao-aviso notificacao-passageira${saindo ? " notificacao-saindo" : ""}`}
       role="status"
     >
-      <span className="icone-da-notificacao" aria-hidden="true">
-        <IconeAlerta tamanho={18} />
-      </span>
+      <span className="rotulo-da-notificacao">Ligação</span>
       <div className="corpo-da-notificacao">
         <p className="titulo-da-notificacao">Ligação não feita</p>
         <p>{texto}</p>
@@ -621,7 +622,7 @@ export function NotificacoesDoCanvas({
       {avisoDaMemoria !== null && (
         <Notificacao
           tom={avisoDaMemoria}
-          icone={<IconeAlerta tamanho={18} />}
+          rotulo={avisoDaMemoria === "critica" ? "Memória · crítica" : "Memória · baixa"}
           aoVerSistema={aoVerSistema}
           aoEntendi={() => setMemoriaDispensada(avisoDaMemoria)}
           rotuloDoEntendi="Entendi: memória"
@@ -633,7 +634,7 @@ export function NotificacoesDoCanvas({
         <Notificacao
           key={janela.nome}
           tom="cota"
-          icone={<IconeInfo tamanho={18} />}
+          rotulo={`Cota · ${janela.nome}`}
           titulo={`Cota (${janela.nome}) em ${formatarPercentual(janela.utilizacao)}.`}
           aoVerSistema={aoVerSistema}
           aoEntendi={() => setCotasDispensadas((atuais) => new Set(atuais).add(janela.nome))}
@@ -645,6 +646,7 @@ export function NotificacoesDoCanvas({
       ))}
       {atualizacao && (
         <div className="notificacao-da-atualizacao">
+          <span className="rotulo-da-notificacao">Atualização</span>
           <AvisoDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
         </div>
       )}

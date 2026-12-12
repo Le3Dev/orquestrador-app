@@ -483,84 +483,118 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
-  width: 400px;
+  gap: 6px;
+  width: 360px;
   max-width: calc(100% - 32px);
   pointer-events: none;
 }
 .notificacoes-do-canvas > * { pointer-events: auto; }
-.notificacao {
+/* Vidro translúcido como as ilhas: o tom vira um rótulo mono com ponto de cor (sem ícone). */
+.notificacao, .notificacao-da-atualizacao {
   --cor-da-notificacao: var(--error);
+  --texto-do-tom: color-mix(in srgb, var(--cor-da-notificacao) 55%, var(--claude-claro));
+  position: relative;
+  isolation: isolate;
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 5px;
   width: 100%;
-  padding: 12px 12px 10px 14px;
-  background: color-mix(in srgb, var(--cor-da-notificacao) 12%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--cor-da-notificacao) 50%, transparent);
-  border-radius: 12px;
-  /* A faixa do tom na borda esquerda e a sombra que descola do canvas. */
-  box-shadow: inset 3px 0 0 var(--cor-da-notificacao), 0 10px 30px -12px rgba(0, 0, 0, .7);
+  padding: 9px 12px 10px;
+  border-radius: 14px;
+  box-shadow: var(--ilha-sombra);
   color: var(--primary);
-  font-size: 13px;
+  font-size: 12.5px;
   transform-origin: top right;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
+.notificacao::before, .notificacao-da-atualizacao::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--ilha-borda);
+  border-radius: inherit;
+  background: var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  pointer-events: none;
+}
 .notificacao-baixa, .notificacao-aviso { --cor-da-notificacao: var(--warning); }
-.notificacao-cota { --cor-da-notificacao: var(--info); }
+.notificacao-cota, .notificacao-da-atualizacao { --cor-da-notificacao: var(--info); }
+.rotulo-da-notificacao {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 9.5px/1.2 var(--fonte-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--texto-do-tom);
+}
+.rotulo-da-notificacao::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cor-da-notificacao);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cor-da-notificacao) 25%, transparent);
+}
 /* Os avisos passageiros (ligação recusada): título numa linha, texto abaixo e o X discreto no canto. */
-.notificacao-passageira { position: relative; padding: 12px 40px 12px 14px; }
+.notificacao-passageira { padding-right: 34px; }
 .notificacao-passageira .corpo-da-notificacao { gap: 2px; }
-.titulo-da-notificacao { font: 600 13px/1.35 var(--fonte-titulo); }
+.titulo-da-notificacao { font: 600 12.5px/1.35 var(--fonte-titulo); }
 .notificacao-passageira .titulo-da-notificacao + p { color: var(--secondary); }
 .fechar-da-notificacao {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 4px;
+  right: 4px;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 50%;
   background: transparent;
   color: var(--secondary);
   cursor: pointer;
-  transition: background-color .12s ease, color .12s ease;
+  transition: background-color .15s ease, color .15s ease;
 }
-.fechar-da-notificacao:hover { background: var(--surface-3); color: var(--primary); }
+.fechar-da-notificacao:hover { background: color-mix(in srgb, var(--claude-claro) 10%, transparent); color: var(--primary); }
 .fechar-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.notificacao-saindo { animation: sumir-notificacao 160ms ease-in forwards; pointer-events: none; }
+.notificacao-saindo { animation: sumir-notificacao 200ms ease-in forwards; pointer-events: none; }
 @keyframes sumir-notificacao { to { opacity: 0; transform: translateX(12px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) {
+  .notificacao, .notificacao-da-atualizacao { animation: none; }
   .notificacao-saindo { animation: none; opacity: 0; }
-  .fechar-da-notificacao { transition: none; }
+  .fechar-da-notificacao, .botao-da-notificacao { transition: none; }
 }
-.icone-da-notificacao { margin-top: 1px; color: var(--cor-da-notificacao); flex-shrink: 0; }
-.corpo-da-notificacao { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.corpo-da-notificacao { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .corpo-da-notificacao p { margin: 0; line-height: 1.4; }
-.acoes-da-notificacao { display: flex; gap: 8px; justify-content: flex-end; }
+.acoes-da-notificacao { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .botao-da-notificacao {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: var(--radius-button);
-  background: var(--surface-2);
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
   border: 1px solid var(--border-forte);
   color: var(--primary);
-  font: 500 12.5px/1 var(--fonte-titulo);
+  font: 500 11.5px/1 var(--fonte-titulo);
   cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, transform .2s var(--curva-de-mola);
 }
-.botao-da-notificacao:hover { background: var(--surface-3); }
+.botao-da-notificacao:hover {
+  background: color-mix(in srgb, var(--claude-claro) 9%, transparent);
+  border-color: color-mix(in srgb, var(--cor-da-notificacao) 60%, transparent);
+}
+.botao-da-notificacao:active { transform: scale(.96); }
+.botao-da-notificacao-principal {
+  border-color: color-mix(in srgb, var(--cor-da-notificacao) 55%, transparent);
+  color: var(--texto-do-tom);
+}
 .botao-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
-.notificacao-da-atualizacao {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
-}
+.notificacao-da-atualizacao { align-items: stretch; }
+.notificacao-da-atualizacao > :not(.rotulo-da-notificacao) { align-self: flex-end; }
 
 /* O aviso de conexão (servidor caiu ou voltou): no alto, centralizado entre as ilhas. */
 .aviso-de-conexao-das-ilhas {
