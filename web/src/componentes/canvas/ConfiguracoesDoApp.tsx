@@ -15,7 +15,9 @@ import {
   type EstiloDosControlesDasJanelas,
   usePreferenciasDaTela,
 } from "../../shared/hooks/usePreferenciasDaTela";
+import { tocarSomDaPergunta, tocarSomDoErro, tocarSomDoTermino } from "../../shared/canvas/somDaPergunta";
 import "../../theme/configuracoes-do-app.css";
+import { Dica } from "../Dica";
 import { IconeFechar } from "../Icones";
 import { AbaDaConta } from "./AbaDaConta";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
@@ -30,18 +32,39 @@ import {
   SegmentadoDaConfiguracao,
 } from "./ControlesDasConfiguracoes";
 
-export type AbaDasConfiguracoes = "padroes" | "agentes" | "integracoes" | "sistema" | "conta" | "atualizacao" | "aparencia";
+/** As abas, pelo assunto que a pessoa procura. */
+export type AbaDasConfiguracoes = "orquestradores" | "motores" | "uso" | "conexoes" | "aparencia" | "conta";
 
-/** As abas, na ordem do protótipo; os Agentes de IA logo depois dos Padrões (que escolhem o motor). */
+/** Os ids de antes da reorganização: quem ainda os passa cai na aba nova certa. */
+export type IdAntigoDaAba = "padroes" | "agentes" | "sistema" | "integracoes" | "atualizacao";
+
 const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
-  { aba: "padroes", rotulo: "Padrões" },
-  { aba: "agentes", rotulo: "Agentes de IA" },
-  { aba: "integracoes", rotulo: "Integrações" },
-  { aba: "sistema", rotulo: "Sistema" },
-  { aba: "conta", rotulo: "Conta" },
-  { aba: "atualizacao", rotulo: "Atualização" },
+  { aba: "orquestradores", rotulo: "Orquestradores" },
+  { aba: "motores", rotulo: "Motores" },
+  { aba: "uso", rotulo: "Uso" },
+  { aba: "conexoes", rotulo: "Conexões" },
   { aba: "aparencia", rotulo: "Aparência" },
+  { aba: "conta", rotulo: "Conta" },
 ];
+
+const ABA_DO_ID_ANTIGO: Record<IdAntigoDaAba, AbaDasConfiguracoes> = {
+  padroes: "orquestradores",
+  agentes: "motores",
+  sistema: "uso",
+  integracoes: "conexoes",
+  atualizacao: "conta",
+};
+
+/** A aba nova de um id (novo ou antigo); o que não existe vale Orquestradores. */
+function resolverAbaDasConfiguracoes(id: string | undefined): AbaDasConfiguracoes {
+  const nova = ABAS.find((item) => item.aba === id)?.aba;
+  if (nova !== undefined) {
+    return nova;
+  }
+  return id !== undefined && Object.hasOwn(ABA_DO_ID_ANTIGO, id)
+    ? ABA_DO_ID_ANTIGO[id as IdAntigoDaAba]
+    : "orquestradores";
+}
 
 /** O topo do painel por padrão: logo abaixo da ilha da direita (topo 16 + altura 50 + respiro de 8). */
 const TOPO_PADRAO = 74;
@@ -51,15 +74,15 @@ interface Props {
   ajustes: AjustesDoAplicativo;
   aberto: boolean;
   aoFechar: () => void;
-  /** A aba que abre selecionada; o que não existe vale Padrões. */
-  abaInicial?: AbaDasConfiguracoes;
-  /** Fallback da aba Sistema: o status antigo, mostrado no topo quando não há `memoria`. */
+  /** A aba que abre selecionada (aceita os ids antigos); o que não existe vale Orquestradores. */
+  abaInicial?: AbaDasConfiguracoes | IdAntigoDaAba;
+  /** Fallback da aba Uso: o status antigo, mostrado no topo quando não há `memoria`. */
   sistema?: ReactNode;
-  /** A leitura de memória do servidor (anel, nível e barra da aba Sistema). */
+  /** A leitura de memória do servidor (anel, nível e barra da aba Uso). */
   memoria?: LeituraDeMemoria | null;
   /** As janelas da cota do Claude (aba Conta); nulo até o primeiro pedido. */
   cota?: JanelaDaCota[] | null;
-  /** Os orquestradores da tabela de uso da aba Sistema. */
+  /** Os orquestradores da tabela de uso da aba Uso. */
   orquestradores?: { id: string; nome: string; situacao: SituacaoDoOrquestrador }[];
   /** Pedidos rodando agora: reiniciar para instalar a atualização os cancela. */
   pedidosEmAndamento?: number;
@@ -70,8 +93,8 @@ interface Props {
 }
 
 /**
- * Configurações do app como painel com abas (Padrões, Agentes de IA, Sistema, Conta,
- * Atualização e Aparência), à direita da área do canvas: o contêiner é `relative` e o painel
+ * Configurações do app como painel com abas (Orquestradores, Motores, Uso, Conexões,
+ * Aparência e Conta), à direita da área do canvas: o contêiner é `relative` e o painel
  * se posiciona sozinho, com 540 px, abaixo da ilha da direita. Esc e o botão
  * fechar chamam `aoFechar`; o foco vai para a aba ao abrir e volta para quem
  * abriu ao fechar. Fechado, não renderiza nada.
@@ -92,9 +115,7 @@ function PainelAberto({
   aoSalvarInstrucoes,
   topo = TOPO_PADRAO,
 }: Props) {
-  const [aba, setAba] = useState<AbaDasConfiguracoes>(() =>
-    ABAS.some((item) => item.aba === abaInicial) ? (abaInicial as AbaDasConfiguracoes) : "padroes",
-  );
+  const [aba, setAba] = useState<AbaDasConfiguracoes>(() => resolverAbaDasConfiguracoes(abaInicial));
   const id = useId();
   const painel = useRef<HTMLElement>(null);
   const corpo = useRef<HTMLDivElement>(null);
@@ -173,7 +194,6 @@ function PainelAberto({
     >
       <header className="configuracoes-do-app-cabecalho">
         <div className="min-w-0">
-          <span className="text-support">Computador e app</span>
           <h2 className="text-[16px]">Configurações</h2>
         </div>
         <button type="button" className="botao-icone shrink-0" aria-label="Fechar Configurações" title="Fechar (Esc)" onClick={aoFechar}>
@@ -207,74 +227,36 @@ function PainelAberto({
       </div>
 
       <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
-        {/* Padrões fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
+        {/* Orquestradores fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
         <div
           role="tabpanel"
-          id={idDoPainelDaAba("padroes")}
-          aria-labelledby={idDaAba("padroes")}
-          hidden={aba !== "padroes"}
+          id={idDoPainelDaAba("orquestradores")}
+          aria-labelledby={idDaAba("orquestradores")}
+          hidden={aba !== "orquestradores"}
           className="configuracoes-do-app-aba"
         >
           <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} />
         </div>
-        {aba === "agentes" && (
+        {aba !== "orquestradores" && (
           <div
             role="tabpanel"
-            id={idDoPainelDaAba("agentes")}
-            aria-labelledby={idDaAba("agentes")}
+            id={idDoPainelDaAba(aba)}
+            aria-labelledby={idDaAba(aba)}
             className="configuracoes-do-app-aba"
           >
-            <AbaDosAgentes />
-          </div>
-        )}
-        {aba === "sistema" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("sistema")}
-            aria-labelledby={idDaAba("sistema")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDoSistema ajustes={ajustes} sistema={sistema} memoria={memoria} orquestradores={orquestradores} />
-          </div>
-        )}
-        {aba === "conta" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("conta")}
-            aria-labelledby={idDaAba("conta")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDaConta cota={cota} />
-          </div>
-        )}
-        {aba === "integracoes" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("integracoes")}
-            aria-labelledby={idDaAba("integracoes")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeIntegracoes />
-          </div>
-        )}
-        {aba === "atualizacao" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("atualizacao")}
-            aria-labelledby={idDaAba("atualizacao")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
-          </div>
-        )}
-        {aba === "aparencia" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("aparencia")}
-            aria-labelledby={idDaAba("aparencia")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeAparencia />
+            {aba === "motores" && <AbaDosAgentes />}
+            {aba === "uso" && (
+              <AbaDoSistema ajustes={ajustes} sistema={sistema} memoria={memoria} orquestradores={orquestradores} />
+            )}
+            {aba === "conexoes" && <AbaDeIntegracoes />}
+            {aba === "aparencia" && <AbaDeAparencia />}
+            {aba === "conta" && (
+              <>
+                <AbaDaConta cota={cota} />
+                <h3 className="cfgapp-titulo">Versão</h3>
+                <SecaoDaVersao pedidosEmAndamento={pedidosEmAndamento} />
+              </>
+            )}
           </div>
         )}
       </div>
@@ -282,14 +264,15 @@ function PainelAberto({
   );
 }
 
-// ---------------- Atualização ----------------
+// ---------------- Conta: Versão ----------------
 
 /** "0.2.1" (sem o "v" que algumas versões trazem). */
 function semPrefixo(versao: string): string {
   return versao.trim().replace(/^v/i, "");
 }
 
-function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
+/** A seção Versão da aba Conta: a versão do app, o estado da atualização e procurar ou instalar. */
+function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
   const { estado, erroAoInstalar, suportaEspera, verificar, instalarAgora, instalarQuandoLivre, cancelarEspera } =
     useAtualizacao();
   const [confirmando, setConfirmando] = useState(false);
@@ -305,18 +288,17 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
   if (estado === null) {
     return (
       <div className="cfgapp-cartao">
-        <LinhaDaConfiguracao
-          titulo="Atualizações automáticas"
-          descricao="Funcionam só no app instalado. Aqui, no navegador, não há o que verificar."
-        />
+        <LinhaDaConfiguracao titulo="Atualizações automáticas" descricao="Só no app instalado." />
       </div>
     );
   }
 
   const versaoAtual = semPrefixo(estado.versaoAtual);
   const titulo = versaoAtual === "" ? "Versão do app" : `Versão ${versaoAtual}`;
-  const versaoNova = estado.versaoNova === null ? "A nova versão" : `A versão ${semPrefixo(estado.versaoNova)}`;
+  const versaoNova = estado.versaoNova === null ? "a nova versão" : `a ${semPrefixo(estado.versaoNova)}`;
+  const versaoNovaNoInicio = versaoNova.charAt(0).toUpperCase() + versaoNova.slice(1);
   const percentual = percentualDoDownload(estado.progresso);
+  const comPercentual = percentual === null ? "" : ` (${percentual}%)`;
   const etapa = textoDaEtapa(estado.etapa);
   const podeVerificar = estado.situacao === "em-dia" || estado.situacao === "erro";
   // No Mac a mensagem de erro pode ser o fim do log: a descrição leva só a primeira linha.
@@ -325,29 +307,26 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
   let descricao: ReactNode;
   switch (estado.situacao) {
     case "indisponivel":
-      descricao = "As atualizações só funcionam no app instalado.";
+      descricao = "Atualização só no app instalado.";
       break;
     case "verificando":
-      descricao = etapa ?? "Procurando atualizações…";
+      descricao = etapa ?? "Procurando…";
       break;
     case "em-dia":
-      descricao = "Você está na versão mais recente.";
+      descricao = "Você está na mais recente.";
       break;
     case "baixando":
       descricao =
-        etapa === null
-          ? `${versaoNova} está sendo baixada${percentual === null ? "" : ` (${percentual}%)`} e será instalada quando você fechar o app.`
-          : `${versaoNova} está sendo preparada. ${etapa}${percentual === null ? "" : ` (${percentual}%)`}`;
+        etapa === null ? `Baixando ${versaoNova}${comPercentual}.` : `Preparando ${versaoNova}. ${etapa}${comPercentual}`;
       break;
     case "pronta":
-      descricao = `${versaoNova} foi baixada. Ela será instalada quando você fechar o app, ou reinicie agora.`;
+      descricao = `${versaoNovaNoInicio} está pronta. Instala ao fechar o app.`;
       break;
     case "aguardando":
-      descricao = `${versaoNova} está pronta. ${textoDaEspera(estado.orquestradoresTrabalhando)}.`;
+      descricao = `${versaoNovaNoInicio} está pronta. ${textoDaEspera(estado.orquestradoresTrabalhando)}.`;
       break;
     case "erro":
-      descricao =
-        erro === null || erro.resumo === "" ? "Não foi possível verificar." : `Não foi possível verificar: ${erro.resumo}`;
+      descricao = erro === null || erro.resumo === "" ? "Não deu para procurar." : `Não deu para procurar: ${erro.resumo}`;
       break;
   }
 
@@ -470,9 +449,63 @@ const POSICOES_DO_CHAT: readonly OpcaoDoSegmentado<PosicaoDoChat>[] = [
 
 const ESTILOS_DOS_CONTROLES: readonly OpcaoDoSegmentado<EstiloDosControlesDasJanelas>[] = [
   { valor: "automatico", rotulo: "Automático", dica: "Os controles das janelas seguem o sistema" },
-  { valor: "mac", rotulo: "Estilo Mac", dica: "Bolinhas à esquerda do cabeçalho das janelas" },
-  { valor: "windows", rotulo: "Estilo Windows", dica: "Botões à direita do cabeçalho das janelas" },
+  { valor: "mac", rotulo: "Mac", dica: "Bolinhas à esquerda do cabeçalho das janelas" },
+  { valor: "windows", rotulo: "Windows", dica: "Botões à direita do cabeçalho das janelas" },
 ];
+
+/** Play em traço, para o "Ouvir" dos sons. */
+function IconeOuvir() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5 3.5v9l7.5-4.5z" />
+    </svg>
+  );
+}
+
+interface PropsDaLinhaDoSom {
+  titulo: string;
+  ligado: boolean;
+  aoAlternar: () => void;
+  tocar: () => void;
+}
+
+/** Um som dos avisos: "Ouvir" toca na hora (mesmo desligado) e o interruptor liga ou desliga. */
+function LinhaDoSom({ titulo, ligado, aoAlternar, tocar }: PropsDaLinhaDoSom) {
+  const idDoTitulo = `${useId()}-titulo`;
+  return (
+    <LinhaDaConfiguracao titulo={titulo} idDoTitulo={idDoTitulo}>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost cfgapp-ouvir"
+        aria-label={`Ouvir o ${titulo.toLowerCase()}`}
+        onClick={tocar}
+      >
+        <IconeOuvir />
+        Ouvir
+      </button>
+      <button
+        type="button"
+        role="switch"
+        className="interruptor"
+        aria-checked={ligado}
+        aria-labelledby={idDoTitulo}
+        onClick={aoAlternar}
+      >
+        <span className="interruptor-trilho" aria-hidden="true" />
+      </button>
+    </LinhaDaConfiguracao>
+  );
+}
 
 function AbaDeAparencia() {
   const { preferencias, mudarPreferencias } = usePreferenciasDaTela();
@@ -485,56 +518,70 @@ function AbaDeAparencia() {
     );
 
   return (
-    <div className="cfgapp-cartao">
-      <SegmentadoDaConfiguracao
-        titulo="Posição do chat"
-        descricao="Barra no pé do canvas ou coluna fixa ao lado."
-        opcoes={POSICOES_DO_CHAT}
-        valor={posicao}
-        aoEscolher={escolherPosicao}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Visualizador de código"
-        descricao="Mostra o botão Arquivos nos terminais."
-        ligado={preferencias.visualizadorDeCodigo}
-        aoAlternar={() => mudarPreferencias({ visualizadorDeCodigo: !preferencias.visualizadorDeCodigo })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Manter bixinhos até limpar à mão"
-        descricao="Desligado, os que terminam saem sozinhos do canvas."
-        ligado={preferencias.manterBixinhosAteLimpar}
-        aoAlternar={() => mudarPreferencias({ manterBixinhosAteLimpar: !preferencias.manterBixinhosAteLimpar })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Som ao receber uma pergunta"
-        descricao="Dois tons subindo quando o Claude pergunta e espera sua resposta."
-        ligado={preferencias.somDaPergunta}
-        aoAlternar={() => mudarPreferencias({ somDaPergunta: !preferencias.somDaPergunta })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Som ao terminar um pedido"
-        descricao="Um acorde suave quando o Orquestrador conclui sem perguntas."
-        ligado={preferencias.somDoTermino}
-        aoAlternar={() => mudarPreferencias({ somDoTermino: !preferencias.somDoTermino })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Som quando um pedido falha"
-        descricao="Dois tons descendo quando o pedido falha ou é interrompido."
-        ligado={preferencias.somDoErro}
-        aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Notificação no computador"
-        descricao="Avisa quando um pedido termina, pergunta ou falha com o app em segundo plano."
-        ligado={preferencias.notificacaoNoComputador}
-        aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
-      />
-      <SegmentadoDaConfiguracao
-        titulo="Controles das janelas"
-        opcoes={ESTILOS_DOS_CONTROLES}
-        valor={preferencias.controlesDasJanelas}
-        aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
-      />
-    </div>
+    <>
+      <h3 className="cfgapp-titulo">Tela</h3>
+      <div className="cfgapp-cartao">
+        <SegmentadoDaConfiguracao
+          titulo="Posição do chat"
+          opcoes={POSICOES_DO_CHAT}
+          valor={posicao}
+          aoEscolher={escolherPosicao}
+        />
+        <SegmentadoDaConfiguracao
+          titulo="Controles das janelas"
+          descricao="Automático segue o sistema."
+          opcoes={ESTILOS_DOS_CONTROLES}
+          valor={preferencias.controlesDasJanelas}
+          aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
+        />
+        <InterruptorDaConfiguracao
+          titulo="Botão Arquivos nos terminais"
+          descricao="Abre o código do projeto ao lado."
+          ligado={preferencias.visualizadorDeCodigo}
+          aoAlternar={() => mudarPreferencias({ visualizadorDeCodigo: !preferencias.visualizadorDeCodigo })}
+        />
+        <InterruptorDaConfiguracao
+          titulo="Manter bixinhos que terminaram"
+          descricao="Desligado, eles saem sozinhos do canvas."
+          ligado={preferencias.manterBixinhosAteLimpar}
+          aoAlternar={() => mudarPreferencias({ manterBixinhosAteLimpar: !preferencias.manterBixinhosAteLimpar })}
+        />
+      </div>
+
+      <h3 className="cfgapp-titulo">Avisos</h3>
+      <div className="cfgapp-cartao">
+        <InterruptorDaConfiguracao
+          titulo="Notificação no computador"
+          descricao={
+            <>
+              Com o app em segundo plano.
+              <Dica sobre="Notificação no computador" titulo="Aviso do sistema.">
+                Quando um pedido termina, pergunta ou falha e o app não está na frente.
+              </Dica>
+            </>
+          }
+          ligado={preferencias.notificacaoNoComputador}
+          aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
+        />
+        <LinhaDoSom
+          titulo="Som de pergunta"
+          ligado={preferencias.somDaPergunta}
+          aoAlternar={() => mudarPreferencias({ somDaPergunta: !preferencias.somDaPergunta })}
+          tocar={tocarSomDaPergunta}
+        />
+        <LinhaDoSom
+          titulo="Som de pedido concluído"
+          ligado={preferencias.somDoTermino}
+          aoAlternar={() => mudarPreferencias({ somDoTermino: !preferencias.somDoTermino })}
+          tocar={tocarSomDoTermino}
+        />
+        <LinhaDoSom
+          titulo="Som de falha"
+          ligado={preferencias.somDoErro}
+          aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
+          tocar={tocarSomDoErro}
+        />
+      </div>
+    </>
   );
 }

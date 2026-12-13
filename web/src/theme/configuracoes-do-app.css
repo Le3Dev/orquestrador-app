@@ -41,7 +41,7 @@
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  /* Seis abas: numa janela estreita, rolam de lado em vez de espremer os nomes. */
+  /* Seis abas de nome curto cabem nos 540 px; abaixo disso, rolam de lado em vez de espremer os nomes. */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -146,7 +146,14 @@
   font-weight: 600;
 }
 
-/* Atualização. */
+/* O (i) ao fim de uma descrição curta: o detalhe fica no balão. */
+.cfgapp-linha-texto .dica { display: inline-flex; margin-left: 6px; vertical-align: -3px; }
+.cfgapp-linha-texto .dica-balao { display: block; line-height: 1.5; }
+
+/* Aparência: o "Ouvir" de cada som, antes do interruptor. */
+.cfgapp-ouvir { flex: none; gap: 5px; }
+
+/* Conta, seção Versão. */
 .cfgapp-progresso { padding: 0 14px 12px; }
 /* O medidor é um span: fora de um flex, sem display block ele some (largura e altura 0). */
 .cfgapp-progresso .medidor { display: block; }
