@@ -80,10 +80,12 @@ interface Props {
   sistema?: ReactNode;
   /** A leitura de memória do servidor (anel, nível e barra da aba Uso). */
   memoria?: LeituraDeMemoria | null;
-  /** As janelas da cota do Claude (aba Conta); nulo até o primeiro pedido. */
+  /** As janelas da cota do Claude (aba Uso); nulo até o primeiro pedido. */
   cota?: JanelaDaCota[] | null;
   /** Os orquestradores da tabela de uso da aba Uso. */
   orquestradores?: { id: string; nome: string; situacao: SituacaoDoOrquestrador }[];
+  /** Quantos orquestradores estão abertos no canvas (rodapé da tabela da aba Uso); sem ele, só o limite. */
+  abertos?: number;
   /** Pedidos rodando agora: reiniciar para instalar a atualização os cancela. */
   pedidosEmAndamento?: number;
   /** Depois de salvar as instruções gerais: a página recarrega o que depende delas. */
@@ -111,6 +113,7 @@ function PainelAberto({
   memoria = null,
   cota = null,
   orquestradores,
+  abertos,
   pedidosEmAndamento = 0,
   aoSalvarInstrucoes,
   topo = TOPO_PADRAO,
@@ -235,7 +238,7 @@ function PainelAberto({
           hidden={aba !== "orquestradores"}
           className="configuracoes-do-app-aba"
         >
-          <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} />
+          <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} ajustes={ajustes} />
         </div>
         {aba !== "orquestradores" && (
           <div
@@ -246,13 +249,19 @@ function PainelAberto({
           >
             {aba === "motores" && <AbaDosAgentes />}
             {aba === "uso" && (
-              <AbaDoSistema ajustes={ajustes} sistema={sistema} memoria={memoria} orquestradores={orquestradores} />
+              <AbaDoSistema
+                cota={cota}
+                sistema={sistema}
+                memoria={memoria}
+                orquestradores={orquestradores}
+                abertos={abertos}
+              />
             )}
             {aba === "conexoes" && <AbaDeIntegracoes />}
             {aba === "aparencia" && <AbaDeAparencia />}
             {aba === "conta" && (
               <>
-                <AbaDaConta cota={cota} />
+                <AbaDaConta />
                 <h3 className="cfgapp-titulo">Versão</h3>
                 <SecaoDaVersao pedidosEmAndamento={pedidosEmAndamento} />
               </>

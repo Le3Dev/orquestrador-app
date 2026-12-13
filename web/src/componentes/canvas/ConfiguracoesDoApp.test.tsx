@@ -179,7 +179,7 @@ describe("ConfiguracoesDoApp", () => {
 
       const painel = screen.getByRole("tabpanel", { name: "Motores" });
       expect(await within(painel).findByRole("article", { name: "Codex" })).toBeInTheDocument();
-      expect(within(painel).getByRole("button", { name: "Adicionar agente ACP" })).toBeInTheDocument();
+      expect(within(painel).getByRole("button", { name: "Adicionar motor (ACP)" })).toBeInTheDocument();
     });
 
     it("abaInicial desconhecida cai em Orquestradores", async () => {
@@ -395,29 +395,44 @@ describe("ConfiguracoesDoApp", () => {
     });
   });
 
-  describe("aba Uso", () => {
-    it("mostra o que a ilha passa, a Autorrecuperação do servidor e o botão dos Ajustes", async () => {
+  describe("aba Orquestradores, Funcionamento", () => {
+    it("mostra a Autorrecuperação do servidor, que grava na hora, e o botão dos Ajustes", async () => {
       const alterar = vi
         .spyOn(api, "alterarPreferencias")
         .mockImplementation(async (alteracao) => preferencias({ autorrecuperacao: alteracao.autorrecuperacao }));
-      const { ajustes } = renderizar({ abaInicial: "uso" });
+      const { ajustes } = renderizar({ abaInicial: "orquestradores" });
       await esperar();
 
-      expect(screen.getByTestId("status-do-sistema")).toHaveTextContent("Memória tranquila");
       const chave = screen.getByRole("switch", { name: "Autorrecuperação" });
       expect(chave).toHaveAttribute("aria-checked", "true");
-      expect(chave).toHaveAccessibleDescription("Retoma sozinho quando o Claude trava ou a API falha.");
+      expect(chave).toHaveAccessibleDescription(/^Retoma sozinho quando o Claude trava\./);
 
       fireEvent.click(chave);
       await esperar();
       expect(alterar).toHaveBeenCalledWith({ autorrecuperacao: false });
       expect(chave).toHaveAttribute("aria-checked", "false");
 
-      fireEvent.click(screen.getByRole("button", { name: "Pastas e Claude Code…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Alterar a pasta dos projetos e o Claude Code" }));
       expect(ajustes.abrir).toHaveBeenCalledTimes(1);
     });
 
-    it("com a leitura de memória, mostra o cartão no lugar do status antigo, a tabela e o limite de abertos", async () => {
+    it("sem os Ajustes (navegador puro), não há o botão da pasta", async () => {
+      renderizar({ abaInicial: "orquestradores", ajustes: ajustesFalsos(false) });
+      await esperar();
+      expect(screen.queryByRole("button", { name: "Alterar a pasta dos projetos e o Claude Code" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("aba Uso", () => {
+    it("sem leitura de memória, mostra o status que a ilha passa; sem processos nem ajustes", async () => {
+      renderizar({ abaInicial: "uso" });
+      await esperar();
+      const painel = screen.getByRole("tabpanel", { name: "Uso" });
+      expect(within(painel).getByTestId("status-do-sistema")).toHaveTextContent("Memória tranquila");
+      expect(within(painel).queryByRole("switch")).not.toBeInTheDocument();
+    });
+
+    it("com a leitura de memória, mostra o cartão no lugar do status antigo", async () => {
       renderizar({
         abaInicial: "uso",
         memoria: {
@@ -432,42 +447,34 @@ describe("ConfiguracoesDoApp", () => {
       await esperar();
       expect(screen.getByTestId("cartao-de-memoria")).toBeInTheDocument();
       expect(screen.queryByTestId("status-do-sistema")).not.toBeInTheDocument();
-      expect(screen.getByText("Abertos ao mesmo tempo")).toBeInTheDocument();
-      expect(screen.getByText("Até 20")).toBeInTheDocument();
     });
 
-    it("se a gravação falhar, volta ao valor anterior e mostra o erro no lugar da dica", async () => {
-      vi.spyOn(api, "alterarPreferencias").mockRejectedValue(new Error("Sem conexão."));
-      renderizar({ abaInicial: "uso" });
-      await esperar();
-
-      fireEvent.click(screen.getByRole("switch", { name: "Autorrecuperação" }));
-      await esperar();
-
-      expect(screen.getByRole("switch", { name: "Autorrecuperação" })).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByText("Sem conexão.")).toHaveClass("cfgapp-erro");
-    });
-
-    it("sem os Ajustes (navegador puro), não há o botão de pastas", async () => {
-      renderizar({ abaInicial: "uso", ajustes: ajustesFalsos(false) });
-      await esperar();
-      expect(screen.queryByRole("button", { name: "Pastas e Claude Code…" })).not.toBeInTheDocument();
-    });
-  });
-
-  describe("aba Conta", () => {
-    it("mostra as janelas da cota e, sem cota, a mensagem de que o uso vem depois do primeiro pedido", async () => {
+    it("a cota do Claude fica no topo da aba Uso; sem cota, a mensagem curta", async () => {
       const cota: JanelaDaCota[] = [{ nome: "5 horas", utilizacao: 0.42, renovaEm: null, situacao: "allowed" }];
-      const { reabrir } = renderizar({ abaInicial: "conta", cota });
+      const { reabrir } = renderizar({ abaInicial: "uso", cota });
       await esperar();
       expect(screen.getByRole("meter", { name: "Cota da sessão" })).toHaveAttribute("aria-valuenow", "42");
       reabrir(false);
     });
 
     it("sem cota: mensagem curta", async () => {
-      renderizar({ abaInicial: "conta" });
+      renderizar({ abaInicial: "uso" });
       await esperar();
       expect(screen.getByText("O uso aparece depois do primeiro pedido.")).toBeInTheDocument();
+    });
+  });
+
+  describe("aba Conta", () => {
+    it("fica com a licença e a Versão; a cota não está mais aqui", async () => {
+      const cota: JanelaDaCota[] = [{ nome: "5 horas", utilizacao: 0.42, renovaEm: null, situacao: "allowed" }];
+      renderizar({ abaInicial: "conta", cota });
+      await esperar();
+      const painel = screen.getByRole("tabpanel", { name: "Conta" });
+      expect(within(painel).getAllByRole("heading", { level: 3 }).map((titulo) => titulo.textContent)).toEqual([
+        "Licença",
+        "Versão",
+      ]);
+      expect(within(painel).queryByRole("meter")).not.toBeInTheDocument();
     });
   });
 

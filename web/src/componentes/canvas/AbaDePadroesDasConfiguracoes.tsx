@@ -10,11 +10,14 @@ import {
   TAMANHO_MAXIMO_DO_NOME_DO_PERFIL,
 } from "../../shared/api/tipos";
 import { rotuloDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
+import type { AjustesDoAplicativo } from "../../shared/hooks/useAjustesDoAplicativo";
+import { definirAutorrecuperacao, useValorDaAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import { type SituacaoDosMotores, useMotores } from "../../shared/hooks/useDadosDaConfiguracao";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import { motorAutomatico, motorPadraoEfetivo } from "../../shared/motorPadrao";
 import { CampoDeInstrucoes } from "../CampoDeInstrucoes";
 import { Dica } from "../Dica";
+import { InterruptorDaConfiguracao, LinhaDaConfiguracao } from "./ControlesDasConfiguracoes";
 
 /** O estado de um motor numa palavra, para a opção do seletor; nulo sem a verificação. */
 function estadoNaOpcao(situacao: SituacaoDoMotor | undefined): string | null {
@@ -57,12 +60,10 @@ function SeletorDoMotorPadrao({ valor, aoMudar }: PropsDoSeletor) {
     <div className="flex flex-col gap-1.5">
       <span className="flex items-center gap-1.5">
         <label htmlFor={id} className="label">
-          Motor padrão dos novos Orquestradores
+          Motor padrão dos novos orquestradores
         </label>
-        <Dica sobre="Motor padrão dos novos Orquestradores" titulo="Onde nasce um orquestrador novo.">
-          Vale para o orquestrador e os subagentes de cada orquestrador criado daqui em diante; os que já existem não
-          mudam, e cada um continua editável na engrenagem. Automático escolhe o primeiro motor instalado e logado, na
-          ordem da lista; sem nenhum, o Claude Code.
+        <Dica sobre="Motor padrão dos novos orquestradores" titulo="Vale para os criados daqui em diante.">
+          Automático usa o primeiro motor pronto, na ordem da lista; sem nenhum, o Claude Code.
         </Dica>
       </span>
       <select
@@ -87,9 +88,60 @@ function SeletorDoMotorPadrao({ valor, aoMudar }: PropsDoSeletor) {
           {`${rotuloDoMotor(valor)} não está instalado: até estar, os novos vão para o Automático (hoje, ${rotuloDoMotor(efetivo)}).`}
         </span>
       ) : (
-        <span className="text-support">Os orquestradores que já existem não mudam.</span>
+        <span className="text-support">Quem já existe não muda.</span>
       )}
     </div>
+  );
+}
+
+/**
+ * A Autorrecuperação vale para todos os orquestradores e grava na hora, sem a
+ * barra de Salvar: fica no servidor, e o valor é compartilhado com os
+ * terminais (useAutorrecuperacao). A aba já leu as preferências antes de
+ * montar esta linha, então aqui só se grava.
+ */
+function InterruptorDaAutorrecuperacao() {
+  const autorrecuperacao = useValorDaAutorrecuperacao();
+  const [gravando, setGravando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const alternar = () => {
+    if (autorrecuperacao === null || gravando) {
+      return;
+    }
+    const nova = !autorrecuperacao;
+    setErro(null);
+    setGravando(true);
+    definirAutorrecuperacao(nova);
+    api
+      .alterarPreferencias({ autorrecuperacao: nova })
+      .then((gravadas) => definirAutorrecuperacao(gravadas.autorrecuperacao ?? nova))
+      .catch((falha: unknown) => {
+        definirAutorrecuperacao(!nova);
+        setErro(mensagemDeErro(falha));
+      })
+      .finally(() => setGravando(false));
+  };
+
+  return (
+    <InterruptorDaConfiguracao
+      titulo="Autorrecuperação"
+      descricao={
+        erro ?? (
+          <>
+            Retoma sozinho quando o Claude trava.
+            <Dica sobre="Autorrecuperação" titulo="Pedido travado ou com falha.">
+              Também quando a API falha por limite de uso, sobrecarga ou rede.
+            </Dica>
+          </>
+        )
+      }
+      comErro={erro !== null}
+      ligado={autorrecuperacao ?? false}
+      indisponivel={autorrecuperacao === null || gravando}
+      ocupado={gravando}
+      aoAlternar={alternar}
+    />
   );
 }
 
@@ -133,19 +185,23 @@ function problemaDo(perfil: PerfilEmEdicao, todos: readonly PerfilEmEdicao[]): s
 interface Props {
   /** Depois de salvar: a página recarrega o que depende das instruções (os indicadores dos terminais). */
   aoSalvar?: () => void;
+  /** Os Ajustes do app desktop (pasta dos projetos e Claude Code); sem eles, a linha não aparece. */
+  ajustes?: AjustesDoAplicativo;
 }
 
 /**
- * A aba Padrões: o motor padrão dos novos orquestradores (ADR-55), as
+ * A aba Orquestradores: o motor padrão dos novos orquestradores (ADR-55), as
  * instruções gerais (valem para todo orquestrador sem instruções próprias) e
  * os perfis de instruções (textos com nome que a ⚙ do terminal e a criação
  * copiam para as instruções do orquestrador). Salva só `motorPadrao`,
  * `instrucoesPadrao` e `perfisDeInstrucoes`, o que mudou. Descartar e Salvar
  * ocupam sempre o mesmo lugar: sem mudança ficam invisíveis, e o layout não
  * se mexe. O modelo e a permissão padrão não entram: hoje só existem por
- * orquestrador, não como configuração global.
+ * orquestrador, não como configuração global. No fim, Funcionamento: a
+ * Autorrecuperação (grava na hora) e, só no app desktop, os Ajustes da pasta
+ * dos projetos e do Claude Code.
  */
-export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
+export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
   const [salvas, setSalvas] = useState<string | null>(null);
   const [instrucoes, setInstrucoes] = useState("");
   const [motorSalvo, setMotorSalvo] = useState<Motor | null>(null);
@@ -158,6 +214,7 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
   const [salvando, setSalvando] = useState(false);
   const [recemSalvo, setRecemSalvo] = useState(false);
   const idDosPerfis = useId();
+  const idDoFuncionamento = useId();
   const raiz = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -175,6 +232,8 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
           setInstrucoes(preferencias.instrucoesPadrao);
           setPerfisSalvos(lista);
           setPerfis(comChaves(lista));
+          // A mesma leitura serve a Autorrecuperação; a linha dela só monta depois daqui.
+          definirAutorrecuperacao(preferencias.autorrecuperacao);
         }
       })
       .catch((falha: unknown) => {
@@ -269,9 +328,7 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
 
   return (
     <div ref={raiz} className="cfgapp-padroes">
-      <p className="alert alert-info cfgapp-nota">
-        Valem para todo orquestrador. Cada um pode mudar os seus, na engrenagem da própria janela.
-      </p>
+      <p className="cfgapp-nota">Valem para todo orquestrador. Cada um muda os seus na engrenagem da própria janela.</p>
 
       <SeletorDoMotorPadrao valor={motorPadrao} aoMudar={mudarMotorPadrao} />
 
@@ -282,9 +339,8 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
         aoMudar={editarInstrucoes}
         linhas={8}
         dica={
-          <Dica sobre="Instruções gerais" titulo="Valem para todos os orquestradores.">
-            Entram no prompt de todo orquestrador que não tem instruções próprias. As instruções de um orquestrador
-            substituem estas. Valem a partir do próximo pedido.
+          <Dica sobre="Instruções gerais" titulo="Para quem não tem instruções próprias.">
+            As de cada orquestrador substituem estas. Valem a partir do próximo pedido.
           </Dica>
         }
       />
@@ -295,9 +351,8 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
             Perfis de instruções
           </h3>
           <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
-            Aparecem em &quot;Aplicar perfil…&quot;, junto das instruções de cada orquestrador (na engrenagem do
-            terminal e na criação). Aplicar copia o texto para as instruções dele: editar ou apagar o perfil depois não
-            muda quem já o usou.
+            &quot;Aplicar perfil…&quot; copia o texto para as instruções do orquestrador. Mudar o perfil depois não muda
+            quem já o usou.
           </Dica>
         </span>
 
@@ -342,6 +397,27 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar }: Props) {
           <span className={`mono ${cheia ? "text-warning" : "text-muted"}`}>
             {perfis.length} / {MAXIMO_DE_PERFIS_DE_INSTRUCOES}
           </span>
+        </div>
+      </section>
+
+      <section className="cfgapp-funcionamento" aria-labelledby={idDoFuncionamento}>
+        <h3 className="cfgapp-titulo" id={idDoFuncionamento}>
+          Funcionamento
+        </h3>
+        <div className="cfgapp-cartao">
+          <InterruptorDaAutorrecuperacao />
+          {ajustes?.disponivel === true && (
+            <LinhaDaConfiguracao titulo="Pasta dos projetos" descricao="E o Claude Code que o app usa.">
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                aria-label="Alterar a pasta dos projetos e o Claude Code"
+                onClick={() => void ajustes.abrir()}
+              >
+                Alterar…
+              </button>
+            </LinhaDaConfiguracao>
+          )}
         </div>
       </section>
 
