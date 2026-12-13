@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import type { ContaDoClaude, SituacaoDaContaDoClaude } from "../../shared/api/tipos";
@@ -7,14 +7,16 @@ import {
   EXPLICACAO_DAS_CONTAS,
   INTERVALO_DO_LOGIN_MS,
   LIMITE_DO_LOGIN_MS,
+  PAPEL_DA_CONTA,
 } from "../../shared/contasDoClaude";
 import { formatarMomento } from "../../shared/formatacao";
 import "../../theme/motores.css";
+import { Dica } from "../Dica";
 
 /*
- * "Contas do Claude" (aba Agentes de IA das Configurações): a principal e a secundária, cada uma com o login, o plano
- * e, se o limite de uso a esgotou, até quando. Entrar abre o login no navegador e a tela consulta o servidor de tempos
- * em tempos até a conta aparecer conectada; Sair desconecta.
+ * "Contas do Claude": um subgrupo dentro do cartão do Claude Code (aba Motores das Configurações). A principal e a
+ * secundária, cada uma numa linha com o login, o plano e, se o limite de uso a esgotou, até quando. Entrar abre o
+ * login no navegador e a tela consulta o servidor de tempos em tempos até a conta aparecer conectada; Sair desconecta.
  */
 
 const CONTAS_VAZIAS: readonly SituacaoDaContaDoClaude[] = [
@@ -101,7 +103,7 @@ export function SecaoContasDoClaude() {
       if (Date.now() - inicio >= LIMITE_DO_LOGIN_MS) {
         clearInterval(relogio);
         setAguardando(null);
-        dizer(conta, { nivel: "aviso", texto: "Não vi o login terminar em 3 minutos. Clique em Entrar para tentar de novo." });
+        dizer(conta, { nivel: "aviso", texto: "O login passou de 3 minutos e foi cancelado." });
         return;
       }
       if (consultando) {
@@ -159,10 +161,12 @@ export function SecaoContasDoClaude() {
 
   return (
     <section className="contas-do-claude" aria-labelledby={`${id}-titulo`}>
-      <h3 className="cfgapp-titulo" id={`${id}-titulo`}>
-        Contas do Claude
-      </h3>
-      <p className="agentes-de-ia-introducao">{EXPLICACAO_DAS_CONTAS}</p>
+      <div className="contas-do-claude-topo">
+        <h5 id={`${id}-titulo`}>Contas do Claude</h5>
+        <Dica sobre="as contas do Claude" titulo="Contas do Claude">
+          {EXPLICACAO_DAS_CONTAS}
+        </Dica>
+      </div>
 
       {erroDeLeitura !== null && (
         <div className="alert alert-error agentes-de-ia-falha" role="alert">
@@ -173,76 +177,78 @@ export function SecaoContasDoClaude() {
         </div>
       )}
 
-      <ul className="lista-de-motores" aria-labelledby={`${id}-titulo`}>
-        {lista.map((conta, ordem) => {
+      <ul className="lista-de-contas" aria-labelledby={`${id}-titulo`}>
+        {lista.map((conta) => {
           const esgotada = conta.conectada ? esgotadaAteAgora(conta, agora) : null;
           const esperando = aguardando === conta.id;
-          const nivel = !conta.conectada ? "" : esgotada !== null ? " cartao-do-motor-sem-login" : " cartao-do-motor-pronto";
+          const estado = esperando ? "esperando" : !conta.conectada ? "sem-login" : esgotada !== null ? "no-limite" : "conectada";
           const selo = esperando
             ? "Aguardando login…"
             : !conta.conectada
               ? "Sem login"
               : esgotada !== null
-                ? `Esgotada até ${formatarMomento(esgotada, agora)}`
+                ? `No limite até ${formatarMomento(esgotada, agora)}`
                 : "Conectada";
-          const detalhe = [conta.email, textoDoPlano(conta.plano)].filter((parte): parte is string => parte !== null && parte !== "");
+          const detalhe = conta.conectada
+            ? [conta.email, textoDoPlano(conta.plano)].filter((parte): parte is string => parte !== null && parte !== "").join(" · ")
+            : (PAPEL_DA_CONTA[conta.id] ?? "");
           const resultado = resultados[conta.id];
           const nome = conta.rotulo.toLowerCase();
           return (
             <li key={conta.id}>
               <article
-                className={`cartao-do-motor${nivel}`}
+                className="linha-da-conta"
+                data-estado={estado}
                 aria-label={`Conta ${nome} do Claude`}
                 aria-busy={esperando}
                 data-conta={conta.id}
-                style={{ "--ordem": ordem } as CSSProperties}
               >
-                <div className="cartao-do-motor-sigla" aria-hidden="true">
-                  {conta.rotulo.charAt(0)}
-                  <i className="cartao-do-motor-led" />
+                <div className="linha-da-conta-texto">
+                  <b>Conta {nome}</b>
+                  {detalhe !== "" && (
+                    <span className={conta.conectada ? "mono" : undefined} title={detalhe}>
+                      {detalhe}
+                    </span>
+                  )}
                 </div>
-                <div className="cartao-do-motor-corpo">
-                  <div className="cartao-do-motor-topo">
-                    <h4>{conta.rotulo}</h4>
-                    <span className="selo-do-motor">{selo}</span>
-                  </div>
-                  {conta.conectada && detalhe.length > 0 && <p className="cartao-do-motor-detalhe mono">{detalhe.join(" · ")}</p>}
-                  <div className="cartao-do-motor-acoes">
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${conta.conectada ? "btn-outline" : "btn-cta"}`}
-                      aria-label={`Entrar na conta ${nome}`}
-                      title="Abre o login da Anthropic no navegador"
-                      aria-busy={esperando}
-                      disabled={aguardando !== null}
-                      onClick={() => void entrar(conta.id)}
-                    >
-                      {esperando ? "Aguardando login…" : "Entrar"}
-                    </button>
-                    {esperando && (
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAguardando(null)}>
-                        Cancelar
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      aria-label={`Sair da conta ${nome}`}
-                      aria-busy={saindo === conta.id}
-                      disabled={!conta.conectada || saindo !== null}
-                      onClick={() => void sair(conta.id)}
-                    >
-                      {saindo === conta.id ? "Saindo…" : "Sair"}
-                    </button>
-                  </div>
-                  <p
-                    className={`cartao-do-motor-resultado${resultado === undefined ? "" : ` cartao-do-motor-resultado-${resultado.nivel}`}`}
-                    role="status"
-                    aria-live="polite"
+                <span className="selo-da-conta" data-estado={estado}>
+                  <i aria-hidden="true" />
+                  {selo}
+                </span>
+                {esperando ? (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAguardando(null)}>
+                    Cancelar
+                  </button>
+                ) : conta.conectada ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    aria-label={`Sair da conta ${nome}`}
+                    aria-busy={saindo === conta.id}
+                    disabled={saindo !== null}
+                    onClick={() => void sair(conta.id)}
                   >
-                    {esperando ? "Termine o login no navegador que abriu; a conta aparece aqui sozinha." : resultado?.texto}
-                  </p>
-                </div>
+                    {saindo === conta.id ? "Saindo…" : "Sair"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-cta"
+                    aria-label={`Entrar na conta ${nome}`}
+                    title="Abre o login da Anthropic no navegador"
+                    disabled={aguardando !== null}
+                    onClick={() => void entrar(conta.id)}
+                  >
+                    Entrar
+                  </button>
+                )}
+                <p
+                  className={`cartao-do-motor-resultado${resultado === undefined ? "" : ` cartao-do-motor-resultado-${resultado.nivel}`}`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {esperando ? "Termine o login no navegador." : resultado?.texto}
+                </p>
               </article>
             </li>
           );
