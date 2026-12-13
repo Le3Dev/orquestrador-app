@@ -5,6 +5,7 @@ import { linhaDaMensagemRecebida, linhasDosVinculos, VinculadoNoPrompt } from ".
 import { linhasDosDocumentosAnexados } from "./ArquivosAnexados";
 import { ControleDoBloco, decidirBloco } from "./BlocoDeConfiguracaoIncremental";
 import { ConfiguracaoDoOrquestrador } from "./ConfiguracaoDoOrquestrador";
+import { linhasDaEscolhaDeModelo } from "./EscolhaDeModelo";
 import { desarmarMarcas, InstrucoesAplicadas, linhasDasInstrucoes } from "./InstrucoesPersonalizadas";
 import type { AnexoDoPedido } from "./MotorDeAgentes";
 import { ModeloClaude } from "./ModeloClaude";
@@ -26,6 +27,17 @@ export const NOME_DO_SUBAGENTE = "executor";
  * Code: só o Claude Code lança subagentes sozinho (ferramenta `Agent`).
  */
 export const FERRAMENTA_DE_DELEGACAO = "delegar_subtarefas";
+
+/**
+ * O resumo fixo de toda subtarefa: economiza os tokens que o subagente gastaria
+ * relendo o projeto. Texto estável (vai no prompt de sistema, que o cache reaproveita).
+ */
+export const FORMATO_DO_RESUMO_DA_SUBTAREFA =
+  "Objetivo; Arquivos e linhas já localizados; Padrão a copiar (arquivo de referência); Decisões já tomadas; Não tocar; Aceite; Relatório (curto: arquivos alterados, resultado dos testes e pendências)";
+
+/** Quando usar o tipo `fork` (só onde o Claude Code o oferece, isto é, sem a delegação do app). */
+export const REGRA_DO_FORK =
+  'Use o tipo de subagente "fork" só quando o subagente precisar de muito contexto desta conversa (decisões longas, preferências do usuário), sabendo que ele roda no seu modelo; caso contrário, use o executor com o resumo da regra 4.';
 
 /**
  * Se o app precisa oferecer a delegação de subtarefas neste turno: sempre,
@@ -340,10 +352,11 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
     `1. Coordene. Faça você mesmo o trivial quando o bloco <${MARCA_DA_CONFIGURACAO}> permitir; delegue a subagentes "${NOME_DO_SUBAGENTE}" quando valer a pena, em subtarefas independentes. Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único que o bloco permitir. Outra exceção são os artefatos (páginas e relatórios para o usuário, gravados na pasta de artefatos que o bloco indica), que não são arquivos do projeto.`,
     `2. Cada mensagem do usuário começa com um bloco <${MARCA_DA_CONFIGURACAO}> com as regras de delegação, a quantidade de subagentes e as permissões daquele pedido. Vale o último bloco completo recebido, com as alterações enviadas depois dele (um bloco "sem mudanças" ou só com alterações complementa o completo; "+" é o que passou a valer e "-" o que deixou de valer). Ele prevalece sobre estas regras; não o comente na resposta.`,
     regraDeParalelismo,
-    `4. Cada subtarefa deve ser autocontida e enxuta: diga ao subagente, em poucas linhas, o objetivo, os arquivos e pastas relevantes (caminhos absolutos dentro de ${pasta.caminho}), o que ele pode ou não alterar e os critérios de aceite; não reescreva o plano inteiro nem cole código pronto. Peça um relatório curto: arquivos alterados, resultado dos testes e pendências.`,
+    `4. Subagentes começam do zero e gastam muito se tiverem de redescobrir o projeto. Toda subtarefa leva um resumo curto, neste formato fixo (caminhos absolutos dentro de ${pasta.caminho}): ${FORMATO_DO_RESUMO_DA_SUBTAREFA}. Não reescreva o plano inteiro nem cole código pronto. Diga ao subagente para não reler o que o resumo já traz, não ler arquivos grandes inteiros (README etc.: Grep ou Read por trecho) e parar de explorar quando tiver o suficiente.`,
     "5. Nunca deixe dois subagentes alterarem o mesmo arquivo.",
     "6. Ao terminar, responda ao usuário com uma síntese, sem repetir os relatórios dos subagentes: o que foi feito, o resultado (testes) e o que ficou pendente.",
     `7. Perguntas simples sobre o que já foi feito nesta conversa podem ser respondidas diretamente, sem subagentes; o que mais você pode fazer sem delegar é o que o bloco <${MARCA_DA_CONFIGURACAO}> permitir.`,
+    ...(delegacaoPeloApp ? [] : [`8. ${REGRA_DO_FORK}`]),
     "",
     `Pasta de trabalho: ${pasta.caminho}`,
     `Commits e push seguem a permissão do bloco <${MARCA_DA_CONFIGURACAO}> mais recente; sem o bloco, são proibidos. Responda sempre em português.`,
@@ -513,6 +526,8 @@ export function mensagemParaOOrquestrador(
       commitEPushPermitidos,
       delegacaoPeloApp ? "sonnet" : comoModeloClaude(configuracao.modeloDosSubagentes),
     ),
+    // O agente explorador e o parâmetro `model` são da ferramenta `Agent` do Claude Code.
+    ...(delegacaoPeloApp ? [] : linhasDaEscolhaDeModelo(configuracao).map((linha) => (linha.startsWith("- ") ? linha : `- ${linha}`))),
     `- Permissões: ${DESCRICAO_DO_NIVEL[nivelDoPedido]}. ${regraDeCommitEPush}`,
     ...regrasDoPlanejamento,
     ...regrasDoTamanho,
@@ -643,6 +658,7 @@ export function instrucoesDoSubagente(
     `Faça somente a subtarefa recebida, dentro da pasta ${pasta.caminho}. Seja objetivo.`,
     ...regraDeArtefatos,
     ...regraDeArtefatosOnline,
+    `A subtarefa traz um resumo (${FORMATO_DO_RESUMO_DA_SUBTAREFA}). Não releia o que ele já traz, não leia arquivos grandes inteiros (README etc.: Grep ou Read por trecho) e pare de explorar quando tiver o suficiente.`,
     "Ao terminar, responda curto: o que fez, os arquivos alterados e o resultado, inclusive dos testes.",
     ...regrasDeRapidezDoSubagente(plataforma),
     regraDosServidores(plataforma),
