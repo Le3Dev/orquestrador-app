@@ -1987,23 +1987,32 @@ function Canvas() {
   // As Configurações (painel de 540 px à direita): a aba pedida e um número por pedido, que remonta o painel na aba certa.
   // O topo das Configurações: abaixo das notificações empilhadas (null: sem pilha, o padrão do painel).
   const [topoDasConfiguracoes, setTopoDasConfiguracoes] = useState<number | null>(null);
-  const [configuracoes, setConfiguracoes] = useState<{ aba: AbaDasConfiguracoes | undefined; pedido: number } | null>(
-    null,
-  );
+  // `anel`: qual anel da ilha abriu (os dois abrem a aba Uso), para a ilha marcar o botão certo.
+  const [configuracoes, setConfiguracoes] = useState<{
+    aba: AbaDasConfiguracoes | undefined;
+    anel?: "sistema" | "conta";
+    pedido: number;
+  } | null>(null);
   const abrirConfiguracoes = useCallback((aba?: AbaDasConfiguracoes) => {
     setConfiguracoes((atual) => ({ aba, pedido: (atual?.pedido ?? 0) + 1 }));
   }, []);
-  /** A engrenagem e os anéis de uso e de memória: abrem as Configurações; um segundo clique na mesma aba as fecha. */
-  const alternarConfiguracoes = useCallback((aba?: AbaDasConfiguracoes) => {
+  /**
+   * A engrenagem e os anéis de uso do Claude e de memória: abrem as Configurações (os anéis, na aba Uso);
+   * um segundo clique no mesmo botão as fecha.
+   */
+  const alternarConfiguracoes = useCallback((anel?: "sistema" | "conta") => {
+    const aba: AbaDasConfiguracoes | undefined = anel === undefined ? undefined : "uso";
     setConfiguracoes((atual) =>
-      atual !== null && atual.aba === aba ? null : { aba, pedido: (atual?.pedido ?? 0) + 1 },
+      atual !== null && atual.aba === aba && atual.anel === anel
+        ? null
+        : { aba, anel, pedido: (atual?.pedido ?? 0) + 1 },
     );
   }, []);
   const fecharConfiguracoes = useCallback(() => setConfiguracoes(null), []);
-  const verSistema = useCallback(() => abrirConfiguracoes("sistema"), [abrirConfiguracoes]);
-  // O atalho do aviso de troca de conta do Claude (dentro de um nó) abre as contas, na aba Agentes de IA.
+  const verSistema = useCallback(() => abrirConfiguracoes("uso"), [abrirConfiguracoes]);
+  // O atalho do aviso de troca de conta do Claude (dentro de um nó) abre as contas, na aba Motores.
   useEffect(() => {
-    const abrirContas = () => abrirConfiguracoes("agentes");
+    const abrirContas = () => abrirConfiguracoes("motores");
     window.addEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, abrirContas);
     return () => window.removeEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, abrirContas);
   }, [abrirConfiguracoes]);
@@ -2343,7 +2352,7 @@ function Canvas() {
           cota={cota}
           aoAlternarConfiguracoes={alternarConfiguracoes}
           configuracoesAbertas={configuracoes !== null}
-          abaAberta={configuracoes?.aba ?? null}
+          abaAberta={configuracoes?.anel ?? configuracoes?.aba ?? null}
           controlesDaJanela={desktop && !mac}
         />
         <NotificacoesDoCanvas

@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { api } from "../../shared/api/cliente";
 import type { DadosDasPreferencias, SituacaoDoMotor } from "../../shared/api/tipos";
 import { restaurarCatalogoDosMotores } from "../../shared/catalogoDosMotores";
+import type { AjustesDoAplicativo } from "../../shared/hooks/useAjustesDoAplicativo";
+import { esquecerAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
 
 function preferencias(sobrescrever: Partial<DadosDasPreferencias> = {}): DadosDasPreferencias {
@@ -33,7 +35,7 @@ const MOTORES: SituacaoDoMotor[] = [
   situacao("qwen-code", "Qwen Code", true, true),
 ];
 
-const seletor = () => screen.getByRole("combobox", { name: "Motor padrão dos novos Orquestradores" });
+const seletor = () => screen.getByRole("combobox", { name: "Motor padrão dos novos orquestradores" });
 const opcoes = () => within(seletor()).getAllByRole("option").map((opcao) => opcao.textContent);
 const esperar = () => act(async () => undefined);
 
@@ -114,5 +116,79 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
     await esperar();
 
     expect(opcoes()).toEqual(["Automático (o primeiro pronto)", "Claude Code", "Codex", "GitHub Copilot CLI", "Gemini CLI"]);
+  });
+});
+
+describe("AbaDePadroesDasConfiguracoes — Funcionamento", () => {
+  const ajustes = (disponivel: boolean): AjustesDoAplicativo => ({
+    disponivel,
+    abrir: vi.fn().mockResolvedValue(undefined),
+    erro: null,
+    descartarErro: vi.fn(),
+  });
+
+  beforeEach(() => {
+    esquecerAutorrecuperacao();
+    vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias({ autorrecuperacao: true }));
+    vi.spyOn(api, "listarMotores").mockResolvedValue(MOTORES);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    restaurarCatalogoDosMotores();
+  });
+
+  it("a Autorrecuperação vem da mesma leitura, com texto curto e o detalhe no (i), e grava na hora", async () => {
+    const alterar = vi
+      .spyOn(api, "alterarPreferencias")
+      .mockImplementation(async (alteracao) => preferencias({ autorrecuperacao: alteracao.autorrecuperacao }));
+    render(<AbaDePadroesDasConfiguracoes />);
+    await esperar();
+
+    const grupo = screen.getByRole("region", { name: "Funcionamento" });
+    const chave = within(grupo).getByRole("switch", { name: "Autorrecuperação" });
+    expect(chave).toHaveAttribute("aria-checked", "true");
+    expect(within(grupo).getByText("Retoma sozinho quando o Claude trava.")).toBeInTheDocument();
+    expect(within(grupo).getByRole("button", { name: "O que é Autorrecuperação" })).toBeInTheDocument();
+    expect(api.lerPreferencias).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(chave);
+    await esperar();
+    expect(alterar).toHaveBeenCalledWith({ autorrecuperacao: false });
+    expect(chave).toHaveAttribute("aria-checked", "false");
+    // Grava sem a barra de Salvar: os botões dela seguem escondidos.
+    expect(screen.getByRole("button", { name: "Salvar" }).parentElement).toHaveAttribute("data-oculto");
+  });
+
+  it("se a gravação falhar, volta ao valor anterior e mostra o erro no lugar do texto", async () => {
+    vi.spyOn(api, "alterarPreferencias").mockRejectedValue(new Error("Sem conexão."));
+    render(<AbaDePadroesDasConfiguracoes />);
+    await esperar();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Autorrecuperação" }));
+    await esperar();
+
+    expect(screen.getByRole("switch", { name: "Autorrecuperação" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Sem conexão.")).toHaveClass("cfgapp-erro");
+  });
+
+  it("a pasta dos projetos só aparece no app desktop e abre os Ajustes", async () => {
+    const { rerender } = render(<AbaDePadroesDasConfiguracoes ajustes={ajustes(false)} />);
+    await esperar();
+    const nome = "Alterar a pasta dos projetos e o Claude Code";
+    expect(screen.queryByRole("button", { name: nome })).not.toBeInTheDocument();
+
+    const doDesktop = ajustes(true);
+    rerender(<AbaDePadroesDasConfiguracoes ajustes={doDesktop} />);
+    fireEvent.click(screen.getByRole("button", { name: nome }));
+    expect(doDesktop.abrir).toHaveBeenCalledTimes(1);
+  });
+
+  it("a nota do topo não usa o alerta com faixa lateral", async () => {
+    render(<AbaDePadroesDasConfiguracoes />);
+    await esperar();
+    const nota = screen.getByText(/Valem para todo orquestrador/);
+    expect(nota).toHaveClass("cfgapp-nota");
+    expect(nota).not.toHaveClass("alert");
   });
 });

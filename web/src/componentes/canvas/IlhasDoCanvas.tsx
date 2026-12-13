@@ -194,7 +194,7 @@ function trechoDaJanela(janela: JanelaDaCota, agora: Date, comRenovacao: boolean
 function resumirCota(cota: JanelaDaCota[] | null, agora: Date): ResumoDaCota {
   const janelas = cota ?? [];
   if (janelas.length === 0) {
-    return { principal: null, nivel: "normal", rotulo: "Uso do Claude: sem leitura ainda. Abrir Configurações, Conta" };
+    return { principal: null, nivel: "normal", rotulo: "Uso do Claude: sem leitura ainda. Abrir Configurações, Uso" };
   }
   const principal =
     janelas.find((janela) => janela.vencida !== true && nomeLegivelDaCota(janela.nome) === "Cota da semana") ??
@@ -209,7 +209,7 @@ function resumirCota(cota: JanelaDaCota[] | null, agora: Date): ResumoDaCota {
     ...janelas.filter((janela) => janela !== principal).map((janela) => trechoDaJanela(janela, agora, false)),
   ];
   const aviso = nivel === "normal" ? "" : ` ${TEXTO_DO_NIVEL_DA_COTA[nivel]}.`;
-  return { principal, nivel, rotulo: `Uso do Claude: ${partes.join("; ")}.${aviso} Abrir Configurações, Conta` };
+  return { principal, nivel, rotulo: `Uso do Claude: ${partes.join("; ")}.${aviso} Abrir Configurações, Uso` };
 }
 
 /**
@@ -248,8 +248,8 @@ interface PropsDaIlhaDaDireita {
 
 /**
  * Ilha do canto superior direito: a lupa (paleta de comandos), o contador de
- * quem está trabalhando, o anel de uso da semana do Claude (abre Configurações
- * na aba Conta), o anel de memória (abre na aba Sistema) e a engrenagem (abre
+ * quem está trabalhando, o anel de uso da semana do Claude e o anel de memória
+ * (os dois abrem Configurações na aba Uso) e a engrenagem (abre
  * Configurações). No app desktop o fundo dela arrasta a janela
  * (`ilha-arrasta`); o que é clicável é `no-drag`.
  */
@@ -270,8 +270,8 @@ export function IlhaDaDireita({
   const textoDaCota = TEXTO_DO_NIVEL_DA_COTA[resumoDaCota.nivel];
   const rotuloDoAnel =
     percentual === null
-      ? "Memória do computador: sem leitura ainda. Abrir Configurações, Sistema"
-      : `Memória do computador: ${percentual}% em uso${texto === "" ? "" : `, ${texto.toLowerCase()}`}. Abrir Configurações, Sistema`;
+      ? "Memória do computador: sem leitura ainda. Abrir Configurações, Uso"
+      : `Memória do computador: ${percentual}% em uso${texto === "" ? "" : `, ${texto.toLowerCase()}`}. Abrir Configurações, Uso`;
   return (
     <div className="ilha ilha-arrasta ilha-da-direita nodrag nopan nowheel" role="group" aria-label="Busca, status e configurações">
       <button
@@ -319,7 +319,7 @@ export function IlhaDaDireita({
         className={`anel-da-ilha anel-da-ilha-${nivel} no-drag`}
         aria-pressed={configuracoesAbertas && abaAberta === "sistema"}
         aria-label={rotuloDoAnel}
-        title={percentual === null ? "Memória: sem leitura ainda. Abre Configurações, Sistema" : `Memória ${percentual}% em uso. Abre Configurações, Sistema`}
+        title={percentual === null ? "Memória: sem leitura ainda. Abre Configurações › Uso" : `Memória ${percentual}% em uso. Abre Configurações › Uso`}
         data-testid="anel-de-memoria"
         onClick={() => aoAlternarConfiguracoes("sistema")}
       >
@@ -462,7 +462,7 @@ function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoEntendi, r
         </p>
         <div className="acoes-da-notificacao">
           <button type="button" className="botao-da-notificacao" onClick={aoVerSistema}>
-            Ver Sistema
+            Ver uso
           </button>
           <button
             type="button"
@@ -538,7 +538,7 @@ function NotificacaoDaLigacao({ texto, aoFechar }: PropsDoAvisoDaLigacao) {
 interface PropsDasNotificacoes {
   memoria: LeituraDeMemoria | null;
   cota: JanelaDaCota[] | null;
-  /** Abre as Configurações na aba Sistema. */
+  /** Abre as Configurações na aba Uso. */
   aoVerSistema: () => void;
   /** Pedidos rodando agora: reiniciar para atualizar o app pede confirmação. */
   pedidosEmAndamento: number;

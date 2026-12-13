@@ -252,7 +252,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
         htmlFor={`${idDoCampo}-orquestrador`}
         titulo="Orquestrador"
         dica="Quem conversa com você."
-        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Agentes de IA) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar; o Codex, o Copilot e o Gemini também recebem o esforço, nos níveis de cada CLI, e os agentes ACP cadastrados usam o deles."
+        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Motores) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar; o Codex, o Copilot e o Gemini também recebem o esforço, nos níveis de cada CLI, e os agentes ACP cadastrados usam o deles."
         alinharAoTopo
       />
       <div className="flex min-w-0 flex-col gap-1.5">

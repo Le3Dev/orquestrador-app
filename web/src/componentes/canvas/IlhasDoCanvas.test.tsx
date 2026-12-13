@@ -179,8 +179,8 @@ describe("IlhaDaDireita", () => {
     const ilha = screen.getByRole("group", { name: "Busca, status e configurações" });
     expect(within(ilha).getAllByRole("button").map((botao) => botao.getAttribute("aria-label"))).toEqual([
       "Buscar (Ctrl+K)",
-      "Uso do Claude: sem leitura ainda. Abrir Configurações, Conta",
-      "Memória do computador: 38% em uso. Abrir Configurações, Sistema",
+      "Uso do Claude: sem leitura ainda. Abrir Configurações, Uso",
+      "Memória do computador: 38% em uso. Abrir Configurações, Uso",
       "Configurações",
     ]);
     expect(screen.queryByTestId("contador-trabalhando")).not.toBeInTheDocument();
@@ -243,7 +243,7 @@ describe("IlhaDaDireita", () => {
     expect(aoAlternarConfiguracoes).toHaveBeenCalledWith();
   });
 
-  it("o anel de memória abre as Configurações na aba Sistema", () => {
+  it("o anel de memória abre as Configurações na aba Uso", () => {
     const { aoAlternarConfiguracoes } = montar();
 
     fireEvent.click(screen.getByTestId("anel-de-memoria"));
@@ -277,7 +277,7 @@ describe("IlhaDaDireita", () => {
     // A % em uso fica no rótulo e na dica (o anel só desenha o arco).
     expect(screen.getByTestId("anel-de-memoria")).toHaveAttribute(
       "aria-label",
-      "Memória do computador: 93% em uso, memória baixa. Abrir Configurações, Sistema",
+      "Memória do computador: 93% em uso, memória baixa. Abrir Configurações, Uso",
     );
     unmount();
 
@@ -307,7 +307,7 @@ describe("IlhaDaDireita", () => {
     montar({ memoria: null });
 
     expect(screen.getByTestId("anel-de-memoria")).toHaveAccessibleName(
-      "Memória do computador: sem leitura ainda. Abrir Configurações, Sistema",
+      "Memória do computador: sem leitura ainda. Abrir Configurações, Uso",
     );
   });
 
@@ -350,7 +350,7 @@ describe("IlhaDaDireita", () => {
     it("sem leitura (cota nula ou vazia): número \"–\", só a trilha, sem texto de alerta e a frase diz isso", () => {
       const { unmount } = render(<IlhaDaDireita {...propsSemCota} cota={null} />);
       const indicador = screen.getByTestId("indicador-de-uso");
-      const frase = "Uso do Claude: sem leitura ainda. Abrir Configurações, Conta";
+      const frase = "Uso do Claude: sem leitura ainda. Abrir Configurações, Uso";
       expect(indicador).toHaveAttribute("aria-label", frase);
       expect(indicador).toHaveAttribute("title", frase);
       expect(indicador).toHaveClass("anel-da-ilha-normal");
@@ -374,7 +374,7 @@ describe("IlhaDaDireita", () => {
       expect(numeroDoAnel(indicador)).toBe("38");
       expect(fracaoDoArco(indicador)).toBeCloseTo(0.38, 5);
       // De um dia em diante a renovação sai como data e hora (o formato do resto do app).
-      const frase = /^Uso do Claude: semana 38%, renova em \d{2}\/\d{2}, \d{2}:\d{2}\. Abrir Configurações, Conta$/;
+      const frase = /^Uso do Claude: semana 38%, renova em \d{2}\/\d{2}, \d{2}:\d{2}\. Abrir Configurações, Uso$/;
       expect(indicador.getAttribute("aria-label")).toMatch(frase);
       expect(indicador.getAttribute("title")).toMatch(frase);
       // Nada de barras nem de rótulo 5h ou 7d.
@@ -404,7 +404,7 @@ describe("IlhaDaDireita", () => {
 
       const indicador = screen.getByTestId("indicador-de-uso");
       expect(numeroDoAnel(indicador)).toBe("30");
-      expect(indicador).toHaveAccessibleName("Uso do Claude: semana 30%, renova em 3 h; semana (Opus) 55%. Abrir Configurações, Conta");
+      expect(indicador).toHaveAccessibleName("Uso do Claude: semana 30%, renova em 3 h; semana (Opus) 55%. Abrir Configurações, Uso");
     });
 
     it("sem a semana geral, o anel usa a semanal de maior utilização", () => {
@@ -412,7 +412,7 @@ describe("IlhaDaDireita", () => {
 
       const indicador = screen.getByTestId("indicador-de-uso");
       expect(numeroDoAnel(indicador)).toBe("55");
-      expect(indicador).toHaveAccessibleName("Uso do Claude: semana (Opus) 55%; semana (Sonnet) 20%. Abrir Configurações, Conta");
+      expect(indicador).toHaveAccessibleName("Uso do Claude: semana (Opus) 55%; semana (Sonnet) 20%. Abrir Configurações, Uso");
     });
 
     it("sem semanal, o anel usa a de maior utilização entre as que vierem", () => {
@@ -420,7 +420,7 @@ describe("IlhaDaDireita", () => {
 
       const indicador = screen.getByTestId("indicador-de-uso");
       expect(numeroDoAnel(indicador)).toBe("45");
-      expect(indicador).toHaveAccessibleName("Uso do Claude: 90 dias 45%; 30 dias 10%. Abrir Configurações, Conta");
+      expect(indicador).toHaveAccessibleName("Uso do Claude: 90 dias 45%; 30 dias 10%. Abrir Configurações, Uso");
     });
 
     it("a janela de 5 horas nunca tem desenho próprio: só entra no rótulo e no alerta", () => {
@@ -430,7 +430,7 @@ describe("IlhaDaDireita", () => {
       expect(numeroDoAnel(indicador)).toBe("18");
       expect(fracaoDoArco(indicador)).toBeCloseTo(0.18, 5);
       expect(indicador).not.toHaveTextContent(/5h/);
-      expect(indicador).toHaveAccessibleName("Uso do Claude: semana 18%; sessão de 5 h 42%. Abrir Configurações, Conta");
+      expect(indicador).toHaveAccessibleName("Uso do Claude: semana 18%; sessão de 5 h 42%. Abrir Configurações, Uso");
     });
 
     it("a semana vencida não vira janela principal nem alerta: o anel fica sem leitura", () => {
@@ -445,7 +445,7 @@ describe("IlhaDaDireita", () => {
       expect(numeroDoAnel(indicador)).toBe("30");
       expect(indicador).not.toHaveTextContent(/Cota/);
       expect(indicador).toHaveAccessibleName(
-        "Uso do Claude: semana (Opus) 30%; semana: renovou, uso desconhecido até o próximo pedido. Abrir Configurações, Conta",
+        "Uso do Claude: semana (Opus) 30%; semana: renovou, uso desconhecido até o próximo pedido. Abrir Configurações, Uso",
       );
     });
 
@@ -457,7 +457,7 @@ describe("IlhaDaDireita", () => {
       expect(arco(indicador)).toBeNull();
       expect(indicador).toHaveClass("anel-da-ilha-critica");
       expect(indicador).toHaveTextContent("Cota no limite");
-      expect(indicador).toHaveAccessibleName("Uso do Claude: sessão de 5 h 97%. Cota no limite. Abrir Configurações, Conta");
+      expect(indicador).toHaveAccessibleName("Uso do Claude: sessão de 5 h 97%. Cota no limite. Abrir Configurações, Uso");
     });
 
     it("abaixo de 80% o anel é normal e o botão não tem texto de alerta", () => {
@@ -475,7 +475,7 @@ describe("IlhaDaDireita", () => {
       expect(indicador).toHaveClass("anel-da-ilha-alta");
       expect(indicador.querySelector(".anel-de-uso")).toHaveClass("anel-de-uso-alta");
       expect(indicador).toHaveTextContent("Cota alta");
-      expect(indicador).toHaveAccessibleName("Uso do Claude: semana 85%. Cota alta. Abrir Configurações, Conta");
+      expect(indicador).toHaveAccessibleName("Uso do Claude: semana 85%. Cota alta. Abrir Configurações, Uso");
     });
 
     it("a partir de 95% ou com a situação rejected, o anel fica vermelho e o botão diz Cota no limite", () => {
@@ -503,7 +503,7 @@ describe("IlhaDaDireita", () => {
       expect(indicador).toHaveTextContent("Cota alta");
     });
 
-    it("o clique abre as Configurações na aba Conta", () => {
+    it("o clique abre as Configurações na aba Uso", () => {
       const { aoAlternarConfiguracoes } = montar({ cota: [janela("7 dias", 0.42)] });
 
       fireEvent.click(screen.getByTestId("indicador-de-uso"));
@@ -649,7 +649,7 @@ describe("NotificacoesDoCanvas", () => {
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
-  it("memória baixa: aviso com o texto de hoje, Ver Sistema e Entendi, num alerta que não é crítico", () => {
+  it("memória baixa: aviso com o texto de hoje, Ver uso e Entendi, num alerta que não é crítico", () => {
     montar(memoria(1.2));
 
     const regiao = screen.getByRole("region", { name: "Notificações" });
@@ -657,7 +657,7 @@ describe("NotificacoesDoCanvas", () => {
     expect(aviso).toHaveTextContent(
       "Memória baixa: novos pedidos (sobretudo com Opus nos subagentes) podem deixar o computador lento.",
     );
-    expect(within(aviso).getByRole("button", { name: "Ver Sistema" })).toBeInTheDocument();
+    expect(within(aviso).getByRole("button", { name: "Ver uso" })).toBeInTheDocument();
     expect(within(aviso).getByRole("button", { name: "Entendi: memória" })).toBeInTheDocument();
     expect(aviso).toHaveClass("notificacao-baixa");
   });
@@ -674,7 +674,7 @@ describe("NotificacoesDoCanvas", () => {
     expect(aoMedirTopoLivre).toHaveBeenLastCalledWith(null);
   });
 
-  it("memória crítica: alerta com o texto de hoje, e Ver Sistema abre as Configurações na aba Sistema", () => {
+  it("memória crítica: alerta com o texto de hoje, e Ver uso abre as Configurações na aba Uso", () => {
     const { aoVerSistema } = montar(memoria(0.4));
 
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -682,15 +682,15 @@ describe("NotificacoesDoCanvas", () => {
     );
     expect(screen.getByRole("alert")).toHaveClass("notificacao-critica");
 
-    fireEvent.click(screen.getByRole("button", { name: "Ver Sistema" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver uso" }));
 
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
   });
 
-  it("fica até o Entendi, que o fecha; o Ver Sistema não o fecha", () => {
+  it("fica até o Entendi, que o fecha; o Ver uso não o fecha", () => {
     const { aoVerSistema } = montar(memoria(0.4));
 
-    fireEvent.click(screen.getByRole("button", { name: "Ver Sistema" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toBeInTheDocument();
 
@@ -728,7 +728,7 @@ describe("NotificacoesDoCanvas", () => {
     expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
   });
 
-  it("cota acima do limite de aviso: uma notificação só da janela alta, com Ver Sistema e Entendi", () => {
+  it("cota acima do limite de aviso: uma notificação só da janela alta, com Ver uso e Entendi", () => {
     const { aoVerSistema } = montar(memoria(10), cotaAlta);
 
     const aviso = screen.getByRole("status");
@@ -736,7 +736,7 @@ describe("NotificacoesDoCanvas", () => {
     expect(aviso).toHaveTextContent("Passou do limite de aviso (80%).");
     expect(aviso).toHaveClass("notificacao-cota");
     expect(screen.queryByText(/5 horas/)).not.toBeInTheDocument();
-    fireEvent.click(within(aviso).getByRole("button", { name: "Ver Sistema" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
 
     fireEvent.click(within(aviso).getByRole("button", { name: "Entendi: cota 7 dias" }));
@@ -842,7 +842,7 @@ describe("NotificacoesDoCanvas", () => {
       expect(aviso).toHaveTextContent("Ligação não feita");
       expect(aviso).toHaveTextContent(texto);
       expect(within(aviso).getByRole("button", { name: "Fechar aviso" })).toBeInTheDocument();
-      expect(within(aviso).queryByRole("button", { name: "Ver Sistema" })).not.toBeInTheDocument();
+      expect(within(aviso).queryByRole("button", { name: "Ver uso" })).not.toBeInTheDocument();
     });
 
     it("some sozinho depois do tempo do aviso, saindo suave antes de fechar", () => {
