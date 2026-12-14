@@ -161,6 +161,11 @@ const {
 // Ajustes só do macOS; fora dele cada função devolve o comportamento de antes.
 const mac = require("./mac");
 const { criarTelaDeCarregamento } = require("./telaDeCarregamento");
+const {
+  TEXTO_DE_DEMORA,
+  criarRecuperador,
+  esperarServidor: esperarServidorAteResponder,
+} = require("./esperaDoServidor");
 
 // Cores do tema escuro (web/src/theme/index.css): fundo e texto claro.
 // COR_BARRA é o token --barra-de-titulo. O overlay (só nas janelas de ativação
@@ -664,6 +669,7 @@ let desligamentoDoServidor = null;
 function desligarServidorComCalma() {
   if (desligamentoDoServidor) return desligamentoDoServidor;
   appFechando = true;
+  recuperadorDaTela.parar();
   clearTimeout(servidor.timerReligar);
   servidor.timerReligar = null;
   const filho = servidor.filho;
@@ -703,52 +709,51 @@ function encerrarServidorAoFechar() {
   if (filho) encerrarArvore(filho, true);
 }
 
-// Poll de /api/saude com o cookie (o servidor recusa requisições sem ele).
-function esperarServidor(tentativas = 120, intervaloMs = 500) {
-  return new Promise((resolver, rejeitar) => {
-    let restam = tentativas;
-    let ultimoProblema = "sem resposta";
-
-    const tentar = () => {
-      if (servidor.desistiu) {
-        rejeitar(new Error("O servidor caiu várias vezes seguidas e não foi religado."));
-        return;
-      }
-      let concluida = false;
-      const falhou = (problema) => {
-        if (concluida) return;
-        concluida = true;
-        ultimoProblema = problema;
-        restam -= 1;
-        if (restam <= 0) {
-          rejeitar(new Error(`O servidor não respondeu em ${urlDoServidor()} a tempo (último problema: ${ultimoProblema}).`));
-          return;
-        }
-        setTimeout(tentar, intervaloMs);
-      };
-      const requisicao = http.get(
-        {
-          host: "127.0.0.1",
-          port: PORTA,
-          path: "/api/saude",
-          headers: { Cookie: `${NOME_DO_COOKIE}=${CHAVE_DE_ACESSO}` },
-          agent: false,
-        },
-        (resposta) => {
-          resposta.resume();
-          if (resposta.statusCode === 200) {
-            concluida = true;
-            resolver();
-          } else {
-            falhou(`HTTP ${resposta.statusCode}`);
-          }
-        },
-      );
-      requisicao.on("error", (erro) => falhou(erro.code || erro.message));
-      requisicao.setTimeout(2_000, () => requisicao.destroy(new Error("tempo esgotado")));
+// Uma consulta a /api/saude com o cookie (o servidor recusa requisições sem ele).
+function consultarSaudeDoServidor() {
+  return new Promise((resolver) => {
+    let concluida = false;
+    const terminar = (resultado) => {
+      if (concluida) return;
+      concluida = true;
+      resolver(resultado);
     };
-    tentar();
+    const requisicao = http.get(
+      {
+        host: "127.0.0.1",
+        port: PORTA,
+        path: "/api/saude",
+        headers: { Cookie: `${NOME_DO_COOKIE}=${CHAVE_DE_ACESSO}` },
+        agent: false,
+      },
+      (resposta) => {
+        resposta.resume();
+        terminar(resposta.statusCode === 200 ? { ok: true } : { ok: false, problema: `HTTP ${resposta.statusCode}` });
+      },
+    );
+    requisicao.on("error", (erro) => terminar({ ok: false, problema: erro.code || erro.message }));
+    requisicao.setTimeout(2_000, () => requisicao.destroy(new Error("tempo esgotado")));
   });
+}
+
+// Espera enquanto o processo do servidor estiver vivo (ou para ser religado); ver esperaDoServidor.js.
+function esperarServidor() {
+  return esperarServidorAteResponder({
+    consultar: consultarSaudeDoServidor,
+    desistiu: () => servidor.desistiu,
+    emAndamento: () => Boolean(servidor.filho) || Boolean(servidor.timerReligar),
+    descricaoDoServidor: urlDoServidor(),
+    aoDemorar: avisarDemoraNaTelaDeCarregamento,
+  });
+}
+
+function avisarDemoraNaTelaDeCarregamento() {
+  const splash = telaDeCarregamento.janela();
+  if (!splash || splash.webContents.isDestroyed()) return;
+  const texto = JSON.stringify(TEXTO_DE_DEMORA);
+  splash.webContents
+    .executeJavaScript(`(() => { const t = document.getElementById("texto"); if (t) t.textContent = ${texto}; })()`)
+    .catch(() => {});
 }
 
 // Cookie de acesso, gravado antes de carregar a tela. Sem data de expiração:
@@ -770,26 +775,61 @@ async function gravarCookieDeAcesso() {
 // ──────────────────────────────────────────────────────────────────────────
 // Página de erro (sem servidor não há tela).
 // ──────────────────────────────────────────────────────────────────────────
-function escaparHtml(texto) {
-  return String(texto).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
+const PAGINA_DE_ERRO = () => path.join(__dirname, "erroDoServidor.html");
+const ESQUEMA_DA_TELA_DE_ERRO = "orquestrador-erro:";
 
 async function mostrarErro(janela, titulo, detalhe) {
   if (!janela || janela.isDestroyed()) return;
-  const html =
-    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>` +
-    `<style>:root{--bg:${COR_BARRA};--texto:${COR_SIMBOLOS}}` +
-    `body{background:var(--bg);color:var(--texto);font-family:system-ui,"Segoe UI",sans-serif;padding:56px 40px;line-height:1.5}` +
-    `code{font-family:ui-monospace,"Cascadia Mono",monospace;user-select:all;word-break:break-all}</style></head>` +
-    `<body><h2>${escaparHtml(titulo)}</h2><p>${escaparHtml(detalhe)}</p>` +
-    `<p>Log do servidor: <code>${escaparHtml(arquivoDeLog())}</code></p></body></html>`;
   try {
-    await janela.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+    await janela.loadFile(PAGINA_DE_ERRO(), {
+      query: { nome: config.nomeExibido, titulo, detalhe, log: arquivoDeLog() },
+    });
   } catch {
     /* janela fechada no meio */
   }
   if (!janela.isDestroyed() && !janela.isVisible()) janela.show();
   telaDeCarregamento.fechar();
+  // A tela de erro se recupera sozinha: segue consultando e carrega o app quando o servidor responder.
+  recuperadorDaTela.iniciar();
+}
+
+let janelaDaRecuperacao = null;
+const recuperadorDaTela = criarRecuperador({
+  consultar: consultarSaudeDoServidor,
+  aoResponder: async () => {
+    const janela = janelaDaRecuperacao;
+    if (!janela || janela.isDestroyed() || appFechando) return;
+    registrarNoLog("app", "O servidor respondeu; carregando a tela.");
+    try {
+      await janela.loadURL(urlDaTela());
+    } catch (erro) {
+      registrarNoLog("app", `Falha ao carregar a tela após a recuperação: ${erro.message || erro}`);
+      await mostrarErro(janela, "Não foi possível abrir a tela do app.", String(erro.message || erro));
+    }
+  },
+});
+
+let tentandoNovamente = false;
+
+// Ações dos botões da tela de erro (links orquestrador-erro:*, interceptados em will-navigate).
+async function aoAcionarTelaDeErro(janela, url) {
+  const acao = url.slice(ESQUEMA_DA_TELA_DE_ERRO.length).replace(/^\/+/, "");
+  if (acao === "log") {
+    const falha = await shell.openPath(arquivoDeLog());
+    if (falha) shell.openPath(path.dirname(arquivoDeLog()));
+    return;
+  }
+  if (acao === "tentar") {
+    if (tentandoNovamente) return;
+    tentandoNovamente = true;
+    try {
+      servidor.quedas = [];
+      servidor.desistiu = false;
+      await carregarTela(janela);
+    } finally {
+      tentandoNovamente = false;
+    }
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1162,6 +1202,8 @@ function abrirJanelaDeConfiguracao(modo, aviso = null) {
 
 // Sobe o servidor (se preciso), espera e carrega a tela; erro → página de erro.
 async function carregarTela(janela) {
+  janelaDaRecuperacao = janela;
+  recuperadorDaTela.parar();
   try {
     await gravarCookieDeAcesso();
     subirServidor();
@@ -1233,6 +1275,14 @@ async function abrirJanelaPrincipal() {
   // A tela só navega dentro da própria origem; o resto vai para o navegador.
   const origemDaTela = new URL(urlDaTela()).origin;
   janela.webContents.on("will-navigate", (evento, url) => {
+    if (url.startsWith(ESQUEMA_DA_TELA_DE_ERRO)) {
+      evento.preventDefault();
+      // Só vale com a tela de erro aberta (a do app nunca deve acionar isto).
+      if (/\/erroDoServidor\.html(\?|$)/.test(janela.webContents.getURL())) {
+        aoAcionarTelaDeErro(janela, url).catch((erro) => registrarNoLog("app", `Falha na ação da tela de erro: ${erro.message || erro}`));
+      }
+      return;
+    }
     let origem = null;
     try {
       origem = new URL(url).origin;

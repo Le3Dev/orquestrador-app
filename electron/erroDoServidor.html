@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Go subagents</title>
+    <style>
+      :root {
+        --primary: #3E3E3E;
+        --secondary: #787878;
+        --muted: #979797;
+        --active: #FE2611;
+        --brand: #E2241C;
+        --surface: #FFFFFF;
+        --border: #E7E7E7;
+        --screen-bg: #EEEEEE;
+        --sombra: rgba(0, 0, 0, 0.25);
+        --radius: 6px;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      body {
+        background: var(--screen-bg);
+        color: var(--primary);
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+      .cartao {
+        width: 100%;
+        max-width: 460px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-top: 3px solid var(--brand);
+        border-radius: var(--radius);
+        box-shadow: 0 8px 24px var(--sombra);
+        padding: 28px 28px 24px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        text-align: center;
+      }
+      h1 { margin: 0; font-size: 15px; font-weight: 700; }
+      h2 { margin: 0; font-size: 13px; font-weight: 700; }
+      p { margin: 0; color: var(--secondary); }
+      .estado { display: flex; align-items: center; gap: 10px; color: var(--secondary); }
+      .roda {
+        width: 16px; height: 16px; border-radius: 50%;
+        border: 2px solid var(--border); border-top-color: var(--brand);
+        animation: gira 0.9s linear infinite;
+      }
+      @keyframes gira { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .roda { animation-duration: 2.5s; } }
+      .acoes { display: flex; gap: 8px; margin-top: 4px; -webkit-app-region: no-drag; }
+      .btn {
+        min-height: 36px; padding: 0 16px;
+        display: inline-flex; align-items: center; justify-content: center;
+        border-radius: var(--radius); border: 1px solid var(--border);
+        background: var(--surface); color: var(--primary);
+        font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
+      }
+      .btn:hover { border-color: var(--muted); }
+      .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+      .btn-cta { background: var(--active); border-color: var(--active); color: var(--surface); }
+      .btn-cta:hover { background: var(--brand); border-color: var(--brand); }
+      .btn[aria-disabled="true"] { opacity: 0.6; pointer-events: none; }
+      .tecnico { color: var(--muted); font-size: 11px; word-break: break-word; user-select: text; }
+      .tecnico code { font-family: Consolas, "Courier New", monospace; }
+    </style>
+  </head>
+  <body>
+    <main class="cartao">
+      <h1 id="nome">Go subagents</h1>
+      <h2 id="titulo">Não foi possível iniciar o servidor local.</h2>
+      <p>Seu trabalho está salvo. Vou continuar tentando em segundo plano e abro a tela assim que o servidor responder.</p>
+      <div class="estado" role="status"><span class="roda"></span><span id="estado">Aguardando o servidor…</span></div>
+      <div class="acoes">
+        <a class="btn btn-cta" id="tentar" role="button" href="orquestrador-erro:tentar">Tentar novamente</a>
+        <a class="btn" role="button" href="orquestrador-erro:log">Abrir log</a>
+      </div>
+      <p class="tecnico" id="detalhe"></p>
+      <p class="tecnico">Log: <code id="log"></code></p>
+    </main>
+    <script>
+      const consulta = new URLSearchParams(location.search);
+      const preencher = (id, chave) => {
+        const valor = consulta.get(chave);
+        if (valor) document.getElementById(id).textContent = valor;
+      };
+      preencher("nome", "nome");
+      preencher("titulo", "titulo");
+      preencher("detalhe", "detalhe");
+      preencher("log", "log");
+      document.getElementById("tentar").addEventListener("click", (evento) => {
+        const botao = evento.currentTarget;
+        if (botao.getAttribute("aria-disabled") === "true") return evento.preventDefault();
+        botao.setAttribute("aria-disabled", "true");
+        document.getElementById("estado").textContent = "Tentando de novo…";
+      });
+    </script>
+  </body>
+</html>
