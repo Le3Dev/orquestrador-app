@@ -593,8 +593,6 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   color: var(--texto-do-tom);
 }
 .botao-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
-.notificacao-da-atualizacao { align-items: stretch; }
-.notificacao-da-atualizacao > :not(.rotulo-da-notificacao) { align-self: flex-end; }
 
 /* O aviso de conexão (servidor caiu ou voltou): no alto, centralizado entre as ilhas. */
 .aviso-de-conexao-das-ilhas {

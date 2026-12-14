@@ -4032,36 +4032,27 @@ html.modo-invisivel .barra-de-titulo * {
   animation-play-state: running !important;
 }
 
-/* ---------------- Atualização do app (barra de título) ----------------
- * À esquerda do status. Baixando: texto e medidor discretos. Pronta: uma
- * etiqueta clicável (sem caixa alta) que abre um cartão logo abaixo da
- * barra, sobre o canvas. */
+/* ---------------- Atualização do app (notificação da pilha do canvas) ----------------
+ * No padrão das outras notificações: o texto à esquerda, que quebra a linha
+ * em vez de vazar, e as ações à direita. Pronta: o botão abre um cartão logo
+ * abaixo da notificação, sobre o canvas. */
 .aviso-de-atualizacao {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  color: var(--muted);
-  white-space: nowrap;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   cursor: default;
 }
-.ancora-da-atualizacao { position: relative; display: flex; flex-shrink: 0; }
-.pilula-da-atualizacao {
-  cursor: pointer;
-  font-size: 10.5px;
-  letter-spacing: 0;
-  text-transform: none;
-  transition: background-color .15s, border-color .15s;
-}
-.pilula-da-atualizacao:hover {
-  background: color-mix(in srgb, var(--cor-da-etiqueta) 22%, transparent);
-  border-color: color-mix(in srgb, var(--cor-da-etiqueta) 60%, transparent);
-}
-.pilula-da-atualizacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+.ancora-da-atualizacao { position: relative; display: flex; justify-content: flex-end; }
 .cartao-da-atualizacao {
   position: absolute;
-  /* Logo abaixo da barra de título (36 px, a pílula centralizada nela). */
-  top: calc(100% + 12px);
+  /* Abaixo da notificação (o respiro da pilha), encostado à direita. */
+  top: calc(100% + 18px);
   right: 0;
   z-index: 40;
   display: flex;
@@ -4076,7 +4067,7 @@ html.modo-invisivel .barra-de-titulo * {
   white-space: normal;
   user-select: text;
   cursor: default;
-  /* Desce da pílula, encostado à direita: cresce do canto de cima à direita. */
+  /* Desce do botão, encostado à direita: cresce do canto de cima à direita. */
   transform-origin: top right;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
@@ -4086,9 +4077,6 @@ html.modo-invisivel .barra-de-titulo * {
 /* Mac sem percentual: o medidor vira uma faixa que varre (a mesma de "trabalhando"). */
 .medidor-indeterminado { position: relative; }
 .medidor-indeterminado > span { width: 35%; animation: varrer 1.4s ease-in-out infinite; }
-/* Aguardando os orquestradores: o aviso e "Cancelar espera" na mesma linha. */
-.aviso-da-espera { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
-.linha-da-espera { display: flex; align-items: center; gap: 8px; }
 /* Erro longo (no Mac, o fim do log): a primeira linha e o resto recolhido. */
 .erro-compacto { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .erro-compacto > p { margin: 0; overflow-wrap: anywhere; }

@@ -54,10 +54,11 @@ export function DetalhesDoErro({ texto }: { texto: string }) {
 }
 
 /**
- * A atualização do app na barra de título (só no desktop). Baixando: um
- * indicador discreto com o percentual (no Mac, a etapa e uma barra, que fica
- * indeterminada sem percentual). Pronta: a pílula "Atualização pronta" abre um
- * cartão para reiniciar agora ou depois (instala ao fechar o app). Com a ponte
+ * A atualização do app, dentro da notificação "Atualização" da pilha do canvas
+ * (só no desktop), no padrão das outras: texto à esquerda e ações à direita.
+ * Baixando: o texto com o percentual e o medidor (no Mac, a etapa e uma barra,
+ * que fica indeterminada sem percentual). Pronta: o botão "Atualização pronta"
+ * abre um cartão para reiniciar agora ou depois (instala ao fechar o app). Com a ponte
  * nova, quem conta os orquestradores trabalhando é o app: se ele recusar,
  * o cartão oferece esperar ou reiniciar mesmo assim. Na ponte antiga, com
  * pedidos em andamento, a própria tela pede confirmação. Aguardando: o aviso
@@ -128,7 +129,7 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
     if (etapa !== null) {
       // Mac: a etapa ("Gerando o app…") e a barra, indeterminada sem percentual.
       return (
-        <span className="aviso-de-atualizacao mono no-drag" role="status" title={`${versao} está sendo preparada.`}>
+        <span className="aviso-de-atualizacao no-drag" role="status" title={`${versao} está sendo preparada.`}>
           {percentual === null ? etapa : `${etapa} ${percentual}%`}
           <span
             className={`medidor medidor-curto${percentual === null ? " medidor-indeterminado" : ""}`}
@@ -141,7 +142,7 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
     }
     return (
       <span
-        className="aviso-de-atualizacao mono no-drag"
+        className="aviso-de-atualizacao no-drag"
         role="status"
         title={`${versao} está sendo baixada; ela será instalada quando você fechar o app.`}
       >
@@ -157,12 +158,12 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
 
   if (estado.situacao === "aguardando") {
     return (
-      <div className="aviso-da-espera no-drag">
-        <div className="linha-da-espera">
-          <span className="aviso-de-atualizacao" role="status">
-            {textoDaEspera(estado.orquestradoresTrabalhando)}
-          </span>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => void atualizacao.cancelarEspera()}>
+      <div className="corpo-da-notificacao no-drag">
+        <p className="aviso-de-atualizacao" role="status">
+          {textoDaEspera(estado.orquestradoresTrabalhando)}
+        </p>
+        <div className="acoes-da-notificacao">
+          <button type="button" className="botao-da-notificacao" onClick={() => void atualizacao.cancelarEspera()}>
             Cancelar espera
           </button>
         </div>
@@ -217,7 +218,7 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
       <button
         ref={botao}
         type="button"
-        className="etiqueta etiqueta-success pilula-da-atualizacao"
+        className="botao-da-notificacao botao-da-notificacao-principal"
         aria-haspopup="dialog"
         aria-expanded={cartaoAberto}
         aria-controls={cartaoAberto ? idDoCartao : undefined}
