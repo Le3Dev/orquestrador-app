@@ -221,7 +221,22 @@ export function ehPedidoDeDesligar(mensagem: unknown): boolean {
 /** Folga entre o `listen` e o aquecimento dos motores: a tela faz as primeiras requisições antes de o processo travar iniciando os CLIs. */
 const ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS = 1_500;
 
+/** Etapas da subida acima disto aparecem destacadas no resumo `[inicio]`. */
+const LIMITE_DE_ETAPA_LENTA_MS = 500;
+
 async function iniciar(): Promise<void> {
+  const inicioDaSubida = Date.now();
+  const etapas: Array<{ nome: string; ms: number }> = [];
+  /** Cronometra uma etapa da subida; o resumo sai no `listen`. */
+  const medir = async <T>(nome: string, etapa: () => Promise<T>): Promise<T> => {
+    const comeco = Date.now();
+    if (process.env.ORQUESTRADOR_DEPURAR_SUBIDA === "1") console.log(`[inicio] >> ${nome} (${comeco - inicioDaSubida} ms)`);
+    try {
+      return await etapa();
+    } finally {
+      etapas.push({ nome, ms: Date.now() - comeco });
+    }
+  };
   const configuracao = lerConfiguracao();
 
   // Antes de abrir porta ou mexer em dados e processos: fora do aplicativo
@@ -250,13 +265,13 @@ async function iniciar(): Promise<void> {
   // do coletor, para o layout ter uma fonte só.
   const entradaDosArtefatos = new PastaDeEntradaDosArtefatos(pastaDeEntradaDosArtefatos(pastaDeDados));
 
-  const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(configuracao.pastaDeDados);
-  const notas = await RepositorioDeNotasEmArquivo.abrir(configuracao.pastaDeDados);
-  const repositorioDeVinculos = await RepositorioDeVinculosEmArquivo.abrir(configuracao.pastaDeDados);
-  const preferencias = await RepositorioDePreferenciasEmArquivo.abrir(configuracao.pastaDeDados);
-  const repositorioDoChat = await RepositorioDoChatEmArquivo.abrir(configuracao.pastaDeDados, randomUUID);
+  const repositorio = await medir("repositorios", () => RepositorioDeOrquestradoresEmArquivo.abrir(configuracao.pastaDeDados));
+  const notas = await medir("notas", () => RepositorioDeNotasEmArquivo.abrir(configuracao.pastaDeDados));
+  const repositorioDeVinculos = await medir("vinculos", () => RepositorioDeVinculosEmArquivo.abrir(configuracao.pastaDeDados));
+  const preferencias = await medir("preferencias", () => RepositorioDePreferenciasEmArquivo.abrir(configuracao.pastaDeDados));
+  const repositorioDoChat = await medir("repositorioDoChat", () => RepositorioDoChatEmArquivo.abrir(configuracao.pastaDeDados, randomUUID));
   // Agentes ACP cadastrados pelo usuário (dados/agentes.json): viram motores como os embutidos.
-  const repositorioDeAgentes = await RepositorioDeAgentesEmArquivo.abrir(configuracao.pastaDeDados);
+  const repositorioDeAgentes = await medir("agentesAcp", () => RepositorioDeAgentesEmArquivo.abrir(configuracao.pastaDeDados));
   const agentes = new ServicoDeAgentes({
     repositorio: repositorioDeAgentes,
     // Adaptador: quem usa um motor, pela configuração de cada Orquestrador (motor, subagentes e reserva).
@@ -275,7 +290,7 @@ async function iniciar(): Promise<void> {
   // Antes de registrar processos novos: se o servidor anterior caiu, os
   // agentes dele podem ter ficado rodando sozinhos.
   const arquivoDeProcessos = path.join(configuracao.pastaDeDados, "processos-em-execucao.json");
-  const orfaos = await encerrarAgentesOrfaos(arquivoDeProcessos);
+  const orfaos = await medir("agentesOrfaos", () => encerrarAgentesOrfaos(arquivoDeProcessos));
   if (orfaos > 0) {
     console.warn(`[processos] ${orfaos} agente(s) deixado(s) rodando pelo servidor anterior foram encerrados.`);
   }
@@ -290,7 +305,7 @@ async function iniciar(): Promise<void> {
     protegidos: [process.pid, process.ppid],
     pidDoServidor: process.pid,
   });
-  const deixadosAntes = await rastreador.encerrarTodos();
+  const deixadosAntes = await medir("processosDeixados", () => rastreador.encerrarTodos());
   if (deixadosAntes > 0) {
     console.warn(`[processos] ${deixadosAntes} processo(s) deixado(s) pelos agentes antes do reinício foram encerrados.`);
   }
@@ -307,8 +322,8 @@ async function iniciar(): Promise<void> {
 
   // Worktrees deixados para trás pela queda do servidor anterior: remove os
   // que estiverem sem alterações, análogo aos agentes órfãos acima.
-  const worktreesOrfaos = await worktrees.limparOrfaos(
-    repositorio.listar().map((orquestrador) => orquestrador.pastaDeTrabalho.caminho),
+  const worktreesOrfaos = await medir("worktreesOrfaos", () =>
+    worktrees.limparOrfaos(repositorio.listar().map((orquestrador) => orquestrador.pastaDeTrabalho.caminho)),
   );
   if (worktreesOrfaos > 0) {
     console.warn(`[worktrees] ${worktreesOrfaos} worktree(s) órfão(s) do servidor anterior foram removidos.`);
@@ -372,10 +387,10 @@ async function iniciar(): Promise<void> {
   // de dados (`CLAUDE_CONFIG_DIR`). Só o `claude` guarda o login; o app lê apenas o status (`claude auth status`).
   const contasDoClaude = new ServicoDeContasDoClaude(
     new AutenticacaoDoClaudeCli(configuracao.caminhoDoClaudeCode),
-    await RepositorioDeContasDoClaudeEmArquivo.abrir(configuracao.pastaDeDados),
+    await medir("contasDoClaude", () => RepositorioDeContasDoClaudeEmArquivo.abrir(configuracao.pastaDeDados)),
   );
-  // O status das contas é lido aqui, ao abrir o app: depois disso o envio de mensagem só usa o guardado, sem lançar o `claude auth status`.
-  contasDoClaude.aquecerStatus();
+  // O status das contas é lido ao abrir o app (depois do `listen`, junto do aquecimento dos motores): o envio de
+  // mensagem só usa o guardado, sem lançar o `claude auth status`; sem nada guardado, o pedido espera a leitura.
 
   // Vínculos entre Orquestradores. A mensagem entra direto na fila do destino
   // pelo `servico` de orquestração, criado logo abaixo (que, por sua vez, usa
@@ -424,12 +439,12 @@ async function iniciar(): Promise<void> {
     },
   });
 
-  const interrompidos = await servico.interromperTurnosPendentes();
+  const interrompidos = await medir("turnosPendentes", () => servico.interromperTurnosPendentes());
   if (interrompidos > 0) {
     console.warn(`[orquestracao] ${interrompidos} turno(s) marcado(s) como interrompido(s) pelo reinício.`);
   }
   // Depois das interrupções: as retomadas gravadas antes do reinício voltam ao relógio (ADR-36).
-  const reagendadas = await servico.reagendarRetomadasPendentes();
+  const reagendadas = await medir("retomadas", () => servico.reagendarRetomadasPendentes());
   if (reagendadas > 0) {
     console.warn(`[orquestracao] ${reagendadas} retomada(s) automática(s) reagendada(s) após o reinício.`);
   }
@@ -559,7 +574,7 @@ async function iniciar(): Promise<void> {
     gerarId: randomUUID,
     agora: () => new Date(),
   });
-  if (await servicoDeChat.interromperRespostaPendente()) {
+  if (await medir("respostaDoChat", () => servicoDeChat.interromperRespostaPendente())) {
     console.warn("[chat] A resposta em andamento foi marcada como interrompida pelo reinício.");
   }
 
@@ -574,7 +589,7 @@ async function iniciar(): Promise<void> {
     publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
   });
   aoTerminarUmTurno = () => agendadorDoUso.aoTerminarTurno();
-  agendadorDoUso.iniciar();
+  // `agendadorDoUso.iniciar()` roda depois do `listen`: a primeira consulta consulta o catálogo dos motores (CLIs).
 
   // Melhorar prompt: chamada curta, sem ferramentas, no motor do chat (no Claude Code, o Haiku). O
   // mesmo controle dos turnos: ao desligar, a melhoria em andamento é cancelada.
@@ -604,8 +619,8 @@ async function iniciar(): Promise<void> {
 
   // Integrações (GitHub, Gmail, Agenda, Slack, Notion): conexões OAuth e tokens cifrados, só no backend.
   const servicoDeIntegracoes = new ServicoDeIntegracoes({
-    repositorio: await RepositorioDeIntegracoes.abrir(pastaDeDados),
-    cofre: await CofreDeTokens.abrir(pastaDeDados, process.env),
+    repositorio: await medir("integracoes", () => RepositorioDeIntegracoes.abrir(pastaDeDados)),
+    cofre: await medir("cofreDeTokens", () => CofreDeTokens.abrir(pastaDeDados, process.env)),
     ambiente: process.env,
     // Produção: client IDs e troca de tokens pelo servidor de licenças (o Electron informa a URL e o arquivo da licença).
     servidor: new ClienteDoServidorDeLicencas({
@@ -619,11 +634,11 @@ async function iniciar(): Promise<void> {
   registrarServicoDeIntegracoes(servicoDeIntegracoes);
 
   // Artefatos: coleta o que os agentes gravam na pasta de entrada e serve na tela.
-  const artefatos = await montarArtefatos({ pastaDeDados });
+  const artefatos = await medir("montarArtefatos", () => montarArtefatos({ pastaDeDados }));
 
   // Rotinas (ADR-47): contexto próprio, ligado aos Orquestradores só pela porta `ExecutorDePedidos`, que
   // manda cada pedido pelo `ServicoDeOrquestracao` e lê o fim do turno nos eventos do canal.
-  const rotinas = await montarRotinas({
+  const rotinas = await medir("montarRotinas", () => montarRotinas({
     pastaDeDados,
     executorDePedidos: new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal }),
     // Rotinas por evento: consulta periódica ao GitHub e ao Slack com o token das Integrações (ADR-48).
@@ -632,7 +647,7 @@ async function iniciar(): Promise<void> {
       slack: new FonteDeEventosDoSlack({ obterToken: () => servicoDeIntegracoes.tokenValido("slack") }),
     },
     fonteConectada: (fonte) => servicoDeIntegracoes.buscar(fonte).conectada,
-  });
+  }));
 
   // A tela consulta /api/saude a cada poucos segundos para saber se o servidor
   // está no ar. O instante de início denuncia um reinício: os pedidos que
@@ -730,13 +745,13 @@ async function iniciar(): Promise<void> {
     );
   });
   // Depois das rotas: inclui o que chegou na pasta de entrada com o servidor desligado.
-  await artefatos.iniciar();
+  await medir("artefatos", () => artefatos.iniciar());
 
   // O servidor MCP do app sobe antes de aceitar pedidos: um turno com o navegador ou a delegação o registra.
   // Se não subir, o app segue sem as ferramentas do app (o turno que as pedir falha com a causa). A consulta
   // aos CLIs dos motores e o carregamento do SDK do MCP não são pré-requisito: ficam para depois do `listen`.
   try {
-    await motores.iniciar();
+    await medir("servidorMcp", () => motores.iniciar());
   } catch (erro) {
     console.warn(
       "[mcp] Não foi possível iniciar o servidor MCP do app; os agentes ficam sem o navegador e sem a delegação:",
@@ -749,9 +764,19 @@ async function iniciar(): Promise<void> {
   const servidor = aplicacao.listen(configuracao.porta, "127.0.0.1", () => {
     console.log(`Orquestrador de agentes em http://localhost:${configuracao.porta}`);
     console.log(`Projetos em: ${configuracao.pastaRaizDosProjetos}`);
+    const total = Date.now() - inicioDaSubida;
+    const detalhe = etapas
+      .filter((etapa) => etapa.ms >= LIMITE_DE_ETAPA_LENTA_MS)
+      .map((etapa) => `${etapa.nome} ${etapa.ms} ms (LENTA)`);
+    console.log(`[inicio] subida em ${total} ms${detalhe.length > 0 ? `: ${detalhe.join(", ")}` : " (nenhuma etapa acima de 500 ms)"}`);
     // Depois do `listen`, e com uma folga para as primeiras requisições da tela serem atendidas: iniciar os
     // CLIs (`claude --version`...) trava o processo por segundos no Windows, e o SDK do MCP são centenas de arquivos.
-    setTimeout(() => motores.aquecer(), ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS).unref();
+    // Os `spawn` dos CLIs bloqueiam o processo por segundos no Windows (antivírus): por isso saíram do caminho até o `listen`.
+    setTimeout(() => {
+      motores.aquecer();
+      contasDoClaude.aquecerStatus();
+      agendadorDoUso.iniciar();
+    }, ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS).unref();
   });
 
   // WebSocket dos terminais: o upgrade não passa pelo Express, então a trava
