@@ -2,7 +2,7 @@ import { useReactFlow, useStore } from "@xyflow/react";
 import { memo, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
-import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
+import { descreverRenovacao, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
 import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
@@ -445,7 +445,7 @@ interface PropsDoDispensar {
   aoDispensar: () => void;
 }
 
-/** O X discreto no canto de todo cartão da pilha: dispensar é sempre por ele. */
+/** O X discreto no canto dos cartões da pilha (a atualização pronta dispensa pelo "Depois"). */
 function BotaoDeDispensar({ rotulo, aoDispensar }: PropsDoDispensar) {
   return (
     <button type="button" className="fechar-da-notificacao" onClick={aoDispensar} aria-label={rotulo} title="Dispensar">
@@ -457,21 +457,19 @@ function BotaoDeDispensar({ rotulo, aoDispensar }: PropsDoDispensar) {
 interface PropsDaNotificacao {
   /** A cor e o papel do aviso: memória baixa, crítica ou cota (atenção). */
   tom: "baixa" | "critica" | "cota";
-  /** O rótulo curto em fonte mono, ex.: "Cota". */
+  /** O rótulo curto, com o ponto de cor do tom, ex.: "Memória crítica". */
   rotulo: string;
-  titulo?: string;
   children: ReactNode;
   aoVerSistema: () => void;
   aoDispensar: () => void;
   rotuloDoDispensar: string;
 }
 
-function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoDispensar, rotuloDoDispensar }: PropsDaNotificacao) {
+function Notificacao({ tom, rotulo, children, aoVerSistema, aoDispensar, rotuloDoDispensar }: PropsDaNotificacao) {
   return (
     <div className={`notificacao notificacao-${tom}`} role={tom === "critica" ? "alert" : "status"}>
       <span className="rotulo-da-notificacao">{rotulo}</span>
       <div className="corpo-da-notificacao">
-        {titulo !== undefined && <p className="titulo-da-notificacao">{titulo}</p>}
         {children}
         <div className="acoes-da-notificacao">
           <button type="button" className="botao-da-notificacao" onClick={aoVerSistema}>
@@ -482,6 +480,22 @@ function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoDispensar,
       <BotaoDeDispensar rotulo={rotuloDoDispensar} aoDispensar={aoDispensar} />
     </div>
   );
+}
+
+const HORARIO_DA_RENOVACAO = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const DIA_DA_RENOVACAO = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" });
+
+/** "5 horas em 92%, renova às 14:30." (outro dia: "renova 18/12 às 09:00"; sem a hora, só o percentual). */
+function fraseDaCotaAlta(janela: JanelaDaCota, agora: Date): string {
+  const uso = `${janela.nome} em ${formatarPercentual(janela.utilizacao)}`;
+  if (!janela.renovaEm) {
+    return `${uso}.`;
+  }
+  const momento = new Date(janela.renovaEm);
+  const hora = HORARIO_DA_RENOVACAO.format(momento);
+  const quando =
+    momento.toDateString() === agora.toDateString() ? `às ${hora}` : `${DIA_DA_RENOVACAO.format(momento)} às ${hora}`;
+  return `${uso}, renova ${quando}.`;
 }
 
 /** Quanto o aviso da ligação recusada fica na tela antes de sumir sozinho. */
@@ -556,7 +570,7 @@ export const MAXIMO_DE_NOTIFICACOES_VISIVEIS = 3;
 /**
  * As notificações do canto superior direito, logo abaixo da ilha da direita:
  * a ligação recusada, memória baixa ou crítica, a cota alta (um cartão só, com
- * as janelas altas) e a atualização do app (baixando, pronta ou aguardando os
+ * uma frase por janela alta) e a atualização do app (baixando, pronta ou aguardando os
  * orquestradores). Cada aviso fica até o X enquanto o motivo valer; se a
  * memória piorar (baixa para crítica) ou normalizar e apertar de novo, ele
  * volta, e a cota volta se outra janela passar do limite. Mostra até
@@ -630,7 +644,7 @@ export function NotificacoesDoCanvas({
       elemento: (
         <Notificacao
           tom={avisoDaMemoria}
-          rotulo={avisoDaMemoria === "critica" ? "Memória · crítica" : "Memória · baixa"}
+          rotulo={avisoDaMemoria === "critica" ? "Memória crítica" : "Memória baixa"}
           aoVerSistema={aoVerSistema}
           aoDispensar={() => setMemoriaDispensada(avisoDaMemoria)}
           rotuloDoDispensar="Dispensar aviso de memória"
@@ -647,20 +661,11 @@ export function NotificacoesDoCanvas({
         <Notificacao
           tom="cota"
           rotulo="Cota"
-          titulo={`Passou do limite de aviso (${formatarPercentual(COTA_ALTA)}).`}
           aoVerSistema={aoVerSistema}
           aoDispensar={() => setCotasDispensadas(new Set(cotasAltas.map((janela) => janela.nome)))}
           rotuloDoDispensar="Dispensar aviso de cota"
         >
-          <ul className="janelas-da-cota">
-            {cotasAltas.map((janela) => (
-              <li key={janela.nome}>
-                <span>{janela.nome}</span>
-                <span className="mono">{formatarPercentual(janela.utilizacao)}</span>
-                {janela.renovaEm && <span className="renovacao-da-cota">renova {formatarMomento(janela.renovaEm)}</span>}
-              </li>
-            ))}
-          </ul>
+          <p>{cotasAltas.map((janela) => fraseDaCotaAlta(janela, new Date())).join(" ")}</p>
         </Notificacao>
       ),
     });
@@ -669,10 +674,10 @@ export function NotificacoesDoCanvas({
     cartoes.push({
       chave: "atualizacao",
       elemento: (
-        <div className={`notificacao-da-atualizacao${atualizacaoPronta ? " com-dispensar" : ""}`}>
+        // Sem X: na pronta, quem dispensa é o "Depois" do próprio cartão.
+        <div className="notificacao-da-atualizacao">
           <span className="rotulo-da-notificacao">Atualização</span>
-          <AvisoDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
-          {atualizacaoPronta && <BotaoDeDispensar rotulo="Dispensar aviso de atualização" aoDispensar={dispensarAviso} />}
+          <AvisoDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} aoDispensar={dispensarAviso} />
         </div>
       ),
     });

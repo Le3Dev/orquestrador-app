@@ -4058,9 +4058,8 @@ html.modo-invisivel .barra-de-titulo * {
 }
 
 /* ---------------- Atualização do app (notificação da pilha do canvas) ----------------
- * No padrão das outras notificações: o texto à esquerda, que quebra a linha
- * em vez de vazar, e as ações à direita. Pronta: o botão abre um cartão logo
- * abaixo da notificação, sobre o canvas. */
+ * No padrão das outras notificações: o texto, que quebra a linha em vez de
+ * vazar, e as ações embaixo, à direita, no próprio cartão. */
 .aviso-de-atualizacao {
   display: flex;
   flex-wrap: wrap;
@@ -4073,32 +4072,6 @@ html.modo-invisivel .barra-de-titulo * {
   overflow-wrap: anywhere;
   cursor: default;
 }
-.ancora-da-atualizacao { position: relative; display: flex; justify-content: flex-end; }
-.cartao-da-atualizacao {
-  position: absolute;
-  /* Abaixo da notificação (o respiro da pilha), encostado à direita. */
-  top: calc(100% + 18px);
-  right: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 300px;
-  padding: 12px 14px;
-  background: var(--surface-2);
-  border-color: var(--border-forte);
-  font-size: 12.5px;
-  color: var(--caption);
-  white-space: normal;
-  user-select: text;
-  cursor: default;
-  /* Desce do botão, encostado à direita: cresce do canto de cima à direita. */
-  transform-origin: top right;
-  animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
-}
-.cartao-da-atualizacao:focus { outline: none; }
-.texto-do-cartao-da-atualizacao { margin: 0; line-height: 1.45; }
-.botoes-do-cartao-da-atualizacao { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 /* Mac sem percentual: o medidor vira uma faixa que varre (a mesma de "trabalhando"). */
 .medidor-indeterminado { position: relative; }
 .medidor-indeterminado > span { width: 35%; animation: varrer 1.4s ease-in-out infinite; }

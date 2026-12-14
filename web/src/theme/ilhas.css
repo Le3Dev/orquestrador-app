@@ -129,7 +129,6 @@ html.modo-invisivel .faixa-de-arrasto { display: none; }
   .submenu-do-seletor,
   .menu-do-novo,
   .menu-de-modelo-lista,
-  .cartao-da-atualizacao,
   .no-drag
 ) { -webkit-app-region: no-drag; }
 /* Os que vão para o <body> (portais) não ficam dentro de nenhum desses contêineres. */
@@ -491,7 +490,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .notificacoes-do-canvas > * { pointer-events: auto; }
 .item-da-pilha { display: flex; width: 100%; }
 .item-da-pilha[hidden] { display: none; }
-/* Vidro translúcido como as ilhas: o tom vira um rótulo mono com ponto de cor (sem ícone). */
+/* Vidro translúcido como as ilhas: o tom vira um rótulo curto com ponto de cor (sem ícone). */
 .notificacao, .notificacao-da-atualizacao {
   --cor-da-notificacao: var(--error);
   --texto-do-tom: color-mix(in srgb, var(--cor-da-notificacao) 55%, var(--claude-claro));
@@ -527,9 +526,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   display: flex;
   align-items: center;
   gap: 6px;
-  font: 500 9.5px/1.2 var(--fonte-mono);
-  letter-spacing: .12em;
-  text-transform: uppercase;
+  font: 500 11.5px/1.3 var(--fonte-titulo);
   color: var(--texto-do-tom);
 }
 .rotulo-da-notificacao::before {
@@ -541,16 +538,11 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   background: var(--cor-da-notificacao);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--cor-da-notificacao) 25%, transparent);
 }
-/* Todo cartão dispensável tem o X discreto no canto; o texto não passa por baixo dele. */
-.notificacao, .notificacao-da-atualizacao.com-dispensar { padding-right: 34px; }
+/* Os cartões com o X discreto no canto: o texto não passa por baixo dele. */
+.notificacao { padding-right: 34px; }
 .notificacao-passageira .corpo-da-notificacao { gap: 2px; }
 .titulo-da-notificacao { font: 600 12.5px/1.35 var(--fonte-titulo); }
 .notificacao-passageira .titulo-da-notificacao + p { color: var(--secondary); }
-/* A cota num cartão só: uma linha por janela alta (nome, percentual e quando renova). */
-.janelas-da-cota { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.janelas-da-cota li { display: flex; align-items: baseline; gap: 8px; }
-.janelas-da-cota .mono { color: var(--texto-do-tom); }
-.renovacao-da-cota { margin-left: auto; color: var(--secondary); }
 .fechar-da-notificacao {
   position: absolute;
   top: 4px;
@@ -599,7 +591,15 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   border-color: color-mix(in srgb, var(--cor-da-notificacao) 55%, transparent);
   color: var(--texto-do-tom);
 }
+/* "Reiniciar mesmo assim": o que interrompe trabalho fica no vermelho, sem fundo cheio. */
+.botao-da-notificacao-perigo {
+  border-color: color-mix(in srgb, var(--error) 55%, transparent);
+  color: color-mix(in srgb, var(--error) 55%, var(--claude-claro));
+}
+.botao-da-notificacao-perigo:hover { border-color: color-mix(in srgb, var(--error) 75%, transparent); }
 .botao-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+/* A atualização pronta: o corpo recebe o foco ao trocar de passo, sem contorno próprio. */
+.corpo-da-atualizacao:focus { outline: none; }
 /* "Mais N avisos": a pílula que abre e recolhe os cartões além dos três primeiros. */
 .mais-notificacoes {
   min-height: 26px;

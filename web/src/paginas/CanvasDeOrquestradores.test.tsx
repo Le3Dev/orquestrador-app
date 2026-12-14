@@ -1688,8 +1688,7 @@ describe("CanvasDeOrquestradores · zoom e barra de título", () => {
     // O aviso de atualização entra na pilha de notificações do canto superior direito.
     const pilha = await screen.findByRole("region", { name: "Notificações" });
 
-    fireEvent.click(await within(pilha).findByRole("button", { name: "Atualização pronta (v0.2.1)" }));
-    fireEvent.click(within(pilha).getByRole("button", { name: "Reiniciar agora" }));
+    fireEvent.click(await within(pilha).findByRole("button", { name: "Reiniciar agora" }));
 
     expect(within(pilha).getByRole("alert")).toHaveTextContent(
       "Há 1 pedido em andamento; reiniciar agora vai cancelá-lo.",
