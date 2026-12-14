@@ -239,6 +239,11 @@ interface PropsDosPapeis {
  * modelo vem com o menu de esforço; nos outros, "Padrão do CLI" ou um id e, nos CLIs que o aceitam (Codex, Copilot,
  * Gemini), o seletor de esforço com os níveis deles; num agente cadastrado, uma dica no lugar do esforço.
  */
+/** Escolher modelo ou esforço do orquestrador à mão desliga o Automático (e só então acrescenta o campo). */
+function semAutomatico(valor: DadosDaConfiguracao): Partial<DadosDaConfiguracao> {
+  return valor.modelosAutomaticos === true ? { modelosAutomaticos: false } : {};
+}
+
 export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }: PropsDosPapeis) {
   const catalogo = useMotoresDoCatalogo();
   const motorDoOrquestrador = motorDoOrquestradorDe(valor);
@@ -272,11 +277,21 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
               modelo={comoModeloClaude(valor.modeloDoOrquestrador, "opus")}
               esforco={valor.esforcoDoOrquestrador}
               comUltracode
-              aoEscolherModelo={(modelo) => aoMudar({ ...valor, modeloDoOrquestrador: modelo })}
-              aoEscolherEsforco={(esforco) => aoMudar({ ...valor, esforcoDoOrquestrador: esforco })}
+              aoEscolherModelo={(modelo) =>
+                aoMudar({ ...valor, modeloDoOrquestrador: modelo, ...semAutomatico(valor) })
+              }
+              aoEscolherEsforco={(esforco) =>
+                aoMudar({ ...valor, esforcoDoOrquestrador: esforco, ...semAutomatico(valor) })
+              }
             />
           )}
         </div>
+        {orquestradorNoClaude && valor.modelosAutomaticos === true && (
+          <span className="text-[11.5px] text-muted">
+            Automático: Opus (esforço alto) no planejamento e Sonnet (médio) na execução; buscas amplas vão para o
+            explorador (Haiku). Escolher um modelo aqui desliga o Automático.
+          </span>
+        )}
         {orquestradorNoClaude ? (
           <>
             <AvisoDoEsforcoHerdado esforco={valor.esforcoDoOrquestrador} herdado={herdados?.orquestrador ?? null} />

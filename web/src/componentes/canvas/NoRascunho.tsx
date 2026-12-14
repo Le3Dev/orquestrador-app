@@ -84,7 +84,6 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   const [erro, setErro] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
   const predefinicoes = usePredefinicoes();
-  const economico = predefinicoes.find((predefinicao) => predefinicao.nome === "economico");
   const preferencias = usePreferencias();
   // Os perfis de instruções, para o "Aplicar perfil…"; sem eles (ou sem resposta), o select não aparece.
   const perfis = preferencias?.perfisDeInstrucoes ?? [];
@@ -427,15 +426,23 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     <span className="interruptor-trilho" aria-hidden="true" />
                     {ROTULO_DOS_ARTEFATOS_ONLINE}
                   </button>
-                  {economico !== undefined && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost ml-auto shrink-0"
-                      title={ajudaDaPredefinicao(economico)}
-                      onClick={() => setConfiguracao((atual) => comPredefinicao(atual, economico.configuracao))}
-                    >
-                      Modo econômico
-                    </button>
+                  {predefinicoes.length > 0 && (
+                    <span className="ml-auto flex shrink-0 gap-1">
+                      {predefinicoes.map((predefinicao) => (
+                        <button
+                          key={predefinicao.nome}
+                          type="button"
+                          className="btn btn-sm btn-ghost shrink-0"
+                          title={ajudaDaPredefinicao(predefinicao)}
+                          aria-pressed={
+                            configuracao.modelosAutomaticos === true ? predefinicao.nome === "automatico" : undefined
+                          }
+                          onClick={() => setConfiguracao((atual) => comPredefinicao(atual, predefinicao.configuracao))}
+                        >
+                          {predefinicao.rotulo}
+                        </button>
+                      ))}
+                    </span>
                   )}
                 </div>
                 {/* O aviso fica embaixo: o Modo econômico não muda de lugar quando ele aparece. */}

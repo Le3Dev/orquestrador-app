@@ -231,6 +231,10 @@ const objetoDaConfiguracao = z.object({
   compactarConversasLongas: z
     .boolean({ error: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' })
     .optional(),
+  // Opcional também na criação: ausente vale `false` (modelo e esforço fixos, como antes).
+  modelosAutomaticos: z
+    .boolean({ error: 'A opção "Modelos automáticos" deve ser verdadeira ou falsa.' })
+    .optional(),
   // Opcionais também na criação: ausentes valem "padrao".
   esforcoDoOrquestrador: z
     .enum(ESFORCOS_DE_RACIOCINIO, { error: "Esforço do orquestrador inválido." })

@@ -139,6 +139,13 @@ function ligado(valor: boolean): string {
  */
 export function descreverAlteracoesDaConfiguracao(alteracoes: Partial<DadosDaConfiguracao>): string[] {
   const itens: string[] = [];
+  if (alteracoes.modelosAutomaticos !== undefined) {
+    itens.push(
+      alteracoes.modelosAutomaticos
+        ? "Modelos automáticos: Opus (esforço alto) no planejamento, Sonnet (médio) na execução, explorador em Haiku"
+        : "Modelos automáticos: desligados",
+    );
+  }
   if (alteracoes.motorDoOrquestrador !== undefined) {
     itens.push(`Motor do orquestrador: ${rotuloDoMotor(alteracoes.motorDoOrquestrador)}`);
   }

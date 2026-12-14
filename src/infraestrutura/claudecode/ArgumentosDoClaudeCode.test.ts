@@ -938,6 +938,59 @@ describe("modelos que o Claude Code recebe", () => {
     expect(valoresDe(montarArgumentos(turno, arquivos), "--model")).toEqual(["opus"]);
   });
 });
+
+describe("Automático (modelo e esforço por tipo de tarefa)", () => {
+  const automatico = (modo: ModoDoTurno) => {
+    const base = pedido(false, "leitura", modo);
+    return {
+      ...base,
+      configuracao: base.configuracao.com({
+        modelosAutomaticos: true,
+        modeloDosSubagentes: "sonnet",
+        esforcoDosSubagentes: "medio",
+      }),
+    };
+  };
+
+  it("no planejamento o orquestrador roda em Opus com esforço alto", () => {
+    const argumentos = montarArgumentos(automatico("planejamento"), arquivos);
+
+    expect(valoresDe(argumentos, "--model")).toEqual(["opus"]);
+    expect(valoresDe(argumentos, "--effort")).toEqual(["high"]);
+  });
+
+  it("na execução o orquestrador roda em Sonnet com esforço médio", () => {
+    const argumentos = montarArgumentos(automatico("execucao"), arquivos);
+
+    expect(valoresDe(argumentos, "--model")).toEqual(["sonnet"]);
+    expect(valoresDe(argumentos, "--effort")).toEqual(["medium"]);
+  });
+
+  it("o executor vai em Sonnet e o explorador em Haiku, só com Read, Glob e Grep", () => {
+    const agentes = definicaoDosAgentes(automatico("execucao"));
+
+    expect(agentes.executor?.model).toBe("sonnet");
+    expect(agentes.explorador).toMatchObject({ model: "haiku", tools: ["Read", "Glob", "Grep"], effort: "low" });
+  });
+
+  it("subagentes prontos mantêm o modelo próprio", () => {
+    const agentes = definicaoDosAgentes({
+      ...automatico("execucao"),
+      subagentesProntos: [{ ...PRONTO, modelo: "opus" }],
+    });
+
+    expect(agentes.revisor?.model).toBe("opus");
+  });
+
+  it("sem o Automático, o modelo não muda com o modo e não há explorador", () => {
+    for (const modo of ["planejamento", "execucao"] as const) {
+      const turno = pedido(false, "leitura", modo);
+      expect(valoresDe(montarArgumentos(turno, arquivos), "--model")).toEqual(["opus"]);
+      expect(definicaoDosAgentes(turno).explorador).toBeUndefined();
+    }
+  });
+});
+
 describe("ferramentas do app (servidor MCP) — navegador do agente", () => {
   const NAVEGADOR = { navegador: true };
   const FERRAMENTAS_DO_NAVEGADOR = NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR.map(nomeDaFerramentaNoClaudeCode);
