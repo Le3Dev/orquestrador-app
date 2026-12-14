@@ -102,16 +102,16 @@ interface PropsDoErroDoCanvas {
   nivel?: "erro" | "aviso";
 }
 
-/** Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. */
+/**
+ * Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. Compacto: a largura
+ * acompanha o texto (até um máximo) e o X no canto dispensa.
+ */
 export function ErroDoCanvas({ erro, aoFechar, nivel = "erro" }: PropsDoErroDoCanvas) {
   return (
-    <div
-      className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} mt-2 flex max-w-md items-start gap-2`}
-      role="alert"
-    >
-      <span className="flex-1">{erro}</span>
-      <button type="button" className="botao-icone shrink-0" title="Fechar aviso" onClick={aoFechar}>
-        <IconeFechar tamanho={14} />
+    <div className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} aviso-do-canvas`} role="alert">
+      <span>{erro}</span>
+      <button type="button" className="botao-icone" title="Fechar aviso" aria-label="Fechar aviso" onClick={aoFechar}>
+        <IconeFechar tamanho={12} />
       </button>
     </div>
   );
