@@ -988,10 +988,10 @@ describe("CanvasDeOrquestradores · abrir orquestrador pelo chat", () => {
     await waitFor(() => expect(noNaTela("o2")).toBeInTheDocument());
     const antes = posicaoNaTela("o2");
 
-    // Seleciona o1 e pede o o2 de novo pelo cartão ("aberto ✓" reabre).
+    // Seleciona o1 e pede o o2 de novo pelo cartão ("aberto" reabre).
     fireEvent.click(noNaTela("o1"));
     await waitFor(() => expect(noNaTela("o1")).toHaveClass("selected"));
-    fireEvent.click(screen.getByRole("button", { name: "aberto ✓" }));
+    fireEvent.click(screen.getByRole("button", { name: "aberto" }));
 
     await waitFor(() => expect(noNaTela("o2")).toHaveClass("selected"));
     expect(noNaTela("o1")).not.toHaveClass("selected");

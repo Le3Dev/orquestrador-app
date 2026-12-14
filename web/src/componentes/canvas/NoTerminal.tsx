@@ -88,6 +88,7 @@ import { EtiquetaDeWorktree } from "../EtiquetaDeWorktree";
 import {
   IconeAlerta,
   IconeEngrenagem,
+  IconeFalha,
   IconeFechar,
   IconeNavegador,
   IconeOrquestrador,
@@ -612,7 +613,8 @@ export function PainelDeConfiguracao({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {erro !== null ? (
             <p className="mono texto-longo line-clamp-3 text-[11.5px] text-error" role="alert">
-              ✗ {erro}
+              <IconeFalha className="mr-1.5" />
+              {erro}
             </p>
           ) : nomeVazio ? (
             <span className="flex items-center gap-2 text-[12.5px] text-warning">
@@ -1818,7 +1820,12 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             aoResponderPergunta={responderPergunta}
             pausado={pausado}
           />
-          {erro !== null && <p className="mono texto-longo mt-3 text-error">✗ {erro}</p>}
+          {erro !== null && (
+            <p className="mono texto-longo mt-3 text-error">
+              <IconeFalha className="mr-1.5" />
+              {erro}
+            </p>
+          )}
         </div>
 
         <FaixaDeServidores

@@ -66,7 +66,7 @@ describe("CartaoDeSubagente", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "criar" }));
 
-    expect(await screen.findByRole("button", { name: "criado ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "criado" })).toBeDisabled();
     expect(alterar).toHaveBeenCalledWith({
       subagentesProntos: [
         REVISOR,
@@ -83,7 +83,7 @@ describe("CartaoDeSubagente", () => {
     render(<CartaoDeSubagente acao={CRIAR} />);
 
     fireEvent.click(screen.getByRole("button", { name: "criar" }));
-    await screen.findByRole("button", { name: "criado ✓" });
+    await screen.findByRole("button", { name: "criado" });
     expect(alterar).toHaveBeenCalledTimes(1);
     expect(aviso).toHaveBeenCalledTimes(1);
     cancelar();
@@ -126,7 +126,7 @@ describe("CartaoDeSubagente", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent('O nome "explore" é reservado; escolha outro.');
 
     fireEvent.click(screen.getByRole("button", { name: "tentar de novo" }));
-    expect(await screen.findByRole("button", { name: "criado ✓" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "criado" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(alterar).toHaveBeenCalledTimes(2);
   });
@@ -152,7 +152,7 @@ describe("CartaoDeSubagente", () => {
     expect(screen.queryByText(/prompt novo/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "aplicar" }));
 
-    expect(await screen.findByRole("button", { name: "alterado ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "alterado" })).toBeDisabled();
     expect(alterar).toHaveBeenCalledWith({ subagentesProntos: [TESTADOR, { ...REVISOR, modelo: "opus" }] });
   });
 

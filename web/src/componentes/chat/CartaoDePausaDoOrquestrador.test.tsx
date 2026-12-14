@@ -70,9 +70,9 @@ describe("CartaoDePausaDoOrquestrador", () => {
     expect(screen.getByTestId("estado-da-pausa")).toHaveTextContent("painel: trabalhando");
     expect(listar).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pausar painel" }));
 
-    expect(await screen.findByRole("button", { name: "pausado ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "pausado" })).toBeDisabled();
     expect(pausar).toHaveBeenCalledWith("o1");
     expect(screen.getByTestId("estado-da-pausa")).toHaveTextContent("painel: pausado (congelado, continua de onde parou)");
     expect(atualizar).toHaveBeenCalledTimes(1);
@@ -85,9 +85,9 @@ describe("CartaoDePausaDoOrquestrador", () => {
 
     expect(screen.getByTestId("estado-da-pausa")).toHaveTextContent("painel: pausado (congelado, continua de onde parou)");
 
-    fireEvent.click(screen.getByRole("button", { name: "▶ Continuar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continuar painel" }));
 
-    expect(await screen.findByRole("button", { name: "continuando ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "continuando" })).toBeDisabled();
     expect(continuar).toHaveBeenCalledWith("o1");
   });
 
@@ -96,11 +96,11 @@ describe("CartaoDePausaDoOrquestrador", () => {
     const pausar = vi.spyOn(api, "pausar");
     render(<CartaoDePausaDoOrquestrador acao={acao("pausar_orquestrador")} orquestradores={[orquestrador()]} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pausar painel" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent('"Painel" já está pausado.');
     expect(pausar).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "⏸ Pausar painel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pausar painel" })).toBeDisabled();
   });
 
   it("409 do servidor: mostra a mensagem dele e não oferece repetir", async () => {
@@ -108,10 +108,10 @@ describe("CartaoDePausaDoOrquestrador", () => {
     vi.spyOn(api, "continuar").mockRejectedValue(new ErroDaApi('"Painel" não está pausado.', 409));
     render(<CartaoDePausaDoOrquestrador acao={acao("continuar_orquestrador")} orquestradores={[PAUSADO]} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "▶ Continuar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continuar painel" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent('"Painel" não está pausado.');
-    expect(screen.getByRole("button", { name: "▶ Continuar painel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continuar painel" })).toBeDisabled();
   });
 
   it("orquestrador sumiu da pasta: avisa sem chamar a pausa", async () => {
@@ -120,7 +120,7 @@ describe("CartaoDePausaDoOrquestrador", () => {
     render(<CartaoDePausaDoOrquestrador acao={acao("pausar_orquestrador")} orquestradores={[]} />);
 
     expect(screen.queryByTestId("estado-da-pausa")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pausar painel" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent('"painel" não existe mais nesta pasta.');
     expect(pausar).not.toHaveBeenCalled();
@@ -130,7 +130,7 @@ describe("CartaoDePausaDoOrquestrador", () => {
     vi.spyOn(api, "listarOrquestradores").mockRejectedValue(new Error("Sem conexão com o servidor."));
     render(<CartaoDePausaDoOrquestrador acao={acao("pausar_orquestrador")} orquestradores={[orquestrador()]} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar painel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pausar painel" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Sem conexão com o servidor.");
     expect(screen.getByRole("button", { name: "tentar de novo" })).toBeEnabled();
@@ -140,7 +140,7 @@ describe("CartaoDePausaDoOrquestrador", () => {
     const listar = vi.spyOn(api, "listarOrquestradores").mockResolvedValue([orquestrador()]);
     const pausar = vi.spyOn(api, "pausar").mockResolvedValue({ pausa: { desde: "2026-11-04T12:10:00Z", modo: "congelado" } });
     render(<CartaoDePausaDoOrquestrador acao={acao("pausar_orquestrador")} orquestradores={[orquestrador()]} />);
-    const botao = screen.getByRole("button", { name: "⏸ Pausar painel" });
+    const botao = screen.getByRole("button", { name: "Pausar painel" });
 
     // No mesmo act, o segundo clique ainda vê a renderização de antes do primeiro.
     act(() => {
@@ -148,7 +148,7 @@ describe("CartaoDePausaDoOrquestrador", () => {
       botao.click();
     });
 
-    expect(await screen.findByRole("button", { name: "pausado ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "pausado" })).toBeDisabled();
     expect(listar).toHaveBeenCalledTimes(1);
     expect(pausar).toHaveBeenCalledTimes(1);
   });
@@ -162,9 +162,9 @@ describe("CartaoDePausaDoOrquestrador", () => {
       const pausar = vi.spyOn(api, "pausar").mockResolvedValue({ pausa: { desde: "2026-11-04T12:10:00Z", modo: "congelado" } });
       render(<CartaoDePausaDoOrquestrador acao={pausarHomonimo({ id, nome, pasta: PASTA })} orquestradores={HOMONIMOS} />);
 
-      fireEvent.click(screen.getByRole("button", { name: `⏸ Pausar ${nome}` }));
+      fireEvent.click(screen.getByRole("button", { name: `Pausar ${nome}` }));
 
-      expect(await screen.findByRole("button", { name: "pausado ✓" })).toBeDisabled();
+      expect(await screen.findByRole("button", { name: "pausado" })).toBeDisabled();
       expect(pausar).toHaveBeenCalledWith(id);
     });
 
@@ -178,9 +178,9 @@ describe("CartaoDePausaDoOrquestrador", () => {
         />,
       );
 
-      fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar qa pausa a" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pausar qa pausa a" }));
 
-      expect(await screen.findByRole("button", { name: "pausado ✓" })).toBeDisabled();
+      expect(await screen.findByRole("button", { name: "pausado" })).toBeDisabled();
       expect(pausar).toHaveBeenCalledWith("7c3d0f22");
     });
 
@@ -195,11 +195,11 @@ describe("CartaoDePausaDoOrquestrador", () => {
       );
 
       expect(screen.queryByTestId("estado-da-pausa")).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar QA pausa A" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pausar QA pausa A" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent('Há mais de um orquestrador chamado "QA pausa A" nesta pasta.');
       expect(pausar).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "⏸ Pausar QA pausa A" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Pausar QA pausa A" })).toBeDisabled();
     });
 
     it("id que não existe: avisa sem pausar o homônimo", async () => {
@@ -212,7 +212,7 @@ describe("CartaoDePausaDoOrquestrador", () => {
         />,
       );
 
-      fireEvent.click(screen.getByRole("button", { name: "⏸ Pausar QA pausa A" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pausar QA pausa A" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent('"QA pausa A" não existe mais nesta pasta.');
       expect(pausar).not.toHaveBeenCalled();

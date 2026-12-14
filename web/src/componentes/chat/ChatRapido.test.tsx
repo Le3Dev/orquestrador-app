@@ -972,12 +972,13 @@ describe("ChatRapido", () => {
       ),
     };
 
-    it("respondendo: o botão só com o ícone ⏸ fica ao lado do cancelar e pede a pausa", async () => {
+    it("respondendo: o botão só com o ícone de pausar fica ao lado do cancelar e pede a pausa", async () => {
       const pausar = vi.spyOn(api, "pausarRespostaDoChat").mockResolvedValue({ pausada: true });
       renderizar(PAUSAVEL);
 
       const botao = screen.getByRole("button", { name: "Pausar resposta" });
-      expect(botao).toHaveTextContent("⏸");
+      expect(botao.textContent).toBe("");
+      expect(botao.querySelector("svg")).not.toBeNull();
       expect(botao).toHaveAttribute("title", "Pausar resposta");
       expect(botao).toHaveClass("botao-de-pausa");
       expect(botao.nextElementSibling).toBe(screen.getByRole("button", { name: "cancelar" }));
@@ -987,13 +988,14 @@ describe("ChatRapido", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Pausar resposta" })).toBeEnabled());
     });
 
-    it("pausado: ▶ continua, o rótulo vira pausado, a faixa para e o Esc ainda cancela", async () => {
+    it("pausado: o botão de continuar retoma, o rótulo vira pausado, a faixa para e o Esc ainda cancela", async () => {
       const continuar = vi.spyOn(api, "continuarRespostaDoChat").mockResolvedValue({ continuada: true });
       const cancelar = vi.spyOn(api, "cancelarRespostaDoChat").mockResolvedValue({ cancelando: true });
       const { campo } = renderizar(PAUSADO);
 
       const botao = screen.getByRole("button", { name: "Continuar resposta" });
-      expect(botao).toHaveTextContent("▶");
+      expect(botao.textContent).toBe("");
+      expect(botao.querySelector("svg")).not.toBeNull();
       expect(screen.getByText("pausado", { selector: ".etiqueta" })).toBeInTheDocument();
       expect(screen.queryByText("respondendo…")).not.toBeInTheDocument();
       expect(document.querySelector(".composer-do-chat .faixa-de-progresso-pausada")).not.toBeNull();
@@ -1023,7 +1025,7 @@ describe("ChatRapido", () => {
         vi.useRealTimers();
       });
 
-      it("antes de 2 min nada muda; passados 2 min, a linha aparece sozinha junto do ▶ e some ao continuar", async () => {
+      it("antes de 2 min nada muda; passados 2 min, a linha aparece sozinha junto do botão de continuar e some ao continuar", async () => {
         const { rerender } = renderizar(PAUSADO);
         expect(screen.queryByTestId("aviso-de-pausa-longa")).not.toBeInTheDocument();
 
@@ -1083,7 +1085,7 @@ describe("ChatRapido", () => {
   it("ocioso: botão enviar e sem as animações da resposta", () => {
     renderizar();
 
-    expect(screen.getByRole("button", { name: "enviar ⏎" })).toHaveClass("btn-cta");
+    expect(screen.getByRole("button", { name: "enviar" })).toHaveClass("btn-cta");
     expect(screen.getByTestId("chat-rapido")).not.toHaveClass("chat-rapido-respondendo");
     expect(document.querySelector(".faixa-de-progresso")).toBeNull();
     expect(document.querySelector(".moldura-do-composer")).not.toBeNull();
@@ -1098,7 +1100,7 @@ describe("ChatRapido", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     expect(perguntar).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "enviar ⏎" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "enviar" })).toBeDisabled();
   });
 
   it("Esc ociosa oculta a conversa; o indicador avisa quando chega resposta nova", () => {
@@ -1136,7 +1138,7 @@ describe("ChatRapido", () => {
       const anexar = screen.getByRole("button", { name: "Anexar arquivos" });
       const microfone = screen.getByRole("button", { name: "Ditar a mensagem por voz" });
       const modelo = screen.getByRole("button", { name: /^Modelo:/ });
-      const enviar = screen.getByRole("button", { name: "enviar ⏎" });
+      const enviar = screen.getByRole("button", { name: "enviar" });
       const maisAcoes = screen.getByRole("button", { name: "Mais ações" });
       for (const elemento of [anexar, campo, microfone, modelo, enviar, maisAcoes]) {
         expect(linha).toContainElement(elemento);
@@ -1259,7 +1261,7 @@ describe("ChatRapido", () => {
       fireEvent.paste(campo, { clipboardData: { files: [new File(["pdf"], "contrato.pdf", { type: "application/pdf" })] } });
       await screen.findByRole("button", { name: "Remover contrato.pdf" });
 
-      fireEvent.click(screen.getByRole("button", { name: "enviar ⏎" }));
+      fireEvent.click(screen.getByRole("button", { name: "enviar" }));
       // "cGRm" é o base64 de "pdf".
       await waitFor(() =>
         expect(perguntar).toHaveBeenCalledWith("Analise os anexos.", [
@@ -1548,7 +1550,7 @@ describe("ChatRapido", () => {
       expect(screen.getByRole("button", { name: AUTORIZAR })).toBeDisabled();
     });
 
-    it("autorizado, um indicador pequeno (só ícone, sem texto) explica no title e o ✕ revoga", async () => {
+    it("autorizado, um indicador pequeno (só ícone, sem texto) explica no title e o X revoga", async () => {
       const revogar = vi.spyOn(api, "autorizarAlteracoesDoChat").mockResolvedValue({ autorizado: false });
       const { rerender } = renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
 
@@ -1559,9 +1561,10 @@ describe("ChatRapido", () => {
         "title",
         "Alterações autorizadas até o /clear: o chat edita arquivos e roda comandos sem perguntar",
       );
-      // Sem o selo de texto em caixa alta: o ícone e o ✕ (que fica acessível pelo foco e pelo mouse).
+      // Sem o selo de texto em caixa alta: o ícone e o X (que fica acessível pelo foco e pelo mouse).
       expect(selo.querySelector("svg")).not.toBeNull();
-      expect(selo).toHaveTextContent(/^✕$/);
+      expect(selo.textContent).toBe("");
+      expect(selo.querySelectorAll("svg")).toHaveLength(2);
       expect(screen.queryByText("alterações autorizadas")).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Revogar a autorização de alterações" }));
@@ -1572,7 +1575,7 @@ describe("ChatRapido", () => {
       expect(screen.queryByRole("group", { name: "Alterações autorizadas" })).not.toBeInTheDocument();
     });
 
-    it("o ✕ do indicador é alcançável pelo teclado", () => {
+    it("o X do indicador é alcançável pelo teclado", () => {
       renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
 
       const revogar = screen.getByRole("button", { name: "Revogar a autorização de alterações" });
@@ -2134,7 +2137,7 @@ describe("ChatRapido", () => {
       expect(gatilho.closest(".linha-do-composer")).not.toBeNull();
       expect(gatilho.closest("header")).toBeNull();
       expect(
-        Boolean(screen.getByRole("button", { name: "enviar ⏎" }).compareDocumentPosition(gatilho) & Node.DOCUMENT_POSITION_FOLLOWING),
+        Boolean(within(gatilho.closest(".linha-do-composer") as HTMLElement).getByRole("button", { name: "enviar" }).compareDocumentPosition(gatilho) & Node.DOCUMENT_POSITION_FOLLOWING),
       ).toBe(true);
       fireEvent.click(fixar);
       expect(aoAlternarFixo).toHaveBeenCalledWith(true);

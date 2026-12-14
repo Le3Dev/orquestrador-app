@@ -24,6 +24,7 @@ import {
   rotuloDoEsforco,
   rotuloDoMotor,
 } from "../../shared/modelos";
+import { IconeMarcado } from "../Icones";
 
 interface Props {
   preferencias: PreferenciasDoChat;
@@ -220,7 +221,7 @@ export function SeletorDeModelo({
                     <span className="text-[11px] text-secondary">O padrão dos novos orquestradores: agora, {rotuloDoMotor(motorDoAutomatico)}</span>
                   </span>
                   <span aria-hidden="true" className="marca-do-item">
-                    {escolhido === null ? "✓" : ""}
+                    {escolhido === null && <IconeMarcado tamanho={13} />}
                   </span>
                 </button>
                 {motores.map((item) => (
@@ -234,7 +235,7 @@ export function SeletorDeModelo({
                   >
                     <span className="text-[12.5px] text-primary">{item.rotulo}</span>
                     <span aria-hidden="true" className="marca-do-item">
-                      {escolhido === item.motor ? "✓" : ""}
+                      {escolhido === item.motor && <IconeMarcado tamanho={13} />}
                     </span>
                   </button>
                 ))}
@@ -262,7 +263,7 @@ export function SeletorDeModelo({
                     <span className="text-[11px] text-secondary">{item.descricao}</span>
                   </span>
                   <span aria-hidden="true" className="marca-do-item">
-                    {marcado ? "✓" : ""}
+                    {marcado && <IconeMarcado tamanho={13} />}
                   </span>
                 </button>
               );
@@ -283,14 +284,14 @@ export function SeletorDeModelo({
                   <span className="text-[11px] text-secondary">O modelo que o {nomeCurtoDoMotor(motor)} já tem configurado</span>
                 </span>
                 <span aria-hidden="true" className="marca-do-item">
-                  {modelo === MODELO_PADRAO_DO_CLI ? "✓" : ""}
+                  {modelo === MODELO_PADRAO_DO_CLI && <IconeMarcado tamanho={13} />}
                 </span>
               </button>
               {modelo !== MODELO_PADRAO_DO_CLI && (
                 <button type="button" role="menuitemradio" aria-checked={true} className="item-do-menu" onClick={fechar}>
                   <span className="mono truncate text-[12.5px] text-primary">{modelo}</span>
                   <span aria-hidden="true" className="marca-do-item">
-                    ✓
+                    <IconeMarcado tamanho={13} />
                   </span>
                 </button>
               )}
@@ -355,7 +356,7 @@ export function SeletorDeModelo({
                         >
                           <span className="text-[12.5px] text-primary">{item.rotulo}</span>
                           <span aria-hidden="true" className="marca-do-item">
-                            {marcado ? "✓" : ""}
+                            {marcado && <IconeMarcado tamanho={13} />}
                           </span>
                         </button>
                       );
@@ -380,7 +381,7 @@ export function SeletorDeModelo({
                   <span className="text-[11px] text-secondary">Publica páginas na sua conta e devolve o link.</span>
                 </span>
                 <span aria-hidden="true" className="marca-do-item">
-                  {preferencias.permitirArtefatosOnline ? "✓" : ""}
+                  {preferencias.permitirArtefatosOnline && <IconeMarcado tamanho={13} />}
                 </span>
               </button>
             </>

@@ -239,6 +239,74 @@ export function IconeAlerta({ tamanho = 14, className = "" }: PropsDoIcone) {
   );
 }
 
+// Ícones que andam no meio do texto (rótulo de botão, mensagem de erro, marca de
+// item). Já vêm em linha e um pouco abaixo da base, para alinhar com a letra.
+const EM_LINHA = "inline-block shrink-0 align-[-2px]";
+
+/** Visto: feito, ou o item escolhido num menu. */
+export function IconeMarcado({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" {...TRACO} strokeWidth={2.2} />
+    </Quadro>
+  );
+}
+
+/** Círculo com um X: algo deu errado (antes da mensagem de erro). */
+export function IconeFalha({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <circle cx="12" cy="12" r="8.5" {...TRACO} strokeWidth={2} />
+      <path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" {...TRACO} strokeWidth={2} />
+    </Quadro>
+  );
+}
+
+/** Duas barras: pausar. */
+export function IconePausar({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <path d="M9 6v12M15 6v12" {...TRACO} strokeWidth={2.4} />
+    </Quadro>
+  );
+}
+
+/** Triângulo para a direita: continuar (play). */
+export function IconeContinuar({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <path d="M8 6.2v11.6a1 1 0 0 0 1.5.9l9-5.8a1 1 0 0 0 0-1.7l-9-5.8a1 1 0 0 0-1.5.8Z" {...TRACO} strokeWidth={2} />
+    </Quadro>
+  );
+}
+
+/** Seta que desce e volta à esquerda: a tecla Enter. */
+export function IconeEnter({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <path d="M19 5v6.5a3 3 0 0 1-3 3H5.5M9.5 10.5l-4 4 4 4" {...TRACO} strokeWidth={2} />
+    </Quadro>
+  );
+}
+
+/** Ponta para a direita: o item em andamento numa lista. */
+export function IconeEmAndamento({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <path d="m10 7.5 4.5 4.5-4.5 4.5" {...TRACO} strokeWidth={2.4} />
+    </Quadro>
+  );
+}
+
+/** Círculo vazio: o item ainda pendente numa lista. */
+export function IconePendente({ tamanho = 12, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={`${EM_LINHA} ${className}`}>
+      <circle cx="12" cy="12" r="6" {...TRACO} strokeWidth={2} />
+    </Quadro>
+  );
+}
+
 /** Coração: sinal de vida do Claude durante o turno. */
 export function IconeCoracao({ tamanho = 12, className = "" }: PropsDoIcone) {
   return (

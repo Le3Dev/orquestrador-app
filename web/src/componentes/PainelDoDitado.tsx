@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { LIMIAR_DE_SILENCIO, TEMPO_PARA_AVISAR_SILENCIO_MS } from "../shared/ditado/gravacao";
 import { formatarCronometro, TEXTO_DO_SILENCIO } from "../shared/ditado/texto";
 import type { FaseDoDitado } from "../shared/ditado/useDitado";
+import { IconeMarcado } from "./Icones";
 
 /** Quantas barras a onda tem; cada uma é um instante da voz, e a mais nova fica à direita. */
 const BARRAS_DA_ONDA = 28;
@@ -180,9 +181,7 @@ export function PainelDoDitado({ fase, baixando, segundosDeAudio, lerNivel, inse
   } else {
     conteudo = (
       <div className="linha-do-ditado">
-        <span className="visto-do-ditado" aria-hidden="true">
-          ✓
-        </span>
+        <IconeMarcado tamanho={13} className="visto-do-ditado" />
         <strong className="titulo-do-ditado">Texto adicionado ao campo</strong>
       </div>
     );

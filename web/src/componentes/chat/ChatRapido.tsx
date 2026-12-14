@@ -79,6 +79,7 @@ import {
 import type { CapturaDeTela } from "../../shared/ponteDoDesktop";
 import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
+import { IconeContinuar, IconeEnter, IconeFechar, IconePausar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import { TextoFormatado } from "../TextoFormatado";
 // Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
@@ -541,7 +542,7 @@ function ImagemAmpliada({ imagem, aoFechar }: { imagem: AnexoDaMensagemDoChat; a
         <figcaption>
           <span className="truncate">{imagem.nome}</span>
           <button ref={fechar} type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
-            ✕
+            <IconeFechar tamanho={14} />
           </button>
         </figcaption>
       </figure>
@@ -1516,7 +1517,7 @@ export function ChatRapido({
   const dicaDoCampo = desconectado
     ? "Servidor desconectado: dá para escrever, o envio volta quando ele voltar"
     : pausada
-      ? "Resposta pausada: ▶ continua de onde parou, esc cancela"
+      ? "Resposta pausada: o botão de continuar retoma de onde parou, esc cancela"
       : respondendo
         ? "Respondendo: esc cancela, e já dá para escrever a próxima pergunta"
         : "Enter envia, Shift+Enter quebra a linha, / para comandos";
@@ -1950,7 +1951,7 @@ export function ChatRapido({
                   >
                     <img src={anexo.previa} alt={anexo.nome} />
                     <button type="button" className="miniatura-remover" aria-label={`Remover ${anexo.nome}`} onClick={remover}>
-                      ✕
+                      <IconeFechar tamanho={10} />
                     </button>
                   </figure>
                 ) : (
@@ -2034,7 +2035,7 @@ export function ChatRapido({
                   disabled={revogando || desconectado}
                   onClick={() => void revogarAutorizacao()}
                 >
-                  ✕
+                  <IconeFechar tamanho={9} />
                 </button>
               </span>
             )}
@@ -2078,7 +2079,7 @@ export function ChatRapido({
                 onClick={() => void alternarPausa()}
                 disabled={alternandoPausa || cancelando || desconectado}
               >
-                <span aria-hidden="true">{pausada ? "▶" : "⏸"}</span>
+                {pausada ? <IconeContinuar /> : <IconePausar />}
               </button>
             )}
             {respondendo ? (
@@ -2097,7 +2098,7 @@ export function ChatRapido({
                 onClick={() => void enviar()}
                 disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
               >
-                {enviando ? "…" : "enviar ⏎"}
+                {enviando ? "…" : <>enviar<IconeEnter /></>}
               </button>
             )}
             {/* O menu ⋯, no fim da barra: as ações menos usadas (a coluna tem os controles no cabeçalho). */}

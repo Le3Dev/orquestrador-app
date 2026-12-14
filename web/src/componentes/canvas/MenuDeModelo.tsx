@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import type { EsforcoDeRaciocinio, ModeloClaude } from "../../shared/api/tipos";
 import { ESFORCOS_DO_CHAT, MODELOS_DO_CHAT, nomeComVersao, rotuloDoEsforco } from "../../shared/modelos";
+import { IconeMarcado } from "../Icones";
 
 interface Props {
   id?: string;
@@ -207,7 +208,7 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
                         <span className="menu-de-modelo-descricao">{item.descricao}</span>
                       </span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
-                        {escolhido ? "✓" : ""}
+                        {escolhido && <IconeMarcado tamanho={13} />}
                       </span>
                     </button>
                   );
@@ -250,7 +251,7 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
                     >
                       <span className="menu-de-modelo-titulo">{item.rotulo}</span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
-                        {escolhido ? "✓" : ""}
+                        {escolhido && <IconeMarcado tamanho={13} />}
                       </span>
                     </button>
                   );

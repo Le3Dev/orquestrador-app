@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import type { AcaoDePausaDoOrquestrador } from "../../shared/api/acaoDePausa";
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import type { ModoDaPausa, ResumoDoOrquestrador } from "../../shared/api/tipos";
-import { IconeOrquestrador } from "../Icones";
+import { IconeContinuar, IconeMarcado, IconeOrquestrador, IconePausar } from "../Icones";
 import type { PropsDasAcoesDoChat } from "./CartaoDeAcao";
 
 interface Props {
@@ -136,7 +136,9 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
     }
   }
 
-  const rotulo = pausar ? `⏸ Pausar ${nome}` : `▶ Continuar ${nome}`;
+  const rotulo = pausar ? `Pausar ${nome}` : `Continuar ${nome}`;
+  // O ícone só acompanha o rótulo de pausar ou continuar; o visto, o "feito".
+  const comRotulo = etapa.tipo === "pronto" || (etapa.tipo === "erro" && !etapa.repetir);
 
   return (
     <div className="cartao-de-acao">
@@ -173,6 +175,7 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
         disabled={etapa.tipo === "executando" || etapa.tipo === "feito" || (etapa.tipo === "erro" && !etapa.repetir)}
         onClick={() => void executar()}
       >
+        {comRotulo && (pausar ? <IconePausar /> : <IconeContinuar />)}
         <span className="truncate">
           {etapa.tipo === "executando"
             ? pausar
@@ -180,12 +183,13 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
               : "continuando…"
             : etapa.tipo === "feito"
               ? pausar
-                ? "pausado ✓"
-                : "continuando ✓"
+                ? "pausado"
+                : "continuando"
               : etapa.tipo === "erro" && etapa.repetir
                 ? "tentar de novo"
                 : rotulo}
         </span>
+        {etapa.tipo === "feito" && <IconeMarcado />}
       </button>
     </div>
   );
