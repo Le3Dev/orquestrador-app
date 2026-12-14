@@ -1,5 +1,5 @@
 import { useReactFlow, useStore } from "@xyflow/react";
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
@@ -439,41 +439,47 @@ const AVISO_DA_MEMORIA = {
     "Memória quase esgotada: espere os pedidos em andamento terminarem, feche programas ou use Haiku/Sonnet nos subagentes.",
 } as const;
 
+interface PropsDoDispensar {
+  /** O nome acessível, que diz qual aviso some (ex.: "Dispensar aviso de memória"). */
+  rotulo: string;
+  aoDispensar: () => void;
+}
+
+/** O X discreto no canto de todo cartão da pilha: dispensar é sempre por ele. */
+function BotaoDeDispensar({ rotulo, aoDispensar }: PropsDoDispensar) {
+  return (
+    <button type="button" className="fechar-da-notificacao" onClick={aoDispensar} aria-label={rotulo} title="Dispensar">
+      <IconeFechar tamanho={12} />
+    </button>
+  );
+}
+
 interface PropsDaNotificacao {
-  /** A cor e o papel do aviso: memória baixa, crítica ou cota. */
+  /** A cor e o papel do aviso: memória baixa, crítica ou cota (atenção). */
   tom: "baixa" | "critica" | "cota";
-  /** O rótulo curto em fonte mono, ex.: "Cota · 7 dias". */
+  /** O rótulo curto em fonte mono, ex.: "Cota". */
   rotulo: string;
   titulo?: string;
   children: ReactNode;
   aoVerSistema: () => void;
-  aoEntendi: () => void;
-  rotuloDoEntendi: string;
+  aoDispensar: () => void;
+  rotuloDoDispensar: string;
 }
 
-function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoEntendi, rotuloDoEntendi }: PropsDaNotificacao) {
+function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoDispensar, rotuloDoDispensar }: PropsDaNotificacao) {
   return (
     <div className={`notificacao notificacao-${tom}`} role={tom === "critica" ? "alert" : "status"}>
       <span className="rotulo-da-notificacao">{rotulo}</span>
       <div className="corpo-da-notificacao">
-        <p>
-          {titulo !== undefined && <strong>{titulo} </strong>}
-          {children}
-        </p>
+        {titulo !== undefined && <p className="titulo-da-notificacao">{titulo}</p>}
+        {children}
         <div className="acoes-da-notificacao">
           <button type="button" className="botao-da-notificacao" onClick={aoVerSistema}>
             Ver uso
           </button>
-          <button
-            type="button"
-            className="botao-da-notificacao botao-da-notificacao-principal"
-            onClick={aoEntendi}
-            aria-label={rotuloDoEntendi}
-          >
-            Entendi
-          </button>
         </div>
       </div>
+      <BotaoDeDispensar rotulo={rotuloDoDispensar} aoDispensar={aoDispensar} />
     </div>
   );
 }
@@ -522,15 +528,7 @@ function NotificacaoDaLigacao({ texto, aoFechar }: PropsDoAvisoDaLigacao) {
         <p className="titulo-da-notificacao">Ligação não feita</p>
         <p>{texto}</p>
       </div>
-      <button
-        type="button"
-        className="fechar-da-notificacao"
-        onClick={() => setSaindo(true)}
-        aria-label="Fechar aviso"
-        title="Fechar"
-      >
-        <IconeFechar tamanho={12} />
-      </button>
+      <BotaoDeDispensar rotulo="Dispensar aviso da ligação" aoDispensar={() => setSaindo(true)} />
     </div>
   );
 }
@@ -552,12 +550,18 @@ interface PropsDasNotificacoes {
   aoFecharAvisoDaLigacao?: () => void;
 }
 
+/** Quantos cartões a pilha mostra de cara; os outros ficam atrás de "Mais N avisos". */
+export const MAXIMO_DE_NOTIFICACOES_VISIVEIS = 3;
+
 /**
  * As notificações do canto superior direito, logo abaixo da ilha da direita:
- * memória baixa ou crítica, cota alta e a atualização do app (baixando,
- * pronta ou aguardando os orquestradores). Cada aviso fica até o "Entendi" enquanto o motivo valer; se a
+ * a ligação recusada, memória baixa ou crítica, a cota alta (um cartão só, com
+ * as janelas altas) e a atualização do app (baixando, pronta ou aguardando os
+ * orquestradores). Cada aviso fica até o X enquanto o motivo valer; se a
  * memória piorar (baixa para crítica) ou normalizar e apertar de novo, ele
- * volta. Não somem com um menu aberto: ficam do lado oposto ao do `+ Novo`.
+ * volta, e a cota volta se outra janela passar do limite. Mostra até
+ * {@link MAXIMO_DE_NOTIFICACOES_VISIVEIS} cartões; o resto abre por "Mais N avisos".
+ * Não somem com um menu aberto: ficam do lado oposto ao do `+ Novo`.
  */
 export function NotificacoesDoCanvas({
   memoria,
@@ -586,10 +590,12 @@ export function NotificacoesDoCanvas({
       aoMedirRef.current?.(null);
     };
   }, []);
+  const idDaPilha = `${useId()}-pilha`;
   const nivel = memoria === null ? "normal" : nivelDaMemoria(memoria);
   const [memoriaDispensada, setMemoriaDispensada] = useState<NivelDaMemoria | null>(null);
   const [cotasDispensadas, setCotasDispensadas] = useState<ReadonlySet<string>>(new Set());
-  const { estado, avisoDispensado } = useAtualizacao();
+  const [expandida, setExpandida] = useState(false);
+  const { estado, avisoDispensado, dispensarAviso } = useAtualizacao();
 
   // Ajustes durante o render (padrão do React para estado derivado): normalizou, o aviso pode voltar.
   if (nivel === "normal" && memoriaDispensada !== null) {
@@ -603,52 +609,107 @@ export function NotificacoesDoCanvas({
 
   const avisoDaMemoria =
     nivel === "normal" || memoriaDispensada === "critica" || memoriaDispensada === nivel ? null : nivel;
-  const avisosDaCota = cotasAltas.filter((janela) => !cotasDispensadas.has(janela.nome));
-  const atualizacao =
-    estado?.situacao === "baixando" ||
-    estado?.situacao === "aguardando" ||
-    (estado?.situacao === "pronta" && !avisoDispensado);
+  // Uma janela alta ainda não dispensada traz o cartão de volta, com todas as altas.
+  const avisoDaCota = cotasAltas.some((janela) => !cotasDispensadas.has(janela.nome));
+  const atualizacaoPronta = estado?.situacao === "pronta" && !avisoDispensado;
+  const atualizacao = estado?.situacao === "baixando" || estado?.situacao === "aguardando" || atualizacaoPronta;
 
   const avisoDaLigacaoVisivel = avisoDaLigacao !== null && aoFecharAvisoDaLigacao !== undefined;
 
-  if (avisoDaMemoria === null && avisosDaCota.length === 0 && !atualizacao && !avisoDaLigacaoVisivel) {
-    return null;
+  // Na ordem da pilha: ligação, memória, cota e atualização.
+  const cartoes: { chave: string; elemento: ReactNode }[] = [];
+  if (avisoDaLigacaoVisivel) {
+    cartoes.push({
+      chave: `ligacao-${avisoDaLigacao.vez}`,
+      elemento: <NotificacaoDaLigacao texto={avisoDaLigacao.texto} aoFechar={aoFecharAvisoDaLigacao} />,
+    });
   }
-  return (
-    <div ref={medirAPilha} className="notificacoes-do-canvas nodrag nopan nowheel" role="region" aria-label="Notificações">
-      {avisoDaLigacaoVisivel && (
-        <NotificacaoDaLigacao key={avisoDaLigacao.vez} texto={avisoDaLigacao.texto} aoFechar={aoFecharAvisoDaLigacao} />
-      )}
-      {avisoDaMemoria !== null && (
+  if (avisoDaMemoria !== null) {
+    cartoes.push({
+      chave: "memoria",
+      elemento: (
         <Notificacao
           tom={avisoDaMemoria}
           rotulo={avisoDaMemoria === "critica" ? "Memória · crítica" : "Memória · baixa"}
           aoVerSistema={aoVerSistema}
-          aoEntendi={() => setMemoriaDispensada(avisoDaMemoria)}
-          rotuloDoEntendi="Entendi: memória"
+          aoDispensar={() => setMemoriaDispensada(avisoDaMemoria)}
+          rotuloDoDispensar="Dispensar aviso de memória"
         >
-          {AVISO_DA_MEMORIA[avisoDaMemoria]}
+          <p>{AVISO_DA_MEMORIA[avisoDaMemoria]}</p>
         </Notificacao>
-      )}
-      {avisosDaCota.map((janela) => (
+      ),
+    });
+  }
+  if (avisoDaCota) {
+    cartoes.push({
+      chave: "cota",
+      elemento: (
         <Notificacao
-          key={janela.nome}
           tom="cota"
-          rotulo={`Cota · ${janela.nome}`}
-          titulo={`Cota (${janela.nome}) em ${formatarPercentual(janela.utilizacao)}.`}
+          rotulo="Cota"
+          titulo={`Passou do limite de aviso (${formatarPercentual(COTA_ALTA)}).`}
           aoVerSistema={aoVerSistema}
-          aoEntendi={() => setCotasDispensadas((atuais) => new Set(atuais).add(janela.nome))}
-          rotuloDoEntendi={`Entendi: cota ${janela.nome}`}
+          aoDispensar={() => setCotasDispensadas(new Set(cotasAltas.map((janela) => janela.nome)))}
+          rotuloDoDispensar="Dispensar aviso de cota"
         >
-          Passou do limite de aviso ({formatarPercentual(COTA_ALTA)}).
-          {janela.renovaEm ? ` Renova ${formatarMomento(janela.renovaEm)}.` : ""}
+          <ul className="janelas-da-cota">
+            {cotasAltas.map((janela) => (
+              <li key={janela.nome}>
+                <span>{janela.nome}</span>
+                <span className="mono">{formatarPercentual(janela.utilizacao)}</span>
+                {janela.renovaEm && <span className="renovacao-da-cota">renova {formatarMomento(janela.renovaEm)}</span>}
+              </li>
+            ))}
+          </ul>
         </Notificacao>
-      ))}
-      {atualizacao && (
-        <div className="notificacao-da-atualizacao">
+      ),
+    });
+  }
+  if (atualizacao) {
+    cartoes.push({
+      chave: "atualizacao",
+      elemento: (
+        <div className={`notificacao-da-atualizacao${atualizacaoPronta ? " com-dispensar" : ""}`}>
           <span className="rotulo-da-notificacao">Atualização</span>
           <AvisoDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
+          {atualizacaoPronta && <BotaoDeDispensar rotulo="Dispensar aviso de atualização" aoDispensar={dispensarAviso} />}
         </div>
+      ),
+    });
+  }
+
+  const extras = cartoes.length - MAXIMO_DE_NOTIFICACOES_VISIVEIS;
+  if (extras <= 0 && expandida) {
+    // Ajuste durante o render: cabe tudo de novo, a próxima sobra começa recolhida.
+    setExpandida(false);
+  }
+  if (cartoes.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      ref={medirAPilha}
+      id={idDaPilha}
+      className="notificacoes-do-canvas nodrag nopan nowheel"
+      role="region"
+      aria-label="Notificações"
+    >
+      {/* Os de trás ficam montados (escondidos) no mesmo lugar, sem perder o estado, ex.: o cartão da atualização. */}
+      {cartoes.map((cartao, indice) => (
+        <div key={cartao.chave} className="item-da-pilha" hidden={indice >= MAXIMO_DE_NOTIFICACOES_VISIVEIS && !expandida}>
+          {cartao.elemento}
+        </div>
+      ))}
+      {extras > 0 && (
+        <button
+          type="button"
+          className="mais-notificacoes"
+          aria-expanded={expandida}
+          aria-controls={idDaPilha}
+          onClick={() => setExpandida((atual) => !atual)}
+        >
+          {expandida ? "Mostrar menos" : extras === 1 ? "Mais 1 aviso" : `Mais ${extras} avisos`}
+        </button>
       )}
     </div>
   );

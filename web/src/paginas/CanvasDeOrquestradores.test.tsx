@@ -2779,7 +2779,7 @@ describe("CanvasDeOrquestradores · bolinha de ligação do terminal", () => {
     expect(aviso).toHaveTextContent("Ligação não feita");
     expect(aviso).toHaveTextContent("Janelas se ligam a um orquestrador, não entre si.");
 
-    fireEvent.click(within(aviso).getByRole("button", { name: "Fechar aviso" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Dispensar aviso da ligação" }));
     await waitFor(() =>
       expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument(),
     );

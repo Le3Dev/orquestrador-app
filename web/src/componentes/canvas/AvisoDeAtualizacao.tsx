@@ -58,7 +58,8 @@ export function DetalhesDoErro({ texto }: { texto: string }) {
  * (só no desktop), no padrão das outras: texto à esquerda e ações à direita.
  * Baixando: o texto com o percentual e o medidor (no Mac, a etapa e uma barra,
  * que fica indeterminada sem percentual). Pronta: o botão "Atualização pronta"
- * abre um cartão para reiniciar agora ou depois (instala ao fechar o app). Com a ponte
+ * abre um cartão para reiniciar agora (sem isso, instala ao fechar o app); dispensar
+ * é pelo X do cartão da pilha. Com a ponte
  * nova, quem conta os orquestradores trabalhando é o app: se ele recusar,
  * o cartão oferece esperar ou reiniciar mesmo assim. Na ponte antiga, com
  * pedidos em andamento, a própria tela pede confirmação. Aguardando: o aviso
@@ -67,7 +68,7 @@ export function DetalhesDoErro({ texto }: { texto: string }) {
  */
 export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
   const atualizacao = useAtualizacao();
-  const { estado, avisoDispensado, erroAoInstalar, suportaEspera, instalarAgora, dispensarAviso } = atualizacao;
+  const { estado, avisoDispensado, erroAoInstalar, suportaEspera, instalarAgora } = atualizacao;
   const [aberto, setAberto] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
   /** Ponte nova: quantos orquestradores fizeram o app recusar o reinício (null: não recusou). */
@@ -208,11 +209,6 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
     void atualizacao.instalarQuandoLivre();
   };
 
-  const depois = () => {
-    dispensarAviso();
-    fechar(false);
-  };
-
   return (
     <div ref={ancora} className="ancora-da-atualizacao no-drag" onKeyDown={aoTeclar}>
       <button
@@ -271,9 +267,6 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
                 quando você fechar o app, ou reinicie agora.
               </p>
               <div className="botoes-do-cartao-da-atualizacao">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={depois}>
-                  Depois
-                </button>
                 <button type="button" className="btn btn-sm btn-cta" onClick={() => void reiniciarAgora()}>
                   Reiniciar agora
                 </button>

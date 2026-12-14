@@ -134,19 +134,13 @@ describe("AvisoDeAtualizacao", () => {
     expect(instalarAgora).toHaveBeenCalledTimes(1);
   });
 
-  it("\"Depois\" esconde a pílula até o estado mudar de novo", async () => {
-    const { avisar } = instalarPonte(PRONTA);
-    const { container } = await renderizar();
+  it("o cartão não tem \"Depois\": dispensar é pelo X do cartão da pilha", async () => {
+    instalarPonte(PRONTA);
+    await renderizar();
     const cartao = abrirCartao();
 
-    fireEvent.click(within(cartao).getByRole("button", { name: "Depois" }));
-
-    expect(container).toBeEmptyDOMElement();
-    avisar(estado({ situacao: "verificando" }));
-    avisar(PRONTA);
-    expect(pilula()).toBeInTheDocument();
-    // Volta fechada: o cartão não reabre sozinho.
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(cartao).queryByRole("button", { name: "Depois" })).not.toBeInTheDocument();
+    expect(within(cartao).getAllByRole("button").map((botao) => botao.textContent)).toEqual(["Reiniciar agora"]);
   });
 
   it("Esc e clique fora fecham o cartão; a pílula continua", async () => {
