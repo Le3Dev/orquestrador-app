@@ -53,7 +53,7 @@ describe("PainelDoDitado", () => {
       const props = painel();
       render(<PainelDoDitado {...props} />);
       expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:00");
-      expect(screen.getByText("Enter conclui, Esc descarta")).toBeInTheDocument();
+      expect(screen.getByText("Enter ou Esc conclui")).toBeInTheDocument();
 
       avancar(7_050);
       expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:07");

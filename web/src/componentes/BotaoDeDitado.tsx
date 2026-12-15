@@ -19,6 +19,8 @@ interface Props {
   /** Onde o texto vai parar, para o rótulo do botão (ex.: "a mensagem"). */
   destino: string;
   className?: string;
+  /** Com chave, a gravação e a transcrição sobrevivem ao botão ser montado de novo (ver `useDitado`). */
+  chave?: string;
 }
 
 /**
@@ -26,13 +28,15 @@ interface Props {
  * transcrição roda no próprio computador (Whisper), e o áudio não sai dele.
  * Gravando, um painel ao lado mostra o cronômetro e as ondas da voz; ao
  * transcrever, o progresso; e o campo ganha um destaque rápido quando o texto
- * entra. Esc, com o foco no microfone ou no painel, descarta a gravação (e
- * Enter no botão conclui). Por isso o botão nunca fica
+ * entra. Esc ou Enter, com o foco no microfone ou no painel, conclui (para e
+ * transcreve: o Esc pode ser o de sair da tela cheia, e a fala não se perde);
+ * descartar só pelo botão do painel. Se a transcrição falhar, o áudio fica
+ * guardado e o aviso oferece transcrever de novo. Por isso o botão nunca fica
  * `disabled` (o navegador tira o foco de um botão focado que desabilita, e o
  * Esc iria para o corpo da página): enquanto pede o microfone ou transcreve, ele
  * fica `aria-disabled` e o clique é ignorado.
  */
-export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props) {
+export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }: Props) {
   const [inserido, setInserido] = useState(false);
   const raiz = useRef<HTMLSpanElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
@@ -43,12 +47,13 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
     },
     [aoTranscrever],
   );
-  const { fase, baixando, segundosDeAudio, erro, lerNivel, alternar, descartar, fecharErro } = useDitado(aoEntregar);
+  const { fase, baixando, segundosDeAudio, erro, temAudioGuardado, lerNivel, alternar, descartar, transcreverDeNovo, fecharErro } =
+    useDitado(aoEntregar, chave);
   const gravando = fase === "gravando";
   const ocupado = fase === "pedindo-microfone" || fase === "transcrevendo";
 
   const titulo = gravando
-    ? "Gravando: clique para transformar em texto (Esc descarta)"
+    ? "Gravando: clique (ou Esc) para transformar em texto"
     : baixando !== null
       ? `Baixando o modelo de voz: ${baixando}% (só na primeira vez, uns 250 MB)`
       : fase === "transcrevendo"
@@ -83,7 +88,7 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
     if (evento.key === "Escape" && gravando) {
       evento.preventDefault();
       evento.stopPropagation();
-      descartar();
+      alternar();
     }
   }
 
@@ -120,7 +125,17 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
       />
       {erro !== null && (
         <span className="balao-do-ditado balao-do-ditado-erro" role="alert">
-          <span className="flex-1">{erro}</span>
+          <span className="flex-1">
+            {erro}
+            {temAudioGuardado && (
+              <>
+                {" "}
+                <button type="button" className="botao-link" onClick={transcreverDeNovo}>
+                  transcrever de novo
+                </button>
+              </>
+            )}
+          </span>
           <button type="button" className="botao-icone shrink-0" aria-label="Fechar aviso do ditado" onClick={fecharErro}>
             <IconeFechar tamanho={12} />
           </button>

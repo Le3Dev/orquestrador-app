@@ -100,7 +100,7 @@ function PainelGravando({ lerNivel, aoConcluir, aoDescartar }: PropsDaGravacao) 
           Descartar
         </button>
       </div>
-      <span className="dica-do-ditado">Enter conclui, Esc descarta</span>
+      <span className="dica-do-ditado">Enter ou Esc conclui</span>
       <span className="aviso-de-silencio-do-ditado" role="status" aria-live="polite">
         {semSom ? TEXTO_DO_SILENCIO : ""}
       </span>

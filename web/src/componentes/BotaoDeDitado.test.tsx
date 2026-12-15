@@ -101,7 +101,7 @@ describe("BotaoDeDitado: retorno visual", () => {
     permissao.resolver(gravacao);
     await esvaziar();
     expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:00");
-    expect(screen.getByText("Enter conclui, Esc descarta")).toBeInTheDocument();
+    expect(screen.getByText("Enter ou Esc conclui")).toBeInTheDocument();
     expect(anuncios()).toHaveTextContent("Gravando");
     act(() => vi.advanceTimersByTime(3_100));
     expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:03");
@@ -150,17 +150,37 @@ describe("BotaoDeDitado: retorno visual", () => {
     expect(screen.getByText("Transcrevendo 7 s de áudio")).toBeInTheDocument();
   });
 
-  it("o Esc descarta, de qualquer ponto do painel, e solta o microfone", async () => {
+  it("o Esc conclui (para e transcreve), de qualquer ponto do painel: a fala não se perde", async () => {
     const gravacao = gravacaoFalsa();
     falso.comecar.mockResolvedValue(gravacao);
-    montar();
+    falso.transcrever.mockResolvedValue("olá");
+    const { aoTranscrever } = montar();
     fireEvent.click(microfone());
     await esvaziar();
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Concluir" }), { key: "Escape" });
-    expect(gravacao.descartar).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("cronometro-do-ditado")).not.toBeInTheDocument();
-    expect(falso.transcrever).not.toHaveBeenCalled();
+    await esvaziar();
+    await esvaziar();
+    expect(gravacao.descartar).not.toHaveBeenCalled();
+    expect(gravacao.parar).toHaveBeenCalledTimes(1);
+    expect(aoTranscrever).toHaveBeenCalledWith("olá");
+  });
+
+  it("transcrição que falha guarda o áudio: o aviso oferece transcrever de novo", async () => {
+    falso.comecar.mockResolvedValue(gravacaoFalsa());
+    falso.transcrever.mockRejectedValueOnce(new Error("falhou")).mockResolvedValueOnce("de novo");
+    const { aoTranscrever } = montar();
+    fireEvent.click(microfone());
+    await esvaziar();
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    await esvaziar();
+    await esvaziar();
+
+    fireEvent.click(screen.getByRole("button", { name: "transcrever de novo" }));
+    await esvaziar();
+    await esvaziar();
+    expect(aoTranscrever).toHaveBeenCalledWith("de novo");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("o botão Descartar do painel joga a gravação fora e devolve o foco ao microfone", async () => {
