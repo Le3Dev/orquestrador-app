@@ -32,6 +32,7 @@ import {
   type DependenciasDaSessao,
   ESPERA_APOS_CONFLITO_MS,
   ESPERA_PARA_DESLIGAR_MS,
+  INTERVALO_MINIMO_ENTRE_PREPAROS_MS,
   MAXIMO_DE_TRECHOS_NA_TELA,
   SessaoDaEscuta,
 } from "./sessaoDaEscuta";
@@ -241,8 +242,13 @@ function montar(opcoes: OpcoesDoTeste = {}) {
   });
   const preencherComposer = vi.fn<(texto: string) => void>();
 
+  const prepararResposta = vi.fn<() => Promise<void>>(async () => undefined);
+  const liberarResposta = vi.fn<() => Promise<void>>(async () => undefined);
+
   // O relógio e o agendador padrão (Date.now e setTimeout) são os falsos do vi.useFakeTimers.
   const sessao = new SessaoDaEscuta({
+    prepararResposta,
+    liberarResposta,
     iniciarCaptura,
     detectorDeVoz: detector,
     motor,
@@ -331,6 +337,8 @@ function montar(opcoes: OpcoesDoTeste = {}) {
     motor,
     classificar,
     respostas,
+    prepararResposta,
+    liberarResposta,
     enviar,
     instantesDosEnvios,
     preencherComposer,
@@ -387,6 +395,117 @@ describe("SessaoDaEscuta", () => {
     t.opcoesDaTela({ modoInvisivelAtivo: true, escutaDisponivel: false });
     expect(t.sessao.instantaneo().situacao).toBe("indisponivel");
     expect(t.iniciarCaptura).not.toHaveBeenCalled();
+  });
+
+  describe("motor do chat pronto", () => {
+    it("prepara ao ligar a escuta e não prepara com ela desligada ou indisponível", async () => {
+      const t = montar();
+      t.opcoesDaTela({});
+      t.opcoesDaTela({ modoInvisivelAtivo: true, escutaDisponivel: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.prepararResposta).not.toHaveBeenCalled();
+
+      t.opcoesDaTela({ escutaDisponivel: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.prepararResposta).toHaveBeenCalledTimes(1);
+    });
+
+    it("prepara também com a escuta manual", async () => {
+      const t = montar();
+      t.opcoesDaTela({ escutaManualLigada: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.prepararResposta).toHaveBeenCalledTimes(1);
+    });
+
+    it("prepara de novo quando o chat volta a ficar livre, respeitando o intervalo mínimo", async () => {
+      const t = montar();
+      await t.entrar();
+      expect(t.prepararResposta).toHaveBeenCalledTimes(1);
+
+      // Chat ocupa e libera logo: dentro do intervalo, o pedido é adiado, não disparado em rajada.
+      t.opcoesDaTela({ chatLivre: false });
+      t.opcoesDaTela({ chatLivre: true });
+      t.opcoesDaTela({ chatLivre: false });
+      t.opcoesDaTela({ chatLivre: true });
+      expect(t.prepararResposta).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(INTERVALO_MINIMO_ENTRE_PREPAROS_MS);
+      expect(t.prepararResposta).toHaveBeenCalledTimes(2);
+
+      // Passado o intervalo, o próximo "livre" prepara na hora.
+      await vi.advanceTimersByTimeAsync(INTERVALO_MINIMO_ENTRE_PREPAROS_MS);
+      t.opcoesDaTela({ chatLivre: false });
+      t.opcoesDaTela({ chatLivre: true });
+      expect(t.prepararResposta).toHaveBeenCalledTimes(3);
+    });
+
+    it("não começa um preparo enquanto o anterior não terminou", async () => {
+      const t = montar();
+      let terminar: () => void = () => undefined;
+      t.prepararResposta.mockImplementationOnce(() => new Promise<void>((resolver) => (terminar = resolver)));
+      await t.entrar();
+      await vi.advanceTimersByTimeAsync(10_000);
+      t.opcoesDaTela({ chatLivre: false });
+      t.opcoesDaTela({ chatLivre: true });
+      expect(t.prepararResposta).toHaveBeenCalledTimes(1);
+      terminar();
+      await vi.advanceTimersByTimeAsync(0);
+      t.opcoesDaTela({ chatLivre: false });
+      await vi.advanceTimersByTimeAsync(INTERVALO_MINIMO_ENTRE_PREPAROS_MS);
+      t.opcoesDaTela({ chatLivre: true });
+      expect(t.prepararResposta).toHaveBeenCalledTimes(2);
+    });
+
+    it("libera ao sair do modo (depois da espera) e não prepara mais", async () => {
+      const t = montar();
+      await t.entrar();
+      t.opcoesDaTela({ modoInvisivelAtivo: false });
+      expect(t.liberarResposta).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(ESPERA_PARA_DESLIGAR_MS);
+      expect(t.liberarResposta).toHaveBeenCalledTimes(1);
+
+      t.opcoesDaTela({ chatLivre: false });
+      t.opcoesDaTela({ chatLivre: true });
+      await vi.advanceTimersByTimeAsync(INTERVALO_MINIMO_ENTRE_PREPAROS_MS);
+      expect(t.prepararResposta).toHaveBeenCalledTimes(1);
+    });
+
+    it("não libera na pausa nem na remontagem (modo desliga e volta dentro da espera)", async () => {
+      const t = montar();
+      await t.entrar();
+      t.sessao.pausar();
+      await vi.advanceTimersByTimeAsync(ESPERA_PARA_DESLIGAR_MS * 2);
+      expect(t.liberarResposta).not.toHaveBeenCalled();
+
+      t.sessao.retomar();
+      await vi.advanceTimersByTimeAsync(0);
+      t.opcoesDaTela({ modoInvisivelAtivo: false });
+      await vi.advanceTimersByTimeAsync(ESPERA_PARA_DESLIGAR_MS / 2);
+      t.opcoesDaTela({ modoInvisivelAtivo: true });
+      await vi.advanceTimersByTimeAsync(ESPERA_PARA_DESLIGAR_MS * 2);
+      expect(t.liberarResposta).not.toHaveBeenCalled();
+    });
+
+    it("não libera se nunca preparou", async () => {
+      const t = montar();
+      t.opcoesDaTela({ modoInvisivelAtivo: true, escutaDisponivel: false });
+      t.opcoesDaTela({ modoInvisivelAtivo: false });
+      await vi.advanceTimersByTimeAsync(ESPERA_PARA_DESLIGAR_MS * 2);
+      expect(t.liberarResposta).not.toHaveBeenCalled();
+    });
+
+    it("o 409 e a falha de rede são silenciosos: sem erro na tela e a escuta segue", async () => {
+      const t = montar();
+      t.prepararResposta.mockRejectedValue(new ErroDaApi("O motor não abriu o processo.", 409));
+      t.liberarResposta.mockRejectedValue(new Error("Failed to fetch"));
+      await t.entrar();
+      expect(t.sessao.instantaneo().erro).toBeNull();
+      expect(t.sessao.instantaneo().situacao).toBe("escutando");
+
+      t.opcoesDaTela({ modoInvisivelAtivo: false });
+      await vi.advanceTimersByTimeAsync(ESPERA_PARA_DESLIGAR_MS);
+      expect(t.liberarResposta).toHaveBeenCalledTimes(1);
+      expect(t.sessao.instantaneo().erro).toBeNull();
+    });
   });
 
   describe("passadas no motor", () => {

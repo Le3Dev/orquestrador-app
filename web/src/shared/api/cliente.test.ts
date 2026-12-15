@@ -160,6 +160,19 @@ describe("api", () => {
     expect(corpo).not.toHaveProperty("origem");
   });
 
+  it("prepararRespostaDaEscuta e liberarRespostaDaEscuta: POST sem corpo; 204 resolve e 409 vira ErroDaApi", async () => {
+    const buscar = vi.fn<Buscar>(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", buscar);
+
+    await expect(api.prepararRespostaDaEscuta()).resolves.toBeNull();
+    await expect(api.liberarRespostaDaEscuta()).resolves.toBeNull();
+    expect(buscar).toHaveBeenCalledWith("/api/chat/preparar", expect.objectContaining({ method: "POST" }));
+    expect(buscar).toHaveBeenCalledWith("/api/chat/liberar", expect.objectContaining({ method: "POST" }));
+
+    buscar.mockResolvedValueOnce(respostaJson({ erro: "O motor não abriu o processo." }, 409));
+    await expect(api.prepararRespostaDaEscuta()).rejects.toBeInstanceOf(ErroDaApi);
+  });
+
   it("perguntarNoChat com origem da escuta: o corpo leva a origem", async () => {
     const buscar = vi.fn<Buscar>(async () => respostaJson({ mensagemId: "m2" }));
     vi.stubGlobal("fetch", buscar);

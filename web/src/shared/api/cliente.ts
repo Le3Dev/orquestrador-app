@@ -507,6 +507,15 @@ export const api = {
     }),
 
   /**
+   * A escuta pede ao servidor que deixe o motor do chat pronto para a próxima pergunta (204). Idempotente.
+   * 409 quando o motor não conseguiu abrir o processo: não é grave, as perguntas seguem pelo caminho normal.
+   */
+  prepararRespostaDaEscuta: () => requisitar<void>("/chat/preparar", { method: "POST" }),
+
+  /** A escuta desligou: o servidor descarta o motor pronto (204). Idempotente. */
+  liberarRespostaDaEscuta: () => requisitar<void>("/chat/liberar", { method: "POST" }),
+
+  /**
    * Motor (`null` = Automático), modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas.
    * Trocar o motor sem o modelo leva o modelo para o do motor novo. 400 para motor desconhecido ou modelo que não
    * serve ao motor.

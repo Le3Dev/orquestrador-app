@@ -136,10 +136,22 @@ export interface DependenciasDaSessao {
   /** Agenda `acao` daqui a `ms`; devolve o cancelamento. */
   agendar(acao: () => void, ms: number): () => void;
   preferencias: ArmazenamentoDasPreferencias;
+  /** Pede ao servidor que deixe o motor do chat pronto (idempotente). 409 e falhas não são graves. */
+  prepararResposta(): Promise<void>;
+  /** Diz ao servidor que a escuta não precisa mais do motor pronto (idempotente). */
+  liberarResposta(): Promise<void>;
 }
+
+/**
+ * Mínimo entre o fim de um `prepararResposta` e o começo do próximo: evita
+ * rajada quando o chat fica livre várias vezes seguidas.
+ */
+export const INTERVALO_MINIMO_ENTRE_PREPAROS_MS = 2_000;
 
 function dependenciasPadrao(): DependenciasDaSessao {
   return {
+    prepararResposta: () => api.prepararRespostaDaEscuta(),
+    liberarResposta: () => api.liberarRespostaDaEscuta(),
     iniciarCaptura: (ouvintes) => iniciarCapturaDoAudio(ouvintes),
     detectorDeVoz: new DetectorDeVozSilero(),
     motor: motorDeTranscricao,
@@ -333,6 +345,11 @@ export class SessaoDaEscuta {
   private cancelarDesligamento: (() => void) | null = null;
   /** O servidor respondeu 409: o chat conta como ocupado até a tela ver a mudança (ou até a espera vencer). */
   private ocupadoPorConflito = false;
+  /** O motor do chat foi pedido pronto e ainda não foi liberado. */
+  private respostaPedida = false;
+  private preparandoResposta = false;
+  private fimDoUltimoPreparoMs = Number.NEGATIVE_INFINITY;
+  private cancelarNovoPreparo: (() => void) | null = null;
 
   constructor(dependencias: Partial<DependenciasDaSessao> = {}) {
     this.dependencias = { ...dependenciasPadrao(), ...dependencias };
@@ -380,7 +397,11 @@ export class SessaoDaEscuta {
 
     // A tela viu o chat ocupado: a trava do 409 já não é necessária, basta esperar ele ficar livre.
     if (anteriores?.chatLivre === true && !novas.chatLivre) this.ocupadoPorConflito = false;
-    if (novas.chatLivre && anteriores?.chatLivre !== true) this.tentarPendente();
+    if (novas.chatLivre && anteriores?.chatLivre !== true) {
+      this.tentarPendente();
+      // O servidor descarta o motor pronto quando a pergunta foi digitada, ao trocar preferências e no /clear.
+      this.manterRespostaPronta();
+    }
     this.emitir();
   };
 
@@ -527,6 +548,59 @@ export class SessaoDaEscuta {
     this.ultimaPergunta = null;
     this.ultimaPerguntaEnviada = null;
     this.ocupadoPorConflito = false;
+    this.liberarResposta();
+  }
+
+  /**
+   * Com a escuta de fato ligada, mantém o motor do chat pronto: no máximo um
+   * pedido em andamento e ao menos `INTERVALO_MINIMO_ENTRE_PREPAROS_MS` entre
+   * eles (um pedido adiado sai sozinho). Falhas e 409 são silenciosas: as
+   * perguntas seguem pelo caminho normal.
+   */
+  private manterRespostaPronta(): void {
+    if (this.fase !== "escutando" || !this.modoEstaAtivo()) return;
+    if (this.preparandoResposta || this.cancelarNovoPreparo !== null) return;
+    const espera = this.fimDoUltimoPreparoMs + INTERVALO_MINIMO_ENTRE_PREPAROS_MS - this.dependencias.agora();
+    if (espera > 0) {
+      this.cancelarNovoPreparo = this.dependencias.agendar(() => {
+        this.cancelarNovoPreparo = null;
+        this.manterRespostaPronta();
+      }, espera);
+      return;
+    }
+    this.preparandoResposta = true;
+    this.respostaPedida = true;
+    let pedido: Promise<void>;
+    try {
+      pedido = this.dependencias.prepararResposta();
+    } catch (erro) {
+      pedido = Promise.reject(erro instanceof Error ? erro : new Error(String(erro)));
+    }
+    pedido
+      .catch((erro: unknown) => {
+        marcarEtapaDaEscuta("preparar-resposta-falhou", { erro: mensagemDe(erro) });
+      })
+      .finally(() => {
+        this.preparandoResposta = false;
+        this.fimDoUltimoPreparoMs = this.dependencias.agora();
+      });
+  }
+
+  /** A escuta desligou: o servidor pode descartar o motor pronto. Só se algum preparo foi pedido. */
+  private liberarResposta(): void {
+    this.cancelarNovoPreparo?.();
+    this.cancelarNovoPreparo = null;
+    if (!this.respostaPedida) return;
+    this.respostaPedida = false;
+    let pedido: Promise<void>;
+    try {
+      pedido = this.dependencias.liberarResposta();
+    } catch (erro) {
+      pedido = Promise.reject(erro instanceof Error ? erro : new Error(String(erro)));
+    }
+    pedido.catch((erro: unknown) => {
+      marcarEtapaDaEscuta("liberar-resposta-falhou", { erro: mensagemDe(erro) });
+    });
   }
 
   private async iniciarCaptura(): Promise<void> {
@@ -551,6 +625,7 @@ export class SessaoDaEscuta {
       this.cortador.reiniciar();
       this.inicioDaCapturaMs = this.dependencias.agora();
       this.fase = "escutando";
+      this.manterRespostaPronta();
     } catch (erro) {
       if (geracao !== this.geracao) return;
       this.fase = "erro";
