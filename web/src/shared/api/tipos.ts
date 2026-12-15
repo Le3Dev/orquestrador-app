@@ -156,6 +156,8 @@ export interface DadosDaConfiguracao {
    * ausente: desligado.
    */
   compactarConversasLongas?: boolean;
+  /** Predefinição Automático: modelo/esforço por tipo de tarefa e agente explorador (só Claude Code). */
+  modelosAutomaticos?: boolean;
   quantidadeDeSubagentes: DadosDaQuantidade;
   nivelDePermissao: NivelDePermissao;
   /** Libera `git commit`/`git push` só quando o usuário pede na mensagem. Desligado por padrão. */
@@ -478,7 +480,7 @@ export interface DadosDoWorktree {
 }
 
 /** Predefinições de configuração que o servidor oferece; hoje só o modo econômico. */
-export type NomeDaPredefinicao = "economico";
+export type NomeDaPredefinicao = "automatico" | "economico";
 
 export interface DadosDaPredefinicao {
   nome: NomeDaPredefinicao;

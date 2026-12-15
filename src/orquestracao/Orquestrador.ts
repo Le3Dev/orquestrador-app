@@ -1,6 +1,7 @@
 import { copiarPedidoDePermissao, PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { Anexo, problemaDosAnexosDaMensagem } from "./Anexo";
+import { EstadoDoBloco, estadoDoBlocoDosDados } from "./BlocoDeConfiguracaoIncremental";
 import {
   AlteracoesDaConfiguracao,
   ConfiguracaoDoOrquestrador,
@@ -137,6 +138,11 @@ export interface DadosDoOrquestrador {
    */
   sessoesDosMotores?: Partial<Record<Motor, string>> | undefined;
   /**
+   * O último bloco `<configuracao-do-pedido>` completo enviado à sessão do
+   * Claude Code (hash, linhas e contador de pedidos). Ausente: o próximo vai completo.
+   */
+  blocoDaSessao?: EstadoDoBloco | null | undefined;
+  /**
    * O último `liberaEm` conhecido do limite de uso de cada motor (ISO): enquanto
    * não passa, um pedido novo não começa nesse motor. Ausente nos dados gravados
    * antes dos outros motores: vale nenhum.
@@ -188,7 +194,17 @@ export class Orquestrador {
     private sessoesDosOutrosMotores: Partial<Record<Motor, string>>,
     private liberaEmPorMotor: Partial<Record<Motor, string>>,
     private pausaAtual: DadosDaPausa | null,
+    private blocoEnviado: EstadoDoBloco | null = null,
   ) {}
+
+  /** O último bloco de configuração completo enviado à sessão do Claude Code, ou `null`. */
+  get blocoDaSessao(): EstadoDoBloco | null {
+    return this.blocoEnviado;
+  }
+
+  registrarBlocoDaSessao(estado: EstadoDoBloco | null): void {
+    this.blocoEnviado = estado;
+  }
 
   static criar(novo: NovoOrquestrador): Orquestrador {
     return new Orquestrador(
@@ -230,6 +246,7 @@ export class Orquestrador {
       textosPorMotor(dados.sessoesDosMotores, (motor) => motor !== MOTOR_PADRAO),
       textosPorMotor(dados.liberaEmDosMotores, () => true),
       ehDadosDaPausa(dados.pausa) ? { desde: dados.pausa.desde, modo: dados.pausa.modo } : null,
+      estadoDoBlocoDosDados(dados.blocoDaSessao),
     );
   }
 
@@ -651,6 +668,7 @@ export class Orquestrador {
     this.sessaoAtual = novaSessaoId;
     this.sessaoJaIniciada = false;
     this.sessoesDosOutrosMotores = {};
+    this.blocoEnviado = null;
     this.instrucoesJaEnviadas = false;
     return { tipo: "conversa_limpa", turnosAnteriores, planoDescartado, worktreeComAlteracoes };
   }
@@ -880,6 +898,7 @@ export class Orquestrador {
       sessoesDosMotores: { ...this.sessoesDosOutrosMotores },
       liberaEmDosMotores: { ...this.liberaEmPorMotor },
       pausa: this.pausaAtual === null ? null : { ...this.pausaAtual },
+      ...(this.blocoEnviado === null ? {} : { blocoDaSessao: { ...this.blocoEnviado, linhas: [...this.blocoEnviado.linhas] } }),
     };
   }
 

@@ -1,5 +1,6 @@
 import type { VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
 import { CategoriaDoAnexo } from "./Anexo";
+import type { EstadoDoBloco } from "./BlocoDeConfiguracaoIncremental";
 import { ConfiguracaoDoOrquestrador } from "./ConfiguracaoDoOrquestrador";
 import { EventoDoMotor, UsoDoTurno } from "./EventoDeOrquestracao";
 import { ItemLigado } from "./InstrucoesDoOrquestrador";
@@ -104,6 +105,14 @@ export interface PedidoDeTurno {
   vinculados?: readonly VinculadoNoPrompt[] | undefined;
   /** De quem veio o pedido, quando é a mensagem de um Orquestrador vinculado. Ausente: do usuário. */
   origemDaMensagem?: OrigemDoPedido | null | undefined;
+  /**
+   * O último bloco `<configuracao-do-pedido>` completo enviado à sessão do
+   * Claude Code (ausente: manda completo). Só o Claude Code o usa; os outros
+   * motores recebem sempre o bloco completo.
+   */
+  blocoDaSessao?: EstadoDoBloco | null | undefined;
+  /** Guarda o estado do bloco depois do pedido; `null` apaga (histórico compactado): o próximo vai completo. */
+  aoEnviarBloco?: ((estado: EstadoDoBloco | null) => void) | undefined;
 }
 
 /** Por que um turno falhou, quando dá para saber. */

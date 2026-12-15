@@ -1678,6 +1678,18 @@ describe("rotas de orquestradores — economia de tokens", () => {
     expect(resposta.status).toBe(200);
     expect(await resposta.json()).toEqual([
       {
+        nome: "automatico",
+        rotulo: "Automático",
+        descricao: expect.any(String),
+        configuracao: {
+          modelosAutomaticos: true,
+          modeloDoOrquestrador: "sonnet",
+          esforcoDoOrquestrador: "medio",
+          modeloDosSubagentes: "sonnet",
+          esforcoDosSubagentes: "medio",
+        },
+      },
+      {
         nome: "economico",
         rotulo: "Modo econômico",
         descricao: expect.any(String),
@@ -1687,6 +1699,7 @@ describe("rotas de orquestradores — economia de tokens", () => {
           modeloDosSubagentes: "sonnet",
           esforcoDosSubagentes: "medio",
           quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+          modelosAutomaticos: false,
         },
       },
     ]);

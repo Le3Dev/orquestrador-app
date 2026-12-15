@@ -9,6 +9,14 @@ import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
 import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import {
+  escolhaDoOrquestrador,
+  ESFORCO_DO_EXPLORADOR,
+  FERRAMENTAS_DO_EXPLORADOR,
+  MODELO_DO_EXPLORADOR,
+  NOME_DO_EXPLORADOR,
+  temExplorador,
+} from "../../orquestracao/EscolhaDeModelo";
 import { NOME_DO_GRUPO_DO_NAVEGADOR, NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
 import { integracoesDoTurno, nomesDasFerramentasDaIntegracao } from "../mcp/integracoes/registro";
 import { FerramentasDoTurno, nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
@@ -507,8 +515,27 @@ export function definicaoDosAgentes(
       },
     ]),
   );
+  // O explorador só lê: nada de escrita, artefato, navegador ou commit, em nenhum nível.
+  const explorador: Record<string, DefinicaoDeAgente> = temExplorador(pedido.configuracao)
+    ? {
+        [NOME_DO_EXPLORADOR]: {
+          description:
+            "Busca ampla só de leitura: acha arquivos, símbolos e usos e devolve um resumo curto com caminhos e linhas.",
+          prompt:
+            `Você é um explorador só de leitura. A pasta de trabalho é ${pedido.pastaDeTrabalho}. ` +
+            "Use apenas Read, Glob e Grep. Não edite nada nem proponha mudanças. " +
+            "Responda curto: caminhos, linhas e o que há em cada um.",
+          tools: [...FERRAMENTAS_DO_EXPLORADOR],
+          model: MODELO_DO_EXPLORADOR,
+          ...(nivelDeEsforcoDoClaudeCode(ESFORCO_DO_EXPLORADOR) === null
+            ? {}
+            : { effort: nivelDeEsforcoDoClaudeCode(ESFORCO_DO_EXPLORADOR) as NivelDeEsforcoDoAgente }),
+        },
+      }
+    : {};
   return {
     ...prontos,
+    ...explorador,
     [NOME_DO_SUBAGENTE]: {
       description:
         "Executa uma subtarefa delegada pelo orquestrador e devolve um resultado objetivo.",
@@ -587,7 +614,7 @@ export function montarArgumentos(
   const doNivel = [
     ...ferramentasDoTurno(pedido),
     ...(delegacao ? [] : [FERRAMENTA_DE_SUBAGENTES]),
-    ...(delegacao ? [] : ferramentasDoEsforco(pedido.configuracao.esforcoDoOrquestrador)),
+    ...(delegacao ? [] : ferramentasDoEsforco(escolhaDoOrquestrador(pedido.configuracao, pedido.modo).esforco)),
     ...ferramentasDeSkill(pedido),
     ...ferramentasDeArtefatoOnline(publicaOnlineNoTurno(pedido)),
   ];
@@ -595,7 +622,9 @@ export function montarArgumentos(
   const liberadas = [...liberadasComArtefatos(doNivel, pedido.pastaDeArtefatos), ...doApp];
   const configuracoes = configuracoesDaSessao(pedido) === null ? [] : ["--settings", arquivos.configuracoes];
   const mcp = doApp.length === 0 ? [] : ["--mcp-config", arquivos.mcp];
-  const esforco = nivelDeEsforcoDoClaudeCode(pedido.configuracao.esforcoDoOrquestrador);
+  // No Automático, o modelo e o esforço variam com o modo do turno (`EscolhaDeModelo`).
+  const escolha = escolhaDoOrquestrador(pedido.configuracao, pedido.modo);
+  const esforco = nivelDeEsforcoDoClaudeCode(escolha.esforco);
 
   return [
     "-p",
@@ -609,7 +638,7 @@ export function montarArgumentos(
     ...(pedido.pastaDosAnexos === null ? [] : ["--add-dir", pedido.pastaDosAnexos]),
     ...(pedido.sessaoIniciada ? ["--resume", pedido.sessaoId] : ["--session-id", pedido.sessaoId]),
     "--model",
-    comoModeloClaude(pedido.configuracao.modeloDoOrquestrador, "opus"),
+    comoModeloClaude(escolha.modelo, "opus"),
     ...(esforco === null ? [] : ["--effort", esforco]),
     ...(delegacao ? [] : ["--agents", arquivos.agentes]),
     "--append-system-prompt-file",
@@ -694,7 +723,7 @@ export function montarAmbiente(base: NodeJS.ProcessEnv, pedido: PedidoDeTurno): 
     ambiente.CLAUDE_CONFIG_DIR = pastaDaConta;
   }
   const { esforcoDoOrquestrador, esforcoDosSubagentes } = pedido.configuracao;
-  if (esforcoDoOrquestrador !== "padrao" || esforcoDosSubagentes !== "padrao") {
+  if (esforcoDoOrquestrador !== "padrao" || esforcoDosSubagentes !== "padrao" || pedido.configuracao.modelosAutomaticos) {
     delete ambiente[VARIAVEL_DE_ESFORCO];
   }
   ambiente.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = String(

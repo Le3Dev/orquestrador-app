@@ -49,6 +49,14 @@ export interface DadosDaConfiguracao {
    * sempre o preenche.
    */
   compactarConversasLongas?: boolean | undefined;
+  /**
+   * Predefinição "Automático": no Claude Code, o modelo e o esforço do
+   * Orquestrador variam por turno (Opus/alto no planejamento, Sonnet/médio na
+   * execução) e o agente `explorador` (Haiku, só leitura) fica disponível
+   * (`EscolhaDeModelo`). Ausente nas configurações gravadas antes de a opção
+   * existir: vale `false` (nada muda). `paraDados` sempre o preenche.
+   */
+  modelosAutomaticos?: boolean | undefined;
   quantidadeDeSubagentes: DadosDaQuantidade;
   nivelDePermissao: NivelDePermissao;
   /**
@@ -163,6 +171,7 @@ export class ConfiguracaoDoOrquestrador {
     public readonly ordemDeReserva: readonly Motor[],
     public readonly navegadorDoAgente: boolean,
     public readonly compactarConversasLongas: boolean,
+    public readonly modelosAutomaticos: boolean,
   ) {}
 
   static de(dados: DadosDaConfiguracao): ConfiguracaoDoOrquestrador {
@@ -202,6 +211,10 @@ export class ConfiguracaoDoOrquestrador {
         'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.',
       );
     }
+    const modelosAutomaticos: unknown = dados.modelosAutomaticos ?? false;
+    if (typeof modelosAutomaticos !== "boolean") {
+      throw new ErroDeOrquestracao("dados_invalidos", 'A opção "Modelos automáticos" deve ser verdadeira ou falsa.');
+    }
     const esforcoDoOrquestrador: unknown = dados.esforcoDoOrquestrador ?? ESFORCO_PADRAO;
     if (!ehEsforcoDeRaciocinio(esforcoDoOrquestrador)) {
       throw new ErroDeOrquestracao("dados_invalidos", "Esforço do orquestrador inválido.");
@@ -233,6 +246,7 @@ export class ConfiguracaoDoOrquestrador {
       ordemDeReserva,
       navegadorDoAgente,
       compactarConversasLongas,
+      modelosAutomaticos,
     );
   }
 
@@ -276,6 +290,8 @@ export class ConfiguracaoDoOrquestrador {
       [],
       this.navegadorDoAgente,
       this.compactarConversasLongas,
+      // Os modelos automáticos são do Claude Code: num motor de reserva não valem.
+      false,
     );
   }
 
@@ -349,6 +365,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirArtefatosOnline: alteracoes.permitirArtefatosOnline ?? atual.permitirArtefatosOnline,
       navegadorDoAgente: alteracoes.navegadorDoAgente ?? atual.navegadorDoAgente,
       compactarConversasLongas: alteracoes.compactarConversasLongas ?? atual.compactarConversasLongas,
+      modelosAutomaticos: alteracoes.modelosAutomaticos ?? atual.modelosAutomaticos,
       esforcoDoOrquestrador: alteracoes.esforcoDoOrquestrador ?? atual.esforcoDoOrquestrador,
       esforcoDosSubagentes: alteracoes.esforcoDosSubagentes ?? atual.esforcoDosSubagentes,
       // `""` limpa as instruções: só a ausência mantém as atuais.
@@ -370,6 +387,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirArtefatosOnline: this.permitirArtefatosOnline,
       navegadorDoAgente: this.navegadorDoAgente,
       compactarConversasLongas: this.compactarConversasLongas,
+      modelosAutomaticos: this.modelosAutomaticos,
       esforcoDoOrquestrador: this.esforcoDoOrquestrador,
       esforcoDosSubagentes: this.esforcoDosSubagentes,
       instrucoesPersonalizadas: this.instrucoesPersonalizadas,

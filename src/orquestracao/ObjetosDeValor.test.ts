@@ -126,6 +126,8 @@ describe("ConfiguracaoDoOrquestrador", () => {
     navegadorDoAgente: false,
     // E sem compactar as conversas longas.
     compactarConversasLongas: false,
+    // E sem os modelos automáticos (só os orquestradores novos nascem no Automático, pela tela).
+    modelosAutomaticos: false,
   } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
@@ -604,6 +606,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "quantidadeDeSubagentes",
           "subagentesProntos",
           "compactarConversasLongas",
+          "modelosAutomaticos",
         ].sort(),
       );
     });

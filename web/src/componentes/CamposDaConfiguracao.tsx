@@ -99,7 +99,6 @@ export function CamposDaConfiguracao({
   const idDosProntos = useId();
   const [aplicando, setAplicando] = useState(false);
   const [erroDaPredefinicao, setErroDaPredefinicao] = useState<string | null>(null);
-  const economico = predefinicoes.find((predefinicao) => predefinicao.nome === "economico");
 
   const comandos = valor.nivelDePermissao === "edicao_e_comandos";
   // Commit e push são comandos git: sem permissão de rodar comandos, a opção não tem efeito.
@@ -304,17 +303,23 @@ export function CamposDaConfiguracao({
               <span className="interruptor-trilho" aria-hidden="true" />
               {ROTULO_DOS_ARTEFATOS_ONLINE}
             </button>
-            {economico !== undefined && (
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost ml-auto shrink-0"
-                title={ajudaDaPredefinicao(economico)}
-                disabled={aplicando}
-                aria-busy={aplicando}
-                onClick={() => void usarPredefinicao(economico)}
-              >
-                {aplicando ? "Aplicando…" : "Modo econômico"}
-              </button>
+            {predefinicoes.length > 0 && (
+              <span className="ml-auto flex shrink-0 gap-1">
+                {predefinicoes.map((predefinicao) => (
+                  <button
+                    key={predefinicao.nome}
+                    type="button"
+                    className="btn btn-sm btn-ghost shrink-0"
+                    title={ajudaDaPredefinicao(predefinicao)}
+                    aria-pressed={valor.modelosAutomaticos === true ? predefinicao.nome === "automatico" : undefined}
+                    disabled={aplicando}
+                    aria-busy={aplicando}
+                    onClick={() => void usarPredefinicao(predefinicao)}
+                  >
+                    {aplicando ? "Aplicando…" : predefinicao.rotulo}
+                  </button>
+                ))}
+              </span>
             )}
           </div>
           {/* Os avisos ficam embaixo: o Modo econômico não muda de lugar quando eles aparecem. */}
