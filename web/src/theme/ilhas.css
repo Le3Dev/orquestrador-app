@@ -286,7 +286,29 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .situacao-no-canvas-aberto { color: var(--caption); }
 
 /* ---------- Canto superior direito: lupa, contador, uso do Claude, anel de memória e engrenagem ---------- */
-.ilha-da-direita { position: absolute; top: 16px; right: 16px; z-index: 2; }
+.ilha-da-direita {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  max-width: calc(100% - 32px);
+  height: auto;
+  min-height: 50px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.nome-do-motor-da-cota {
+  font-size: 11px;
+  max-width: 10ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (pointer: coarse) {
+  .ilha-da-direita .anel-da-ilha { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .ilha-da-direita { top: 74px; }
+}
 .botao-da-ilha {
   display: inline-flex;
   align-items: center;

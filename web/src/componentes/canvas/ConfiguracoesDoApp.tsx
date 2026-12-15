@@ -80,7 +80,7 @@ interface Props {
   sistema?: ReactNode;
   /** A leitura de memória do servidor (anel, nível e barra da aba Uso). */
   memoria?: LeituraDeMemoria | null;
-  /** As janelas da cota do Claude (aba Uso); nulo até o primeiro pedido. */
+  /** As janelas da cota por motor (aba Uso); nulo até o primeiro pedido. */
   cota?: JanelaDaCota[] | null;
   /** Os orquestradores da tabela de uso da aba Uso. */
   orquestradores?: { id: string; nome: string; situacao: SituacaoDoOrquestrador }[];

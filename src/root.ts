@@ -52,6 +52,7 @@ import {
   RoteadorDoMotorDeChat,
 } from "./infraestrutura/chatNosMotores/RoteadoresDoChat";
 import { ChamadaCurtaDoCodex } from "./infraestrutura/codex/ChamadaCurtaDoCodex";
+import { consultarUsoDoCodexInstalado } from "./infraestrutura/codex/ConsultorDeUsoDoCodex";
 import { MotorDeChatCodex } from "./infraestrutura/codex/MotorDeChatCodex";
 import { PastaDeEntradaDosArtefatos } from "./infraestrutura/arquivos/ColetorDeArtefatosEmPasta";
 import { ExploradorDePastas } from "./infraestrutura/arquivos/ExploradorDePastas";
@@ -563,18 +564,25 @@ async function iniciar(): Promise<void> {
     console.warn("[chat] A resposta em andamento foi marcada como interrompida pelo reinício.");
   }
 
-  // Uso da assinatura do Claude (sessão de 5 h e semana): ao subir, a cada 5 min e depois de cada turno.
-  // Só vale quando o motor do chat é o Claude Code; o Codex traz o próprio uso.
+  // Consultas independentes do motor escolhido no chat. O usage_update do ACP
+  // (Copilot e Gemini) mede contexto, não a cota da assinatura.
   const consultorDeUso = new ConsultorDeUsoDaConta({ lerToken: leitorDoTokenDoClaudeCode() });
   const agendadorDoUso = new AgendadorDoUsoDaConta({
+    consultar: () => consultorDeUso.consultar(),
+    publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
+  });
+  const cancelamentoDaCota = new AbortController();
+  const agendadorDoCodex = new AgendadorDoUsoDaConta({
     consultar: async () => {
-      const motorDoChat = repositorioDoChat.preferencias().motor ?? (await motorPadraoDoChat.efetivo());
-      return motorDoChat === "claude-code" ? consultorDeUso.consultar() : { tipo: "indisponivel", limitado: false };
+      const codex = await motores.catalogo.testar("codex");
+      return consultarUsoDoCodexInstalado(codex, doCodex, cancelamentoDaCota.signal);
     },
     publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
   });
-  aoTerminarUmTurno = () => agendadorDoUso.aoTerminarTurno();
-  agendadorDoUso.iniciar();
+  aoTerminarUmTurno = () => {
+    agendadorDoUso.aoTerminarTurno();
+    agendadorDoCodex.aoTerminarTurno();
+  };
 
   // Melhorar prompt: chamada curta, sem ferramentas, no motor do chat (no Claude Code, o Haiku). O
   // mesmo controle dos turnos: ao desligar, a melhoria em andamento é cancelada.
@@ -751,7 +759,11 @@ async function iniciar(): Promise<void> {
     console.log(`Projetos em: ${configuracao.pastaRaizDosProjetos}`);
     // Depois do `listen`, e com uma folga para as primeiras requisições da tela serem atendidas: iniciar os
     // CLIs (`claude --version`...) trava o processo por segundos no Windows, e o SDK do MCP são centenas de arquivos.
-    setTimeout(() => motores.aquecer(), ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS).unref();
+    agendadorDoUso.iniciar();
+    setTimeout(() => {
+      motores.aquecer();
+      agendadorDoCodex.iniciar();
+    }, ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS).unref();
   });
 
   // WebSocket dos terminais: o upgrade não passa pelo Express, então a trava
@@ -796,6 +808,8 @@ async function iniciar(): Promise<void> {
       .catch((erro: unknown) => console.warn("[mcp] Falha ao encerrar o servidor MCP do app:", erro));
     monitor.parar();
     agendadorDoUso.parar();
+    agendadorDoCodex.parar();
+    cancelamentoDaCota.abort();
     rastreador.parar();
     artefatos
       .encerrar()
