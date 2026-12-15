@@ -13,7 +13,7 @@ const log = process.env.FALSO_LOG;
 function registrar(objeto) {
   if (log) fs.appendFileSync(log, `${JSON.stringify(objeto)}\n`);
 }
-registrar({ tipo: "argv", argv: process.argv.slice(2), cwd: process.cwd(), ambiente: { COPILOT_ALLOW_ALL: process.env.COPILOT_ALLOW_ALL ?? null } });
+registrar({ tipo: "argv", argv: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, ambiente: { COPILOT_ALLOW_ALL: process.env.COPILOT_ALLOW_ALL ?? null } });
 {
   // O arquivo de configuração do MCP some no fim do turno: o conteúdo vai para o log agora.
   const indice = process.argv.indexOf("--additional-mcp-config");
