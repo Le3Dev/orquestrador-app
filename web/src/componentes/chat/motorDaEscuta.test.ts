@@ -22,6 +22,14 @@ describe("motor da escuta", () => {
       expect(nomeCurtoDoModelo("modelo-proprio")).toBe("modelo-proprio");
     });
 
+    it("o Parakeet do sherpa-onnx aparece com o nome amigável", () => {
+      expect(nomeCurtoDoModelo("csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")).toBe("Parakeet v3");
+      expect(nomeCurtoDoModelo("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")).toBe("Parakeet v3");
+      expect(rotuloDoMotor({ dispositivo: "cpu", modelo: "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", precisao: "int8" })).toBe(
+        "CPU · Parakeet v3 · int8",
+      );
+    });
+
     it("sem precisão, o rótulo não fica com separador sobrando", () => {
       expect(rotuloDoMotor({ dispositivo: "wasm", modelo: "onnx-community/whisper-small", precisao: "" })).toBe(
         "CPU · small",

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { exigir } from "../../rotinas/duplasDeTeste";
+import { GATILHO_DE_EVENTO_DE_TESTE, eventoDeTeste, exigir } from "../../rotinas/duplasDeTeste";
 import { DadosDaEtapa } from "../../rotinas/EtapaDaRotina";
 import { ExecucaoDaRotina } from "../../rotinas/ExecucaoDaRotina";
 import { Rotina } from "../../rotinas/Rotina";
@@ -255,6 +255,80 @@ describe("RepositorioDeRotinasEmArquivo", () => {
 
       expect(repositorio.daRotina("rot-1")).toHaveLength(1);
       expect(arquivo.situacao).toBe("concluida");
+    });
+  });
+
+  describe("rotinas por evento", () => {
+    function porEvento(id: string): Rotina {
+      return Rotina.criar({
+        id,
+        nome: `Rotina ${id}`,
+        gatilho: { ...GATILHO_DE_EVENTO_DE_TESTE, palavraChave: "frete" },
+        etapas: [PEDIDO],
+        agora: instante(0),
+      });
+    }
+
+    it("guarda o gatilho por evento, o marcador e os eventos vistos, e devolve igual depois de reabrir", async () => {
+      const original = porEvento("rot-1");
+      original.registrarEventoVisto(eventoDeTeste({ id: "pr-1", ocorridoEm: instante(5) }), instante(6));
+      const doSlack = Rotina.criar({
+        id: "rot-2",
+        nome: "Do Slack",
+        gatilho: { tipo: "evento", fonte: "slack", evento: "mensagem", canal: "C0123ABCD" },
+        etapas: [PEDIDO],
+        agora: instante(1),
+      });
+      await repositorio.salvar(original);
+      await repositorio.salvar(doSlack);
+
+      const arquivo = JSON.parse(await readFile(path.join(pastaDasRotinas, "rot-1.json"), "utf8")) as unknown;
+      const reaberto = await reabrir();
+
+      expect(arquivo).toMatchObject({
+        gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "acme/loja", palavraChave: "frete" },
+        proximaExecucaoEm: null,
+        ultimoEventoVistoEm: instante(5).toISOString(),
+        eventosVistos: ["pr-1"],
+      });
+      expect(reaberto.todas().map((lida) => lida.paraDados())).toEqual([original.paraDados(), doSlack.paraDados()]);
+    });
+
+    it("guarda o evento da execução e o devolve depois de reabrir", async () => {
+      const dona = porEvento("rot-1");
+      await repositorio.salvar(dona);
+      const evento = eventoDeTeste({ ocorridoEm: instante(5) });
+      const iniciada = ExecucaoDaRotina.iniciar({ id: "exe-1", rotina: dona, origem: "evento", agora: instante(6), evento });
+      await repositorio.salvarExecucao(iniciada);
+
+      const reaberto = await reabrir();
+
+      expect(exigir(reaberto.buscarExecucao("exe-1")).paraDados()).toEqual(iniciada.paraDados());
+      expect(exigir(reaberto.buscarExecucao("exe-1")).evento).toMatchObject({ id: "pr-7", ocorridoEm: instante(5).toISOString() });
+    });
+
+    it("arquivos de antes do gatilho por evento (sem marcador, eventos vistos nem evento) continuam válidos, sem migração", async () => {
+      const { ultimoEventoVistoEm: _marcador, eventosVistos: _vistos, ...rotinaAntiga } = rotina("rot-1").paraDados();
+      const { evento: _evento, ...execucaoAntiga } = execucaoPulada(rotina("rot-1"), "exe-1", 3).paraDados();
+      await writeFile(path.join(pastaDasRotinas, "rot-1.json"), JSON.stringify(rotinaAntiga));
+      await mkdir(path.join(pastaDasRotinas, "rot-1", "execucoes"), { recursive: true });
+      await writeFile(path.join(pastaDasRotinas, "rot-1", "execucoes", "exe-1.json"), JSON.stringify(execucaoAntiga));
+
+      const reaberto = await reabrir();
+
+      expect(exigir(reaberto.buscar("rot-1")).paraDados()).toEqual(rotina("rot-1").paraDados());
+      expect(exigir(reaberto.buscarExecucao("exe-1")).paraDados()).toMatchObject({ situacao: "pulada", evento: null });
+    });
+
+    it("gatilho por evento com dados fora das regras é ignorado como qualquer arquivo ilegível", async () => {
+      const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const dados = { ...porEvento("rot-1").paraDados(), gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "sem-dono" } };
+      await writeFile(path.join(pastaDasRotinas, "rot-1.json"), JSON.stringify(dados));
+
+      const reaberto = await reabrir();
+
+      expect(reaberto.todas()).toEqual([]);
+      expect(aviso).toHaveBeenCalledTimes(1);
     });
   });
 

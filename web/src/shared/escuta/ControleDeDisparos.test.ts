@@ -20,9 +20,15 @@ function enviada(texto: string, agoraMs = 0): ControleDeDisparos {
 
 describe("ControleDeDisparos", () => {
   it("constantes combinadas com o usuário", () => {
-    expect(INTERVALO_MINIMO_MS).toBe(8_000);
+    expect(INTERVALO_MINIMO_MS).toBe(3_000);
     expect(LIMITE_DE_SIMILARIDADE).toBe(0.8);
     expect(VALIDADE_DAS_RECENTES_MS).toBe(10 * 60_000);
+  });
+
+  it("a anti-repetição continua valendo depois do intervalo curto (até 10 min)", () => {
+    const controle = enviada("Como inverter uma lista ligada?", 0);
+    const depois = controle.avaliar(pergunta("como inverter uma lista ligada"), INTERVALO_MINIMO_MS + 1, true);
+    expect(depois.decisao).toBe("descartar_repetida");
   });
 
   it("a primeira pergunta com o chat livre é enviada e registrada", () => {
@@ -36,19 +42,19 @@ describe("ControleDeDisparos", () => {
     expect(Object.isFrozen(controle)).toBe(true);
   });
 
-  it("intervalo: 7.999 ms recusa e 8.000 ms passa", () => {
+  it("intervalo: 2.999 ms recusa e 3.000 ms passa", () => {
     const controle = enviada("Como inverter uma lista ligada?", 0);
-    const cedo = controle.avaliar(pergunta("Explique programação dinâmica"), 7_999, true);
+    const cedo = controle.avaliar(pergunta("Explique programação dinâmica"), 2_999, true);
     expect(cedo.decisao).toBe("aguardar_intervalo");
     expect(cedo.controle.pendente?.pergunta).toBe("Explique programação dinâmica");
-    expect(controle.msAteLiberar(7_999)).toBe(1);
-    expect(controle.msAteLiberar(3_000)).toBe(5_000);
-    expect(controle.intervaloVencido(7_999)).toBe(false);
+    expect(controle.msAteLiberar(2_999)).toBe(1);
+    expect(controle.msAteLiberar(1_000)).toBe(2_000);
+    expect(controle.intervaloVencido(2_999)).toBe(false);
 
-    const naHora = controle.avaliar(pergunta("Explique programação dinâmica"), 8_000, true);
+    const naHora = controle.avaliar(pergunta("Explique programação dinâmica"), 3_000, true);
     expect(naHora.decisao).toBe("enviar");
-    expect(controle.msAteLiberar(8_000)).toBe(0);
-    expect(controle.intervaloVencido(8_000)).toBe(true);
+    expect(controle.msAteLiberar(3_000)).toBe(0);
+    expect(controle.intervaloVencido(3_000)).toBe(true);
   });
 
   it("msAteLiberar é 0 antes do primeiro envio", () => {
@@ -98,19 +104,19 @@ describe("ControleDeDisparos", () => {
 
   it("a pendente sai quando o chat fica livre e o intervalo vence", () => {
     let controle = enviada("Como inverter uma lista ligada?", 0);
-    controle = controle.avaliar(pergunta("Explique o event loop"), 5_000, false).controle;
+    controle = controle.avaliar(pergunta("Explique o event loop"), 1_000, false).controle;
 
-    const cedo = controle.retirarPendente(7_000, true);
+    const cedo = controle.retirarPendente(2_500, true);
     expect(cedo.pergunta).toBeNull();
     expect(cedo.controle).toBe(controle);
 
-    const ocupado = controle.retirarPendente(9_000, false);
+    const ocupado = controle.retirarPendente(3_500, false);
     expect(ocupado.pergunta).toBeNull();
 
-    const livre = controle.retirarPendente(9_000, true);
+    const livre = controle.retirarPendente(3_500, true);
     expect(livre.pergunta?.pergunta).toBe("Explique o event loop");
     expect(livre.controle.pendente).toBeNull();
-    expect(livre.controle.ultimoDisparoMs).toBe(9_000);
+    expect(livre.controle.ultimoDisparoMs).toBe(3_500);
     expect(livre.controle.recentes.map((r) => r.normalizada)).toContain("explique o event loop");
 
     expect(livre.controle.retirarPendente(60_000, true).pergunta).toBeNull();

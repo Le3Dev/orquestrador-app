@@ -346,7 +346,7 @@ function montar(opcoes: OpcoesDoTeste = {}) {
 /** Pergunta com o sinal forte (termina em "?", 4+ palavras, começa por "Como"): não passa pelo servidor. */
 const PERGUNTA = "Como inverter uma lista ligada?";
 /** Candidata sem o sinal forte (começa por "Me"): vai à classificação no servidor. */
-const CANDIDATA = "Me explica como inverter uma lista ligada?";
+const CANDIDATA = "Me mostra a inversão de uma lista ligada?";
 const pergunta = (texto: string): ClassificacaoDaEscuta => ({ ehPergunta: true, pergunta: texto });
 const mensagemEsperada = (texto: string, contexto: string): string =>
   mensagemDaEscuta(PerguntaDetectada.criar({ pergunta: texto, contexto, detectadaEmMs: 0 }));
@@ -885,6 +885,138 @@ describe("SessaoDaEscuta", () => {
       expect(t.classificar).not.toHaveBeenCalled();
     });
 
+    it("pergunta forte no provisório, no meio da fala que continua: a mesma frase com ? em duas passadas sai já, sem o servidor", async () => {
+      const t = montar();
+      await t.entrar();
+      const hipoteses = [
+        "Pessoal, quantos planetas existem no sistema solar? E aí",
+        "Pessoal, quantos planetas existem no sistema solar? E aí gente",
+      ];
+      t.motor.roteiro = (passada) =>
+        resultado(hipoteses.shift() ?? "Pessoal, quantos planetas existem no sistema solar? E aí gente vamos", {
+          fimS: duracaoMs(passada.audio) / 1000,
+        });
+      await t.tocar(voz(1_300));
+
+      // O confirmado não termina em "?" (a fala seguiu): quem dispara é a frase estável do provisório.
+      expect(t.sessao.instantaneo().legenda.emAndamento?.confirmado).not.toMatch(/\?$/);
+      expect(t.classificar).not.toHaveBeenCalled();
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.sessao.instantaneo().ultimaPergunta).toBe("Pessoal, quantos planetas existem no sistema solar?");
+
+      // A fala segue e o enunciado fecha sem terminar em "?": nem servidor, nem segundo envio.
+      await t.tocar(voz(600));
+      await t.tocar(silencio(SILENCIO_DO_FIM_DA_FALA_MS + PAUSA_DO_ENUNCIADO_MS));
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.classificar).not.toHaveBeenCalled();
+      expect(t.sessao.instantaneo().legenda.frases).toMatchObject([{ id: "enunciado-1", pergunta: true }]);
+    });
+
+    it("a pergunta do provisório vale mesmo com outra frase com ? depois dela (fala corrida de fundo)", async () => {
+      const t = montar();
+      await t.entrar();
+      const hipoteses = [
+        "O mercado de trabalho mudou. Quantos estados tem o Brasil?",
+        "O mercado de trabalho mudou. Quantos estados tem o Brasil? Muitas empresas fazem isso?",
+      ];
+      t.motor.roteiro = (passada) =>
+        resultado(hipoteses.shift() ?? "O mercado de trabalho mudou. Quantos estados tem o Brasil? Muitas empresas fazem isso? Sim", {
+          fimS: duracaoMs(passada.audio) / 1000,
+        });
+      await t.tocar(voz(1_300));
+
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.sessao.instantaneo().ultimaPergunta).toBe("O mercado de trabalho mudou. Quantos estados tem o Brasil?");
+      expect(t.classificar).not.toHaveBeenCalled();
+    });
+
+    it("uma passada só não basta para o provisório: a pergunta espera, e a tela é avisada para adiantar o envio", async () => {
+      const t = montar();
+      const anteciparEnvio = vi.fn();
+      await t.entrar();
+      t.opcoesDaTela({ anteciparEnvio });
+      t.motor.roteiro = (passada) =>
+        passada.opcoes.descartavel === true
+          ? resultado("Pessoal, qual é a capital?", { fimS: duracaoMs(passada.audio) / 1000 })
+          : "esperar";
+      await t.tocar(voz(800));
+
+      expect(t.enviar).not.toHaveBeenCalled();
+      expect(anteciparEnvio).toHaveBeenCalledTimes(1);
+    });
+
+    it("com o chat ocupado ou alterações autorizadas, a tela não é avisada para adiantar o envio", async () => {
+      for (const ocupacao of [{ chatLivre: false }, { autorizacaoAtiva: true }]) {
+        const t = montar();
+        const anteciparEnvio = vi.fn();
+        await t.entrar();
+        t.opcoesDaTela({ anteciparEnvio, ...ocupacao });
+        t.motor.roteiro = (passada) =>
+          passada.opcoes.descartavel === true
+            ? resultado("Pessoal, qual é a capital?", { fimS: duracaoMs(passada.audio) / 1000 })
+            : "esperar";
+        await t.tocar(voz(800));
+        expect(anteciparEnvio).not.toHaveBeenCalled();
+      }
+    });
+
+    it("a parcial que chega depois do fim da fala e cobriu toda a voz antecipa a pergunta, sem esperar a final", async () => {
+      const t = montar();
+      await t.entrar();
+      let parciais = 0;
+      t.motor.roteiro = (passada) => {
+        if (passada.opcoes.descartavel !== true) return "esperar";
+        parciais++;
+        return parciais === 1 ? resultado("Pessoal,", { fimS: duracaoMs(passada.audio) / 1000 }) : "esperar";
+      };
+      // A segunda parcial sai no fim da voz (e fica no motor quando a fala termina).
+      await t.tocar(voz(1_100));
+      const atrasada = t.motor.proximaEsperando();
+      await t.tocar(silencio(SILENCIO_DO_FIM_DA_FALA_MS));
+      const final = t.motor.proximaEsperando();
+      expect(final.opcoes.descartavel).toBe(false);
+      expect(t.enviar).not.toHaveBeenCalled();
+
+      atrasada.resolver(resultado("Pessoal, qual é a capital da França?", { fimS: duracaoMs(atrasada.audio) / 1000 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.sessao.instantaneo().ultimaPergunta).toBe("Pessoal, qual é a capital da França?");
+
+      // A final traz o mesmo texto: não sai de novo.
+      final.resolver(resultado("Pessoal, qual é a capital da França?"));
+      await vi.advanceTimersByTimeAsync(0);
+      await t.tocar(silencio(PAUSA_DO_ENUNCIADO_MS));
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.classificar).not.toHaveBeenCalled();
+    });
+
+    it("a parcial atrasada que não cobriu o fim da voz não antecipa a pergunta (só o print): a final decide", async () => {
+      const t = montar();
+      const anteciparEnvio = vi.fn();
+      await t.entrar();
+      t.opcoesDaTela({ anteciparEnvio });
+      let parciais = 0;
+      t.motor.roteiro = (passada) => {
+        if (passada.opcoes.descartavel !== true) return "esperar";
+        parciais++;
+        return parciais === 1 ? resultado("Pessoal,", { fimS: duracaoMs(passada.audio) / 1000 }) : "esperar";
+      };
+      await t.tocar(voz(1_700));
+      const atrasada = t.motor.proximaEsperando();
+      await t.tocar(silencio(SILENCIO_DO_FIM_DA_FALA_MS));
+      const final = t.motor.proximaEsperando();
+
+      atrasada.resolver(resultado("Pessoal, qual é a capital?", { fimS: duracaoMs(atrasada.audio) / 1000 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.enviar).not.toHaveBeenCalled();
+      expect(anteciparEnvio).toHaveBeenCalledTimes(1);
+
+      final.resolver(resultado("Pessoal, qual é a capital da França?"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.sessao.instantaneo().ultimaPergunta).toBe("Pessoal, qual é a capital da França?");
+    });
+
     it("a pergunta é avaliada no texto inteiro do enunciado ao fechar: falas seguidas viram uma pergunta só", async () => {
       const t = montar();
       await t.entrar();
@@ -923,8 +1055,8 @@ describe("SessaoDaEscuta", () => {
       await t.falarSemPausa("e depois a gente vê isso");
       expect(t.classificar).toHaveBeenCalledTimes(1);
 
-      await t.falarSemPausa("E o que é um heap?");
-      const inteiro = `${CANDIDATA} e depois a gente vê isso E o que é um heap?`;
+      await t.falarSemPausa("E a parte do heap, pessoal?");
+      const inteiro = `${CANDIDATA} e depois a gente vê isso E a parte do heap, pessoal?`;
       expect(t.classificar).toHaveBeenCalledTimes(2);
       expect(t.classificar).toHaveBeenLastCalledWith({ trecho: inteiro }, expect.any(AbortSignal));
 
@@ -958,8 +1090,8 @@ describe("SessaoDaEscuta", () => {
       // Mais de 60 s de silêncio: o que veio antes já não é contexto.
       t.ultimaCaptura().ouvintes.aoReceberAmostras(silencio(61_000));
       await vi.advanceTimersByTimeAsync(0);
-      await t.falar("Me fala como funciona um heap?");
-      expect(t.classificar).toHaveBeenLastCalledWith({ trecho: "Me fala como funciona um heap?" }, expect.any(AbortSignal));
+      await t.falar("Me fala sobre a parte do heap?");
+      expect(t.classificar).toHaveBeenLastCalledWith({ trecho: "Me fala sobre a parte do heap?" }, expect.any(AbortSignal));
     });
 
     it("com alterações autorizadas, a pergunta vai para o campo de mensagem, não é enviada", async () => {
@@ -1009,7 +1141,7 @@ describe("SessaoDaEscuta", () => {
       await t.entrar();
       t.respostas.push(pergunta("Como funciona um heap?"));
       await t.falar("Qual a complexidade do quicksort?"); // sinal forte
-      await t.falar("E como funciona um heap?"); // pelo servidor
+      await t.falar("E a parte do heap, pessoal?"); // pelo servidor
       expect(t.enviar).not.toHaveBeenCalled();
 
       t.opcoesDaTela({ chatLivre: true });
@@ -1018,15 +1150,12 @@ describe("SessaoDaEscuta", () => {
       expect(t.enviar.mock.calls[0]?.[0]).toContain("Pergunta detectada na escuta: Como funciona um heap?");
     });
 
-    it("respeita o intervalo de 8 s entre envios: a seguinte sai quando ele vence", async () => {
-      expect(INTERVALO_MINIMO_MS).toBe(8_000);
+    it("respeita o intervalo de 3 s entre envios: a seguinte sai quando ele vence", async () => {
+      expect(INTERVALO_MINIMO_MS).toBe(3_000);
       const t = montar();
       await t.entrar();
-      await t.falar("Qual a complexidade do quicksort?");
-      expect(t.enviar).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(2_000);
-      await t.falar("Como funciona um heap na prática?");
+      await t.falarDeUmaVez("Qual a complexidade do quicksort?");
+      await t.falarDeUmaVez("Como funciona um heap na prática?");
       expect(t.enviar).toHaveBeenCalledTimes(1);
 
       const falta = (t.instantesDosEnvios[0] ?? 0) + INTERVALO_MINIMO_MS - Date.now();
@@ -1092,14 +1221,45 @@ describe("SessaoDaEscuta", () => {
           }),
       );
       await t.falar("Me fala a complexidade do quicksort?");
-      await t.falar("E o que é um heap?");
-      await t.falar("E o que é uma trie?");
+      await t.falar("E a parte do heap, pessoal?");
+      await t.falar("E a parte da trie, pessoal?");
       expect(t.classificar).toHaveBeenCalledTimes(1);
 
       responder({ ehPergunta: false, pergunta: null });
       await vi.advanceTimersByTimeAsync(0);
       expect(t.classificar).toHaveBeenCalledTimes(2);
-      expect(t.classificar.mock.calls[1]?.[0].trecho).toBe("E o que é uma trie?");
+      expect(t.classificar.mock.calls[1]?.[0].trecho).toBe("E a parte da trie, pessoal?");
+    });
+
+    it("o mesmo enunciado que cresce cancela a classificação do texto antigo e manda o novo na hora", async () => {
+      const t = montar();
+      await t.entrar();
+      t.classificar.mockImplementationOnce(() => new Promise<ClassificacaoDaEscuta>(() => undefined));
+      await t.falarSemPausa(CANDIDATA);
+      expect(t.classificar).toHaveBeenCalledTimes(1);
+      const primeiroSinal = t.classificar.mock.calls[0]?.[1];
+
+      await t.falarSemPausa("E a parte do heap, pessoal?");
+      expect(primeiroSinal?.aborted).toBe(true);
+      expect(t.classificar).toHaveBeenCalledTimes(2);
+      expect(t.classificar).toHaveBeenLastCalledWith(
+        { trecho: `${CANDIDATA} E a parte do heap, pessoal?` },
+        expect.any(AbortSignal),
+      );
+    });
+
+    it("o sinal forte no mesmo enunciado cancela a classificação pendente e envia sem esperar o servidor", async () => {
+      const t = montar();
+      await t.entrar();
+      t.classificar.mockImplementationOnce(() => new Promise<ClassificacaoDaEscuta>(() => undefined));
+      await t.falarSemPausa(CANDIDATA);
+      const primeiroSinal = t.classificar.mock.calls[0]?.[1];
+
+      await t.falarSemPausa("E qual a complexidade disso?");
+      expect(primeiroSinal?.aborted).toBe(true);
+      expect(t.classificar).toHaveBeenCalledTimes(1);
+      expect(t.enviar).toHaveBeenCalledTimes(1);
+      expect(t.enviar.mock.calls[0]?.[0]).toContain(`Pergunta detectada na escuta: ${CANDIDATA} E qual a complexidade disso?`);
     });
   });
 
@@ -1232,7 +1392,7 @@ describe("SessaoDaEscuta", () => {
 
       t.sessao.descartarErro();
       t.respostas.push(pergunta("O que é um heap?"));
-      await t.falar("E o que é um heap?");
+      await t.falar("E a parte do heap, pessoal?");
       expect(t.enviar).toHaveBeenCalledTimes(1);
     });
 
@@ -1453,7 +1613,7 @@ describe("controleSemPendente", () => {
     let controle = ControleDeDisparos.inicial();
     controle = controle.avaliar(criar("qual a complexidade do quicksort", 0), 0, true).controle;
     controle = controle.avaliar(criar("como funciona um heap", 25_000), 25_000, true).controle;
-    controle = controle.avaliar(criar("o que é uma trie", 30_000), 30_000, true).controle;
+    controle = controle.avaliar(criar("o que é uma trie", 26_000), 26_000, true).controle;
     expect(controle.pendente).not.toBeNull();
 
     const refeito = controleSemPendente(controle);

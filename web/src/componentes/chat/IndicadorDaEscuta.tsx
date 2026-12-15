@@ -250,6 +250,7 @@ export function IndicadorDaEscuta({
   const baixando = downloadDe({ download, progressoDoDownload });
   const pausada = situacao === "pausada";
   const comBotao = situacao === "escutando" || pausada;
+  const explicacao = explicacaoDa(situacao, erro, baixando, nomeDoMotorDaEscuta);
   return (
     <span
       ref={raiz}
@@ -261,7 +262,7 @@ export function IndicadorDaEscuta({
         ref={botao}
         type="button"
         className="abrir-menu-da-escuta"
-        title={explicacaoDa(situacao, erro, baixando, nomeDoMotorDaEscuta)}
+        title={explicacao}
         aria-label="Controles da escuta"
         aria-haspopup="true"
         aria-expanded={aberto}

@@ -2,7 +2,44 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-const { criarRespostaAoPedidoDeMidia, vemDaJanelaPrincipal } = require("./escutaDoModoInvisivel");
+const {
+  ARGUMENTO_DA_ESCUTA,
+  criarRespostaAoPedidoDeMidia,
+  escutaSuportada,
+  vemDaJanelaPrincipal,
+} = require("./escutaDoModoInvisivel");
+
+describe("escutaSuportada", () => {
+  it("Windows sempre, qualquer versão", () => {
+    expect(escutaSuportada("win32", "10.0.19045")).toBe(true);
+    expect(escutaSuportada("win32")).toBe(true);
+  });
+
+  it("macOS a partir do 14.2", () => {
+    expect(escutaSuportada("darwin", "14.2")).toBe(true);
+    expect(escutaSuportada("darwin", "14.2.1")).toBe(true);
+    expect(escutaSuportada("darwin", "15.0")).toBe(true);
+    expect(escutaSuportada("darwin", "26.1")).toBe(true);
+  });
+
+  it("macOS antigo, versão ausente ou inválida fica sem escuta", () => {
+    expect(escutaSuportada("darwin", "14.1.2")).toBe(false);
+    expect(escutaSuportada("darwin", "14")).toBe(false);
+    expect(escutaSuportada("darwin", "13.6.7")).toBe(false);
+    expect(escutaSuportada("darwin", "")).toBe(false);
+    expect(escutaSuportada("darwin", "abc")).toBe(false);
+    expect(escutaSuportada("darwin")).toBe(false);
+  });
+
+  it("outras plataformas ficam sem escuta", () => {
+    expect(escutaSuportada("linux", "6.8.0")).toBe(false);
+    expect(escutaSuportada("freebsd", "14.2")).toBe(false);
+  });
+
+  it("o argumento da janela é o que o preload procura", () => {
+    expect(ARGUMENTO_DA_ESCUTA).toBe("--escuta-disponivel");
+  });
+});
 
 const FRAME_PRINCIPAL = { processId: 4, routingId: 1 };
 
@@ -18,6 +55,8 @@ function montar({
   ativo = true,
   manual = false,
   plataforma = "win32",
+  versaoDoSistema,
+  permissaoDeTela,
   janela = janelaFalsa(),
   fontes = [
     { id: "screen:1:0", name: "Tela 1", display_id: "1" },
@@ -35,6 +74,8 @@ function montar({
     modoInvisivelAtivo: () => estado.ativo,
     escutaManualLigada: () => manual,
     plataforma,
+    versaoDoSistema,
+    estadoDaPermissaoDeTela: permissaoDeTela === undefined ? undefined : () => permissaoDeTela,
     registrar,
   });
   return { handler, desktopCapturer, screen, registrar, estado };
@@ -119,14 +160,73 @@ describe("criarRespostaAoPedidoDeMidia", () => {
     expect(responder).toHaveBeenCalledWith(null);
   });
 
-  it("recusa fora do Windows", async () => {
-    const { handler, registrar } = montar({ plataforma: "darwin" });
+  it("recusa no Linux (e em outras plataformas sem loopback)", async () => {
+    const { handler, desktopCapturer, registrar } = montar({ plataforma: "linux" });
     const responder = vi.fn();
 
     await handler(pedido(), responder);
 
     expect(responder).toHaveBeenCalledWith(null);
-    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("só existe no Windows"));
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled();
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("só existe no Windows e no macOS 14.2"));
+  });
+
+  it("no macOS 14.2+ responde como no Windows (tela do monitor + loopback)", async () => {
+    const { handler, desktopCapturer } = montar({ plataforma: "darwin", versaoDoSistema: "14.2.1" });
+    const responder = vi.fn();
+
+    await handler(pedido(), responder);
+
+    expect(desktopCapturer.getSources).toHaveBeenCalled();
+    expect(responder).toHaveBeenCalledWith({ video: { id: "screen:2:0", name: "Tela 2" }, audio: "loopback" });
+  });
+
+  it("recusa no macOS anterior ao 14.2 e sem versão conhecida", async () => {
+    const antigo = montar({ plataforma: "darwin", versaoDoSistema: "14.1" });
+    const semVersao = montar({ plataforma: "darwin" });
+    const r1 = vi.fn();
+    const r2 = vi.fn();
+
+    await antigo.handler(pedido(), r1);
+    await semVersao.handler(pedido(), r2);
+
+    expect(r1).toHaveBeenCalledWith(null);
+    expect(r2).toHaveBeenCalledWith(null);
+    expect(antigo.desktopCapturer.getSources).not.toHaveBeenCalled();
+    expect(antigo.registrar).toHaveBeenCalledWith(expect.stringContaining("versão: 14.1"));
+  });
+
+  it("no macOS recusa com a permissão de Gravação de Tela negada, sem buscar fontes", async () => {
+    const { handler, desktopCapturer, registrar } = montar({
+      plataforma: "darwin",
+      versaoDoSistema: "15.0",
+      permissaoDeTela: "denied",
+    });
+    const responder = vi.fn();
+
+    await handler(pedido(), responder);
+
+    expect(responder).toHaveBeenCalledWith(null);
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled();
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("Gravação de Tela"));
+  });
+
+  it("no macOS com a permissão ainda não decidida segue (o getSources pede ao sistema)", async () => {
+    const { handler } = montar({ plataforma: "darwin", versaoDoSistema: "26.1", permissaoDeTela: "not-determined" });
+    const responder = vi.fn();
+
+    await handler(pedido(), responder);
+
+    expect(responder).toHaveBeenCalledWith({ video: { id: "screen:2:0", name: "Tela 2" }, audio: "loopback" });
+  });
+
+  it("no Windows ignora a versão do SO e a permissão de tela (comportamento inalterado)", async () => {
+    const { handler } = montar({ plataforma: "win32", versaoDoSistema: "10.0.26200", permissaoDeTela: "denied" });
+    const responder = vi.fn();
+
+    await handler(pedido(), responder);
+
+    expect(responder).toHaveBeenCalledWith({ video: { id: "screen:2:0", name: "Tela 2" }, audio: "loopback" });
   });
 
   it("recusa pedido de outra janela (ou de um subframe) e com frame nulo", async () => {

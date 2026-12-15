@@ -12,7 +12,7 @@ const textos = (legenda: LegendaDaEscuta): [string, string][] => legenda.frases.
 
 describe("LegendaDaEscuta", () => {
   it("constantes combinadas", () => {
-    expect(PAUSA_DO_ENUNCIADO_MS).toBe(1_200);
+    expect(PAUSA_DO_ENUNCIADO_MS).toBe(800);
     expect(DURACAO_MAXIMA_DO_ENUNCIADO_MS).toBe(20_000);
     expect(MAXIMO_DE_FRASES_NA_LEGENDA).toBe(200);
   });

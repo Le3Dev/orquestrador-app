@@ -6,7 +6,9 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {
+  PRECISAO_DO_SHERPA,
   arquivosDoModelo,
+  arquivosDoSherpa,
   baixarArquivo,
   baixarModelo,
   caminhoDoArquivo,
@@ -18,6 +20,7 @@ const {
 
 const BASE = "onnx-community/whisper-base";
 const TURBO = "onnx-community/whisper-large-v3-turbo";
+const PARAKEET = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
 const CONFIGURACOES = ["config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json"];
 
 describe("sufixos e lista de arquivos", () => {
@@ -125,6 +128,22 @@ describe("baixarModelo", () => {
   });
   afterEach(() => {
     fs.rmSync(pasta, { recursive: true, force: true });
+  });
+
+  it("Parakeet (sherpa-onnx): baixa a lista fixa em int8, sem config.json, e recusa outra precisão", async () => {
+    expect(arquivosDoSherpa(PARAKEET)).toEqual(["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]);
+    expect(arquivosDoSherpa(BASE)).toBeNull();
+    expect(PRECISAO_DO_SHERPA).toBe("int8");
+    const remotos = {};
+    for (const arquivo of arquivosDoSherpa(PARAKEET)) remotos[urlDoArquivo(PARAKEET, arquivo)] = Buffer.alloc(1024 * 1024, 3);
+    const { buscar, pedidos } = servidorFalso(remotos);
+    const progresso = [];
+    const { baixados } = await baixarModelo({ repositorio: PARAKEET, precisao: "int8", pasta, buscar, aoProgredir: (p) => progresso.push(p) });
+    expect(baixados).toEqual(["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]);
+    expect(pedidos.some((pedido) => pedido.url.endsWith("config.json"))).toBe(false);
+    expect(progresso.at(-1)).toEqual({ progresso: 100, totalMb: 4 });
+    expect(fs.existsSync(caminhoDoArquivo(pasta, PARAKEET, "encoder.int8.onnx"))).toBe(true);
+    await expect(baixarModelo({ repositorio: PARAKEET, precisao: "fp32", pasta, buscar })).rejects.toThrow(/Precisão desconhecida/);
   });
 
   it("informa o total em MB antes de baixar, o progresso até 100 e grava sem sobrar .parcial", async () => {

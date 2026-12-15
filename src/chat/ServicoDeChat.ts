@@ -12,7 +12,7 @@ import type { EventoDoChat, EventoDoChatRegistrado, PublicadorDoChat } from "./E
 import { instrucoesDoChat, mensagemParaOChat, separarAcoesDoApp } from "./InstrucoesDoChat";
 import type { DadosDaMensagemDoChat } from "./MensagemDoChat";
 import type { AnexoDaPergunta, EventoDoMotorDeChat, MotorDeChat, ResultadoDaResposta } from "./MotorDeChat";
-import { motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
+import { modeloDaRespostaDaEscuta, motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 import { AlteracoesDasPreferenciasDoChat, DadosDasPreferenciasDoChat, PreferenciasDoChat } from "./PreferenciasDoChat";
 import { projetoDaPergunta, type OrquestradorExistente, type ProjetoDoChat, type ProjetosDoChat } from "./ProjetosDoChat";
@@ -207,6 +207,7 @@ export class ServicoDeChat {
       alteracoesAutorizadas,
       sinal,
       pergunta.previasAbertas ?? [],
+      pergunta.origem,
     ).finally(() => {
       // Sempre: um dono ainda congelado congelaria na hora o processo da próxima pergunta.
       execucoes.descongelar(ID_DO_CHAT);
@@ -334,6 +335,7 @@ export class ServicoDeChat {
     alteracoesAutorizadas: boolean,
     sinal: AbortSignal,
     previasAbertas: readonly string[] = [],
+    origem?: OrigemDaPergunta,
   ): Promise<void> {
     const { motor, repositorio, anexos, agora, pastaDaSessao, pastaDosProjetos, pastaDeArtefatos } = this.dependencias;
     const textoDaPergunta = conversa.perguntaEmAndamento?.texto ?? "";
@@ -354,7 +356,11 @@ export class ServicoDeChat {
     let erro: unknown = null;
 
     try {
-      const [{ motor: motorDaResposta, modelo }, contexto] = await Promise.all([this.motorDaPergunta(preferencias), this.lerContexto()]);
+      const [{ motor: motorDaResposta, modelo: modeloDasPreferencias }, contexto] = await Promise.all([
+        this.motorDaPergunta(preferencias),
+        this.lerContexto(),
+      ]);
+      const { modelo, esforco } = modeloDaRespostaDaEscuta(preferencias, motorDaResposta, modeloDasPreferencias, origem);
       conversa.responderCom(motorDaResposta);
       projetos = contexto.projetos;
       orquestradores = contexto.orquestradores;
@@ -391,7 +397,7 @@ export class ServicoDeChat {
           pastaDoProjeto: projetoDaPergunta(textoDaPergunta, contexto.projetos)?.caminho ?? null,
           pastaDeArtefatos,
           modelo,
-          esforco: preferencias.esforco,
+          esforco,
           permitirArtefatosOnline,
           alteracoesAutorizadas,
         },

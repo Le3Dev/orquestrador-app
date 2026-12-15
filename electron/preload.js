@@ -155,8 +155,9 @@ contextBridge.exposeInMainWorld("electron", {
     // Estado atual (para a tela que monta com o modo já ligado).
     estaAtivo: () => ipcRenderer.invoke("modo-invisivel:consultar").then(Boolean),
     // A escuta do áudio do sistema (getDisplayMedia + loopback) só existe no
-    // Windows. process.platform faz parte do `process` do preload com sandbox.
-    escutaDisponivel: process.platform === "win32",
+    // Windows e no macOS 14.2+; o principal decide e avisa pelo argumento da
+    // janela (ARGUMENTO_DA_ESCUTA em electron/escutaDoModoInvisivel.js).
+    escutaDisponivel: process.argv.includes("--escuta-disponivel"),
     // Liga/desliga a escuta fora do modo invisível (botão do chat).
     definirEscutaLigada: (ligada) => ipcRenderer.invoke("escuta:definir-ligada", Boolean(ligada)).then(() => undefined),
   },

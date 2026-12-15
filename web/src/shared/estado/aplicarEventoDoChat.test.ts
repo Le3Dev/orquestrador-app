@@ -97,6 +97,40 @@ describe("aplicarEventoDoChat", () => {
     expect(aplicarTrechoDoChat(estado, { mensagemId: "c1", texto: "!" })).toBe(estado);
   });
 
+  it("a ação de criar rotina chega inteira à mensagem, na conclusão e ao recarregar o histórico", () => {
+    const rotina = {
+      tipo: "criar_rotina" as const,
+      nome: "Revisar PRs",
+      gatilho: { tipo: "evento" as const, fonte: "github" as const, evento: "pr_aberto" as const, repositorio: "dono/repo" },
+      etapas: [
+        { tipo: "pedido" as const, orquestradorId: "o1", orquestradorNome: "Painel", texto: "Revise o PR.", modo: "execucao" as const },
+      ],
+    };
+    const estado = aplicar([
+      pergunta,
+      {
+        tipo: "resposta_concluida",
+        mensagemId: "c1",
+        texto: "Proponho.",
+        acoes: [rotina],
+        avisos: [],
+        uso: { duracaoMs: 10, tokensDeEntrada: 1, tokensDeSaida: 2, modeloUsado: null },
+      },
+    ]);
+
+    expect(estado.mensagens[1]?.acoes).toEqual([rotina]);
+
+    const recarregado = carregarEstadoDoChat({
+      sessaoId: "s",
+      situacao: "ocioso",
+      preferencias: { modelo: "opus", esforco: "alto", permitirArtefatosOnline: false },
+      mensagens: [mensagem("c1", "claude", { situacao: "concluida", acoes: [rotina] })],
+      ultimaSequencia: 2,
+      cota: null,
+    });
+    expect(recarregado.mensagens[0]?.acoes).toEqual([rotina]);
+  });
+
   it("falha guarda o motivo; cancelamento marca a resposta", () => {
     const falhou = aplicar([pergunta, { tipo: "resposta_falhou", mensagemId: "c1", motivo: "sem cota", uso: null }]);
     expect(falhou.mensagens[1]).toMatchObject({ situacao: "falhou", motivoDaFalha: "sem cota" });

@@ -79,6 +79,8 @@ import {
 } from "./infraestrutura/Configuracao";
 import { ControleDeExecucoesEmMemoria } from "./infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { ExecutorDePedidosDaOrquestracao } from "./infraestrutura/ExecutorDePedidosDaOrquestracao";
+import { FonteDeEventosDoGitHub } from "./infraestrutura/eventos/FonteDeEventosDoGitHub";
+import { FonteDeEventosDoSlack } from "./infraestrutura/eventos/FonteDeEventosDoSlack";
 import { montarArtefatos, pastaDeEntradaDosArtefatos } from "./infraestrutura/montarArtefatos";
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/FerramentasDoNavegador";
 import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
@@ -624,6 +626,12 @@ async function iniciar(): Promise<void> {
   const rotinas = await montarRotinas({
     pastaDeDados,
     executorDePedidos: new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal }),
+    // As fontes dos eventos das rotinas por evento (ADR-67): basta a integração estar conectada (não precisa estar
+    // ligada a um Orquestrador). O token sai do cofre, renovado se preciso, e nunca deixa o backend.
+    fontesDeEventos: [
+      new FonteDeEventosDoGitHub({ tokenValido: (id) => servicoDeIntegracoes.tokenValido(id) }),
+      new FonteDeEventosDoSlack({ tokenValido: (id) => servicoDeIntegracoes.tokenValido(id) }),
+    ],
   });
 
   // A tela consulta /api/saude a cada poucos segundos para saber se o servidor
@@ -828,7 +836,8 @@ async function iniciar(): Promise<void> {
   process.once("unhandledRejection", cair);
 
   // Com o servidor no ar: o que rodava quando o app fechou vira "interrompida", as horas perdidas seguem a
-  // regra de cada rotina e o agendador passa a olhar as rotinas a cada ~30 s (só com o app aberto).
+  // regra de cada rotina, o agendador passa a olhar as rotinas a cada ~30 s e o vigia consulta os eventos
+  // externos a cada 2 min (só com o app aberto).
   rotinas.iniciar().catch((erro: unknown) => console.warn("[rotinas] Falha ao iniciar o agendador:", erro));
 }
 

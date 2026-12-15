@@ -79,7 +79,7 @@ export function mensagemDoErroDeCaptura(erro: unknown): string {
     case "InvalidStateError":
       return "A captura do áudio precisa de um clique. Clique em retomar no indicador da escuta.";
     case "NotSupportedError":
-      return "Este computador não oferece a captura do áudio do sistema. A escuta só funciona no app desktop, no Windows.";
+      return "Este computador não oferece a captura do áudio do sistema. A escuta só funciona no app desktop, no Windows e no macOS 14.2 ou mais novo.";
     case "NotFoundError":
       return "Nenhuma fonte de áudio do computador foi encontrada para capturar.";
     case "NotReadableError":

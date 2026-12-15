@@ -38,6 +38,7 @@
     "express": "^5.2.1",
     "node-pty": "^1.1.0",
     "onnxruntime-node": "1.30.0",
+    "sherpa-onnx-node": "2.0.4",
     "ws": "^8.22.1",
     "zod": "^4.6.1"
   },
@@ -46,7 +47,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.18.2",
-    "electron": "^33.0.0",
+    "electron": "^45.7.0",
     "electron-builder": "^25.1.8",
     "tsx": "^4.23.13",
     "typescript": "^6.0.3",
@@ -76,11 +77,13 @@
       "!node_modules/node-pty/prebuilds/!(${platform})-*/**",
       "!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**",
       "!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**",
-      "!node_modules/@img/*-darwin-!(${arch})/**"
+      "!node_modules/@img/*-darwin-!(${arch})/**",
+      "!node_modules/sherpa-onnx-darwin-!(${arch})/**"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**",
       "node_modules/onnxruntime-node/bin/**",
+      "node_modules/sherpa-onnx-*/**",
       "node_modules/sharp/**",
       "node_modules/@img/**"
     ],
@@ -121,7 +124,8 @@
       ],
       "artifactName": "Go-subagents-${version}-${arch}.${ext}",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala."
+        "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala.",
+        "NSAudioCaptureUsageDescription": "A escuta captura o áudio do sistema para transcrevê-lo no próprio computador; nada é gravado em disco."
       }
     },
     "publish": [

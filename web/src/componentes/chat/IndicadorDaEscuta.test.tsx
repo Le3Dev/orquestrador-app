@@ -125,6 +125,17 @@ describe("IndicadorDaEscuta", () => {
     expect(seloDoMotor.getAttribute("title")).toContain("onnx-community/whisper-base");
   });
 
+  it("no Parakeet (nativo), o selo mostra o nome amigável e não há o aviso de precisão baixa", () => {
+    renderizar("escutando", {
+      motor: { dispositivo: "cpu", modelo: "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", precisao: "int8", nativo: true },
+    });
+    const seloDoMotor = screen.getByTestId("selo-do-motor");
+    expect(seloDoMotor).toHaveTextContent("CPU · Parakeet v3 · int8");
+    expect(seloDoMotor).not.toHaveTextContent("sherpa-onnx");
+    expect(seloDoMotor.getAttribute("title")).toContain("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8");
+    expect(screen.queryByTestId("aviso-de-precisao-baixa")).not.toBeInTheDocument();
+  });
+
   it("sem motor, sem selo", () => {
     renderizar("escutando");
     expect(screen.queryByTestId("selo-do-motor")).not.toBeInTheDocument();

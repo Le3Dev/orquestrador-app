@@ -27,9 +27,17 @@ export function tipoDoDispositivo(dispositivo: DispositivoDaEscuta): "GPU" | "CP
   return dispositivo === "webgpu" || dispositivo === "dml" ? "GPU" : "CPU";
 }
 
-/** "onnx-community/whisper-base" → "base"; "Xenova/whisper-tiny.en" → "tiny.en". */
+/** O Parakeet do sherpa-onnx ("…-nemo-parakeet-tdt-0.6b-v3-int8"): a versão vem do sufixo "-v<n>". */
+const PARAKEET = /parakeet.*?-v(\d+)(?:[-_.]|$)/i;
+
+/**
+ * "onnx-community/whisper-base" → "base"; "Xenova/whisper-tiny.en" → "tiny.en";
+ * "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8" → "Parakeet v3".
+ */
 export function nomeCurtoDoModelo(modelo: string): string {
   const ultimo = modelo.split("/").filter((parte) => parte.trim() !== "").at(-1)?.trim() ?? "";
+  const parakeet = PARAKEET.exec(ultimo);
+  if (parakeet !== null) return `Parakeet v${parakeet[1]}`;
   const curto = ultimo.replace(/^whisper[-_]/i, "").replace(/_timestamped$/i, "");
   return curto === "" ? ultimo : curto;
 }

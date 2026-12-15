@@ -161,7 +161,7 @@ describe("iniciarCapturaDoAudio", () => {
     const t = montar();
     await expect(
       iniciarCapturaDoAudio(t.ouvintes, { ...t.dependencias, mediaDevices: undefined }),
-    ).rejects.toThrow(/não oferece a captura do áudio do sistema/);
+    ).rejects.toThrow(/não oferece a captura do áudio do sistema.*no Windows e no macOS 14\.2/);
   });
 });
 

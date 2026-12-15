@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DadosDaEtapa } from "./EtapaDaRotina";
 import { ErroDeRotina, MENSAGEM_DE_EXECUCAO_NAO_ENCONTRADA, MENSAGEM_DE_ROTINA_NAO_ENCONTRADA } from "./ErroDeRotina";
+import { AVISO_DE_CONTEUDO_EXTERNO, EventoExterno } from "./EventoExterno";
 import { ExecucaoDaRotina } from "./ExecucaoDaRotina";
 import {
   APROVACAO_DE_TESTE,
   ContextoDoServico,
+  GATILHO_DE_EVENTO_DE_TESTE,
   PEDIDO_DE_TESTE,
   esvaziarFilas,
+  eventoDeTeste,
   exigir,
   montarContextoDoServico,
   rotinaDeTeste,
@@ -20,6 +23,7 @@ import {
   MOTIVO_DE_EXECUCAO_EM_ANDAMENTO,
   MOTIVO_DE_INTERRUPCAO,
   MOTIVO_DE_OCORRENCIA_PERDIDA,
+  TETO_DE_DISPAROS_POR_EVENTO_POR_HORA,
   TOLERANCIA_DE_ATRASO_EM_MS,
 } from "./ServicoDeRotinas";
 
@@ -751,3 +755,287 @@ describe("ServicoDeRotinas: disparar as vencidas", () => {
     expect(contexto.servico.listarExecucoes(rotina.id)).toEqual([]);
   });
 });
+
+describe("ServicoDeRotinas: disparo por evento", () => {
+  const SEM_NADA = { disparados: 0, pulados: 0, descartados: 0, ignorados: 0 };
+
+  /** Um evento ocorrido `minutos` depois do início dos testes (a rotina é criada no início). */
+  function eventoAos(contexto: ContextoDoServico, id: string, extras: Parameters<typeof eventoDeTeste>[0] = {}): EventoExterno {
+    return eventoDeTeste({ id, ocorridoEm: contexto.relogio.agora(), ...extras });
+  }
+
+  async function criarPorEvento(contexto: ContextoDoServico, extras: Parameters<typeof rotinaDeTeste>[0] = {}): Promise<string> {
+    const rotina = await contexto.servico.criar(rotinaDeTeste({ gatilho: GATILHO_DE_EVENTO_DE_TESTE, ...extras }));
+    return rotina.id;
+  }
+
+  it("só as rotinas ativas com gatilho por evento aguardam eventos, e o agendador nunca as dispara nem encerra", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+    await contexto.servico.criar(rotinaDeTeste());
+    await criarPorEvento(contexto, { nome: "Desligada", ativa: false });
+
+    await contexto.relogio.avancar(3 * 24 * HORA);
+    await contexto.servico.dispararVencidas();
+
+    expect(contexto.servico.rotinasQueAguardamEventos().map((rotina) => rotina.id)).toEqual([id]);
+    expect(contexto.servico.buscar(id).paraDados()).toMatchObject({ ativa: true, proximaExecucaoEm: null });
+    expect(contexto.servico.listarExecucoes(id)).toEqual([]);
+  });
+
+  it("(f) o evento dispara uma execução de origem evento, que o guarda e o manda no pedido como dado de terceiros", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto, { etapas: [PEDIDO_DE_TESTE, PEDIDO_FINAL] });
+    contexto.executor.prepararRespostas({ situacao: "concluido", resposta: "Revisado." }, { situacao: "concluido", resposta: "Feito." });
+    await contexto.relogio.avancar(MINUTO);
+
+    const resultado = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-7")]);
+    await esvaziarFilas();
+
+    const execucao = ultimaExecucao(contexto, id);
+    expect(resultado).toEqual({ ...SEM_NADA, disparados: 1 });
+    expect(execucao.paraDados()).toMatchObject({
+      origem: "evento",
+      situacao: "concluida",
+      evento: { id: "pr-7", fonte: "github", evento: "pr_aberto", titulo: "Corrige o frete", autor: "maria" },
+    });
+    expect(contexto.servico.buscar(id).ultimaExecucaoEm).toEqual(contexto.relogio.agora());
+    // As duas etapas recebem o texto do usuário seguido do bloco do evento.
+    expect(contexto.executor.pedidos).toHaveLength(2);
+    for (const [indice, etapa] of [PEDIDO_DE_TESTE, PEDIDO_FINAL].entries()) {
+      const texto = exigir(contexto.executor.pedidos[indice]).texto;
+      expect(texto.startsWith(`${etapa.tipo === "pedido" ? etapa.texto : ""}\n`)).toBe(true);
+      expect(texto).toContain(AVISO_DE_CONTEUDO_EXTERNO);
+      expect(texto).toMatch(/<evento_externo>\n[\s\S]*titulo: Corrige o frete[\s\S]*Corrige o cálculo do frete\.\n<\/evento_externo>$/);
+    }
+    expect(contexto.publicador.tipos).toContain("execucao_iniciada");
+  });
+
+  it("a execução manual da rotina por evento vai sem bloco de evento", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+
+    await executarEEsperar(contexto, id);
+
+    expect(contexto.executor.pedidos).toEqual([{ orquestradorId: "orq-1", texto: PEDIDO_DE_TESTE.texto, modo: "execucao" }]);
+  });
+
+  it("(a) o evento ocorrido antes de a rotina ser criada ou ativada é ignorado", async () => {
+    const contexto = montarContextoDoServico();
+    const antesDeCriar = eventoAos(contexto, "pr-1");
+    await contexto.relogio.avancar(MINUTO);
+    const id = await criarPorEvento(contexto);
+    await contexto.servico.alterar(id, { ativa: false });
+    await contexto.relogio.avancar(MINUTO);
+    const comElaDesligada = eventoAos(contexto, "pr-2");
+
+    const desligada = await contexto.servico.receberEventos(id, [comElaDesligada]);
+    await contexto.relogio.avancar(MINUTO);
+    await contexto.servico.alterar(id, { ativa: true });
+    const religada = await contexto.servico.receberEventos(id, [antesDeCriar, comElaDesligada]);
+
+    expect(desligada).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(religada).toEqual({ ...SEM_NADA, ignorados: 2 });
+    expect(contexto.servico.listarExecucoes(id)).toEqual([]);
+    expect(contexto.servico.buscar(id).ultimoEventoVistoEm).toEqual(contexto.relogio.agora());
+  });
+
+  it("(a) ao abrir o app, o marcador vai para agora: os eventos ocorridos com ele fechado são ignorados", async () => {
+    const antes = montarContextoDoServico();
+    const id = await criarPorEvento(antes);
+    await antes.servico.interromperEmAndamento();
+    antes.relogio.saltar(HORA);
+    const comOAppFechado = eventoAos(antes, "pr-1");
+    antes.relogio.saltar(HORA);
+
+    const depois = montarContextoDoServico(antes);
+    await depois.servico.recuperarAoIniciar();
+    const perdido = await depois.servico.receberEventos(id, [comOAppFechado]);
+    await depois.relogio.avancar(MINUTO);
+    const novo = await depois.servico.receberEventos(id, [eventoAos(depois, "pr-2")]);
+
+    expect(depois.servico.buscar(id).paraDados().ultimoEventoVistoEm).toBe(new Date(inicioMais(2 * HORA + MINUTO)).toISOString());
+    expect(perdido).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(novo).toEqual({ ...SEM_NADA, disparados: 1 });
+    expect(depois.servico.listarExecucoes(id).map((execucao) => execucao.evento?.id)).toEqual(["pr-2"]);
+  });
+
+  it("(b) o mesmo evento nunca dispara duas vezes, nem no mesmo lote, nem em outra consulta, nem com a data mudada", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+    contexto.executor.prepararRespostas({ situacao: "concluido", resposta: "ok" });
+    await contexto.relogio.avancar(MINUTO);
+    const evento = eventoAos(contexto, "pr-7");
+
+    const primeiro = await contexto.servico.receberEventos(id, [evento, evento]);
+    await esvaziarFilas();
+    await contexto.relogio.avancar(2 * MINUTO);
+    const segundo = await contexto.servico.receberEventos(id, [evento]);
+    const comDataNova = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-7")]);
+
+    expect(primeiro).toEqual({ ...SEM_NADA, disparados: 1, ignorados: 1 });
+    expect(segundo).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(comDataNova).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(contexto.servico.listarExecucoes(id)).toHaveLength(1);
+    expect(contexto.servico.buscar(id).paraDados().eventosVistos).toEqual(["pr-7"]);
+  });
+
+  it("(b) o que já foi visto continua lembrado depois de reler a rotina do repositório (gravado, não em memória)", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto, { gatilho: { ...GATILHO_DE_EVENTO_DE_TESTE, palavraChave: "urgente" } });
+    await contexto.relogio.avancar(MINUTO);
+    const semAPalavra = eventoAos(contexto, "pr-1");
+
+    await contexto.servico.receberEventos(id, [semAPalavra]);
+    const outroServico = montarContextoDoServico(contexto);
+
+    expect(outroServico.servico.buscar(id).paraDados()).toMatchObject({
+      eventosVistos: ["pr-1"],
+      ultimoEventoVistoEm: contexto.relogio.agora().toISOString(),
+    });
+  });
+
+  it(`(c) no máximo ${TETO_DE_DISPAROS_POR_EVENTO_POR_HORA} disparos por hora: o excedente é descartado com registro, e a hora seguinte volta a aceitar`, async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+    const lote = (prefixo: string, quantos: number): EventoExterno[] =>
+      Array.from({ length: quantos }, (_, numero) => eventoAos(contexto, `${prefixo}-${numero}`));
+    const concluir = (quantos: number): void =>
+      contexto.executor.prepararRespostas(...Array.from({ length: quantos }, () => ({ situacao: "concluido", resposta: "ok" }) as const));
+
+    // Um por vez, cada execução terminando antes do evento seguinte.
+    let disparados = 0;
+    let descartados = 0;
+    concluir(TETO_DE_DISPAROS_POR_EVENTO_POR_HORA + 3);
+    for (const evento of [...Array(TETO_DE_DISPAROS_POR_EVENTO_POR_HORA + 3).keys()]) {
+      await contexto.relogio.avancar(MINUTO);
+      const resultado = await contexto.servico.receberEventos(id, lote(`a${evento}`, 1));
+      await esvaziarFilas();
+      disparados += resultado.disparados;
+      descartados += resultado.descartados;
+    }
+
+    expect(disparados).toBe(TETO_DE_DISPAROS_POR_EVENTO_POR_HORA);
+    expect(descartados).toBe(3);
+    expect(contexto.servico.listarExecucoes(id)).toHaveLength(TETO_DE_DISPAROS_POR_EVENTO_POR_HORA);
+    expect(aviso).toHaveBeenCalledWith(expect.stringContaining(`o teto é de ${TETO_DE_DISPAROS_POR_EVENTO_POR_HORA} disparos por hora`));
+    // O descartado não volta: fica lembrado como visto.
+    expect(contexto.servico.buscar(id).paraDados().eventosVistos).toHaveLength(TETO_DE_DISPAROS_POR_EVENTO_POR_HORA + 3);
+
+    await contexto.relogio.avancar(HORA);
+    const naHoraSeguinte = await contexto.servico.receberEventos(id, lote("b", 1));
+    expect(naHoraSeguinte).toEqual({ ...SEM_NADA, disparados: 1 });
+  });
+
+  it("(c) os disparos pulados também contam para o teto: uma enxurrada não enche o histórico", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+    await contexto.relogio.avancar(MINUTO);
+    const enxurrada = Array.from({ length: 25 }, (_, numero) => eventoAos(contexto, `pr-${numero}`));
+
+    const resultado = await contexto.servico.receberEventos(id, enxurrada);
+
+    expect(resultado).toEqual({
+      disparados: 1,
+      pulados: TETO_DE_DISPAROS_POR_EVENTO_POR_HORA - 1,
+      descartados: 25 - TETO_DE_DISPAROS_POR_EVENTO_POR_HORA,
+      ignorados: 0,
+    });
+    expect(contexto.servico.listarExecucoes(id)).toHaveLength(TETO_DE_DISPAROS_POR_EVENTO_POR_HORA);
+  });
+
+  it("(d) com palavra-chave, só dispara o evento que a tem no título ou no texto, sem diferenciar maiúsculas", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto, { gatilho: { ...GATILHO_DE_EVENTO_DE_TESTE, palavraChave: "Urgente" } });
+    contexto.executor.prepararRespostas({ situacao: "concluido", resposta: "ok" }, { situacao: "concluido", resposta: "ok" });
+    await contexto.relogio.avancar(MINUTO);
+
+    const semAPalavra = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-1")]);
+    const noTitulo = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-2", { titulo: "URGENTE: frete" })]);
+    await esvaziarFilas();
+    const noTexto = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-3", { texto: "é bem urgente." })]);
+    await esvaziarFilas();
+    const deOutroTipo = await contexto.servico.receberEventos(id, [
+      eventoAos(contexto, "issue-1", { evento: "issue_nova", titulo: "urgente" }),
+    ]);
+
+    expect(semAPalavra).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(noTitulo).toEqual({ ...SEM_NADA, disparados: 1 });
+    expect(noTexto).toEqual({ ...SEM_NADA, disparados: 1 });
+    expect(deOutroTipo).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(contexto.servico.listarExecucoes(id).map((execucao) => execucao.evento?.id)).toEqual(["pr-3", "pr-2"]);
+  });
+
+  it("(e) com a execução anterior em andamento, o evento vira uma execução pulada, com o motivo e o evento", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+    await contexto.relogio.avancar(MINUTO);
+    await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-1")]);
+    await esvaziarFilas();
+    contexto.publicador.limpar();
+    await contexto.relogio.avancar(MINUTO);
+
+    const resultado = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-2")]);
+
+    const pulada = ultimaExecucao(contexto, id);
+    expect(resultado).toEqual({ ...SEM_NADA, pulados: 1 });
+    expect(pulada.paraDados()).toMatchObject({
+      origem: "evento",
+      situacao: "pulada",
+      motivo: MOTIVO_DE_EXECUCAO_EM_ANDAMENTO,
+      evento: { id: "pr-2" },
+    });
+    expect(contexto.publicador.tipos).toEqual(["execucao_encerrada"]);
+    expect(contexto.executor.pedidos).toHaveLength(1);
+  });
+
+  it("(e) com a execução anterior aguardando aprovação, o evento também é pulado, com o motivo certo", async () => {
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto, { etapas: [APROVACAO_DE_TESTE, PEDIDO_DE_TESTE] });
+    await contexto.relogio.avancar(MINUTO);
+    await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-1")]);
+    await esvaziarFilas();
+    await contexto.relogio.avancar(MINUTO);
+
+    const resultado = await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-2")]);
+
+    expect(resultado).toEqual({ ...SEM_NADA, pulados: 1 });
+    expect(ultimaExecucao(contexto, id).motivo).toBe(MOTIVO_DE_EXECUCAO_AGUARDANDO);
+  });
+
+  it("a primeira etapa em planejamento para a execução no plano, com o evento no pedido de planejamento", async () => {
+    const contexto = montarContextoDoServico();
+    const { modo: _modo, ...semModo } = PEDIDO_DE_TESTE;
+    const id = await criarPorEvento(contexto, { etapas: [semModo as DadosDaEtapa] });
+    contexto.executor.prepararRespostas({ situacao: "plano_para_aprovacao", plano: "1. Ler o PR." });
+    await contexto.relogio.avancar(MINUTO);
+
+    await contexto.servico.receberEventos(id, [eventoAos(contexto, "pr-1")]);
+    await esvaziarFilas();
+
+    expect(exigir(contexto.executor.pedidos[0]).modo).toBe("planejamento");
+    expect(ultimaExecucao(contexto, id).paraDados()).toMatchObject({
+      situacao: "aguardando_aprovacao",
+      pendencia: { tipo: "plano", plano: "1. Ler o PR." },
+    });
+  });
+
+  it("evento malformado, rotina removida ou de gatilho por horário: nada dispara e nada é lançado", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const contexto = montarContextoDoServico();
+    const id = await criarPorEvento(contexto);
+    const porHorario = await contexto.servico.criar(rotinaDeTeste());
+    await contexto.relogio.avancar(MINUTO);
+    const malformado = { ...eventoAos(contexto, "pr-1"), id: "" };
+
+    expect(await contexto.servico.receberEventos(id, [malformado])).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(await contexto.servico.receberEventos(porHorario.id, [eventoAos(contexto, "pr-2")])).toEqual({ ...SEM_NADA, ignorados: 1 });
+    expect(await contexto.servico.receberEventos("nao-existe", [eventoAos(contexto, "pr-3")])).toEqual({ ...SEM_NADA, ignorados: 1 });
+  });
+});
+
+function inicioMais(ms: number): number {
+  return new Date(2026, 10, 17, 8, 0, 0, 0).getTime() + ms;
+}

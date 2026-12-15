@@ -12,7 +12,23 @@ export type DadosDoGatilho =
   | { tipo: "semanal"; dias: number[]; hora: string }
   | { tipo: "intervalo"; minutos: number }
   /** `em`: ISO 8601. */
-  | { tipo: "uma_vez"; em: string };
+  | { tipo: "uma_vez"; em: string }
+  | DadosDoGatilhoDeEvento;
+
+/** De onde vem o evento que dispara a rotina. */
+export type FonteDoEvento = "github" | "slack";
+export type EventoDoGitHub = "pr_aberto" | "issue_nova" | "ci_quebrado";
+export type EventoDoSlack = "mensagem";
+export type TipoDeEventoExterno = EventoDoGitHub | EventoDoSlack;
+
+/**
+ * O gatilho por evento: algo que acontece num repositório do GitHub ("dono/nome")
+ * ou num canal do Slack (o id, como "C0123ABCD"). Com `palavraChave` (até 100
+ * caracteres), só dispara se o título ou o texto do evento a tiver; vazia, não vai.
+ */
+export type DadosDoGatilhoDeEvento =
+  | { tipo: "evento"; fonte: "github"; evento: EventoDoGitHub; repositorio: string; palavraChave?: string | undefined }
+  | { tipo: "evento"; fonte: "slack"; evento: EventoDoSlack; canal: string; palavraChave?: string | undefined };
 
 export type TipoDeGatilho = DadosDoGatilho["tipo"];
 
@@ -41,6 +57,7 @@ export const LIMITES_DAS_ROTINAS = {
   minimoDeMinutosDoIntervalo: 15,
   maximoDeMinutosDoIntervalo: 525_600,
   tamanhoDoMotivoDaRecusa: 2_000,
+  tamanhoDaPalavraChave: 100,
 } as const;
 
 export interface DadosDaRotina {
@@ -53,9 +70,16 @@ export interface DadosDaRotina {
   criadaEm: string;
   /** Nulo enquanto nunca rodou. */
   ultimaExecucaoEm: string | null;
-  /** Nulo quando desativada ou sem mais ocorrências. */
+  /** Nulo quando desativada ou sem mais ocorrências; na rotina por evento, sempre nulo. */
   proximaExecucaoEm: string | null;
+  /** Quando chegou o último evento que a rotina por evento viu; nulo se nenhum (ou se ela é por horário). */
+  ultimoEventoVistoEm: string | null;
+  /** Os ids dos eventos já vistos, para o mesmo evento não disparar duas vezes. */
+  eventosVistos: string[];
 }
+
+/** As regras do gatilho por evento que a tela explica (o servidor é quem as aplica). */
+export const REGRAS_DOS_EVENTOS = { minutosEntreConsultas: 2, maximoDeDisparosPorHora: 10 } as const;
 
 export type SituacaoDaExecucao =
   | "em_andamento"
@@ -67,7 +91,23 @@ export type SituacaoDaExecucao =
   | "interrompida"
   | "pulada";
 
-export type OrigemDaExecucao = "agendada" | "manual" | "perdida";
+export type OrigemDaExecucao = "agendada" | "manual" | "perdida" | "evento";
+
+/**
+ * O evento que disparou a execução. `titulo`, `autor` e `texto` são conteúdo de
+ * terceiros: a tela os mostra como texto puro, nunca como HTML ou markdown.
+ */
+export interface EventoDaExecucao {
+  id: string;
+  fonte: FonteDoEvento;
+  evento: TipoDeEventoExterno;
+  /** ISO 8601. */
+  ocorridoEm: string;
+  titulo: string;
+  autor: string | null;
+  link: string | null;
+  texto: string | null;
+}
 
 /** O que a execução espera do usuário: aprovar a mensagem de uma etapa ou o plano de um pedido em planejamento. */
 export type PendenciaDeAprovacao = { tipo: "aprovacao"; mensagem: string } | { tipo: "plano"; plano: string };
@@ -90,6 +130,8 @@ export interface DadosDaExecucao {
   /** O nome que a rotina tinha ao começar. */
   rotinaNome: string;
   origem: OrigemDaExecucao;
+  /** O evento que a disparou; nulo quando a origem não é "evento". */
+  evento: EventoDaExecucao | null;
   situacao: SituacaoDaExecucao;
   /** Posição (a partir de 0) da etapa em curso; nulo quando a execução terminou. */
   etapaAtual: number | null;
@@ -107,7 +149,10 @@ export interface ResumoDaRotina extends DadosDaRotina {
   execucaoAtiva: DadosDaExecucao | null;
 }
 
-/** O corpo de `POST /api/rotinas`; `aoPerder` e `ativa` usam o padrão do servidor (pular; ativa). */
+/**
+ * O corpo de `POST /api/rotinas`; `aoPerder` e `ativa` usam o padrão do servidor (pular; ativa).
+ * Na rotina por evento, o primeiro pedido enviado sem `modo` nasce em planejamento; a tela sempre envia o modo.
+ */
 export interface NovaRotina {
   nome: string;
   gatilho: DadosDoGatilho;

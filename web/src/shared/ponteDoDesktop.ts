@@ -124,7 +124,7 @@ export interface ApiDoModoInvisivel {
   estaAtivo(): Promise<boolean>;
   /**
    * true quando a escuta do áudio do sistema (getDisplayMedia com loopback)
-   * funciona nesta plataforma: hoje só no Windows.
+   * funciona nesta plataforma: Windows e macOS 14.2+.
    */
   escutaDisponivel: boolean;
   /**

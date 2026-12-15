@@ -15,9 +15,16 @@ import { linhasDaRegraDaPrevia, linhasDasPreviasAbertas, MARCA_DA_PREVIA } from 
 import {
   AcaoDoApp,
   abrirOrquestrador,
+  criarRotina,
   criarSubagente,
   editarSubagente,
+  EtapaDaRotinaNoChat,
+  EVENTOS_DO_GITHUB_NO_CHAT,
+  GatilhoDaRotinaNoChat,
+  MAXIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT,
+  MINIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT,
   MODELOS_DO_SUBAGENTE_NO_CHAT,
+  MODOS_DO_PEDIDO_NO_CHAT,
   pausaDoOrquestrador,
 } from "./AcaoDoApp";
 import type { AnexoDaPergunta } from "./MotorDeChat";
@@ -111,12 +118,66 @@ const esquemaDeContinuarOrquestrador = z.object({
   orquestrador: esquemaDoOrquestradorIndicado,
 });
 
+/** "9:00" vale como "09:00"; se a hora existe (até 23:59), o servidor confere ao gravar. */
+const esquemaDaHora = z
+  .string()
+  .trim()
+  .regex(/^\d{1,2}:\d{2}$/)
+  .transform((hora) => hora.padStart(5, "0"));
+
+/**
+ * Só a forma do gatilho: os limites (intervalo mínimo, data futura, integração
+ * conectada, repositório e canal que existem) são do servidor, ao gravar.
+ */
+const esquemaDoGatilhoDaRotina = z.union([
+  z.object({ tipo: z.literal("diario"), hora: esquemaDaHora }),
+  z.object({ tipo: z.literal("semanal"), dias: z.array(z.number().int().min(0).max(6)).min(1), hora: esquemaDaHora }),
+  z.object({ tipo: z.literal("intervalo"), minutos: z.number().int().positive() }),
+  z.object({ tipo: z.literal("uma_vez"), em: z.string().trim().min(1) }),
+  z.object({
+    tipo: z.literal("evento"),
+    fonte: z.literal("github"),
+    evento: z.enum(EVENTOS_DO_GITHUB_NO_CHAT),
+    repositorio: z
+      .string()
+      .trim()
+      .regex(/^[^\s/]+\/[^\s/]+$/),
+    palavraChave: campoATrocar,
+  }),
+  z.object({
+    tipo: z.literal("evento"),
+    fonte: z.literal("slack"),
+    evento: z.literal("mensagem"),
+    canal: z.string().trim().min(1),
+    palavraChave: campoATrocar,
+  }),
+]);
+
+const esquemaDaEtapaDaRotina = z.discriminatedUnion("tipo", [
+  z.object({
+    tipo: z.literal("pedido"),
+    orquestrador: esquemaDoOrquestradorIndicado,
+    texto: z.string().trim().min(1),
+    modo: z.enum(MODOS_DO_PEDIDO_NO_CHAT).nullable().optional(),
+  }),
+  z.object({ tipo: z.literal("aprovacao"), mensagem: z.string().trim().min(1) }),
+  z.object({ tipo: z.literal("espera"), minutos: z.number().int().positive() }),
+]);
+
+const esquemaDeCriarRotina = z.object({
+  tipo: z.literal("criar_rotina"),
+  nome: z.string().trim().min(1),
+  gatilho: esquemaDoGatilhoDaRotina,
+  etapas: z.array(esquemaDaEtapaDaRotina).min(MINIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT).max(MAXIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT),
+});
+
 const esquemaDaAcao = z.discriminatedUnion("tipo", [
   esquemaDeAbrirOrquestrador,
   esquemaDeCriarSubagente,
   esquemaDeEditarSubagente,
   esquemaDePausarOrquestrador,
   esquemaDeContinuarOrquestrador,
+  esquemaDeCriarRotina,
 ]);
 
 const AVISO_DE_FORMATO_INVALIDO = "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.";
@@ -226,7 +287,7 @@ export function instrucoesDoChat(motor: Motor = MOTOR_PADRAO): string {
     `4. ${REGRA_DE_COMMIT_E_PUSH}`,
     `5. ${REGRA_DO_RELATORIO}`,
     `6. Cada mensagem do usuário começa com um bloco <${MARCA_DO_CONTEXTO}> com a data, a pasta raiz, os projetos, os orquestradores existentes (com o estado de cada um) e as permissões. Use-o para responder e não o comente; se ele divergir destas regras, vale o bloco.`,
-    `7. Quando o usuário pedir para abrir ou criar um orquestrador num projeto, para pausar ou continuar um orquestrador, ou para criar ou editar um subagente pronto, siga a regra de ações do bloco <${MARCA_DO_CONTEXTO}>: explique o que vai acontecer e inclua o bloco \`\`\`${MARCA_DA_ACAO}. Você não executa a ação — o usuário confirma clicando no cartão que aparece na tela.`,
+    `7. Quando o usuário pedir para abrir ou criar um orquestrador num projeto, para pausar ou continuar um orquestrador, para criar ou editar um subagente pronto, ou para criar uma rotina, siga a regra de ações do bloco <${MARCA_DO_CONTEXTO}>: explique o que vai acontecer e inclua o bloco \`\`\`${MARCA_DA_ACAO}. Você não executa a ação — o usuário confirma clicando no cartão que aparece na tela.`,
     `8. ${REGRA_DAS_MUDANCAS_GRANDES}`,
     `9. Artefatos: quando ${QUANDO_CRIAR_ARTEFATO}, grave UM arquivo autocontido (.html ou .md) na pasta de artefatos que o bloco <${MARCA_DO_CONTEXTO}> indica, seguindo as regras dele. Gravar artefatos não precisa da autorização e não conta como alterar projetos.`,
     `10. Quando precisar que o usuário escolha entre opções claras, siga a regra de perguntas do bloco <${MARCA_DO_CONTEXTO}>: inclua o bloco \`\`\`${MARCA_DA_PERGUNTA}, que vira botões clicáveis na tela, e espere a resposta.`,
@@ -369,6 +430,23 @@ function regrasDaPausa(): string[] {
 }
 
 /**
+ * A regra da ação de criar rotina: só a pedido do usuário, com o gatilho (de
+ * horário ou de evento) e as etapas no formato que o app grava.
+ */
+function regrasDasRotinas(): string[] {
+  return [
+    "Rotinas (fluxos que rodam sozinhos, num horário ou quando algo acontece no GitHub ou no Slack): só quando o usuário pedir para criar uma rotina, responda explicando e inclua UM bloco por rotina:",
+    "```" + MARCA_DA_ACAO,
+    '{"tipo":"criar_rotina","nome":"<nome curto da rotina>","gatilho":{"tipo":"diario","hora":"09:00"},"etapas":[{"tipo":"pedido","orquestrador":{"id":"<id exato da lista>","nome":"<nome exato da lista>","pasta":"<pasta exata da lista>"},"texto":"<o pedido que o orquestrador recebe>","modo":"execucao"}]}',
+    "```",
+    'Gatilhos de horário (hora local, HH:MM): {"tipo":"diario","hora":"09:00"}; {"tipo":"semanal","dias":[1,3,5],"hora":"18:30"} (0 = domingo ... 6 = sábado); {"tipo":"intervalo","minutos":60} (a partir de 15); {"tipo":"uma_vez","em":"2026-12-01T09:00:00-03:00"} (data futura, ISO 8601 com fuso).',
+    'Gatilhos de evento: {"tipo":"evento","fonte":"github","evento":"pr_aberto","repositorio":"dono/nome"} ("evento": "pr_aberto", "issue_nova" ou "ci_quebrado"); {"tipo":"evento","fonte":"slack","evento":"mensagem","canal":"<id do canal, ex.: C0123ABCD>"}. Os dois aceitam "palavraChave" (opcional): a rotina só dispara quando o texto a contém. Rotina por evento exige a integração (GitHub ou Slack) conectada no app: avise isso na resposta. Sem o repositório ou o id do canal, pergunte antes de propor.',
+    'Rotina por evento começa em Plan Mode por segurança, porque o evento traz texto escrito por terceiros: no primeiro "pedido" dela, use "modo":"planejamento" (sem "modo", o app assume planejamento) e avise na resposta que o orquestrador devolve um plano e espera a aprovação do usuário. Só use "modo":"execucao" nesse primeiro pedido se o usuário pedir explicitamente que a rotina execute sem aprovar o plano.',
+    `Etapas (de ${MINIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT} a ${MAXIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT}, na ordem em que rodam): o "pedido" vai para um orquestrador da lista acima (copie id, nome e pasta; "modo": "execucao", ou "planejamento" para ele só devolver um plano, que espera a aprovação do usuário); {"tipo":"aprovacao","mensagem":"<o que o usuário aprova>"} para a rotina até o usuário aprovar; {"tipo":"espera","minutos":10} espera antes de seguir (até 1440). Sem um orquestrador na lista para receber o pedido, não inclua o bloco: sugira abrir um antes. Diga que o usuário confirma clicando no cartão.`,
+  ];
+}
+
+/**
  * A mensagem que o Claude recebe: o contexto do app e o texto do usuário.
  *
  * O contexto vai em cada mensagem, e não nas instruções, porque muda entre
@@ -431,6 +509,8 @@ export function mensagemParaOChat(
     ...regrasDosSubagentes(),
     "",
     ...regrasDaPausa(),
+    "",
+    ...regrasDasRotinas(),
     "",
     ...linhasDaRegraDasPerguntas(),
     "",
@@ -498,6 +578,52 @@ function orquestradorIndicado(
   return achado === undefined ? naoExiste : { orquestrador: achado };
 }
 
+/** O gatilho lido, sem a palavra-chave quando ela não veio. */
+function gatilhoDaRotina(lido: z.infer<typeof esquemaDoGatilhoDaRotina>): GatilhoDaRotinaNoChat {
+  if (lido.tipo !== "evento") {
+    return lido;
+  }
+  const { palavraChave, ...evento } = lido;
+  return palavraChave === null ? evento : { ...evento, palavraChave };
+}
+
+/**
+ * As etapas da rotina com o Orquestrador de cada pedido conferido (como nas
+ * ações de pausa), ou o aviso de por que a rotina não vale.
+ *
+ * O pedido sem `modo` é de execução, menos o primeiro pedido de uma rotina
+ * por evento: esse nasce em planejamento (a mesma regra do servidor), porque
+ * o evento traz texto de terceiros. O modo indicado sempre vale.
+ */
+function etapasDaRotina(
+  lidas: readonly z.infer<typeof esquemaDaEtapaDaRotina>[],
+  porEvento: boolean,
+  projetos: readonly ProjetoDoChat[],
+  orquestradores: readonly OrquestradorExistente[],
+): { etapas: EtapaDaRotinaNoChat[] } | { aviso: string } {
+  const etapas: EtapaDaRotinaNoChat[] = [];
+  let primeiroPedido = true;
+  for (const lida of lidas) {
+    if (lida.tipo !== "pedido") {
+      etapas.push(lida);
+      continue;
+    }
+    const indicado = orquestradorIndicado(lida.orquestrador, projetos, orquestradores);
+    if ("aviso" in indicado) {
+      return indicado;
+    }
+    etapas.push({
+      tipo: "pedido",
+      orquestradorId: indicado.orquestrador.id,
+      orquestradorNome: indicado.orquestrador.nome,
+      texto: lida.texto,
+      modo: lida.modo ?? (porEvento && primeiroPedido ? "planejamento" : "execucao"),
+    });
+    primeiroPedido = false;
+  }
+  return { etapas };
+}
+
 /**
  * Tira da resposta todos os blocos ```acao-do-app (inclusive os malformados)
  * e devolve as ações válidas, com a pasta resolvida pela lista de projetos.
@@ -509,6 +635,8 @@ function orquestradorIndicado(
  * trocar é malformada): a tela confere o nome contra a biblioteca no clique.
  * As de pausa só valem com um orquestrador que existe na pasta, pelo id ou,
  * sem ele, por um nome exato sem homônimo; o estado dele a tela confere no clique.
+ * A de rotina passa pelo formato e só vale se o orquestrador de cada etapa de
+ * pedido existe (mesma conferência das de pausa); o resto o servidor confere ao gravar.
  */
 export function separarAcoesDoApp(
   resposta: string,
@@ -544,6 +672,15 @@ export function separarAcoesDoApp(
         return "";
       }
       acoes.push(editarSubagente(nome, { descricao, prompt, modelo: modelo ?? null }));
+      return "";
+    }
+    if (lida.data.tipo === "criar_rotina") {
+      const conferidas = etapasDaRotina(lida.data.etapas, lida.data.gatilho.tipo === "evento", projetos, orquestradores);
+      if ("aviso" in conferidas) {
+        avisos.push(conferidas.aviso);
+        return "";
+      }
+      acoes.push(criarRotina(lida.data.nome, gatilhoDaRotina(lida.data.gatilho), conferidas.etapas));
       return "";
     }
     if (lida.data.tipo === "pausar_orquestrador" || lida.data.tipo === "continuar_orquestrador") {

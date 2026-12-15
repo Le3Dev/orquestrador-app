@@ -863,7 +863,47 @@ export interface MotoresDoChat {
  * Ação que o Claude sugere no app; só é executada quando o usuário clica.
  * As mensagens gravadas antes das ações de subagente só têm `abrir_orquestrador`.
  */
-export type AcaoDoApp = AcaoDeAbrirOrquestrador | AcaoDeCriarSubagente | AcaoDeEditarSubagente | AcaoDePausaDoOrquestrador;
+export type AcaoDoApp =
+  | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarSubagente
+  | AcaoDeEditarSubagente
+  | AcaoDePausaDoOrquestrador
+  | AcaoDeCriarRotina;
+
+/**
+ * Quando a rotina proposta no chat dispara: num horário ou por um evento de uma
+ * integração (GitHub ou Slack). `palavraChave` só vem quando foi indicada.
+ */
+export type GatilhoDaRotinaNoChat =
+  | { tipo: "diario"; hora: string }
+  /** `dias`: de 0 (domingo) a 6 (sábado). */
+  | { tipo: "semanal"; dias: number[]; hora: string }
+  | { tipo: "intervalo"; minutos: number }
+  /** `em`: ISO 8601. */
+  | { tipo: "uma_vez"; em: string }
+  | {
+      tipo: "evento";
+      fonte: "github";
+      evento: "pr_aberto" | "issue_nova" | "ci_quebrado";
+      /** "dono/nome". */
+      repositorio: string;
+      palavraChave?: string;
+    }
+  | { tipo: "evento"; fonte: "slack"; evento: "mensagem"; /** O id do canal. */ canal: string; palavraChave?: string };
+
+export type EtapaDaRotinaNoChat =
+  /** `orquestradorId` já foi conferido pelo servidor; `orquestradorNome` é só para leitura. */
+  | { tipo: "pedido"; orquestradorId: string; orquestradorNome: string; texto: string; modo: "execucao" | "planejamento" }
+  | { tipo: "aprovacao"; mensagem: string }
+  | { tipo: "espera"; minutos: number };
+
+/** Criar uma rotina (o servidor valida ao gravar): nome, gatilho e de 1 a 10 etapas. */
+export interface AcaoDeCriarRotina {
+  tipo: "criar_rotina";
+  nome: string;
+  gatilho: GatilhoDaRotinaNoChat;
+  etapas: EtapaDaRotinaNoChat[];
+}
 
 /** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes. */
 export type ModeloDoSubagenteNoChat = "herdar" | "opus" | "sonnet" | "haiku";

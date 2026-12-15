@@ -12,9 +12,15 @@ import { BufferDaFala } from "./BufferDaFala";
 import { type CapturaDoAudio, iniciarCapturaDoAudio, type OuvintesDaCaptura } from "./capturaDoAudio";
 import { ConfirmadorDeTranscricao, fimDoUltimoSegmentoConfirmado } from "./ConfirmadorDeTranscricao";
 import { ControleDeDisparos } from "./ControleDeDisparos";
-import { CortadorDeFala, type EventoDeFala } from "./CortadorDeFala";
+import { CortadorDeFala, type EventoDeFala, SILENCIO_PARA_FIM_MS } from "./CortadorDeFala";
 import { DetectorDePergunta } from "./DetectorDePergunta";
-import { type DetectorDeVoz, type JanelasAnalisadas, TAXA_DE_AMOSTRAGEM } from "./DetectorDeVoz";
+import { marcarEtapaDaEscuta } from "./diagnosticoDaEscuta";
+import {
+  DURACAO_DA_JANELA_DO_VAD_MS,
+  type DetectorDeVoz,
+  type JanelasAnalisadas,
+  TAXA_DE_AMOSTRAGEM,
+} from "./DetectorDeVoz";
 import { DetectorDeVozSilero } from "./DetectorDeVozSilero";
 import { DURACAO_DO_CONTEXTO_MS, JanelaDeTranscricao } from "./JanelaDeTranscricao";
 import {
@@ -78,6 +84,15 @@ export const ESPERA_PARA_DESLIGAR_MS = 1_000;
  * mudança, tenta de novo após este tempo.
  */
 export const ESPERA_APOS_CONFLITO_MS = 5_000;
+
+/**
+ * O silêncio que o cortador conta, em janelas inteiras do VAD, antes de
+ * encerrar a fala (512 ms), mais duas janelas de folga (a passada vai até a
+ * última janela inteira analisada; nenhuma palavra cabe em 64 ms): uma passada
+ * que vai até o fim da fala menos isto cobriu toda a voz dela.
+ */
+const SILENCIO_QUE_ENCERRA_A_FALA_MS =
+  (Math.ceil(SILENCIO_PARA_FIM_MS / DURACAO_DA_JANELA_DO_VAD_MS) + 2) * DURACAO_DA_JANELA_DO_VAD_MS;
 
 /** Um retrato da escuta para a tela. Imutável: cada mudança gera um novo. */
 export interface EstadoDaEscuta {
@@ -165,6 +180,8 @@ interface FalaEmAndamento {
   idioma: string | null;
   /** Até onde ia o áudio da última passada pedida. */
   fimDaUltimaPassadaMs: number;
+  /** O fim do áudio da fala no evento "fim" do cortador; null enquanto ela não terminou. */
+  fimMs: number | null;
 }
 
 const LEGENDA_VAZIA: EstadoDaEscuta["legenda"] = Object.freeze({ frases: Object.freeze([]), emAndamento: null });
@@ -291,6 +308,17 @@ export class SessaoDaEscuta {
   private fecharEnunciadoAposFala: number | null = null;
   /** O enunciado aberto já avaliado como pergunta, e com qual texto (para não avaliar o mesmo de novo). */
   private avaliacaoDoEnunciado: { readonly id: string; readonly texto: string } | null = null;
+  /**
+   * As perguntas com sinal forte vistas no texto provisório (confirmado +
+   * parcial) do enunciado na última passada (`vistas`, frases normalizadas): na
+   * passada seguinte, a mesma frase confirma que ela é estável e ela sai, sem
+   * esperar o confirmador nem a pausa. `avaliadas`: as que já saíram.
+   */
+  private provisorio: {
+    readonly idDaFrase: string;
+    readonly vistas: readonly string[];
+    readonly avaliadas: readonly string[];
+  } | null = null;
 
   /** Muda a cada parada: respostas atrasadas de uma captura anterior são ignoradas. */
   private geracao = 0;
@@ -298,6 +326,8 @@ export class SessaoDaEscuta {
   /** Momento (no relógio) em que a captura atual começou; os tempos do cortador contam a partir dele. */
   private inicioDaCapturaMs = 0;
   private classificacao: AbortController | null = null;
+  /** O enunciado da classificação em andamento (null sem nenhuma). */
+  private idDaClassificacao: string | null = null;
   private candidataEsperando: Candidata | null = null;
   private cancelarTimerDaPendente: (() => void) | null = null;
   private cancelarDesligamento: (() => void) | null = null;
@@ -675,6 +705,7 @@ export class SessaoDaEscuta {
       confirmador: ConfirmadorDeTranscricao.vazio(),
       idioma: null,
       fimDaUltimaPassadaMs: inicioDoBufferMs,
+      fimMs: null,
     };
   }
 
@@ -721,11 +752,18 @@ export class SessaoDaEscuta {
     fala.fimDaUltimaPassadaMs = fimDoAudioMs;
     this.passadasEmVoo++;
     let resultado: ResultadoDaTranscricao | null = null;
+    const pedidaEm = Date.now();
     try {
       resultado = await this.dependencias.motor.transcrever(audio, {
         origem: "escuta",
         idioma: this.idiomaDaPassada(fala),
         descartavel: true,
+      });
+      marcarEtapaDaEscuta("passada-parcial", {
+        epoca: fala.epoca,
+        audioMs: fimDoAudioMs - inicioDoAudioMs,
+        duracaoMs: Date.now() - pedidaEm,
+        texto: resultado.texto,
       });
     } catch (erro) {
       // Descartada (motor ocupado) é o esperado e fica quieta, e a próxima tentativa vem logo; falha
@@ -739,8 +777,12 @@ export class SessaoDaEscuta {
     }
     if (geracao !== this.geracao) return;
     this.passadasEmVoo--;
-    // Atrasada: a fala já fechou (a final vale por ela).
-    if (this.fala !== fala) return;
+    // Atrasada: a fala já fechou (a final vale por ela). Mas, se cobriu toda a voz, ela
+    // antecipa a pergunta que a final (presa atrás dela na fila) só traria depois.
+    if (this.fala !== fala) {
+      if (resultado !== null) this.avaliarPassadaAtrasada(fala, resultado, fimDoAudioMs);
+      return;
+    }
     if (resultado === null) {
       this.pedirPassadaParcialSePreciso(fala, geracao);
       return;
@@ -764,6 +806,10 @@ export class SessaoDaEscuta {
       this.relogio(fimDoAudioMs),
     );
     this.aplicarNaLegenda(mudanca);
+    const aberto = this.legenda.emAndamento;
+    if (aberto !== null) {
+      this.avaliarPerguntaProvisoria(aberto.id, aberto.inicioMs, this.legenda.falaEmAndamento ?? "", false);
+    }
     this.emitir();
     // O áudio que chegou enquanto o motor trabalhava já pode pedir a próxima passada, sem esperar o próximo lote.
     this.pedirPassadaParcialSePreciso(fala, geracao);
@@ -779,10 +825,19 @@ export class SessaoDaEscuta {
     this.fala = null;
     if (fala === null) return;
     this.ultimaFalaEncerrada = fala.epoca;
+    fala.fimMs = evento.emMs;
     this.agendarPausaDoEnunciado(geracao);
     const inicioDoRestoMs = Math.min(Math.max(fala.buffer.inicioMs, evento.inicioMs), evento.emMs);
     const resto = evento.audio.slice(msParaAmostras(inicioDoRestoMs - evento.inicioMs));
     if (evento.motivo === "duracao_maxima") this.continuacaoMs = Math.max(evento.emMs, fala.buffer.inicioMs);
+    const pedidaEm = Date.now();
+    marcarEtapaDaEscuta("fim-da-fala", {
+      epoca: fala.epoca,
+      motivo: evento.motivo,
+      falaMs: evento.emMs - evento.inicioMs,
+      restoMs: Math.round((resto.length * 1000) / TAXA_DE_AMOSTRAGEM),
+      parciaisEmVoo: this.passadasEmVoo,
+    });
 
     type Desfecho = { readonly resultado: ResultadoDaTranscricao | null; readonly erro: unknown };
     let transcricao: Promise<Desfecho>;
@@ -805,6 +860,11 @@ export class SessaoDaEscuta {
     const anterior = this.ultimaFinal;
     this.ultimaFinal = (async () => {
       const desfecho = await transcricao;
+      marcarEtapaDaEscuta("passada-final", {
+        epoca: fala.epoca,
+        duracaoMs: Date.now() - pedidaEm,
+        texto: desfecho.resultado?.texto ?? null,
+      });
       await anterior;
       if (geracao !== this.geracao) return;
       this.passadasEmVoo--;
@@ -871,6 +931,7 @@ export class SessaoDaEscuta {
 
   /** Fecha o enunciado aberto como está e o leva à janela e à avaliação da pergunta. */
   private fecharEnunciado(): void {
+    marcarEtapaDaEscuta("enunciado-fechado", { texto: this.legenda.emAndamento?.confirmado ?? null });
     this.aplicarNaLegenda(this.legenda.semEnunciadoAberto());
   }
 
@@ -955,10 +1016,122 @@ export class SessaoDaEscuta {
     this.seguirCandidata(texto, contexto, aberto.id, avaliacao.sinalForte);
   }
 
+  /**
+   * Antes do confirmador: as perguntas com sinal forte no texto provisório do
+   * enunciado (confirmado + parcial), mesmo no meio de uma fala que continua
+   * (cada frase que termina em "?"). Uma pergunta sai quando a mesma frase
+   * aparece em duas passadas seguidas, ou numa só se a passada é `completa`
+   * (cobriu a fala inteira, até o silêncio que a encerrou); com várias
+   * estáveis, sai a mais recente (o texto dela já leva as anteriores). Uma
+   * pergunta vista pela primeira vez só avisa a tela para adiantar o envio (o
+   * print do modo invisível). Sem sinal forte, nada muda: a candidata comum
+   * segue pelo confirmado e pelo servidor.
+   */
+  private avaliarPerguntaProvisoria(idDaFrase: string, inicioMs: number, texto: string, completa: boolean): void {
+    if (!this.automaticoAtual()) return;
+    const perguntas = DetectorDePergunta.perguntasFortesNoTexto(texto);
+    const anterior = this.provisorio?.idDaFrase === idDaFrase ? this.provisorio : null;
+    const avaliadas = anterior?.avaliadas ?? [];
+    const pendentes = perguntas.filter((pergunta) => !avaliadas.includes(pergunta.frase));
+    const estaveis = pendentes.filter((pergunta) => completa || (anterior?.vistas.includes(pergunta.frase) ?? false));
+    const pergunta = estaveis.at(-1);
+    this.provisorio = Object.freeze({
+      idDaFrase,
+      vistas: Object.freeze(perguntas.map((vista) => vista.frase)),
+      avaliadas: Object.freeze([...avaliadas, ...estaveis.map((estavel) => estavel.frase)]),
+    });
+    if (pergunta === undefined) {
+      if (pendentes.length > 0) this.anteciparEnvio();
+      return;
+    }
+    marcarEtapaDaEscuta("pergunta-provisoria", { completa, texto: pergunta.texto });
+    const avaliada = this.avaliacaoDoEnunciado;
+    if (avaliada !== null && avaliada.id === idDaFrase && avaliada.texto === pergunta.texto) return;
+    this.avaliacaoDoEnunciado = Object.freeze({ id: idDaFrase, texto: pergunta.texto });
+    const contexto = this.janela.contexto(DURACAO_DO_CONTEXTO_MS, inicioMs);
+    this.seguirCandidata(pergunta.texto, contexto, idDaFrase, true);
+  }
+
+  /**
+   * Uma passada parcial que terminou depois do fim da fala (a final está na
+   * fila atrás dela). Se ela cobriu toda a voz (até o silêncio que encerrou a
+   * fala), o texto dela é o que a final vai trazer: a pergunta é avaliada já,
+   * como completa. Não mexe no confirmador nem na legenda (a final cuida
+   * deles); com uma fala nova em andamento ou a final já chegada, nada faz.
+   */
+  private avaliarPassadaAtrasada(fala: FalaEmAndamento, resultado: ResultadoDaTranscricao, fimDoAudioMs: number): void {
+    if (this.fala !== null || fala.fimMs === null || this.ultimaFalaConcluida >= fala.epoca) return;
+    const texto = limparTexto(resultado.texto);
+    if (fimDoAudioMs < fala.fimMs - SILENCIO_QUE_ENCERRA_A_FALA_MS) {
+      // Faltou o fim da voz: a pergunta ainda pode crescer ("… o corpo?" → "… o corpo humano?"). Só adianta o print.
+      if (DetectorDePergunta.perguntasFortesNoTexto(texto).length > 0) this.anteciparEnvio();
+      return;
+    }
+    if (texto === "" || DetectorDePergunta.ehAlucinacaoConhecida(texto)) return;
+    const passada = fala.confirmador.comHipotese(texto);
+    const previa = this.legenda.comConfirmado(
+      this.falaNaLegenda(fala),
+      passada.confirmador.confirmado,
+      passada.parcial,
+      this.relogio(fimDoAudioMs),
+    ).legenda;
+    const aberto = previa.emAndamento;
+    if (aberto === null) return;
+    this.avaliarPerguntaProvisoria(aberto.id, aberto.inicioMs, previa.falaEmAndamento ?? "", true);
+    this.emitir();
+  }
+
+  /** Avisa a tela que uma pergunta deve sair logo (ela adianta o print); só quando ela vai mesmo ser enviada. */
+  private anteciparEnvio(): void {
+    const opcoes = this.opcoes;
+    if (opcoes === null || opcoes.autorizacaoAtiva || opcoes.anteciparEnvio === undefined || !this.chatLivre()) return;
+    try {
+      opcoes.anteciparEnvio();
+    } catch {
+      // Adiantar é só otimização: o envio captura o que faltar.
+    }
+  }
+
   /** Candidata com o sinal forte vira pergunta direto; sem ele, vai à classificação no servidor. */
   private seguirCandidata(texto: string, contexto: string, idDaFrase: string, sinalForte: boolean): void {
-    if (sinalForte) this.perguntaDetectada(texto, idDaFrase);
-    else this.pedirClassificacao({ trecho: texto, contexto, idDaFrase });
+    marcarEtapaDaEscuta("candidata", { sinalForte, texto });
+    if (sinalForte) {
+      // O texto do mesmo enunciado que ainda esperava o servidor ficou superado: não segura a fila.
+      this.descartarClassificacaoDo(idDaFrase);
+      this.perguntaDetectada(texto, idDaFrase);
+    } else {
+      this.pedirClassificacao({ trecho: texto, contexto, idDaFrase });
+    }
+  }
+
+  /**
+   * No máximo uma classificação por vez; uma candidata nova substitui a que
+   * esperava. Se a classificação em andamento é de um texto mais curto do
+   * MESMO enunciado, ela é cancelada e a nova sai já, sem esperar a resposta
+   * de um texto que não vale mais.
+   */
+  private pedirClassificacao(candidata: Candidata): void {
+    if (this.candidataEsperando?.idDaFrase === candidata.idDaFrase) this.candidataEsperando = null;
+    if (this.classificacao !== null) {
+      if (this.idDaClassificacao !== candidata.idDaFrase) {
+        this.candidataEsperando = candidata;
+        return;
+      }
+      this.classificacao.abort();
+    }
+    void this.classificar(candidata);
+  }
+
+  /** Esquece a classificação (em andamento ou esperando) do enunciado; a que esperava, de outro, sai em seguida. */
+  private descartarClassificacaoDo(idDaFrase: string): void {
+    if (this.candidataEsperando?.idDaFrase === idDaFrase) this.candidataEsperando = null;
+    if (this.classificacao === null || this.idDaClassificacao !== idDaFrase) return;
+    this.classificacao.abort();
+    this.classificacao = null;
+    this.idDaClassificacao = null;
+    const proxima = this.candidataEsperando;
+    this.candidataEsperando = null;
+    if (proxima !== null && this.automaticoAtual()) void this.classificar(proxima);
   }
 
   /** Marca o enunciado na legenda e leva a pergunta ao controle de disparos. */
@@ -984,24 +1157,18 @@ export class SessaoDaEscuta {
     this.decidir(pergunta);
   }
 
-  /** No máximo uma classificação por vez; uma candidata nova substitui a que esperava. */
-  private pedirClassificacao(candidata: Candidata): void {
-    if (this.classificacao !== null) {
-      this.candidataEsperando = candidata;
-      return;
-    }
-    void this.classificar(candidata);
-  }
-
   private async classificar(candidata: Candidata): Promise<void> {
     const controlador = new AbortController();
     this.classificacao = controlador;
+    this.idDaClassificacao = candidata.idDaFrase;
     const geracao = this.geracao;
     let falhou = false;
     try {
       const pedido: PedidoDeClassificacaoDaEscuta =
         candidata.contexto === "" ? { trecho: candidata.trecho } : { trecho: candidata.trecho, contexto: candidata.contexto };
+      const pedidaEm = Date.now();
       const resposta = await this.dependencias.classificar(pedido, controlador.signal);
+      marcarEtapaDaEscuta("classificacao", { duracaoMs: Date.now() - pedidaEm, ehPergunta: resposta.ehPergunta });
       if (controlador.signal.aborted || geracao !== this.geracao || !this.automaticoAtual()) return;
       if (resposta.ehPergunta) {
         const reescrita = resposta.pergunta?.trim() ?? "";
@@ -1017,6 +1184,7 @@ export class SessaoDaEscuta {
     } finally {
       if (this.classificacao === controlador) {
         this.classificacao = null;
+        this.idDaClassificacao = null;
         const proxima = this.candidataEsperando;
         this.candidataEsperando = null;
         // Depois de uma falha (ex.: 502), não tenta de novo em seguida: a que esperava é descartada.
@@ -1028,6 +1196,7 @@ export class SessaoDaEscuta {
   private cancelarClassificacao(): void {
     this.classificacao?.abort();
     this.classificacao = null;
+    this.idDaClassificacao = null;
     this.candidataEsperando = null;
   }
 
@@ -1037,6 +1206,7 @@ export class SessaoDaEscuta {
     const agora = this.dependencias.agora();
     const { decisao, controle } = this.controle.avaliar(pergunta, agora, this.chatLivre());
     this.controle = controle;
+    marcarEtapaDaEscuta("decisao", { decisao, chatLivre: this.chatLivre(), pergunta: pergunta.pergunta });
     if (decisao === "enviar") void this.disparar(pergunta, agora);
     else if (decisao === "guardar" || decisao === "aguardar_intervalo") this.tentarPendente();
   }
@@ -1088,9 +1258,13 @@ export class SessaoDaEscuta {
     }
 
     const geracao = this.geracao;
+    const enviadaEm = Date.now();
+    marcarEtapaDaEscuta("envio-pedido", { pergunta: pergunta.pergunta });
     try {
       await opcoes.enviar(texto);
+      marcarEtapaDaEscuta("envio-concluido", { duracaoMs: Date.now() - enviadaEm });
     } catch (erro) {
+      marcarEtapaDaEscuta("envio-falhou", { duracaoMs: Date.now() - enviadaEm, erro: mensagemDe(erro) });
       if (geracao !== this.geracao) return;
       if (erro instanceof ErroDaApi && erro.status === 409) {
         this.devolverAPendente(pergunta, enviadaEmMs);

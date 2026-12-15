@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
-import type { ResumoDaRotina } from "../../shared/api/rotinas";
+import { REGRAS_DOS_EVENTOS, type ResumoDaRotina } from "../../shared/api/rotinas";
 import { formatarMomento } from "../../shared/formatacao";
 import { EtiquetaDaSituacao } from "./EtiquetaDaSituacao";
 import { HistoricoDeExecucoes } from "./HistoricoDeExecucoes";
-import { descreverEtapa, descreverGatilho, descreverProximaExecucao } from "./textos";
+import { descreverEtapa, descreverGatilho, descreverProximaExecucao, TEXTO_AGUARDANDO_EVENTO } from "./textos";
 
 interface Props {
   rotina: ResumoDaRotina;
@@ -41,6 +41,7 @@ export function DetalheDaRotina({
   const [erro, setErro] = useState<string | null>(null);
   const [confirmandoApagar, setConfirmandoApagar] = useState(false);
   const { execucaoAtiva } = rotina;
+  const porEvento = rotina.gatilho.tipo === "evento";
 
   async function fazer(acao: () => Promise<unknown>): Promise<void> {
     setErro(null);
@@ -64,12 +65,45 @@ export function DetalheDaRotina({
       <dl className="m-0 grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px]">
         <dt className="text-muted">Quando</dt>
         <dd className="m-0 text-primary">{descreverGatilho(rotina.gatilho)}</dd>
-        <dt className="text-muted">Próxima execução</dt>
-        <dd className="m-0 text-primary">{descreverProximaExecucao(rotina)}</dd>
+        {porEvento ? (
+          <>
+            <dt className="text-muted">Próximo disparo</dt>
+            <dd className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-primary">
+              {rotina.ativa ? (
+                <>
+                  <span className="etiqueta etiqueta-info etiqueta-pulso">{TEXTO_AGUARDANDO_EVENTO}</span>
+                  <span className="text-support">confere a cada {REGRAS_DOS_EVENTOS.minutosEntreConsultas} minutos</span>
+                </>
+              ) : (
+                descreverProximaExecucao(rotina)
+              )}
+            </dd>
+            <dt className="text-muted">Último evento visto</dt>
+            <dd className="m-0 text-primary">
+              {rotina.ultimoEventoVistoEm == null ? "nenhum ainda" : formatarMomento(rotina.ultimoEventoVistoEm)}
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-muted">Próxima execução</dt>
+            <dd className="m-0 text-primary">{descreverProximaExecucao(rotina)}</dd>
+          </>
+        )}
         <dt className="text-muted">Última execução</dt>
         <dd className="m-0 text-primary">{rotina.ultimaExecucaoEm === null ? "nunca rodou" : formatarMomento(rotina.ultimaExecucaoEm)}</dd>
-        <dt className="text-muted">Se perder a hora</dt>
-        <dd className="m-0 text-primary">{TEXTO_DO_AO_PERDER[rotina.aoPerder]}</dd>
+        {porEvento ? (
+          <>
+            <dt className="text-muted">Com o app fechado</dt>
+            <dd className="m-0 text-primary">
+              os eventos são ignorados; no máximo {REGRAS_DOS_EVENTOS.maximoDeDisparosPorHora} disparos por hora
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-muted">Se perder a hora</dt>
+            <dd className="m-0 text-primary">{TEXTO_DO_AO_PERDER[rotina.aoPerder]}</dd>
+          </>
+        )}
       </dl>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -77,7 +111,7 @@ export function DetalheDaRotina({
           type="button"
           className="btn btn-sm btn-cta"
           disabled={ocupado || execucaoAtiva !== null}
-          title={execucaoAtiva !== null ? "Já há uma execução em curso." : "Roda agora, sem esperar a hora marcada"}
+          title={execucaoAtiva !== null ? "Já há uma execução em curso." : porEvento ? "Roda agora, sem esperar um evento" : "Roda agora, sem esperar a hora marcada"}
           onClick={() => void fazer(() => aoExecutarAgora(rotina.id))}
         >
           Executar agora

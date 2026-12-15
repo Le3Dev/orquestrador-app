@@ -22,7 +22,18 @@ const REPOSITORIOS = Object.freeze({
   base: "onnx-community/whisper-base",
   small: "onnx-community/whisper-small",
   turbo: "onnx-community/whisper-large-v3-turbo",
+  // NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0) exportado para o sherpa-onnx, em int8.
+  parakeet: "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
 });
+
+/**
+ * Modelos do sherpa-onnx: lista fixa de arquivos (sem config.json do
+ * transformers.js) e uma precisão só. ~672 MB no total.
+ */
+const ARQUIVOS_DO_SHERPA = Object.freeze({
+  parakeet: Object.freeze(["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]),
+});
+const PRECISAO_DO_SHERPA = "int8";
 
 /** Sufixo do arquivo .onnx por precisão (DEFAULT_DTYPE_SUFFIX_MAPPING do transformers.js). */
 const SUFIXOS_DA_PRECISAO = Object.freeze({
@@ -54,6 +65,12 @@ function nomeCurtoDoRepositorio(repositorio) {
     if (repo === repositorio) return curto;
   }
   return null;
+}
+
+/** Arquivos de um modelo do sherpa-onnx, ou null se o repositório é do Whisper. */
+function arquivosDoSherpa(repositorio) {
+  const curto = nomeCurtoDoRepositorio(repositorio);
+  return curto !== null && Object.prototype.hasOwnProperty.call(ARQUIVOS_DO_SHERPA, curto) ? ARQUIVOS_DO_SHERPA[curto] : null;
 }
 
 function sufixoDaPrecisao(precisao) {
@@ -273,26 +290,32 @@ async function baixarArquivo({ buscar, url, destino, aoReceber = () => {} }) {
  */
 async function baixarModelo({ repositorio, precisao, dispositivo = null, pasta, buscar, aoProgredir = () => {} }) {
   validarRepositorio(repositorio);
-  sufixoDaPrecisao(precisao);
+  const doSherpa = arquivosDoSherpa(repositorio);
+  if (doSherpa !== null && precisao !== PRECISAO_DO_SHERPA) {
+    throw new Error(`Precisão desconhecida para ${repositorio}: "${precisao}". Use "${PRECISAO_DO_SHERPA}".`);
+  }
+  if (doSherpa === null) sufixoDaPrecisao(precisao);
   const baixados = [];
 
-  // O config.json vem antes: é ele que diz se há partes ".onnx_data".
-  const caminhoDaConfiguracao = caminhoDoArquivo(pasta, repositorio, "config.json");
-  if (!existe(caminhoDaConfiguracao)) {
-    await baixarArquivo({ buscar, url: urlDoArquivo(repositorio, "config.json"), destino: caminhoDaConfiguracao });
-    baixados.push("config.json");
-  }
-  let configuracao = null;
-  try {
-    configuracao = JSON.parse(fs.readFileSync(caminhoDaConfiguracao, "utf8"));
-  } catch (erro) {
-    fs.rmSync(caminhoDaConfiguracao, { force: true });
-    throw new Error(`O config.json de ${repositorio} está corrompido e foi apagado; tente de novo. (${erro.message || erro})`);
+  let arquivos = doSherpa;
+  if (arquivos === null) {
+    // O config.json vem antes: é ele que diz se há partes ".onnx_data".
+    const caminhoDaConfiguracao = caminhoDoArquivo(pasta, repositorio, "config.json");
+    if (!existe(caminhoDaConfiguracao)) {
+      await baixarArquivo({ buscar, url: urlDoArquivo(repositorio, "config.json"), destino: caminhoDaConfiguracao });
+      baixados.push("config.json");
+    }
+    let configuracao = null;
+    try {
+      configuracao = JSON.parse(fs.readFileSync(caminhoDaConfiguracao, "utf8"));
+    } catch (erro) {
+      fs.rmSync(caminhoDaConfiguracao, { force: true });
+      throw new Error(`O config.json de ${repositorio} está corrompido e foi apagado; tente de novo. (${erro.message || erro})`);
+    }
+    arquivos = arquivosDoModelo({ precisao, configuracao, dispositivo });
   }
 
-  const faltando = arquivosDoModelo({ precisao, configuracao, dispositivo }).filter(
-    (arquivo) => !existe(caminhoDoArquivo(pasta, repositorio, arquivo)),
-  );
+  const faltando = arquivos.filter((arquivo) => !existe(caminhoDoArquivo(pasta, repositorio, arquivo)));
   if (faltando.length === 0) return { baixados };
 
   const pelaApi = await tamanhosPelaApi(buscar, repositorio, faltando);
@@ -344,9 +367,12 @@ async function baixarModelo({ repositorio, precisao, dispositivo = null, pasta, 
 
 module.exports = {
   ARQUIVOS_DE_CONFIGURACAO,
+  ARQUIVOS_DO_SHERPA,
+  PRECISAO_DO_SHERPA,
   REPOSITORIOS,
   SUFIXOS_DA_PRECISAO,
   arquivosDoModelo,
+  arquivosDoSherpa,
   baixarArquivo,
   baixarModelo,
   caminhoDoArquivo,

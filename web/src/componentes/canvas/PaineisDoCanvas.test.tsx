@@ -78,6 +78,8 @@ describe("RotinasDoCanvas (painel e aprovações pendentes)", () => {
       criadaEm: "2026-11-05T12:00:00Z",
       ultimaExecucaoEm: null,
       proximaExecucaoEm: null,
+    ultimoEventoVistoEm: null,
+    eventosVistos: [],
       execucaoAtiva,
     };
   }
@@ -88,6 +90,7 @@ describe("RotinasDoCanvas (painel e aprovações pendentes)", () => {
       rotinaId,
       rotinaNome: `Rotina ${rotinaId}`,
       origem: "agendada",
+    evento: null,
       situacao: "aguardando_aprovacao",
       etapaAtual: 0,
       etapas: [{ tipo: "aprovacao", mensagem: "Posso seguir?" }],

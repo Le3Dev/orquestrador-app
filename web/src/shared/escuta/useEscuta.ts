@@ -24,6 +24,8 @@ export interface OpcoesDaEscuta {
   autorizacaoAtiva: boolean;
   enviar: (texto: string) => Promise<void>;
   preencherComposer: (texto: string) => void;
+  /** Opcional: uma pergunta deve sair em instantes (a tela adianta o print do modo invisível). */
+  anteciparEnvio?: () => void;
 }
 
 /** Um trecho final transcrito, para a conversa. Tempos em ms de relógio (Date.now). */
@@ -81,6 +83,7 @@ export function useEscuta(
     autorizacaoAtiva,
     enviar,
     preencherComposer,
+    anteciparEnvio,
   } = opcoes;
 
   // Repassa as opções a cada mudança: a sessão sempre usa as mais recentes.
@@ -93,6 +96,7 @@ export function useEscuta(
       autorizacaoAtiva,
       enviar,
       preencherComposer,
+      ...(anteciparEnvio === undefined ? {} : { anteciparEnvio }),
     });
   }, [
     sessao,
@@ -103,6 +107,7 @@ export function useEscuta(
     autorizacaoAtiva,
     enviar,
     preencherComposer,
+    anteciparEnvio,
   ]);
 
   return {

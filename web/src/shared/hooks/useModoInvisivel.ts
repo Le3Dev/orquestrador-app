@@ -11,7 +11,7 @@ export interface ModoInvisivel {
   /** O app desktop oferece o modo invisível (no navegador, não). */
   disponivel: boolean;
   ativo: boolean;
-  /** A escuta do áudio do sistema funciona aqui (só no app desktop no Windows). */
+  /** A escuta do áudio do sistema funciona aqui (só no app desktop, no Windows e no macOS 14.2+). */
   escutaDisponivel: boolean;
   /** O usuário ligou a escuta pelo botão, fora do modo invisível. */
   escutaManualLigada: boolean;

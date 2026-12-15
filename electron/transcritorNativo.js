@@ -31,11 +31,17 @@
 //     { tipo: "resultado", id, texto, segmentos: [{ texto, inicioS, fimS }], idioma, duracaoDaPassadaMs }
 //     { tipo: "erro", id | null, mensagem, descartado?: true, indisponivel?: true }
 //
-// Escolha da escuta: carrega o base no melhor dispositivo, aquece e mede a
-// mediana de 3 passadas de 5 s (B). Turbo se 7·B ≤ limite, small se 2,9·B ≤
-// limite, senão base; limite de 1.900 ms na prioridade "velocidade" e de
-// 2.500 ms na "precisao". Ditado: nunca o base; reaproveita o da escuta se for
-// small ou turbo, senão small na CPU (fora da GPU que a escuta usa).
+// Escolha da escuta: primeiro o Parakeet TDT 0.6B v3 (sherpa-onnx, int8, na
+// CPU), que no FLEURS pt_br errou menos que o Whisper small (WER 5,1% × 6,5%)
+// e roda várias vezes mais rápido que ele. Mede a mediana de 3 passadas de 5 s
+// (P) e fica com ele se P ≤ limite. Sem o Parakeet (addon ausente, download ou
+// carga com erro) ou com P acima do limite, a reserva é o Whisper: carrega o
+// base no melhor dispositivo, aquece e mede a mediana de 3 passadas de 5 s
+// (B). Turbo se 7·B ≤ limite, small se 2,9·B ≤ limite, senão base — mas, se
+// daria o base e P ≤ B, fica o Parakeet (mesmo tempo, bem menos erro). Limite
+// de 1.900 ms na prioridade "velocidade" e de 2.500 ms na "precisao".
+// Ditado: nunca o base; reaproveita o da escuta se for Parakeet, small ou
+// turbo; senão o Parakeet na CPU e, sem ele, o small na CPU.
 //
 // Fila serial (a GPU é uma só): o ditado passa na frente da escuta; um pedido
 // `descartavel` só entra com o motor parado e a fila vazia. Sem pedidos por
@@ -44,7 +50,8 @@
 // devolve a memória da GPU. O próximo pedido sobe outro processo.
 
 const os = require("node:os");
-const { REPOSITORIOS, nomeCurtoDoRepositorio } = require("./modelosDaTranscricao");
+const path = require("node:path");
+const { ARQUIVOS_DO_SHERPA, PRECISAO_DO_SHERPA, REPOSITORIOS, nomeCurtoDoRepositorio } = require("./modelosDaTranscricao");
 
 const TAXA_DE_AMOSTRAGEM = 16_000;
 /** O Whisper olha no máximo 30 s de áudio de uma vez. */
@@ -69,8 +76,9 @@ const PASSADAS_DA_MEDICAO = 3;
 // ou seja, com folga de verdade (GPU).
 const LIMITE_DA_PRIORIDADE_MS = Object.freeze({ velocidade: 1900, precisao: 2500 });
 const FATOR_DO_MODELO = Object.freeze({ turbo: 7, small: 2.9 });
-const MODELOS_DO_DITADO = Object.freeze(["small", "turbo"]);
+const MODELOS_DO_DITADO = Object.freeze(["parakeet", "small", "turbo"]);
 const PRIORIDADE_PADRAO = "velocidade";
+const DISPOSITIVO_DO_PARAKEET = "cpu";
 
 // ──────────────────────────────────────────────────────────────────────────
 // Regras puras (testadas em transcritorNativo.test.js).
@@ -112,13 +120,92 @@ function escolherModeloDaEscuta(mediaDoBaseMs, prioridade = PRIORIDADE_PADRAO) {
 }
 
 /**
- * Motor do ditado: reaproveita o da escuta (small ou turbo) ou small na CPU.
- * @param {{ modelo: string } | null} motorDaEscuta  modelo = nome curto
- * @returns {{ reaproveitar: true } | { reaproveitar: false, modelo: "small", dispositivo: "cpu" }}
+ * O Parakeet serve para a escuta se P (mediana da passada de 5 s, em ms) cabe
+ * no limite da prioridade.
  */
-function escolherMotorDoDitado(motorDaEscuta) {
+function parakeetCabeNoLimite(mediaDoParakeetMs, prioridade = PRIORIDADE_PADRAO) {
+  if (!Number.isFinite(mediaDoParakeetMs) || mediaDoParakeetMs <= 0) return false;
+  return mediaDoParakeetMs <= LIMITE_DA_PRIORIDADE_MS[prioridadeValida(prioridade)];
+}
+
+/**
+ * Com o Parakeet acima do limite, ele ainda fica se não for mais lento que o
+ * base (P ≤ B): a passada de 5 s sai no mesmo tempo e erra bem menos.
+ */
+function parakeetVenceOBase(mediaDoParakeetMs, mediaDoBaseMs) {
+  return Number.isFinite(mediaDoParakeetMs) && mediaDoParakeetMs > 0 && Number.isFinite(mediaDoBaseMs) && mediaDoParakeetMs <= mediaDoBaseMs;
+}
+
+/**
+ * Motor do ditado: reaproveita o da escuta (Parakeet, small ou turbo); senão
+ * o Parakeet na CPU e, sem ele, o small na CPU.
+ * @param {{ modelo: string } | null} motorDaEscuta  modelo = nome curto
+ * @param {boolean} [parakeetDisponivel]
+ * @returns {{ reaproveitar: true } | { reaproveitar: false, modelo: "parakeet" | "small", dispositivo: "cpu" }}
+ */
+function escolherMotorDoDitado(motorDaEscuta, parakeetDisponivel = true) {
   if (motorDaEscuta && MODELOS_DO_DITADO.includes(motorDaEscuta.modelo)) return { reaproveitar: true };
-  return { reaproveitar: false, modelo: "small", dispositivo: "cpu" };
+  return { reaproveitar: false, modelo: parakeetDisponivel ? "parakeet" : "small", dispositivo: "cpu" };
+}
+
+/**
+ * Idioma devolvido numa passada do Parakeet, que detecta sozinho (não aceita
+ * idioma fixo): o código pedido, ou "automatico" quando a tela pediu
+ * detecção — assim a sessão segue pedindo "automatico" nas passadas seguintes.
+ */
+function idiomaDoParakeet(idioma) {
+  const pedido = idiomaDoPedido(idioma);
+  return pedido.detectar ? "automatico" : pedido.codigo;
+}
+
+/** Configuração do OfflineRecognizer do sherpa-onnx para o Parakeet em `pasta`. */
+function configuracaoDoParakeet(pasta, threads = THREADS_DA_CPU) {
+  const [encoder, decoder, joiner, tokens] = ARQUIVOS_DO_SHERPA.parakeet.map((arquivo) => path.join(pasta, arquivo));
+  return {
+    featConfig: { sampleRate: TAXA_DE_AMOSTRAGEM, featureDim: 80 },
+    modelConfig: {
+      transducer: { encoder, decoder, joiner },
+      tokens,
+      numThreads: threads,
+      provider: DISPOSITIVO_DO_PARAKEET,
+      debug: 0,
+      modelType: "nemo_transducer",
+    },
+    decodingMethod: "greedy_search",
+  };
+}
+
+/**
+ * Resultado do sherpa-onnx → { texto, segmentos }. Um segmento por frase (corta
+ * depois de . ! ? …), com início no primeiro token e fim no último (início +
+ * duração), como os trechos do Whisper.
+ */
+function segmentosDoSherpa(resultado, duracaoS) {
+  const texto = ehRegistro(resultado) && typeof resultado.text === "string" ? resultado.text.trim() : "";
+  const tokens = ehRegistro(resultado) && Array.isArray(resultado.tokens) ? resultado.tokens : [];
+  const inicios = ehRegistro(resultado) && Array.isArray(resultado.timestamps) ? resultado.timestamps : [];
+  const duracoes = ehRegistro(resultado) && Array.isArray(resultado.durations) ? resultado.durations : [];
+  const segmentos = [];
+  let atual = null;
+  const fechar = () => {
+    const textoDoSegmento = atual ? atual.texto.trim() : "";
+    if (textoDoSegmento) {
+      segmentos.push({ texto: textoDoSegmento, inicioS: arredondar(atual.inicioS), fimS: arredondar(Math.max(atual.inicioS, atual.fimS)) });
+    }
+    atual = null;
+  };
+  tokens.forEach((token, i) => {
+    if (typeof token !== "string") return;
+    const inicio = Number.isFinite(inicios[i]) ? inicios[i] : null;
+    const fim = inicio !== null && Number.isFinite(duracoes[i]) ? inicio + duracoes[i] : inicio;
+    if (atual === null) atual = { texto: "", inicioS: inicio ?? 0, fimS: duracaoS };
+    atual.texto += token;
+    if (fim !== null) atual.fimS = fim;
+    if (/[.!?…]\s*$/.test(token)) fechar();
+  });
+  fechar();
+  if (segmentos.length === 0 && texto) segmentos.push({ texto, inicioS: 0, fimS: arredondar(duracaoS) });
+  return { texto, segmentos };
 }
 
 function mediana(valores) {
@@ -315,7 +402,21 @@ function mensagemDoErro(erro) {
 // ──────────────────────────────────────────────────────────────────────────
 // Motor (só dentro do utilityProcess).
 // ──────────────────────────────────────────────────────────────────────────
-function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platform } = {}) {
+// No Windows o addon do sherpa-onnx traz o próprio onnxruntime.dll (1.28), com
+// o mesmo nome do do onnxruntime-node (1.30), e a DLL carregada primeiro vale
+// para os dois. Com o sherpa antes, o onnxruntime-node não carrega mais (erro
+// 182) e a reserva do Whisper quebraria; com o onnxruntime-node antes, os dois
+// funcionam (o 1.30 atende a API do 1.28). Por isso ele vem primeiro.
+function carregarSherpaDoDisco(registrar) {
+  try {
+    require("onnxruntime-node");
+  } catch (erro) {
+    registrar(`onnxruntime-node não carregou antes do sherpa-onnx: ${mensagemDoErro(erro)}`);
+  }
+  return require("sherpa-onnx-node");
+}
+
+function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platform, carregarSherpa = carregarSherpaDoDisco } = {}) {
   const portas = new Set();
   const pedidosDeModelo = new Map(); // pedido → { resolver, rejeitar, aoProgredir }
   let proximoPedidoDeModelo = 1;
@@ -331,7 +432,11 @@ function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platfo
     medicao: null, // { dispositivo, mediaDoBaseMs }
     escuta: null, // { entrada, prioridade }
     ditado: null, // entrada
+    // Parakeet: indisponível neste processo depois de uma falha (o próximo
+    // processo tenta de novo); mediaMs = P, medido uma vez.
+    parakeet: { indisponivel: false, mediaMs: null },
   };
+  let sherpa = null;
 
   const fila = criarFila({
     aoOcupar: () => clearTimeout(relogioDeOciosidade),
@@ -415,6 +520,76 @@ function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platfo
 
   function motorDaEntrada(entrada) {
     return { dispositivo: entrada.dispositivo, modelo: entrada.repositorio, precisao: entrada.precisao, nativo: true };
+  }
+
+  // ── Parakeet (sherpa-onnx) ──
+  async function decodificarNoParakeet(entrada, audio) {
+    const fluxo = entrada.reconhecedor.createStream();
+    fluxo.acceptWaveform({ samples: audio, sampleRate: TAXA_DE_AMOSTRAGEM });
+    return entrada.reconhecedor.decodeAsync(fluxo);
+  }
+
+  async function medirPassadaDoParakeet(entrada) {
+    const inicio = performance.now();
+    await decodificarNoParakeet(entrada, audioDaMedicao());
+    return performance.now() - inicio;
+  }
+
+  // Baixa (se faltar), carrega e aquece o Parakeet na CPU. Qualquer erro sobe:
+  // quem chama cai no Whisper.
+  async function carregarParakeet(avisar) {
+    const repositorio = REPOSITORIOS.parakeet;
+    const chave = `${repositorio}|${DISPOSITIVO_DO_PARAKEET}|${PRECISAO_DO_SHERPA}`;
+    const existente = entradas.get(chave);
+    if (existente) return existente;
+    await garantirArquivos(repositorio, PRECISAO_DO_SHERPA, DISPOSITIVO_DO_PARAKEET, avisar.baixando);
+    if (!sherpa) sherpa = carregarSherpa(registrar);
+    const inicio = performance.now();
+    const reconhecedor = await sherpa.OfflineRecognizer.createAsync(
+      configuracaoDoParakeet(path.join(pastaDosModelos, ...repositorio.split("/"))),
+    );
+    const carga = performance.now() - inicio;
+    const entrada = {
+      chave,
+      curto: "parakeet",
+      repositorio,
+      dispositivo: DISPOSITIVO_DO_PARAKEET,
+      precisao: PRECISAO_DO_SHERPA,
+      asr: null,
+      reconhecedor,
+    };
+    const aquecimento = await medirPassadaDoParakeet(entrada);
+    registrar(`parakeet carregado em cpu int8 (carga ${Math.round(carga)} ms, primeira passada ${Math.round(aquecimento)} ms).`);
+    entradas.set(chave, entrada);
+    return entrada;
+  }
+
+  function marcarParakeetIndisponivel(erro) {
+    estado.parakeet.indisponivel = true;
+    registrar(`Parakeet indisponível (${mensagemDoErro(erro)}); fica o Whisper.`);
+  }
+
+  // A escuta no Parakeet, se ele carregar e P couber no limite; senão null.
+  async function escutaNoParakeet(prioridade, avisar) {
+    if (estado.parakeet.indisponivel) return null;
+    let entrada;
+    try {
+      entrada = await carregarParakeet(avisar);
+      if (estado.parakeet.mediaMs === null) {
+        const passadas = [];
+        for (let i = 0; i < PASSADAS_DA_MEDICAO; i++) passadas.push(await medirPassadaDoParakeet(entrada));
+        estado.parakeet.mediaMs = Math.round(mediana(passadas));
+        registrar(`P (parakeet em cpu int8): ${estado.parakeet.mediaMs} ms [${passadas.map(Math.round).join(", ")}].`);
+      }
+    } catch (erro) {
+      marcarParakeetIndisponivel(erro);
+      return null;
+    }
+    if (parakeetCabeNoLimite(estado.parakeet.mediaMs, prioridade)) return entrada;
+    registrar(
+      `Parakeet lento para a escuta (${prioridade}: P ${estado.parakeet.mediaMs} ms > ${LIMITE_DA_PRIORIDADE_MS[prioridade]} ms); fica o Whisper.`,
+    );
+    return null;
   }
 
   async function descartarPipeline(asr) {
@@ -526,12 +701,28 @@ function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platfo
       avisar.pronto(estado.escuta.entrada, { prioridade, mediaDoBaseMs: estado.medicao?.mediaDoBaseMs ?? null });
       return estado.escuta.entrada;
     }
+    const doParakeet = await escutaNoParakeet(prioridade, avisar);
+    if (doParakeet) {
+      estado.escuta = { entrada: doParakeet, prioridade };
+      if (estado.medicao) estado.medicao.entrada = null;
+      await liberarSemUso();
+      avisar.pronto(doParakeet, { prioridade, mediaDoParakeetMs: estado.parakeet.mediaMs });
+      return doParakeet;
+    }
     if (!estado.medicao) estado.medicao = await medirBase(avisar);
     const { dispositivo, mediaDoBaseMs } = estado.medicao;
     const alvo = escolherModeloDaEscuta(mediaDoBaseMs, prioridade);
-    registrar(`Escolha da escuta (${prioridade}, B ${mediaDoBaseMs} ms): ${alvo} em ${dispositivo}.`);
     let entrada = null;
-    if (alvo !== "base") {
+    if (alvo === "base" && !estado.parakeet.indisponivel && parakeetVenceOBase(estado.parakeet.mediaMs, mediaDoBaseMs)) {
+      try {
+        entrada = await carregarParakeet(avisar);
+        registrar(`Escolha da escuta (${prioridade}, B ${mediaDoBaseMs} ms ≥ P ${estado.parakeet.mediaMs} ms): parakeet em cpu.`);
+      } catch (erro) {
+        marcarParakeetIndisponivel(erro);
+      }
+    }
+    if (!entrada) registrar(`Escolha da escuta (${prioridade}, B ${mediaDoBaseMs} ms): ${alvo} em ${dispositivo}.`);
+    if (!entrada && alvo !== "base") {
       try {
         entrada = await carregarNoDispositivo(alvo, dispositivo, avisar);
       } catch (erro) {
@@ -543,17 +734,26 @@ function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platfo
     estado.escuta = { entrada, prioridade };
     estado.medicao.entrada = null;
     await liberarSemUso();
-    avisar.pronto(entrada, { prioridade, mediaDoBaseMs });
+    avisar.pronto(entrada, { prioridade, mediaDoBaseMs, mediaDoParakeetMs: estado.parakeet.mediaMs });
     return entrada;
   }
 
   async function prepararDitado(avisar) {
     const daEscuta = estado.escuta?.entrada || null;
-    const escolha = escolherMotorDoDitado(daEscuta ? { modelo: daEscuta.curto } : null);
+    const escolha = escolherMotorDoDitado(daEscuta ? { modelo: daEscuta.curto } : null, !estado.parakeet.indisponivel);
     if (escolha.reaproveitar) {
       estado.ditado = daEscuta;
     } else if (!estado.ditado || !MODELOS_DO_DITADO.includes(estado.ditado.curto)) {
-      estado.ditado = await carregarNoDispositivo(escolha.modelo, escolha.dispositivo, avisar);
+      if (escolha.modelo === "parakeet") {
+        try {
+          estado.ditado = await carregarParakeet(avisar);
+        } catch (erro) {
+          marcarParakeetIndisponivel(erro);
+          estado.ditado = await carregarNoDispositivo("small", "cpu", avisar);
+        }
+      } else {
+        estado.ditado = await carregarNoDispositivo(escolha.modelo, escolha.dispositivo, avisar);
+      }
     }
     await liberarSemUso();
     avisar.pronto(estado.ditado);
@@ -575,6 +775,15 @@ function iniciarMotor(parentPort, { pastaDosModelos, plataforma = process.platfo
     // Sem "preparar" antes: prepara agora (avisando motor e pronto).
     let entrada = origem === "ditado" ? estado.ditado : estado.escuta?.entrada;
     if (!entrada) entrada = await preparar(porta, origem, prioridadeDaEscuta);
+
+    if (entrada.reconhecedor) {
+      const inicioDoParakeet = performance.now();
+      const resultado = await decodificarNoParakeet(entrada, audio);
+      const duracaoDaPassadaMs = Math.round(performance.now() - inicioDoParakeet);
+      const { texto, segmentos } = segmentosDoSherpa(resultado, audio.length / TAXA_DE_AMOSTRAGEM);
+      enviar(porta, { tipo: "resultado", id, texto, segmentos, idioma: idiomaDoParakeet(pedido.idioma), duracaoDaPassadaMs });
+      return;
+    }
 
     const { Tensor } = await carregarTransformers();
     const inicio = performance.now();
@@ -713,16 +922,21 @@ if (process.parentPort) {
 module.exports = {
   LIMITE_DA_PRIORIDADE_MS,
   OCIOSIDADE_MS,
+  configuracaoDoParakeet,
   criarFila,
   dispositivosDaPlataforma,
   escolherModeloDaEscuta,
   escolherMotorDoDitado,
+  idiomaDoParakeet,
   idiomaDoPedido,
   iniciarMotor,
   lerTokensDeIdioma,
   mediana,
   paraAudio,
+  parakeetCabeNoLimite,
+  parakeetVenceOBase,
   precisoesDoDispositivo,
   segmentosDaSaida,
+  segmentosDoSherpa,
   nomeCurtoDoRepositorio,
 };

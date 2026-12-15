@@ -334,6 +334,51 @@ describe("ServicoDeChat", () => {
     expect(servico.estado().mensagens[1]?.acoes).toHaveLength(2);
   });
 
+  it("explica a ação de criar rotina no contexto e a extrai com o orquestrador do pedido conferido", async () => {
+    const { conclusao } = await servico.perguntar({ texto: "Crie uma rotina que todo dia às 9h rode os testes do painel" });
+    await aguardarMotor();
+
+    expect(motor.perguntas[0]?.mensagem ?? "").toContain('"tipo":"criar_rotina"');
+
+    motor.concluir(
+      sucesso(
+        [
+          "Uma rotina e uma inválida:",
+          "```acao-do-app",
+          '{"tipo":"criar_rotina","nome":"Testes da manhã","gatilho":{"tipo":"diario","hora":"09:00"},"etapas":[{"tipo":"pedido","orquestrador":{"id":"o1","nome":"Painel","pasta":"painel-app"},"texto":"Rode os testes."}]}',
+          "```",
+          "```acao-do-app",
+          '{"tipo":"criar_rotina","nome":"PRs","gatilho":{"tipo":"evento","fonte":"github","evento":"pr_aberto","repositorio":"dono/repo"},"etapas":[{"tipo":"pedido","orquestrador":{"id":"o9","nome":"Sumido","pasta":"painel-app"},"texto":"Revise o PR."}]}',
+          "```",
+        ].join("\n"),
+      ),
+    );
+    await conclusao;
+
+    expect(publicados.at(-1)).toMatchObject({
+      tipo: "resposta_concluida",
+      texto: "Uma rotina e uma inválida:",
+      acoes: [
+        {
+          tipo: "criar_rotina",
+          nome: "Testes da manhã",
+          gatilho: { tipo: "diario", hora: "09:00" },
+          etapas: [{ tipo: "pedido", orquestradorId: "o1", orquestradorNome: "Painel", texto: "Rode os testes.", modo: "execucao" }],
+        },
+      ],
+      avisos: ['O orquestrador "Sumido" não existe em painel-app; a ação foi ignorada.'],
+    });
+    // A ação gravada na conversa é a mesma do evento.
+    expect(servico.estado().mensagens[1]?.acoes).toEqual([
+      {
+        tipo: "criar_rotina",
+        nome: "Testes da manhã",
+        gatilho: { tipo: "diario", hora: "09:00" },
+        etapas: [{ tipo: "pedido", orquestradorId: "o1", orquestradorNome: "Painel", texto: "Rode os testes.", modo: "execucao" }],
+      },
+    ]);
+  });
+
   it("sem a lista de subagentes, o chat responde e o contexto diz nenhum", async () => {
     listarSubagentes = async () => {
       throw new Error("preferências ilegíveis");
@@ -373,6 +418,31 @@ describe("ServicoDeChat", () => {
     await servico.perguntar({ texto: "oi" });
 
     expect(servico.estado().mensagens[0]).not.toHaveProperty("origem");
+  });
+
+  it("pergunta da escuta no Claude Code responde com o Haiku e o esforço baixo", async () => {
+    await servico.alterarPreferencias({ modelo: "opus", esforco: "maximo" });
+    await servico.perguntar({ texto: "Qual o prazo?", origem: "escuta" });
+    await aguardarMotor();
+
+    expect(motor.perguntas[0]).toMatchObject({ modelo: "haiku", esforco: "baixo" });
+    expect(servico.estado().preferencias).toMatchObject({ modelo: "opus", esforco: "maximo" });
+  });
+
+  it("pergunta da escuta em outro motor mantém o modelo e o esforço das preferências", async () => {
+    await servico.alterarPreferencias({ motor: "codex", modelo: "padrao", esforco: "alto" });
+    await servico.perguntar({ texto: "Qual o prazo?", origem: "escuta" });
+    await aguardarMotor();
+
+    expect(motor.perguntas[0]).toMatchObject({ motor: "codex", modelo: "padrao", esforco: "alto" });
+  });
+
+  it("pergunta digitada mantém o modelo e o esforço das preferências", async () => {
+    await servico.alterarPreferencias({ modelo: "opus", esforco: "maximo" });
+    await servico.perguntar({ texto: "Qual o prazo?" });
+    await aguardarMotor();
+
+    expect(motor.perguntas[0]).toMatchObject({ modelo: "opus", esforco: "maximo" });
   });
 
   it("recusa outra pergunta durante a resposta", async () => {

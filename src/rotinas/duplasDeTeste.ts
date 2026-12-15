@@ -1,9 +1,11 @@
 import { ControleDeExecucoesDeRotinas } from "./ControleDeExecucoesDeRotinas";
 import { DadosDaEtapa } from "./EtapaDaRotina";
 import { EventoDeRotina, PublicadorDeRotinas } from "./EventoDeRotina";
+import { EventoExterno, NovoEventoExterno, criarEventoExterno } from "./EventoExterno";
+import { FonteDeEventos } from "./FonteDeEventos";
 import { DadosDaExecucao, ExecucaoDaRotina } from "./ExecucaoDaRotina";
 import { ExecutorDePedidos, PedidoDaRotina, ResultadoDoPedidoDaRotina } from "./ExecutorDePedidos";
-import { DiaDoCalendario, FusoHorario } from "./Gatilho";
+import { DadosDoGatilhoDeEvento, DadosDoGatilhoDeEventoDa, DiaDoCalendario, FonteDoEvento, FusoHorario } from "./Gatilho";
 import { RepositorioDeExecucoes } from "./RepositorioDeExecucoes";
 import { RepositorioDeRotinas } from "./RepositorioDeRotinas";
 import { DadosDaRotina, Rotina } from "./Rotina";
@@ -293,6 +295,66 @@ export function rotinaDeTeste(extras: Partial<PedidoDeRotina> = {}): PedidoDeRot
     etapas: [PEDIDO_DE_TESTE],
     ...extras,
   };
+}
+
+/** Pull request aberto no repositório acme/loja. */
+export const GATILHO_DE_EVENTO_DE_TESTE: DadosDoGatilhoDeEventoDa<"github"> = {
+  tipo: "evento",
+  fonte: "github",
+  evento: "pr_aberto",
+  repositorio: "acme/loja",
+};
+
+/** Um pull request aberto, do tipo que o gatilho de teste espera; `extras` sobrescreve o que o teste precisar. */
+export function eventoDeTeste(extras: Partial<NovoEventoExterno> = {}): EventoExterno {
+  return criarEventoExterno({
+    id: "pr-7",
+    fonte: "github",
+    evento: "pr_aberto",
+    ocorridoEm: inicioDosTestes(),
+    titulo: "Corrige o frete",
+    autor: "maria",
+    link: "https://github.com/acme/loja/pull/7",
+    texto: "Corrige o cálculo do frete.",
+    ...extras,
+  });
+}
+
+/**
+ * A fonte de eventos de mentira: devolve, do que o teste publicou, o que
+ * ocorreu depois de `desde`, em ordem. Com `falha`, lança como a de verdade
+ * (integração não conectada, limite de uso, rede).
+ */
+export class FonteFalsa implements FonteDeEventos {
+  readonly consultas: Array<{ gatilho: DadosDoGatilhoDeEvento; desde: Date }> = [];
+  readonly publicados: EventoExterno[] = [];
+  falha: Error | null = null;
+  /** Com `segurar`, a consulta só volta quando o teste chamar `liberar`. */
+  segurar = false;
+  private liberacoes: Array<() => void> = [];
+
+  constructor(readonly fonte: FonteDoEvento = "github") {}
+
+  publicar(...eventos: EventoExterno[]): void {
+    this.publicados.push(...eventos);
+  }
+
+  liberar(): void {
+    this.liberacoes.splice(0).forEach((liberar) => liberar());
+  }
+
+  async buscarDesde(gatilho: DadosDoGatilhoDeEvento, desde: Date): Promise<EventoExterno[]> {
+    this.consultas.push({ gatilho, desde });
+    if (this.segurar) {
+      await new Promise<void>((resolver) => this.liberacoes.push(resolver));
+    }
+    if (this.falha !== null) {
+      throw this.falha;
+    }
+    return this.publicados
+      .filter((evento) => evento.ocorridoEm.getTime() > desde.getTime())
+      .sort((a, b) => a.ocorridoEm.getTime() - b.ocorridoEm.getTime());
+  }
 }
 
 function partesNoFuso(instante: Date, fuso: string): Record<string, number> {

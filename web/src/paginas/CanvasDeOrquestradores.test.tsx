@@ -278,6 +278,7 @@ describe("CanvasDeOrquestradores · chat rápido", () => {
           rotinaId: id,
           rotinaNome: `Rotina ${id}`,
           origem: "agendada",
+        evento: null,
           situacao: "aguardando_aprovacao",
           etapaAtual: 0,
           etapas,

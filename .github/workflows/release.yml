@@ -90,6 +90,13 @@ jobs:
       - name: Instalar dependências (raiz)
         run: npm ci
 
+      # O runner é arm64: o npm ci só traz o binário do sherpa-onnx (Parakeet)
+      # do arm64. O build x64 (Mac Intel) precisa do pacote darwin-x64 também;
+      # --force passa por cima do cpu: x64 e --no-save não mexe no package.json
+      # nem no lock. O package.json já tira do pacote o binário da outra arquitetura.
+      - name: Instalar o sherpa-onnx do Mac Intel (x64)
+        run: npm i --no-save --force sherpa-onnx-darwin-x64@2.0.4
+
       - name: Instalar dependências (web)
         run: npm --prefix web ci
 

@@ -137,6 +137,27 @@ export const PALAVRAS_INTERROGATIVAS: readonly string[] = Object.freeze([
 export const MINIMO_DE_PALAVRAS_DO_SINAL_FORTE = 4;
 
 /**
+ * Expressões que, numa frase com "?" no fim (e `MINIMO_DE_PALAVRAS_DO_SINAL_FORTE`),
+ * fazem dela pergunta com certeza em QUALQUER posição ("pessoal, qual a
+ * complexidade do quicksort?", "me explica como funciona um heap?"). Só entram
+ * locuções inequívocas, de duas ou mais palavras ou verbos no imperativo: as
+ * interrogativas soltas e ambíguas ("como", "do", "is", "pode") só valem no
+ * começo, e o resto continua indo ao servidor.
+ */
+export const EXPRESSOES_DE_PERGUNTA_FORTE: readonly string[] = Object.freeze([
+  // português
+  "qual é", "qual a", "qual o", "qual seria", "quais são", "quais os", "quais as",
+  "o que é", "o que são", "o que significa", "pra que serve", "para que serve", "por que", "será que",
+  "diferença entre", "como funciona", "como faço", "como eu faço", "como fazer", "como faria", "como você faria",
+  "como resolver", "como resolveria", "como implementar",
+  "me explica", "me explique", "explique", "você pode", "você poderia", "você consegue",
+  // inglês
+  "what is", "what's", "what are", "what does", "how do", "how does", "how to", "how would", "how can",
+  "why is", "why does", "why do", "can you", "could you", "would you", "explain", "difference between",
+  "walk me through", "tell me about",
+]);
+
+/**
  * Por que o texto é candidato: termina em "?" (`interrogacao`), tem uma
  * expressão de pedido, um termo técnico ou uma palavra interrogativa em
  * qualquer posição (`interrogativa`).
@@ -167,6 +188,7 @@ const TERMOS_NORMALIZADOS = normalizarLista(TERMOS_TECNICOS);
 const ALUCINACOES_NORMALIZADAS = new Set(normalizarLista(ALUCINACOES_CONHECIDAS));
 const MARCAS_NORMALIZADAS = normalizarLista(MARCAS_DE_ALUCINACAO);
 const INTERROGATIVAS_NORMALIZADAS = normalizarLista(PALAVRAS_INTERROGATIVAS);
+const PERGUNTAS_FORTES_NORMALIZADAS = normalizarLista(EXPRESSOES_DE_PERGUNTA_FORTE);
 
 /** Termina com "?" (ou "？"), ignorando espaços e aspas no fim. */
 const TERMINA_EM_INTERROGACAO = /[?？][\s"'“”‘’«»]*$/;
@@ -213,15 +235,66 @@ export function ehAlucinacaoConhecida(texto: string): boolean {
 }
 
 /**
+ * Vocativo ou muleta curta no começo da frase ("Pessoal,", "Gente,", "E aí,"):
+ * até duas palavras antes de uma vírgula.
+ */
+const VOCATIVO_NO_COMECO = /^\s*[^\s,.;:!?？]+(?:\s+[^\s,.;:!?？]+)?\s*,\s*/u;
+
+/** A última frase do texto (as frases terminam em ".", "!", "?" ou "…"). */
+function ultimaFrase(texto: string): string {
+  const frases = texto.trim().split(/(?<=[.!?？…])\s+/u);
+  return frases[frases.length - 1] ?? "";
+}
+
+/** Tem ao menos `MINIMO_DE_PALAVRAS_DO_SINAL_FORTE` palavras e começa por uma das `PALAVRAS_INTERROGATIVAS`. */
+function comecaPorInterrogativa(texto: string): boolean {
+  const normalizado = normalizarTexto(texto);
+  if (normalizado.split(" ").length < MINIMO_DE_PALAVRAS_DO_SINAL_FORTE) return false;
+  return INTERROGATIVAS_NORMALIZADAS.some((termo) => `${normalizado} `.startsWith(`${termo} `));
+}
+
+/**
  * Pergunta com certeza, sem precisar do servidor: termina em "?", tem ao
  * menos `MINIMO_DE_PALAVRAS_DO_SINAL_FORTE` palavras e começa por uma das
- * `PALAVRAS_INTERROGATIVAS` ("Qual a complexidade do quicksort?").
+ * `PALAVRAS_INTERROGATIVAS` ("Qual a complexidade do quicksort?") ou tem, em
+ * qualquer posição, uma das `EXPRESSOES_DE_PERGUNTA_FORTE` ("pessoal, me
+ * explica como funciona um heap?"). Também vale a última frase do texto que
+ * começa por uma interrogativa, com ou sem um vocativo curto antes ("Pessoal,
+ * quantos planetas existem no sistema solar?"), com o mesmo mínimo de
+ * palavras sem o vocativo. Alucinação nunca é sinal forte.
  */
 export function sinalForte(texto: string): boolean {
   if (ehAlucinacao(texto) || !terminaEmInterrogacao(texto)) return false;
   const normalizado = normalizarTexto(texto);
   if (normalizado.split(" ").length < MINIMO_DE_PALAVRAS_DO_SINAL_FORTE) return false;
-  return INTERROGATIVAS_NORMALIZADAS.some((termo) => `${normalizado} `.startsWith(`${termo} `));
+  if (comecaPorInterrogativa(texto)) return true;
+  if (contemTermo(normalizado, PERGUNTAS_FORTES_NORMALIZADAS)) return true;
+  const frase = ultimaFrase(texto);
+  return comecaPorInterrogativa(frase) || comecaPorInterrogativa(frase.replace(VOCATIVO_NO_COMECO, ""));
+}
+
+/** Uma pergunta com sinal forte achada no meio de um texto que pode continuar. */
+export interface PerguntaNoTexto {
+  /** O texto do começo até o "?" da pergunta (o que vai ao chat). */
+  readonly texto: string;
+  /** Só a frase da pergunta, normalizada (para ver se ela se repete entre passadas). */
+  readonly frase: string;
+}
+
+/**
+ * As perguntas com sinal forte do texto, na ordem, mesmo que ele continue
+ * depois delas (fala corrida: "… qual é a capital da França? E aí, vamos"):
+ * cada frase que termina em "?" precisa, sozinha, ter o sinal forte.
+ */
+export function perguntasFortesNoTexto(texto: string): readonly PerguntaNoTexto[] {
+  const limpo = texto.replace(/\s+/g, " ").trim();
+  const perguntas: PerguntaNoTexto[] = [];
+  for (const marca of limpo.matchAll(/[?？]/gu)) {
+    const ateAPergunta = limpo.slice(0, marca.index + 1);
+    const frase = ultimaFrase(ateAPergunta);
+    if (sinalForte(frase)) perguntas.push(Object.freeze({ texto: ateAPergunta, frase: normalizarTexto(frase) }));
+  }
+  return Object.freeze(perguntas);
 }
 
 /**
@@ -246,4 +319,11 @@ export function avaliar(texto: string): AvaliacaoDoTexto {
 }
 
 /** Serviço sem estado: as mesmas funções, agrupadas. */
-export const DetectorDePergunta = Object.freeze({ avaliar, ehAlucinacao, ehAlucinacaoConhecida, sinalForte, terminaEmInterrogacao });
+export const DetectorDePergunta = Object.freeze({
+  avaliar,
+  ehAlucinacao,
+  ehAlucinacaoConhecida,
+  perguntasFortesNoTexto,
+  sinalForte,
+  terminaEmInterrogacao,
+});

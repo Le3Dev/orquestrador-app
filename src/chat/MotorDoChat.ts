@@ -1,5 +1,8 @@
+import type { EsforcoDeRaciocinio } from "../orquestracao/EsforcoDeRaciocinio";
+import type { ModeloClaude } from "../orquestracao/ModeloClaude";
 import type { ModeloDoMotor } from "../orquestracao/ModeloDoMotor";
 import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
+import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 import type { PreferenciasDoChat } from "./PreferenciasDoChat";
 
 /** O motor e o modelo de uma chamada. Objeto de valor. */
@@ -26,6 +29,33 @@ async function padraoEfetivo(motorPadrao: () => Promise<Motor>): Promise<Motor> 
 export async function motorDaPergunta(preferencias: PreferenciasDoChat, motorPadrao: () => Promise<Motor>): Promise<MotorEModelo> {
   const motor = preferencias.motor ?? (await padraoEfetivo(motorPadrao));
   return { motor, modelo: preferencias.modeloPara(motor) };
+}
+
+/** O modelo rápido que responde as perguntas ouvidas pela escuta no Claude Code (o mesmo das chamadas curtas). */
+export const MODELO_DA_RESPOSTA_DA_ESCUTA: ModeloClaude = "haiku";
+/** O esforço mais baixo aceito: a pergunta ouvida precisa da primeira palavra logo. */
+export const ESFORCO_DA_RESPOSTA_DA_ESCUTA: EsforcoDeRaciocinio = "baixo";
+
+export interface ModeloEEsforco {
+  readonly modelo: ModeloDoMotor;
+  readonly esforco: EsforcoDeRaciocinio;
+}
+
+/**
+ * O modelo e o esforço da resposta: pergunta da escuta no Claude Code vai ao
+ * modelo rápido (Haiku, esforço baixo); qualquer outra (digitada, ou em outro
+ * motor, que não tem equivalente garantido) vale as preferências do chat.
+ */
+export function modeloDaRespostaDaEscuta(
+  preferencias: PreferenciasDoChat,
+  motor: Motor,
+  modeloDasPreferencias: ModeloDoMotor,
+  origem: OrigemDaPergunta | undefined,
+): ModeloEEsforco {
+  if (origem === "escuta" && motor === MOTOR_PADRAO) {
+    return { modelo: MODELO_DA_RESPOSTA_DA_ESCUTA, esforco: ESFORCO_DA_RESPOSTA_DA_ESCUTA };
+  }
+  return { modelo: modeloDasPreferencias, esforco: preferencias.esforco };
 }
 
 export interface DependenciasDasChamadasCurtas {

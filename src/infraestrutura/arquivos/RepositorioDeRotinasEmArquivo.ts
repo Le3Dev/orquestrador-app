@@ -11,6 +11,7 @@ import {
   SITUACOES_DA_ETAPA_EXECUTADA,
   SITUACOES_DA_EXECUCAO,
 } from "../../rotinas/ExecucaoDaRotina";
+import { EVENTOS_DO_GITHUB, EVENTOS_DO_SLACK, FONTES_DE_EVENTO } from "../../rotinas/Gatilho";
 import { RepositorioDeExecucoes } from "../../rotinas/RepositorioDeExecucoes";
 import { RepositorioDeRotinas } from "../../rotinas/RepositorioDeRotinas";
 import { AO_PERDER, DadosDaRotina, Rotina } from "../../rotinas/Rotina";
@@ -34,6 +35,22 @@ const esquemaDoGatilho = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("semanal"), dias: z.array(z.number()), hora: z.string() }),
   z.object({ tipo: z.literal("intervalo"), minutos: z.number() }),
   z.object({ tipo: z.literal("uma_vez"), em: z.string() }),
+  z.discriminatedUnion("fonte", [
+    z.object({
+      tipo: z.literal("evento"),
+      fonte: z.literal("github"),
+      evento: z.enum(EVENTOS_DO_GITHUB),
+      repositorio: z.string(),
+      palavraChave: z.string().optional(),
+    }),
+    z.object({
+      tipo: z.literal("evento"),
+      fonte: z.literal("slack"),
+      evento: z.enum(EVENTOS_DO_SLACK),
+      canal: z.string(),
+      palavraChave: z.string().optional(),
+    }),
+  ]),
 ]);
 
 const esquemaDaEtapa = z.discriminatedUnion("tipo", [
@@ -57,6 +74,20 @@ const esquemaDaRotina = z.object({
   criadaEm: instante,
   ultimaExecucaoEm: instante.nullable(),
   proximaExecucaoEm: instante.nullable(),
+  // Só nas rotinas por evento; os arquivos de antes desse gatilho não têm estes campos.
+  ultimoEventoVistoEm: instante.nullable().optional(),
+  eventosVistos: z.array(z.string()).optional(),
+});
+
+const esquemaDoEventoExterno = z.object({
+  id: z.string(),
+  fonte: z.enum(FONTES_DE_EVENTO),
+  evento: z.enum([...EVENTOS_DO_GITHUB, ...EVENTOS_DO_SLACK]),
+  ocorridoEm: instante,
+  titulo: z.string(),
+  autor: z.string().nullable(),
+  link: z.string().nullable(),
+  texto: z.string().nullable(),
 });
 
 const esquemaDoResultadoDaEtapa = z.object({
@@ -87,6 +118,8 @@ const esquemaDaExecucao = z.object({
       z.object({ tipo: z.literal("plano"), plano: z.string() }),
     ])
     .nullable(),
+  // Só nas execuções disparadas por evento; os arquivos antigos não têm o campo.
+  evento: esquemaDoEventoExterno.nullable().optional(),
 });
 
 function ativa(dados: DadosDaExecucao): boolean {

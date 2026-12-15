@@ -1,10 +1,50 @@
 import { useEffect, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
-import { apiDasRotinas, type DadosDaExecucao } from "../../shared/api/rotinas";
+import { apiDasRotinas, type DadosDaExecucao, type EventoDaExecucao } from "../../shared/api/rotinas";
 import { formatarDecorrido, formatarMomento } from "../../shared/formatacao";
 import { EtiquetaDaSituacao } from "./EtiquetaDaSituacao";
-import { descreverEtapa, ROTULOS_DAS_ORIGENS, ROTULOS_DOS_TIPOS_DE_ETAPA } from "./textos";
+import {
+  descreverEtapa,
+  descreverTipoDoEvento,
+  linkSeguro,
+  NOMES_DAS_FONTES,
+  resumirTexto,
+  ROTULOS_DAS_ORIGENS,
+  ROTULOS_DOS_TIPOS_DE_ETAPA,
+} from "./textos";
+
+/**
+ * O evento que disparou a execução. Título, autor e texto vêm de terceiros
+ * (quem abriu o PR, quem escreveu no canal): entram como texto puro, nunca
+ * como HTML ou markdown, e o link só vira âncora se for http(s).
+ */
+function EventoQueDisparou({ evento, agora }: { evento: EventoDaExecucao; agora: Date }) {
+  const link = linkSeguro(evento.link);
+  return (
+    <section
+      className="flex flex-col gap-1 rounded-[var(--radius-input)] border border-border bg-surface-3 px-2.5 py-2"
+      aria-label="Evento que disparou"
+    >
+      <span className="text-support">
+        {descreverTipoDoEvento(evento)} · {formatarMomento(evento.ocorridoEm, agora)}
+        {evento.autor !== null && evento.autor !== "" && <> · por {evento.autor}</>}
+      </span>
+      <span className="break-words text-[12.5px] font-medium text-primary">{evento.titulo}</span>
+      {evento.texto !== null && evento.texto.trim() !== "" && (
+        <p className="custom-scrollbar m-0 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[12px] text-secondary">
+          {evento.texto}
+        </p>
+      )}
+      {link !== null && (
+        <a className="link-do-agente self-start text-[12px]" href={link} target="_blank" rel="noopener noreferrer">
+          Abrir no {NOMES_DAS_FONTES[evento.fonte]}
+          <span className="sr-only"> (abre no navegador)</span>
+        </a>
+      )}
+    </section>
+  );
+}
 
 interface PropsDaExecucao {
   execucao: DadosDaExecucao;
@@ -21,12 +61,18 @@ function ItemDoHistorico({ execucao, nomeDoOrquestrador }: PropsDaExecucao) {
           <EtiquetaDaSituacao situacao={execucao.situacao} />
           <span className="mono text-secondary">{formatarMomento(execucao.iniciadaEm, agora)}</span>
           <span className="text-support">{ROTULOS_DAS_ORIGENS[execucao.origem]}</span>
+          {execucao.evento != null && (
+            <span className="min-w-0 basis-full truncate text-[12px] text-secondary sm:basis-auto sm:flex-1">
+              {resumirTexto(execucao.evento.titulo, 80)}
+            </span>
+          )}
           {execucao.situacao !== "pulada" && (
             <span className="text-support ml-auto">{formatarDecorrido(execucao.iniciadaEm, execucao.encerradaEm, agora)}</span>
           )}
         </summary>
 
         <div className="mt-2 flex flex-col gap-2">
+          {execucao.evento != null && <EventoQueDisparou evento={execucao.evento} agora={agora} />}
           {execucao.motivo !== null && <div className="alert alert-warning">{execucao.motivo}</div>}
           {execucao.etapas.length > 0 && execucao.situacao !== "pulada" && (
             <ol className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Resultado de cada etapa">

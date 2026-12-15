@@ -5,8 +5,14 @@ export const MAXIMO_DE_FRASES_NA_LEGENDA = 200;
  * A pausa que separa dois enunciados. A fala curta seguinte que começa até
  * isto depois do fim da anterior entra no mesmo enunciado; sem fala nova
  * nesse tempo, a sessão fecha o enunciado (`semEnunciadoAberto`).
+ *
+ * Era 1.200 ms. Conta a partir do fim da fala, que o cortador só dá depois de
+ * `SILENCIO_PARA_FIM_MS` (500 ms) de silêncio: com 800 ms, o enunciado fecha
+ * após ~1,3 s calado, ainda acima das pausas de respiração ou hesitação no
+ * meio de uma frase (200-700 ms). A pergunta clara (confirmado terminando em
+ * "?") nem espera esta pausa: é avaliada assim que a passada chega.
  */
-export const PAUSA_DO_ENUNCIADO_MS = 1_200;
+export const PAUSA_DO_ENUNCIADO_MS = 800;
 
 /**
  * Duração máxima do enunciado, contada desde o começo dele: a fala que

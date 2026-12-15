@@ -94,12 +94,20 @@ const {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   utilityProcess,
   WebContentsView,
 } = require("electron");
 const { capturarTela } = require("./capturaDeTela");
-const { criarRespostaAoPedidoDeMidia, vemDaJanelaPrincipal } = require("./escutaDoModoInvisivel");
+const {
+  ARGUMENTO_DA_ESCUTA,
+  criarRespostaAoPedidoDeMidia,
+  escutaSuportada,
+  vemDaJanelaPrincipal,
+} = require("./escutaDoModoInvisivel");
+// Windows ou macOS 14.2+ (Core Audio Tap); a versão do SO não muda com o app aberto.
+const ESCUTA_DISPONIVEL = escutaSuportada(process.platform, process.getSystemVersion());
 const { iniciarRastreioDoMouse } = require("./mouseDoModoInvisivel");
 const { criarAtalhosDoModoInvisivel } = require("./atalhosDoModoInvisivel");
 const { criarMaximizacao } = require("./maximizacao");
@@ -1077,7 +1085,11 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
       nodeIntegration: false,
       spellcheck: false,
       sandbox: true,
-      additionalArguments: [...(TRANSCRICAO_NATIVA_DISPONIVEL ? [ARGUMENTO_DA_TRANSCRICAO_NATIVA] : []), ...ARGUMENTOS_DA_COPIA_DE_TESTE],
+      additionalArguments: [
+        ...(TRANSCRICAO_NATIVA_DISPONIVEL ? [ARGUMENTO_DA_TRANSCRICAO_NATIVA] : []),
+        ...(ESCUTA_DISPONIVEL ? [ARGUMENTO_DA_ESCUTA] : []),
+        ...ARGUMENTOS_DA_COPIA_DE_TESTE,
+      ],
     },
     // Mascote do app (gerado por `npm run icones`); sem ele, aparece o átomo do Electron.
     icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
@@ -1887,7 +1899,7 @@ app.on("will-quit", () => {
 
 // Escuta no modo invisível (electron/escutaDoModoInvisivel.js): responde ao
 // getDisplayMedia da tela principal com a tela do monitor da janela e o áudio
-// do sistema ("loopback", só no Windows). Recusa todo o resto. Sem permission
+// do sistema ("loopback": Windows e macOS 14.2+). Recusa todo o resto. Sem permission
 // handlers: o getUserMedia do microfone (ditado) segue o padrão do Electron.
 // Escuta ligada pelo botão da tela, fora do modo invisível. Só o frame
 // principal da janela principal pode ligar/desligar.
@@ -1937,6 +1949,9 @@ function registrarEscutaDoModoInvisivel() {
         modoInvisivelAtivo: () => modoInvisivel !== null,
         escutaManualLigada: () => escutaManualLigada,
         plataforma: process.platform,
+        versaoDoSistema: process.getSystemVersion(),
+        estadoDaPermissaoDeTela: () =>
+          process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted",
         registrar: (texto) => registrarNoLog("escuta", texto),
       }),
       // O seletor do sistema (só macOS 15+) ignoraria o handler; aqui não é usado.

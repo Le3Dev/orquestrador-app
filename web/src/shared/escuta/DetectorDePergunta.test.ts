@@ -6,8 +6,10 @@ import {
   ehAlucinacaoConhecida,
   ehRepeticaoEmLaco,
   EXPRESSOES_DE_PEDIDO,
+  EXPRESSOES_DE_PERGUNTA_FORTE,
   MINIMO_DE_PALAVRAS_DO_SINAL_FORTE,
   PALAVRAS_INTERROGATIVAS,
+  perguntasFortesNoTexto,
   sinalForte,
   terminaEmInterrogacao,
   TERMOS_TECNICOS,
@@ -112,13 +114,21 @@ describe("DetectorDePergunta.avaliar", () => {
     expect(avaliar("Qual a complexidade do quicksort?")).toEqual({ candidata: true, motivo: "interrogacao", sinalForte: true });
   });
 
-  it("a interrogativa no meio não dá sinal forte, nem com o ? no fim", () => {
+  it("expressão de pergunta forte no meio dá sinal forte só com o ? no fim", () => {
     expect(avaliar("pessoal queria saber qual a complexidade do quicksort?")).toEqual({
+      candidata: true,
+      motivo: "interrogacao",
+      sinalForte: true,
+    });
+    expect(avaliar("pessoal queria saber qual a complexidade do quicksort").sinalForte).toBe(false);
+  });
+
+  it("interrogativa solta no meio, mesmo com o ? no fim, continua indo ao servidor", () => {
+    expect(avaliar("pessoal queria saber quando sai a versão?")).toEqual({
       candidata: true,
       motivo: "interrogacao",
       sinalForte: false,
     });
-    expect(avaliar("pessoal queria saber qual a complexidade do quicksort").sinalForte).toBe(false);
   });
 
   it("o objeto do serviço expõe as mesmas funções", () => {
@@ -159,27 +169,108 @@ describe("DetectorDePergunta.sinalForte", () => {
     }
   });
 
-  it("sem o ?, com menos de 4 palavras ou sem começar por interrogativa, não é sinal forte", () => {
+  it("termina em ?, tem 4+ palavras e uma expressão de pergunta forte em qualquer posição", () => {
     for (const texto of [
-      "Qual a complexidade do quicksort", // sem "?"
-      "Como assim, cara?", // 3 palavras
-      "Qual é?",
-      "Você já trabalhou com Kubernetes?", // não começa por interrogativa
       "Me explica como inverter uma lista ligada?",
       "E como funciona um heap?",
+      "Pessoal, qual a diferença entre TCP e UDP?",
+      "Então você pode resolver o two sum?",
+      "Tá, e por que isso estoura a pilha?",
+      "Ok so what is a closure?",
+      "Alright, can you explain the event loop?",
+      "And how does garbage collection work?",
+    ]) {
+      expect(sinalForte(texto)).toBe(true);
+    }
+  });
+
+  it("sem o ?, com menos de 4 palavras ou sem interrogativa no começo nem expressão forte, não é sinal forte", () => {
+    for (const texto of [
+      "Qual a complexidade do quicksort", // sem "?"
+      "Me explica como inverter uma lista ligada", // expressão forte, mas sem "?"
+      "Como assim, cara?", // 3 palavras
+      "Qual é?",
+      "E por que?", // expressão forte, mas 3 palavras
+      "Você já trabalhou com Kubernetes?", // não começa por interrogativa
       "Comoção geral no evento hoje?", // "como" só como pedaço de palavra
+      "Isso é assim como eu falei?", // "como" solto no meio é ambíguo
+      "Ele sabe quando volta hoje?", // "quando" solto no meio é ambíguo
+      "Você explicou isso ontem, né?", // "explicou" não é "explique"
+      "That is the plan, right?", // "is" solto no meio não conta
     ]) {
       expect(sinalForte(texto)).toBe(false);
     }
   });
 
-  it("alucinação nunca é sinal forte", () => {
-    expect(sinalForte("Legendas pela comunidade Amara.org, qual é?")).toBe(false);
+  it("vale a última frase que começa por interrogativa, com ou sem um vocativo curto antes", () => {
+    for (const texto of [
+      "Pessoal, quantos planetas existem no sistema solar?",
+      "Gente, como faz pra subir o servidor?",
+      "E aí, quanto custa esse plano anual?",
+      "Bom, vamos lá. Quando sai a versão nova?",
+      "Isso eu entendi. Pessoal, onde fica o arquivo de configuração?",
+    ]) {
+      expect(sinalForte(texto)).toBe(true);
+    }
+  });
+
+  it("o vocativo não conta para o mínimo de palavras, e oração longa antes da vírgula não é vocativo", () => {
+    for (const texto of [
+      "Pessoal, como assim mesmo?", // 3 palavras depois do vocativo
+      "Bom, vamos lá. Gente, quando sai?",
+      "Você explicou isso ontem, quando foi mesmo?", // 4 palavras antes da vírgula: não é vocativo
+    ]) {
+      expect(sinalForte(texto)).toBe(false);
+    }
+  });
+
+  it("alucinação nunca é sinal forte, nem com expressão forte e ? no fim", () => {
+    for (const texto of [
+      "Legendas pela comunidade Amara.org, qual é?",
+      "Legendas pela comunidade Amara.org, o que é isso?",
+      "Thanks for watching, what is next?",
+      "Inscreva-se no canal, você pode me ajudar?",
+      "O que é? O que é? O que é?", // laço do Whisper
+      "[Música] qual é?", // marcação de som + texto curto demais
+    ]) {
+      expect(sinalForte(texto)).toBe(false);
+    }
+  });
+
+  it("a lista de expressões fortes é congelada e tem português e inglês", () => {
+    expect(Object.isFrozen(EXPRESSOES_DE_PERGUNTA_FORTE)).toBe(true);
+    expect(EXPRESSOES_DE_PERGUNTA_FORTE).toEqual(expect.arrayContaining(["qual a", "por que", "what is", "can you"]));
   });
 
   it("a lista de interrogativas é congelada e tem português e inglês", () => {
     expect(Object.isFrozen(PALAVRAS_INTERROGATIVAS)).toBe(true);
     expect(PALAVRAS_INTERROGATIVAS).toEqual(expect.arrayContaining(["qual", "como", "por que", "what", "how"]));
+  });
+});
+
+describe("DetectorDePergunta.perguntasFortesNoTexto", () => {
+  it("acha as perguntas fortes, na ordem, mesmo com o texto continuando depois delas", () => {
+    expect(perguntasFortesNoTexto("Pessoal, qual é a capital da França? E aí, vamos")).toEqual([
+      { texto: "Pessoal, qual é a capital da França?", frase: "pessoal qual e a capital da franca" },
+    ]);
+    expect(
+      perguntasFortesNoTexto("Bom dia. Quantos planetas existem no sistema solar? Legal, né? Como funciona a gravidade lá?"),
+    ).toEqual([
+      { texto: "Bom dia. Quantos planetas existem no sistema solar?", frase: "quantos planetas existem no sistema solar" },
+      {
+        texto: "Bom dia. Quantos planetas existem no sistema solar? Legal, né? Como funciona a gravidade lá?",
+        frase: "como funciona a gravidade la",
+      },
+    ]);
+  });
+
+  it("só a frase da pergunta conta: expressão forte numa frase anterior não basta", () => {
+    expect(perguntasFortesNoTexto("O que é o nitro? É. Você sabe?")).toEqual([{ texto: "O que é o nitro?", frase: "o que e o nitro" }]);
+    expect(perguntasFortesNoTexto("É. Você sabe? Sei")).toEqual([]);
+    expect(perguntasFortesNoTexto("Pessoal, qual é?")).toEqual([]);
+    expect(perguntasFortesNoTexto("Hoje vamos falar de estruturas de dados")).toEqual([]);
+    expect(perguntasFortesNoTexto("Você já trabalhou com Kubernetes? Legal")).toEqual([]);
+    expect(DetectorDePergunta.perguntasFortesNoTexto("Legendas pela comunidade Amara.org, o que é isso?")).toEqual([]);
   });
 });
 

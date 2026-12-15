@@ -1,5 +1,6 @@
 import { DadosDaEtapa, EtapaDaRotina, TipoDeEtapa } from "./EtapaDaRotina";
 import { ErroDeRotina, resumirTexto } from "./ErroDeRotina";
+import { criarEventoExterno, DadosDoEventoExterno, EventoExterno, eventoExternoParaDados } from "./EventoExterno";
 import { Rotina } from "./Rotina";
 
 /** A execução `pulada` nunca começou: não tem etapas, então só as outras valem para uma etapa. */
@@ -17,8 +18,12 @@ export type SituacaoDaEtapaExecutada = (typeof SITUACOES_DA_ETAPA_EXECUTADA)[num
 export const SITUACOES_DA_EXECUCAO = [...SITUACOES_DA_ETAPA_EXECUTADA, "pulada"] as const;
 export type SituacaoDaExecucao = (typeof SITUACOES_DA_EXECUCAO)[number];
 
-export const ORIGENS_DA_EXECUCAO = ["agendada", "manual", "perdida"] as const;
-/** `agendada`: a hora chegou; `manual`: o usuário pediu; `perdida`: recuperação de uma hora que passou com o app fechado. */
+export const ORIGENS_DA_EXECUCAO = ["agendada", "manual", "perdida", "evento"] as const;
+/**
+ * `agendada`: a hora chegou; `manual`: o usuário pediu; `perdida`: recuperação
+ * de uma hora que passou com o app fechado; `evento`: um evento externo
+ * (GitHub, Slack) a disparou.
+ */
 export type OrigemDaExecucao = (typeof ORIGENS_DA_EXECUCAO)[number];
 
 export const TAMANHO_MAXIMO_DA_RESPOSTA = 4_000;
@@ -67,13 +72,22 @@ export interface DadosDaExecucao {
   /** Por que não concluiu: erro, cancelamento, recusa, interrupção ou salto. */
   motivo: string | null;
   pendencia: PendenciaDeAprovacao | null;
+  /** O evento externo que disparou a execução; `null` nas outras origens. */
+  evento: DadosDoEventoExterno | null;
 }
+
+/** A execução como veio do repositório: os arquivos de antes do gatilho por evento não têm `evento`. */
+export type DadosGuardadosDaExecucao = Omit<DadosDaExecucao, "evento"> & {
+  evento?: DadosDoEventoExterno | null | undefined;
+};
 
 export interface NovaExecucao {
   id: string;
   rotina: Rotina;
   origem: OrigemDaExecucao;
   agora: Date;
+  /** Obrigatório (e só aceito) na origem `evento`. */
+  evento?: EventoExterno | undefined;
 }
 
 export interface ExecucaoPulada extends NovaExecucao {
@@ -81,6 +95,17 @@ export interface ExecucaoPulada extends NovaExecucao {
 }
 
 type SituacaoEncerrada = Exclude<SituacaoDaExecucao, "em_andamento" | "aguardando_aprovacao" | "concluida" | "pulada">;
+
+/** A execução de origem `evento` sempre diz qual evento; as outras, nunca. */
+function eventoDaOrigem(origem: OrigemDaExecucao, evento: EventoExterno | undefined): DadosDoEventoExterno | null {
+  if ((origem === "evento") !== (evento !== undefined)) {
+    throw new ErroDeRotina(
+      "dados_invalidos",
+      "Só a execução disparada por evento guarda um evento, e ela precisa dizer qual foi.",
+    );
+  }
+  return evento === undefined ? null : eventoExternoParaDados(evento);
+}
 
 function conflito(mensagem: string): ErroDeRotina {
   return new ErroDeRotina("conflito", mensagem);
@@ -111,10 +136,11 @@ export class ExecucaoDaRotina {
     private encerradaEmMs: number | null,
     private motivoAtual: string | null,
     private pendenciaAtual: PendenciaDeAprovacao | null,
+    private readonly eventoQueDisparou: Readonly<DadosDoEventoExterno> | null,
   ) {}
 
   /** Começa a rodar a primeira etapa (quem conduz chama `iniciarEtapa`). */
-  static iniciar({ id, rotina, origem, agora }: NovaExecucao): ExecucaoDaRotina {
+  static iniciar({ id, rotina, origem, agora, evento }: NovaExecucao): ExecucaoDaRotina {
     return new ExecucaoDaRotina(
       id,
       rotina.id,
@@ -128,11 +154,12 @@ export class ExecucaoDaRotina {
       null,
       null,
       null,
+      eventoDaOrigem(origem, evento),
     );
   }
 
   /** O registro de uma hora que passou sem rodar: já nasce encerrada, com o motivo. */
-  static pular({ id, rotina, origem, agora, motivo }: ExecucaoPulada): ExecucaoDaRotina {
+  static pular({ id, rotina, origem, agora, motivo, evento }: ExecucaoPulada): ExecucaoDaRotina {
     return new ExecucaoDaRotina(
       id,
       rotina.id,
@@ -146,11 +173,12 @@ export class ExecucaoDaRotina {
       agora.getTime(),
       resumirTexto(motivo, TAMANHO_MAXIMO_DO_MOTIVO),
       null,
+      eventoDaOrigem(origem, evento),
     );
   }
 
   /** Execução que veio do repositório: confere o que não pode estar errado, sem refazer a história. */
-  static reconstituir(dados: DadosDaExecucao): ExecucaoDaRotina {
+  static reconstituir(dados: DadosGuardadosDaExecucao): ExecucaoDaRotina {
     if (!SITUACOES_DA_EXECUCAO.includes(dados.situacao) || !ORIGENS_DA_EXECUCAO.includes(dados.origem)) {
       throw new ErroDeRotina("dados_invalidos", "A situação ou a origem da execução é desconhecida.");
     }
@@ -170,6 +198,10 @@ export class ExecucaoDaRotina {
       dados.encerradaEm === null ? null : Date.parse(dados.encerradaEm),
       dados.motivo,
       dados.pendencia === null ? null : { ...dados.pendencia },
+      // Passa pelas regras do evento; execução de arquivo antigo não tem nenhum.
+      dados.evento === undefined || dados.evento === null
+        ? null
+        : eventoExternoParaDados(criarEventoExterno(dados.evento)),
     );
   }
 
@@ -196,6 +228,11 @@ export class ExecucaoDaRotina {
 
   get pendencia(): PendenciaDeAprovacao | null {
     return this.pendenciaAtual === null ? null : { ...this.pendenciaAtual };
+  }
+
+  /** O evento externo que disparou a execução; `null` nas outras origens. */
+  get evento(): DadosDoEventoExterno | null {
+    return this.eventoQueDisparou === null ? null : { ...this.eventoQueDisparou };
   }
 
   /** A etapa em curso; `null` quando a execução terminou. */
@@ -318,6 +355,7 @@ export class ExecucaoDaRotina {
       encerradaEm: this.encerradaEmMs === null ? null : new Date(this.encerradaEmMs).toISOString(),
       motivo: this.motivoAtual,
       pendencia: this.pendencia,
+      evento: this.evento,
     };
   }
 
