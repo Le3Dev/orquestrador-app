@@ -82,7 +82,7 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-[14px]">Rotinas</h2>
           <span className="text-support">
-            Fluxos que rodam sozinhos, na hora marcada ou quando algo acontece: pedidos aos orquestradores, aprovações e esperas.
+            Fluxos que rodam sozinhos na hora marcada: pedidos aos orquestradores, aprovações e esperas.
           </span>
         </div>
         <button type="button" className="botao-icone shrink-0" aria-label="Fechar rotinas" onClick={aoFechar}>

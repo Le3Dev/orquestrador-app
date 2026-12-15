@@ -13,29 +13,62 @@ export type DadosDoGatilho =
   | { tipo: "intervalo"; minutos: number }
   /** `em`: ISO 8601. */
   | { tipo: "uma_vez"; em: string }
-  | DadosDoGatilhoDeEvento;
+  | GatilhoPorEvento;
 
-/** De onde vem o evento que dispara a rotina. */
-export type FonteDoEvento = "github" | "slack";
-export type EventoDoGitHub = "pr_aberto" | "issue_nova" | "ci_quebrado";
-export type EventoDoSlack = "mensagem";
-export type TipoDeEventoExterno = EventoDoGitHub | EventoDoSlack;
+export type FonteDeEvento = "github" | "slack";
 
-/**
- * O gatilho por evento: algo que acontece num repositório do GitHub ("dono/nome")
- * ou num canal do Slack (o id, como "C0123ABCD"). Com `palavraChave` (até 100
- * caracteres), só dispara se o título ou o texto do evento a tiver; vazia, não vai.
- */
-export type DadosDoGatilhoDeEvento =
-  | { tipo: "evento"; fonte: "github"; evento: EventoDoGitHub; repositorio: string; palavraChave?: string | undefined }
-  | { tipo: "evento"; fonte: "slack"; evento: EventoDoSlack; canal: string; palavraChave?: string | undefined };
+/** "Quando acontecer": `repositorios` ("dono/repo") no GitHub, `canais` (IDs) no Slack. */
+export interface GatilhoPorEvento {
+  tipo: "evento";
+  fonte: FonteDeEvento;
+  evento: string;
+  filtro: {
+    repositorios?: string[];
+    canais?: string[];
+    palavraChave?: string;
+    /** Só no Slack; o servidor assume true. */
+    ignorarMinhasMensagens?: boolean;
+  };
+}
+
+export interface FonteDeEventosDisponivel {
+  fonte: FonteDeEvento;
+  conectada: boolean;
+  eventos: string[];
+  maximoDeItensDoFiltro: number;
+}
+
+export interface FontesDeEventos {
+  fontes: FonteDeEventosDisponivel[];
+  intervaloDeConsultaEmSegundos: number;
+  limiteDeDisparosPorHora: number;
+}
+
+/** O evento externo que disparou uma execução; qualquer campo pode ser nulo. */
+export interface EventoDaExecucao {
+  fonte: FonteDeEvento;
+  tipo: string;
+  id: string;
+  titulo: string | null;
+  texto: string | null;
+  autor: string | null;
+  url: string | null;
+  ocorridoEm: string | null;
+  repositorio: string | null;
+  canal: string | null;
+}
 
 export type TipoDeGatilho = DadosDoGatilho["tipo"];
 
 export type ModoDoPedido = "execucao" | "planejamento";
 
 export type DadosDaEtapa =
-  | { tipo: "pedido"; orquestradorId: string; texto: string; modo: ModoDoPedido }
+  | {
+      tipo: "pedido";
+      orquestradorId: string;
+      texto: string;
+      modo: ModoDoPedido;
+    }
   | { tipo: "aprovacao"; mensagem: string }
   | { tipo: "espera"; minutos: number };
 
@@ -67,47 +100,19 @@ export interface DadosDaRotina {
   gatilho: DadosDoGatilho;
   etapas: DadosDaEtapa[];
   aoPerder: AoPerder;
+  /** Das rotinas por evento: a 1ª etapa de pedido roda em Plan Mode. */
+  planoNaPrimeiraEtapa?: boolean;
   criadaEm: string;
   /** Nulo enquanto nunca rodou. */
   ultimaExecucaoEm: string | null;
-  /** Nulo quando desativada ou sem mais ocorrências; na rotina por evento, sempre nulo. */
+  /** Nulo quando desativada ou sem mais ocorrências. */
   proximaExecucaoEm: string | null;
-  /** Quando chegou o último evento que a rotina por evento viu; nulo se nenhum (ou se ela é por horário). */
-  ultimoEventoVistoEm: string | null;
-  /** Os ids dos eventos já vistos, para o mesmo evento não disparar duas vezes. */
-  eventosVistos: string[];
 }
-
-/** As regras do gatilho por evento que a tela explica (o servidor é quem as aplica). */
-export const REGRAS_DOS_EVENTOS = { minutosEntreConsultas: 2, maximoDeDisparosPorHora: 10 } as const;
 
 export type SituacaoDaExecucao =
-  | "em_andamento"
-  | "aguardando_aprovacao"
-  | "concluida"
-  | "falhou"
-  | "cancelada"
-  | "recusada"
-  | "interrompida"
-  | "pulada";
+  "em_andamento" | "aguardando_aprovacao" | "concluida" | "falhou" | "cancelada" | "recusada" | "interrompida" | "pulada";
 
 export type OrigemDaExecucao = "agendada" | "manual" | "perdida" | "evento";
-
-/**
- * O evento que disparou a execução. `titulo`, `autor` e `texto` são conteúdo de
- * terceiros: a tela os mostra como texto puro, nunca como HTML ou markdown.
- */
-export interface EventoDaExecucao {
-  id: string;
-  fonte: FonteDoEvento;
-  evento: TipoDeEventoExterno;
-  /** ISO 8601. */
-  ocorridoEm: string;
-  titulo: string;
-  autor: string | null;
-  link: string | null;
-  texto: string | null;
-}
 
 /** O que a execução espera do usuário: aprovar a mensagem de uma etapa ou o plano de um pedido em planejamento. */
 export type PendenciaDeAprovacao = { tipo: "aprovacao"; mensagem: string } | { tipo: "plano"; plano: string };
@@ -130,8 +135,6 @@ export interface DadosDaExecucao {
   /** O nome que a rotina tinha ao começar. */
   rotinaNome: string;
   origem: OrigemDaExecucao;
-  /** O evento que a disparou; nulo quando a origem não é "evento". */
-  evento: EventoDaExecucao | null;
   situacao: SituacaoDaExecucao;
   /** Posição (a partir de 0) da etapa em curso; nulo quando a execução terminou. */
   etapaAtual: number | null;
@@ -142,6 +145,8 @@ export interface DadosDaExecucao {
   /** Por que não concluiu: erro, cancelamento, recusa, interrupção ou salto. */
   motivo: string | null;
   pendencia: PendenciaDeAprovacao | null;
+  /** O que disparou, quando a origem é "evento". */
+  evento?: EventoDaExecucao | null;
 }
 
 /** A rotina e a execução que roda ou espera aprovação agora (nulo se não há). */
@@ -149,15 +154,13 @@ export interface ResumoDaRotina extends DadosDaRotina {
   execucaoAtiva: DadosDaExecucao | null;
 }
 
-/**
- * O corpo de `POST /api/rotinas`; `aoPerder` e `ativa` usam o padrão do servidor (pular; ativa).
- * Na rotina por evento, o primeiro pedido enviado sem `modo` nasce em planejamento; a tela sempre envia o modo.
- */
+/** O corpo de `POST /api/rotinas`; `aoPerder` e `ativa` usam o padrão do servidor (pular; ativa). */
 export interface NovaRotina {
   nome: string;
   gatilho: DadosDoGatilho;
   etapas: DadosDaEtapa[];
   aoPerder?: AoPerder;
+  planoNaPrimeiraEtapa?: boolean;
   ativa?: boolean;
 }
 
@@ -173,7 +176,11 @@ export type EventoDeRotina =
   | { tipo: "etapa_iniciada"; execucao: DadosDaExecucao; indice: number }
   | { tipo: "etapa_concluida"; execucao: DadosDaExecucao; indice: number }
   | { tipo: "aguardando_aprovacao"; execucao: DadosDaExecucao }
-  | { tipo: "execucao_encerrada"; execucao: DadosDaExecucao; situacao: SituacaoDaExecucao };
+  | {
+      tipo: "execucao_encerrada";
+      execucao: DadosDaExecucao;
+      situacao: SituacaoDaExecucao;
+    };
 
 export type TipoDeEventoDeRotina = EventoDeRotina["tipo"];
 
@@ -225,14 +232,24 @@ const caminhoDaExecucao = (id: string) => `/rotinas/execucoes/${encodeURICompone
 export const apiDasRotinas = {
   listar: () => requisitar<ResumoDaRotina[]>("/rotinas"),
 
+  /** Os eventos de cada fonte e se a integração está conectada. */
+  fontesDeEventos: () => requisitar<FontesDeEventos>("/rotinas/fontes-de-eventos"),
+
   /** Recusado (400) com a mensagem do servidor: nome, gatilho, etapas ou horário inválidos. */
-  criar: (nova: NovaRotina) => requisitar<ResumoDaRotina>("/rotinas", { method: "POST", body: JSON.stringify(nova) }),
+  criar: (nova: NovaRotina) =>
+    requisitar<ResumoDaRotina>("/rotinas", {
+      method: "POST",
+      body: JSON.stringify(nova),
+    }),
 
   ler: (id: string) => requisitar<ResumoDaRotina>(caminhoDaRotina(id)),
 
   /** Só o que vier muda; `{ ativa: true | false }` liga e desliga. */
   alterar: (id: string, alteracoes: AlteracoesDaRotina) =>
-    requisitar<ResumoDaRotina>(caminhoDaRotina(id), { method: "PATCH", body: JSON.stringify(alteracoes) }),
+    requisitar<ResumoDaRotina>(caminhoDaRotina(id), {
+      method: "PATCH",
+      body: JSON.stringify(alteracoes),
+    }),
 
   /** Apaga a rotina e as execuções dela; as que estão em curso são canceladas. */
   apagar: async (id: string): Promise<void> => {
@@ -240,13 +257,18 @@ export const apiDasRotinas = {
   },
 
   /** Começa uma execução agora e responde logo (202): o andamento vem pelos eventos. Recusado (409) se já há uma em curso. */
-  executarAgora: (id: string) => requisitar<DadosDaExecucao>(`${caminhoDaRotina(id)}/executar`, { method: "POST" }),
+  executarAgora: (id: string) =>
+    requisitar<DadosDaExecucao>(`${caminhoDaRotina(id)}/executar`, {
+      method: "POST",
+    }),
 
   /** Da mais recente para a mais antiga. */
   listarExecucoes: (id: string) => requisitar<DadosDaExecucao[]>(`${caminhoDaRotina(id)}/execucoes`),
 
   aprovar: (execucaoId: string) =>
-    requisitar<DadosDaExecucao>(`${caminhoDaExecucao(execucaoId)}/aprovar`, { method: "POST" }),
+    requisitar<DadosDaExecucao>(`${caminhoDaExecucao(execucaoId)}/aprovar`, {
+      method: "POST",
+    }),
 
   recusar: (execucaoId: string, motivo?: string) =>
     requisitar<DadosDaExecucao>(`${caminhoDaExecucao(execucaoId)}/recusar`, {
@@ -255,7 +277,9 @@ export const apiDasRotinas = {
     }),
 
   cancelar: (execucaoId: string) =>
-    requisitar<DadosDaExecucao>(`${caminhoDaExecucao(execucaoId)}/cancelar`, { method: "POST" }),
+    requisitar<DadosDaExecucao>(`${caminhoDaExecucao(execucaoId)}/cancelar`, {
+      method: "POST",
+    }),
 
   enderecoDosEventos: () => "/api/rotinas/eventos",
 };

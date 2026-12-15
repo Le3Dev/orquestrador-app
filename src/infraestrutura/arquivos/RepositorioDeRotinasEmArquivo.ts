@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { MODOS_DO_PEDIDO, TIPOS_DE_ETAPA } from "../../rotinas/EtapaDaRotina";
+import { FONTES_DE_EVENTO, TIPOS_DE_EVENTO_POR_FONTE } from "../../rotinas/EventoExterno";
 import {
   DadosDaExecucao,
   ExecucaoDaRotina,
@@ -11,7 +12,6 @@ import {
   SITUACOES_DA_ETAPA_EXECUTADA,
   SITUACOES_DA_EXECUCAO,
 } from "../../rotinas/ExecucaoDaRotina";
-import { EVENTOS_DO_GITHUB, EVENTOS_DO_SLACK, FONTES_DE_EVENTO } from "../../rotinas/Gatilho";
 import { RepositorioDeExecucoes } from "../../rotinas/RepositorioDeExecucoes";
 import { RepositorioDeRotinas } from "../../rotinas/RepositorioDeRotinas";
 import { AO_PERDER, DadosDaRotina, Rotina } from "../../rotinas/Rotina";
@@ -35,23 +35,34 @@ const esquemaDoGatilho = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("semanal"), dias: z.array(z.number()), hora: z.string() }),
   z.object({ tipo: z.literal("intervalo"), minutos: z.number() }),
   z.object({ tipo: z.literal("uma_vez"), em: z.string() }),
-  z.discriminatedUnion("fonte", [
-    z.object({
-      tipo: z.literal("evento"),
-      fonte: z.literal("github"),
-      evento: z.enum(EVENTOS_DO_GITHUB),
-      repositorio: z.string(),
-      palavraChave: z.string().optional(),
-    }),
-    z.object({
-      tipo: z.literal("evento"),
-      fonte: z.literal("slack"),
-      evento: z.enum(EVENTOS_DO_SLACK),
-      canal: z.string(),
-      palavraChave: z.string().optional(),
-    }),
-  ]),
+  z.object({
+    tipo: z.literal("evento"),
+    fonte: z.enum(FONTES_DE_EVENTO),
+    evento: z.enum([...TIPOS_DE_EVENTO_POR_FONTE.github, ...TIPOS_DE_EVENTO_POR_FONTE.slack]),
+    filtro: z
+      .object({
+        repositorios: z.array(z.string()).optional(),
+        canais: z.array(z.string()).optional(),
+        palavraChave: z.string().optional(),
+        ignorarMinhasMensagens: z.boolean().optional(),
+      })
+      .optional(),
+  }),
 ]);
+
+/** O evento que disparou uma execução. A forma exata é conferida pelo domínio, ao reconstituir. */
+const esquemaDoEvento = z.object({
+  fonte: z.enum(FONTES_DE_EVENTO),
+  tipo: z.enum([...TIPOS_DE_EVENTO_POR_FONTE.github, ...TIPOS_DE_EVENTO_POR_FONTE.slack]),
+  id: z.string(),
+  titulo: z.string().nullable(),
+  texto: z.string(),
+  autor: z.string().nullable(),
+  url: z.string().nullable(),
+  ocorridoEm: z.string(),
+  repositorio: z.string().nullable(),
+  canal: z.string().nullable(),
+});
 
 const esquemaDaEtapa = z.discriminatedUnion("tipo", [
   z.object({
@@ -74,20 +85,10 @@ const esquemaDaRotina = z.object({
   criadaEm: instante,
   ultimaExecucaoEm: instante.nullable(),
   proximaExecucaoEm: instante.nullable(),
-  // Só nas rotinas por evento; os arquivos de antes desse gatilho não têm estes campos.
-  ultimoEventoVistoEm: instante.nullable().optional(),
-  eventosVistos: z.array(z.string()).optional(),
-});
-
-const esquemaDoEventoExterno = z.object({
-  id: z.string(),
-  fonte: z.enum(FONTES_DE_EVENTO),
-  evento: z.enum([...EVENTOS_DO_GITHUB, ...EVENTOS_DO_SLACK]),
-  ocorridoEm: instante,
-  titulo: z.string(),
-  autor: z.string().nullable(),
-  link: z.string().nullable(),
-  texto: z.string().nullable(),
+  // Acréscimos das rotinas por evento: os arquivos antigos não os têm e continuam válidos.
+  planoNaPrimeiraEtapa: z.boolean().default(true),
+  marcadorDeEventos: instante.nullable().default(null),
+  disparosPorEventoEm: z.array(instante).default([]),
 });
 
 const esquemaDoResultadoDaEtapa = z.object({
@@ -118,8 +119,7 @@ const esquemaDaExecucao = z.object({
       z.object({ tipo: z.literal("plano"), plano: z.string() }),
     ])
     .nullable(),
-  // Só nas execuções disparadas por evento; os arquivos antigos não têm o campo.
-  evento: esquemaDoEventoExterno.nullable().optional(),
+  evento: esquemaDoEvento.nullable().default(null),
 });
 
 function ativa(dados: DadosDaExecucao): boolean {

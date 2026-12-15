@@ -5,8 +5,7 @@ import {
   type DadosDaEtapa,
   type DadosDaRotina,
   type DadosDoGatilho,
-  type EventoDoGitHub,
-  type FonteDoEvento,
+  type FonteDeEvento,
   LIMITES_DAS_ROTINAS,
   type ModoDoPedido,
   type NovaRotina,
@@ -30,20 +29,39 @@ export interface GatilhoEmEdicao {
   minutos: string;
   /** "AAAA-MM-DDTHH:MM" (hora local, como o `datetime-local`), do gatilho de uma vez. */
   em: string;
-  /** Do gatilho por evento: de onde ele vem. */
-  fonte: FonteDoEvento;
-  /** O evento esperado no GitHub; no Slack só existe "mensagem". */
-  eventoDoGitHub: EventoDoGitHub;
-  /** "dono/nome", do evento do GitHub. */
-  repositorio: string;
-  /** O id do canal (como "C0123ABCD"), do evento do Slack. */
-  canal: string;
-  /** Opcional: vazia, qualquer evento dispara. */
+  /** Do gatilho por evento. */
+  fonte: FonteDeEvento;
+  evento: string;
+  /** Repositórios (GitHub) ou IDs de canais (Slack), um por linha ou separados por vírgula. */
+  itens: string;
   palavraChave: string;
+  ignorarMinhasMensagens: boolean;
+}
+
+/** Os eventos que cada fonte oferece, no formato do servidor. */
+export const EVENTOS_DAS_FONTES: Readonly<Record<FonteDeEvento, readonly string[]>> = {
+  github: ["pr_aberto", "issue_nova", "ci_quebrado"],
+  slack: ["mensagem"],
+};
+
+export const MAXIMO_DE_ITENS_DO_FILTRO: Readonly<Record<FonteDeEvento, number>> = { github: 10, slack: 5 };
+
+const FORMATO_DO_REPOSITORIO = /^[\w.-]+\/[\w.-]+$/;
+const FORMATO_DO_CANAL = /^[A-Za-z0-9]+$/;
+
+/** O texto do campo em itens únicos e sem vazios. */
+export function itensDoFiltro(texto: string): string[] {
+  return [...new Set(texto.split(/[\s,;]+/).filter((item) => item !== ""))];
 }
 
 export type EtapaEmEdicao =
-  | { chave: string; tipo: "pedido"; orquestradorId: string; texto: string; modo: ModoDoPedido }
+  | {
+      chave: string;
+      tipo: "pedido";
+      orquestradorId: string;
+      texto: string;
+      modo: ModoDoPedido;
+    }
   | { chave: string; tipo: "aprovacao"; mensagem: string }
   | { chave: string; tipo: "espera"; minutos: string };
 
@@ -52,6 +70,8 @@ export interface RotinaEmEdicao {
   gatilho: GatilhoEmEdicao;
   etapas: EtapaEmEdicao[];
   aoPerder: AoPerder;
+  /** Só vale em rotinas por evento. */
+  planoNaPrimeiraEtapa: boolean;
 }
 
 let contadorDeChaves = 0;
@@ -82,16 +102,22 @@ export function gatilhoPadrao(): GatilhoEmEdicao {
     minutos: "60",
     em: "",
     fonte: "github",
-    eventoDoGitHub: "pr_aberto",
-    repositorio: "",
-    canal: "",
+    evento: "pr_aberto",
+    itens: "",
     palavraChave: "",
+    ignorarMinhasMensagens: true,
   };
 }
 
 /** A rotina em branco do "Nova rotina": um pedido vazio, todo dia às 09:00, perdida a hora, pula. */
 export function rotinaVazia(orquestradorId = ""): RotinaEmEdicao {
-  return { nome: "", gatilho: gatilhoPadrao(), etapas: [etapaVazia("pedido", orquestradorId)], aoPerder: AO_PERDER_PADRAO };
+  return {
+    nome: "",
+    gatilho: gatilhoPadrao(),
+    etapas: [etapaVazia("pedido", orquestradorId)],
+    aoPerder: AO_PERDER_PADRAO,
+    planoNaPrimeiraEtapa: true,
+  };
 }
 
 function doisDigitos(numero: number): string {
@@ -113,17 +139,26 @@ function gatilhoEmEdicao(gatilho: DadosDoGatilho): GatilhoEmEdicao {
     case "diario":
       return { ...base, tipo: "diario", hora: gatilho.hora };
     case "semanal":
-      return { ...base, tipo: "semanal", hora: gatilho.hora, dias: [...gatilho.dias] };
+      return {
+        ...base,
+        tipo: "semanal",
+        hora: gatilho.hora,
+        dias: [...gatilho.dias],
+      };
     case "intervalo":
       return { ...base, tipo: "intervalo", minutos: String(gatilho.minutos) };
     case "uma_vez":
       return { ...base, tipo: "uma_vez", em: isoParaCampoLocal(gatilho.em) };
-    case "evento": {
-      const comum = { ...base, tipo: "evento" as const, palavraChave: gatilho.palavraChave ?? "" };
-      return gatilho.fonte === "github"
-        ? { ...comum, fonte: "github", eventoDoGitHub: gatilho.evento, repositorio: gatilho.repositorio }
-        : { ...comum, fonte: "slack", canal: gatilho.canal };
-    }
+    case "evento":
+      return {
+        ...base,
+        tipo: "evento",
+        fonte: gatilho.fonte,
+        evento: gatilho.evento,
+        itens: (gatilho.fonte === "github" ? gatilho.filtro.repositorios : gatilho.filtro.canais)?.join("\n") ?? "",
+        palavraChave: gatilho.filtro.palavraChave ?? "",
+        ignorarMinhasMensagens: gatilho.filtro.ignorarMinhasMensagens ?? true,
+      };
   }
 }
 
@@ -131,7 +166,13 @@ function etapaEmEdicao(etapa: DadosDaEtapa): EtapaEmEdicao {
   const chave = novaChaveDeEtapa();
   switch (etapa.tipo) {
     case "pedido":
-      return { chave, tipo: "pedido", orquestradorId: etapa.orquestradorId, texto: etapa.texto, modo: etapa.modo };
+      return {
+        chave,
+        tipo: "pedido",
+        orquestradorId: etapa.orquestradorId,
+        texto: etapa.texto,
+        modo: etapa.modo,
+      };
     case "aprovacao":
       return { chave, tipo: "aprovacao", mensagem: etapa.mensagem };
     case "espera":
@@ -139,12 +180,13 @@ function etapaEmEdicao(etapa: DadosDaEtapa): EtapaEmEdicao {
   }
 }
 
-export function emEdicao(rotina: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder">): RotinaEmEdicao {
+export function emEdicao(rotina: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder" | "planoNaPrimeiraEtapa">): RotinaEmEdicao {
   return {
     nome: rotina.nome,
     gatilho: gatilhoEmEdicao(rotina.gatilho),
     etapas: rotina.etapas.map(etapaEmEdicao),
     aoPerder: rotina.aoPerder,
+    planoNaPrimeiraEtapa: rotina.planoNaPrimeiraEtapa ?? true,
   };
 }
 
@@ -153,24 +195,6 @@ const FORMATO_DA_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Só números inteiros em texto ("15", não "1.5" nem "1e3"); vazio ou outra coisa, NaN. */
 function inteiroDoCampo(texto: string): number {
   return /^\d+$/.test(texto.trim()) ? Number(texto.trim()) : Number.NaN;
-}
-
-/** Os mesmos formatos que o servidor confere (`src/rotinas/Gatilho.ts`). */
-const FORMATO_DO_REPOSITORIO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
-const FORMATO_DO_CANAL = /^[A-Za-z0-9_-]{1,100}$/;
-
-/** "dono/nome", como o GitHub escreve. */
-export function repositorioValido(repositorio: string): boolean {
-  return FORMATO_DO_REPOSITORIO.test(repositorio.trim());
-}
-
-/** O id do canal do Slack (letras, números, "_" e "-"), não o nome com "#". */
-export function canalValido(canal: string): boolean {
-  return FORMATO_DO_CANAL.test(canal.trim());
-}
-
-export function palavraChaveValida(palavraChave: string): boolean {
-  return palavraChave.trim().length <= LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave;
 }
 
 /** O gatilho já no formato do servidor; nulo se o campo está incompleto ou inválido. */
@@ -193,27 +217,69 @@ export function gatilhoParaOServidor(gatilho: GatilhoEmEdicao): DadosDoGatilho |
       return gatilho.em === "" || Number.isNaN(momento.getTime()) ? null : { tipo: "uma_vez", em: momento.toISOString() };
     }
     case "evento": {
-      if (!palavraChaveValida(gatilho.palavraChave)) {
+      if (problemaDoEvento(gatilho) !== null) {
         return null;
       }
+      const itens = itensDoFiltro(gatilho.itens);
       const palavraChave = gatilho.palavraChave.trim();
-      const comPalavraChave = palavraChave === "" ? {} : { palavraChave };
-      if (gatilho.fonte === "github") {
-        return repositorioValido(gatilho.repositorio)
-          ? { tipo: "evento", fonte: "github", evento: gatilho.eventoDoGitHub, repositorio: gatilho.repositorio.trim(), ...comPalavraChave }
-          : null;
-      }
-      return canalValido(gatilho.canal)
-        ? { tipo: "evento", fonte: "slack", evento: "mensagem", canal: gatilho.canal.trim(), ...comPalavraChave }
-        : null;
+      return {
+        tipo: "evento",
+        fonte: gatilho.fonte,
+        evento: gatilho.evento,
+        filtro: {
+          ...(gatilho.fonte === "github" ? { repositorios: itens } : { canais: itens }),
+          ...(palavraChave === "" ? {} : { palavraChave }),
+          ...(gatilho.fonte === "slack" ? { ignorarMinhasMensagens: gatilho.ignorarMinhasMensagens } : {}),
+        },
+      };
     }
   }
+}
+
+function problemaDoEvento(gatilho: GatilhoEmEdicao): string | null {
+  if (!EVENTOS_DAS_FONTES[gatilho.fonte].includes(gatilho.evento)) {
+    return "escolha o evento que dispara a rotina.";
+  }
+  const itens = itensDoFiltro(gatilho.itens);
+  const maximo = MAXIMO_DE_ITENS_DO_FILTRO[gatilho.fonte];
+  if (gatilho.fonte === "github") {
+    if (itens.length === 0) {
+      return "informe ao menos um repositório (dono/repo).";
+    }
+    if (itens.length > maximo) {
+      return `use no máximo ${maximo} repositórios.`;
+    }
+    const errado = itens.find((item) => !FORMATO_DO_REPOSITORIO.test(item));
+    if (errado !== undefined) {
+      return `“${errado}” não é um repositório válido; use o formato dono/repo.`;
+    }
+  } else {
+    if (itens.length === 0) {
+      return "informe ao menos um canal do Slack (o ID, como C0123ABCD).";
+    }
+    if (itens.length > maximo) {
+      return `use no máximo ${maximo} canais.`;
+    }
+    const errado = itens.find((item) => !FORMATO_DO_CANAL.test(item));
+    if (errado !== undefined) {
+      return `“${errado}” não é um ID de canal válido (ex.: C0123ABCD).`;
+    }
+  }
+  if (gatilho.palavraChave.trim().length > LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave) {
+    return `encurte a palavra-chave para até ${LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave} caracteres.`;
+  }
+  return null;
 }
 
 function etapaParaOServidor(etapa: EtapaEmEdicao): DadosDaEtapa {
   switch (etapa.tipo) {
     case "pedido":
-      return { tipo: "pedido", orquestradorId: etapa.orquestradorId, texto: etapa.texto, modo: etapa.modo };
+      return {
+        tipo: "pedido",
+        orquestradorId: etapa.orquestradorId,
+        texto: etapa.texto,
+        modo: etapa.modo,
+      };
     case "aprovacao":
       return { tipo: "aprovacao", mensagem: etapa.mensagem.trim() };
     case "espera":
@@ -241,6 +307,9 @@ function problemaDoGatilho(gatilho: GatilhoEmEdicao, { gatilhoSalvo, agora = new
   if (gatilho.tipo === "intervalo" && gatilhoParaOServidor(gatilho) === null) {
     return `o intervalo deve ser de ${LIMITES_DAS_ROTINAS.minimoDeMinutosDoIntervalo} a ${formatoDeInteiro.format(LIMITES_DAS_ROTINAS.maximoDeMinutosDoIntervalo)} minutos.`;
   }
+  if (gatilho.tipo === "evento") {
+    return problemaDoEvento(gatilho);
+  }
   if (gatilho.tipo === "uma_vez") {
     const convertido = gatilhoParaOServidor(gatilho);
     if (convertido === null || convertido.tipo !== "uma_vez") {
@@ -249,17 +318,6 @@ function problemaDoGatilho(gatilho: GatilhoEmEdicao, { gatilhoSalvo, agora = new
     const igualAoSalvo = gatilhoSalvo?.tipo === "uma_vez" && Date.parse(gatilhoSalvo.em) === Date.parse(convertido.em);
     if (!igualAoSalvo && Date.parse(convertido.em) <= agora.getTime()) {
       return "escolha um horário futuro para a execução única.";
-    }
-  }
-  if (gatilho.tipo === "evento") {
-    if (gatilho.fonte === "github" && !repositorioValido(gatilho.repositorio)) {
-      return 'informe o repositório do GitHub no formato "dono/nome".';
-    }
-    if (gatilho.fonte === "slack" && !canalValido(gatilho.canal)) {
-      return "informe o id do canal do Slack (como C0123ABCD, sem o #).";
-    }
-    if (!palavraChaveValida(gatilho.palavraChave)) {
-      return `encurte a palavra-chave para até ${LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave} caracteres.`;
     }
   }
   return null;
@@ -331,28 +389,6 @@ export function problemaDaRotina(rotina: RotinaEmEdicao, opcoes: OpcoesDaConfere
   return null;
 }
 
-/**
- * A rotina NOVA que passa a disparar por evento: o primeiro pedido vai para o
- * Plan Mode (o evento é conteúdo de terceiros; o plano espera aprovação antes
- * de o orquestrador agir). Devolve também a chave da etapa mexida (nula se não
- * mexeu em nada), para a troca poder ser desfeita se o usuário voltar atrás.
- */
-export function comPlanoNoPrimeiroPedido(etapas: readonly EtapaEmEdicao[]): { etapas: EtapaEmEdicao[]; chave: string | null } {
-  const primeiro = etapas.find((etapa) => etapa.tipo === "pedido");
-  if (primeiro === undefined || primeiro.tipo !== "pedido" || primeiro.modo === "planejamento") {
-    return { etapas: [...etapas], chave: null };
-  }
-  return {
-    etapas: etapas.map((etapa) => (etapa === primeiro ? { ...primeiro, modo: "planejamento" } : etapa)),
-    chave: primeiro.chave,
-  };
-}
-
-/** Desfaz `comPlanoNoPrimeiroPedido`: a etapa da chave volta a executar. */
-export function semPlanoNoPedido(etapas: readonly EtapaEmEdicao[], chave: string): EtapaEmEdicao[] {
-  return etapas.map((etapa) => (etapa.chave === chave && etapa.tipo === "pedido" ? { ...etapa, modo: "execucao" } : etapa));
-}
-
 /** O corpo do POST. Só vale com `problemaDaRotina` nulo. */
 export function paraNovaRotina(rotina: RotinaEmEdicao): NovaRotina {
   const gatilho = gatilhoParaOServidor(rotina.gatilho);
@@ -364,13 +400,14 @@ export function paraNovaRotina(rotina: RotinaEmEdicao): NovaRotina {
     gatilho,
     etapas: rotina.etapas.map(etapaParaOServidor),
     aoPerder: rotina.aoPerder,
+    ...(gatilho.tipo === "evento" ? { planoNaPrimeiraEtapa: rotina.planoNaPrimeiraEtapa } : {}),
   };
 }
 
 /** O corpo do PATCH: só o que mudou em relação ao que está salvo. Vazio, nada a salvar. */
 export function paraAlteracoes(
   rotina: RotinaEmEdicao,
-  salva: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder">,
+  salva: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder" | "planoNaPrimeiraEtapa">,
 ): AlteracoesDaRotina {
   const nova = paraNovaRotina(rotina);
   const alteracoes: AlteracoesDaRotina = {};
@@ -386,6 +423,9 @@ export function paraAlteracoes(
   if (nova.aoPerder !== salva.aoPerder) {
     alteracoes.aoPerder = nova.aoPerder;
   }
+  if (nova.planoNaPrimeiraEtapa !== undefined && nova.planoNaPrimeiraEtapa !== (salva.planoNaPrimeiraEtapa ?? true)) {
+    alteracoes.planoNaPrimeiraEtapa = nova.planoNaPrimeiraEtapa;
+  }
   return alteracoes;
 }
 
@@ -393,7 +433,11 @@ export function paraAlteracoes(
 function gatilhoNormalizado(gatilho: DadosDoGatilho): DadosDoGatilho {
   switch (gatilho.tipo) {
     case "semanal":
-      return { tipo: "semanal", dias: [...new Set(gatilho.dias)].sort((a, b) => a - b), hora: gatilho.hora };
+      return {
+        tipo: "semanal",
+        dias: [...new Set(gatilho.dias)].sort((a, b) => a - b),
+        hora: gatilho.hora,
+      };
     case "uma_vez": {
       const momento = new Date(gatilho.em);
       return Number.isNaN(momento.getTime()) ? gatilho : { tipo: "uma_vez", em: momento.toISOString() };

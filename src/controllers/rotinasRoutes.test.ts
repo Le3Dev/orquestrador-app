@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RepositorioDeRotinasEmArquivo } from "../infraestrutura/arquivos/RepositorioDeRotinasEmArquivo";
 import { ControleDeExecucoesDeRotinas } from "../rotinas/ControleDeExecucoesDeRotinas";
-import { ExecutorFalso, RelogioFalso, eventoDeTeste, inicioDosTestes } from "../rotinas/duplasDeTeste";
+import { ExecutorFalso, RelogioFalso, inicioDosTestes } from "../rotinas/duplasDeTeste";
 import { DadosDaExecucao } from "../rotinas/ExecucaoDaRotina";
 import { LIMITE_DE_ROTINAS, ServicoDeRotinas } from "../rotinas/ServicoDeRotinas";
 import { CanalDasRotinas, ResumoDaRotina, criarRotinasRoutes } from "./rotinasRoutes";
@@ -55,7 +55,7 @@ describe("rotas de rotinas", () => {
 
     const aplicacao = express();
     aplicacao.use(express.json());
-    aplicacao.use("/api", criarRotinasRoutes({ servico, canal }));
+    aplicacao.use("/api", criarRotinasRoutes({ servico, canal, fonteConectada: (fonte) => fonte === "github" }));
     servidor = aplicacao.listen(0, "127.0.0.1");
     await once(servidor, "listening");
     base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api`;
@@ -98,6 +98,68 @@ describe("rotas de rotinas", () => {
     return encontrada as DadosDaExecucao;
   }
 
+  describe("rotinas por evento", () => {
+    const GATILHO_GITHUB = {
+      tipo: "evento",
+      fonte: "github",
+      evento: "pr_aberto",
+      filtro: { repositorios: ["dono/repo"], palavraChave: "  bug  " },
+    };
+
+    it("POST cria com o gatilho evento: filtro normalizado, sem horário e com Plan Mode na 1ª etapa", async () => {
+      const rotina = await criarRotina(corpoValido({ gatilho: GATILHO_GITHUB }));
+
+      expect(rotina.gatilho).toEqual({
+        tipo: "evento",
+        fonte: "github",
+        evento: "pr_aberto",
+        filtro: { repositorios: ["dono/repo"], palavraChave: "bug", ignorarMinhasMensagens: true },
+      });
+      expect(rotina).toMatchObject({ ativa: true, proximaExecucaoEm: null, planoNaPrimeiraEtapa: true, marcadorDeEventos: null });
+    });
+
+    it("PATCH desliga o Plan Mode e troca o gatilho por um de Slack", async () => {
+      const rotina = await criarRotina(corpoValido({ gatilho: GATILHO_GITHUB }));
+
+      const resposta = await enviar("PATCH", `/rotinas/${rotina.id}`, {
+        planoNaPrimeiraEtapa: false,
+        gatilho: { tipo: "evento", fonte: "slack", evento: "mensagem", filtro: { canais: ["C123"], ignorarMinhasMensagens: false } },
+      });
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toMatchObject({
+        planoNaPrimeiraEtapa: false,
+        gatilho: { fonte: "slack", filtro: { canais: ["C123"], ignorarMinhasMensagens: false } },
+      });
+    });
+
+    it.each([
+      ["GitHub sem repositórios", { tipo: "evento", fonte: "github", evento: "pr_aberto" }],
+      ["tipo de evento que a fonte não tem", { tipo: "evento", fonte: "slack", evento: "pr_aberto", filtro: { canais: ["C1"] } }],
+      ["repositório fora do formato", { tipo: "evento", fonte: "github", evento: "issue_nova", filtro: { repositorios: ["so-nome"] } }],
+      ["canais demais", { tipo: "evento", fonte: "slack", evento: "mensagem", filtro: { canais: ["C1", "C2", "C3", "C4", "C5", "C6"] } }],
+    ])("POST recusa com 400: %s", async (_nome, gatilho) => {
+      const resposta = await enviar("POST", "/rotinas", corpoValido({ gatilho }));
+
+      expect(resposta.status).toBe(400);
+      expect(await resposta.json()).toEqual({ erro: expect.any(String) });
+    });
+
+    it("GET /rotinas/fontes-de-eventos diz o que existe e o que está conectado", async () => {
+      const resposta = await fetch(`${base}/rotinas/fontes-de-eventos`);
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toEqual({
+        fontes: [
+          { fonte: "github", conectada: true, eventos: ["pr_aberto", "issue_nova", "ci_quebrado"], maximoDeItensDoFiltro: 10 },
+          { fonte: "slack", conectada: false, eventos: ["mensagem"], maximoDeItensDoFiltro: 5 },
+        ],
+        intervaloDeConsultaEmSegundos: 120,
+        limiteDeDisparosPorHora: 10,
+      });
+    });
+  });
+
   describe("rotinas", () => {
     it("GET sem rotinas responde 200 com lista vazia", async () => {
       const resposta = await fetch(`${base}/rotinas`);
@@ -120,8 +182,9 @@ describe("rotas de rotinas", () => {
         criadaEm: inicioDosTestes().toISOString(),
         ultimaExecucaoEm: null,
         proximaExecucaoEm: new Date(2026, 10, 17, 9, 0).toISOString(),
-        ultimoEventoVistoEm: null,
-        eventosVistos: [],
+        planoNaPrimeiraEtapa: true,
+        marcadorDeEventos: null,
+        disparosPorEventoEm: [],
         execucaoAtiva: null,
       });
     });
@@ -157,9 +220,9 @@ describe("rotas de rotinas", () => {
       ["nome vazio", corpoValido({ nome: "   " }), "O nome da rotina deve ter entre 1 e 100 caracteres."],
       ["nome longo", corpoValido({ nome: "x".repeat(101) }), "O nome da rotina deve ter entre 1 e 100 caracteres."],
       ["nome que não é texto", corpoValido({ nome: 42 }), "O nome da rotina deve ter entre 1 e 100 caracteres."],
-      ["gatilho ausente", { nome: "x", etapas: [PEDIDO] }, "O gatilho deve ser diário, semanal, intervalo, uma vez ou por evento."],
-      ["gatilho que não é objeto", corpoValido({ gatilho: "diario" }), "O gatilho deve ser diário, semanal, intervalo, uma vez ou por evento."],
-      ["gatilho de tipo desconhecido", corpoValido({ gatilho: { tipo: "mensal" } }), "O gatilho deve ser diário, semanal, intervalo, uma vez ou por evento."],
+      ["gatilho ausente", { nome: "x", etapas: [PEDIDO] }, "O gatilho deve ser diário, semanal, intervalo ou uma vez."],
+      ["gatilho que não é objeto", corpoValido({ gatilho: "diario" }), "O gatilho deve ser diário, semanal, intervalo ou uma vez."],
+      ["gatilho de tipo desconhecido", corpoValido({ gatilho: { tipo: "mensal" } }), "O gatilho deve ser diário, semanal, intervalo ou uma vez."],
       ["hora inválida", corpoValido({ gatilho: { tipo: "diario", hora: "9h" } }), "A hora deve estar no formato HH:MM, de 00:00 a 23:59."],
       [
         "intervalo curto",
@@ -439,94 +502,6 @@ describe("rotas de rotinas", () => {
       const lista = await execucoesDe(rotina.id);
 
       expect(lista.map((execucao) => execucao.situacao)).toEqual(["falhou", "concluida"]);
-    });
-  });
-
-  describe("rotinas por evento", () => {
-    const GATILHO = { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "acme/loja", palavraChave: "urgente" };
-
-    it("POST aceita o gatilho por evento: sem próxima execução, e o primeiro pedido sem modo nasce em planejamento", async () => {
-      const { modo: _modo, ...pedidoSemModo } = PEDIDO;
-      const criada = await criarRotina(corpoValido({ gatilho: GATILHO, etapas: [pedidoSemModo, PEDIDO] }));
-
-      expect(criada).toMatchObject({
-        ativa: true,
-        gatilho: GATILHO,
-        etapas: [{ ...PEDIDO, modo: "planejamento" }, PEDIDO],
-        proximaExecucaoEm: null,
-        ultimoEventoVistoEm: inicioDosTestes().toISOString(),
-        eventosVistos: [],
-      });
-    });
-
-    it("POST respeita o modo informado na primeira etapa e aceita o gatilho do Slack", async () => {
-      const gatilho = { tipo: "evento", fonte: "slack", evento: "mensagem", canal: "C0123ABCD" };
-      const criada = await criarRotina(corpoValido({ gatilho }));
-
-      expect(criada.gatilho).toEqual(gatilho);
-      expect(criada.etapas).toEqual([PEDIDO]);
-    });
-
-    it.each([
-      ["fonte desconhecida", { ...GATILHO, fonte: "jira" }, "O evento deve vir do GitHub ou do Slack."],
-      ["evento que não é da fonte", { ...GATILHO, evento: "mensagem" }, "No GitHub, o evento deve ser pull request aberto, issue nova ou CI quebrado."],
-      ["repositório fora do formato", { ...GATILHO, repositorio: "loja" }, 'Informe o repositório do GitHub no formato "dono/nome".'],
-      ["canal ausente", { tipo: "evento", fonte: "slack", evento: "mensagem" }, "Escolha o canal do Slack."],
-      ["palavra-chave que não é texto", { ...GATILHO, palavraChave: 7 }, "A palavra-chave deve ser um texto de até 100 caracteres."],
-    ])("POST com %s responde 400 e não grava nada", async (_caso, gatilho, mensagem) => {
-      const resposta = await enviar("POST", "/rotinas", corpoValido({ gatilho }));
-
-      expect(resposta.status).toBe(400);
-      expect(await resposta.json()).toEqual({ erro: mensagem });
-      expect(repositorio.todas()).toEqual([]);
-    });
-
-    it("PATCH troca o gatilho de horário por um de evento, e de volta", async () => {
-      const criada = await criarRotina();
-
-      const porEvento = (await (await enviar("PATCH", `/rotinas/${criada.id}`, { gatilho: GATILHO })).json()) as ResumoDaRotina;
-      const porHorario = (await (
-        await enviar("PATCH", `/rotinas/${criada.id}`, { gatilho: { tipo: "diario", hora: "10:00" } })
-      ).json()) as ResumoDaRotina;
-
-      expect(porEvento).toMatchObject({ ativa: true, gatilho: GATILHO, proximaExecucaoEm: null });
-      expect(porEvento.ultimoEventoVistoEm).toBe(inicioDosTestes().toISOString());
-      expect(porHorario).toMatchObject({ ativa: true, ultimoEventoVistoEm: null });
-      expect(porHorario.proximaExecucaoEm).toBe(new Date(2026, 10, 17, 10, 0).toISOString());
-    });
-
-    it("as execuções e a execução ativa trazem o evento que as disparou", async () => {
-      const criada = await criarRotina(corpoValido({ gatilho: GATILHO }));
-      relogio.saltar(60_000);
-      const evento = eventoDeTeste({ id: "pr-7", titulo: "Correção urgente", ocorridoEm: relogio.agora() });
-
-      await servico.receberEventos(criada.id, [evento]);
-      await vi.waitFor(() => expect(executor.quantosPendentes).toBe(1));
-
-      const esperado = {
-        id: "pr-7",
-        fonte: "github",
-        evento: "pr_aberto",
-        ocorridoEm: relogio.agora().toISOString(),
-        titulo: "Correção urgente",
-        autor: "maria",
-        link: "https://github.com/acme/loja/pull/7",
-        texto: "Corrige o cálculo do frete.",
-      };
-      const execucoes = await execucoesDe(criada.id);
-      const detalhe = (await (await fetch(`${base}/rotinas/${criada.id}`)).json()) as ResumoDaRotina;
-      expect(execucoes[0]).toMatchObject({ origem: "evento", situacao: "em_andamento", evento: esperado });
-      expect(detalhe.execucaoAtiva?.evento).toEqual(esperado);
-      expect(detalhe.eventosVistos).toEqual(["pr-7"]);
-    });
-
-    it("a execução manual de uma rotina por evento não tem evento", async () => {
-      const criada = await criarRotina(corpoValido({ gatilho: GATILHO }));
-
-      const resposta = await enviar("POST", `/rotinas/${criada.id}/executar`);
-
-      expect(resposta.status).toBe(202);
-      expect(await resposta.json()).toMatchObject({ origem: "manual", evento: null });
     });
   });
 

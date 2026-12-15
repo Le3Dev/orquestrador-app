@@ -1,198 +1,162 @@
-import { ErroDeIntegracao } from "../../integracoes";
-import { criarEventoExterno, EventoExterno, NovoEventoExterno } from "../../rotinas/EventoExterno";
-import { FonteDeEventos } from "../../rotinas/FonteDeEventos";
-import { DadosDoGatilhoDeEventoDa, EventoDoGitHub } from "../../rotinas/Gatilho";
-import {
-  comPrazo,
-  DependenciasDaFonteDeEventos,
-  ErroDaFonteDeEventos,
-  esperaInformada,
-  falhaDeRede,
-  LIMITE_DE_EVENTOS_POR_CONSULTA,
-  PRAZO_DA_CHAMADA_EM_MS,
-  registroDe,
-  segundosDoRetryAfter,
-  textoOuNulo,
-} from "./ApoioDasFontesDeEventos";
+import { EventoExterno, TipoDeEvento } from "../../rotinas/EventoExterno";
+import { ConsultaDeEventos, FonteDeEventos, ResultadoDaConsultaDeEventos } from "../../rotinas/FonteDeEventos";
 
-const BASE = "https://api.github.com";
-const NOME = "o GitHub";
-/** A API de issues devolve também os pull requests: pede-se mais para sobrar issue depois de tirá-los. */
-const ITENS_POR_PAGINA_DE_ISSUES = 100;
+export type BuscaHttp = (url: string, opcoes?: RequestInit) => Promise<Response>;
 
-type Item = Record<string, unknown>;
+export interface DependenciasDaFonteDoGitHub {
+  /** O token de acesso vigente (vem das Integrações; o app nunca o guarda aqui). */
+  obterToken: () => Promise<string>;
+  /** Padrão: `fetch`. */
+  busca?: BuscaHttp | undefined;
+  /** Padrão: o relógio do sistema. */
+  agora?: (() => Date) | undefined;
+}
+
+const API = "https://api.github.com";
+const POR_PAGINA = 30;
+
+type Registro = Record<string, unknown>;
+
+function registro(valor: unknown): Registro {
+  return typeof valor === "object" && valor !== null ? (valor as Registro) : {};
+}
+
+function texto(valor: unknown): string | null {
+  return typeof valor === "string" && valor !== "" ? valor : null;
+}
+
+function detalheDoErro(status: number, repositorio: string): string {
+  switch (status) {
+    case 401:
+      return "o GitHub recusou o acesso: conecte o GitHub de novo";
+    case 403:
+      return "o GitHub negou o acesso ou o limite de uso foi atingido";
+    case 404:
+      return `repositório "${repositorio}" não encontrado ou sem acesso`;
+    default:
+      return `o GitHub respondeu HTTP ${status}`;
+  }
+}
 
 /**
- * Camada anticorrupção: traduz pull requests, issues e execuções de workflow
- * da API REST do GitHub em `EventoExterno`. Usa o login feito em
- * Configurações > Integrações (basta estar conectado).
- *
- * Uma chamada por consulta, sem paginar: vêm os itens mais recentes e, se
- * houver mais novidades que o limite, devolve as mais antigas delas (as demais
- * chegam na consulta seguinte, quando o marcador da Rotina andar).
- *
- * Os instantes do GitHub têm precisão de segundo: o evento do mesmo instante de
- * `desde` é devolvido, e a Rotina o barra pela identidade se já o tratou.
+ * Traduz a API REST do GitHub para eventos externos: PRs abertos
+ * (`GET /repos/{r}/pulls`), issues novas (`GET /repos/{r}/issues`, sem os PRs
+ * que a API mistura) e CI quebrado (`GET /repos/{r}/actions/runs?status=failure`).
+ * Nada daqui vaza para o domínio das Rotinas: só `EventoExterno`.
  */
-export class FonteDeEventosDoGitHub implements FonteDeEventos<"github"> {
-  readonly fonte = "github" as const;
-  private readonly fetch: typeof fetch;
-  private readonly prazoEmMs: number;
+export class FonteDeEventosDoGitHub implements FonteDeEventos {
+  private readonly busca: BuscaHttp;
+  private readonly agora: () => Date;
 
-  constructor(private readonly dependencias: DependenciasDaFonteDeEventos) {
-    this.fetch = dependencias.fetch ?? fetch;
-    this.prazoEmMs = dependencias.prazoEmMs ?? PRAZO_DA_CHAMADA_EM_MS;
+  constructor(private readonly dependencias: DependenciasDaFonteDoGitHub) {
+    this.busca = dependencias.busca ?? fetch;
+    this.agora = dependencias.agora ?? (() => new Date());
   }
 
-  async buscarDesde(gatilho: DadosDoGatilhoDeEventoDa<"github">, desde: Date): Promise<EventoExterno[]> {
-    const repositorio = gatilho.repositorio;
-    const novos = await this.novosEventos(gatilho.evento, repositorio, desde);
+  async buscar(consulta: ConsultaDeEventos, sinal?: AbortSignal): Promise<ResultadoDaConsultaDeEventos> {
+    if (consulta.desde === null) {
+      return { eventos: [], marcador: this.agora().toISOString() };
+    }
+    const desdeMs = Date.parse(consulta.desde);
+    const token = await this.dependencias.obterToken();
     const eventos: EventoExterno[] = [];
-    for (const novo of novos) {
-      try {
-        const evento = criarEventoExterno(novo);
-        if (evento.ocorridoEm.getTime() >= desde.getTime()) {
+    for (const repositorio of consulta.filtro.repositorios ?? []) {
+      const itens = await this.listar(consulta.evento, repositorio, desdeMs, token, sinal);
+      for (const item of itens) {
+        const evento = this.traduzir(consulta.evento, repositorio, item);
+        if (evento !== null && evento.ocorridoEm.getTime() > desdeMs) {
           eventos.push(evento);
         }
-      } catch {
-        // Item sem identidade ou sem data: não é um evento que se possa tratar.
       }
     }
-    return eventos
-      .sort((a, b) => a.ocorridoEm.getTime() - b.ocorridoEm.getTime())
-      .slice(0, LIMITE_DE_EVENTOS_POR_CONSULTA);
+    eventos.sort((a, b) => a.ocorridoEm.getTime() - b.ocorridoEm.getTime());
+    const ultimo = eventos.at(-1);
+    return { eventos, marcador: ultimo === undefined ? consulta.desde : ultimo.ocorridoEm.toISOString() };
   }
 
-  private async novosEventos(evento: EventoDoGitHub, repositorio: string, desde: Date): Promise<NovoEventoExterno[]> {
-    const caminho = `/repos/${repositorio.split("/").map(encodeURIComponent).join("/")}`;
+  private caminho(evento: TipoDeEvento, repositorio: string, desde: number): string {
+    const [dono = "", nome = ""] = repositorio.split("/");
+    const base = `${API}/repos/${encodeURIComponent(dono)}/${encodeURIComponent(nome)}`;
     switch (evento) {
-      case "pr_aberto": {
-        const consulta = new URLSearchParams({
-          state: "all",
-          sort: "created",
-          direction: "desc",
-          per_page: String(LIMITE_DE_EVENTOS_POR_CONSULTA),
-        });
-        const itens = listaDe(await this.chamar(`${caminho}/pulls?${consulta.toString()}`, repositorio));
-        return itens.map((pr) => ({
-          id: `github:pr:${repositorio}#${String(pr.number)}`,
+      case "pr_aberto":
+        return `${base}/pulls?state=open&sort=created&direction=desc&per_page=${POR_PAGINA}`;
+      case "issue_nova":
+        // `since` filtra pela última atualização; a data de criação é conferida depois.
+        return `${base}/issues?state=open&sort=created&direction=desc&per_page=${POR_PAGINA}&since=${encodeURIComponent(new Date(desde).toISOString())}`;
+      default:
+        return `${base}/actions/runs?status=failure&per_page=${POR_PAGINA}`;
+    }
+  }
+
+  private async listar(
+    evento: TipoDeEvento,
+    repositorio: string,
+    desde: number,
+    token: string,
+    sinal: AbortSignal | undefined,
+  ): Promise<Registro[]> {
+    const init: RequestInit = {
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "orquestrador-de-agentes",
+      },
+    };
+    if (sinal !== undefined) {
+      init.signal = sinal;
+    }
+    const resposta = await this.busca(this.caminho(evento, repositorio, desde), init);
+    if (!resposta.ok) {
+      throw new Error(`GitHub (${repositorio}): ${detalheDoErro(resposta.status, repositorio)}.`);
+    }
+    const corpo: unknown = await resposta.json();
+    const lista = evento === "ci_quebrado" ? registro(corpo).workflow_runs : corpo;
+    return Array.isArray(lista) ? (lista as unknown[]).map(registro) : [];
+  }
+
+  private traduzir(tipo: TipoDeEvento, repositorio: string, item: Registro): EventoExterno | null {
+    try {
+      if (tipo === "ci_quebrado") {
+        if (item.conclusion !== "failure") {
+          return null;
+        }
+        const execucao = `${String(item.id)}/${String(item.run_attempt ?? 1)}`;
+        const mensagem = texto(registro(item.head_commit).message);
+        const ramo = texto(item.head_branch);
+        return EventoExterno.criar({
           fonte: "github",
-          evento: "pr_aberto",
-          ocorridoEm: String(pr.created_at),
-          titulo: String(pr.title ?? ""),
-          autor: textoOuNulo(registroDe(pr.user).login),
-          link: textoOuNulo(pr.html_url),
-          texto: textoOuNulo(pr.body),
-        }));
-      }
-      case "issue_nova": {
-        // `since` filtra pela última atualização (e não pela criação): só reduz a lista; a criação é conferida depois.
-        const consulta = new URLSearchParams({
-          state: "all",
-          sort: "created",
-          direction: "desc",
-          since: semMilissegundos(desde),
-          per_page: String(ITENS_POR_PAGINA_DE_ISSUES),
+          tipo,
+          id: `${repositorio}/runs/${execucao}`,
+          titulo: `${texto(item.name) ?? "CI"}: ${texto(item.display_title) ?? "falhou"}`,
+          texto: [ramo === null ? null : `Branch: ${ramo}`, mensagem === null ? null : `Commit: ${mensagem}`]
+            .filter((parte) => parte !== null)
+            .join("\n"),
+          autor: texto(registro(item.actor).login),
+          url: texto(item.html_url),
+          ocorridoEm: String(item.updated_at),
+          repositorio,
+          canal: null,
         });
-        const itens = listaDe(await this.chamar(`${caminho}/issues?${consulta.toString()}`, repositorio));
-        return itens
-          .filter((issue) => issue.pull_request === undefined || issue.pull_request === null)
-          .map((issue) => ({
-            id: `github:issue:${repositorio}#${String(issue.number)}`,
-            fonte: "github",
-            evento: "issue_nova",
-            ocorridoEm: String(issue.created_at),
-            titulo: String(issue.title ?? ""),
-            autor: textoOuNulo(registroDe(issue.user).login),
-            link: textoOuNulo(issue.html_url),
-            texto: textoOuNulo(issue.body),
-          }));
       }
-      case "ci_quebrado": {
-        // `status` aceita a conclusão: só as execuções que falharam. Vale o instante em que a execução terminou
-        // (`updated_at`), e não o de criação: a que começou antes de `desde` e falhou depois também conta.
-        const consulta = new URLSearchParams({ status: "failure", per_page: String(LIMITE_DE_EVENTOS_POR_CONSULTA) });
-        const resposta = registroDe(await this.chamar(`${caminho}/actions/runs?${consulta.toString()}`, repositorio));
-        return listaDe(resposta.workflow_runs)
-          .filter((execucao) => execucao.conclusion === "failure")
-          .map((execucao) => {
-            const workflow = textoOuNulo(execucao.name) ?? "Workflow";
-            const ramo = textoOuNulo(execucao.head_branch);
-            const numero = typeof execucao.run_number === "number" ? ` (execução nº ${execucao.run_number})` : "";
-            return {
-              id: `github:run:${String(execucao.id)}`,
-              fonte: "github",
-              evento: "ci_quebrado",
-              ocorridoEm: String(execucao.updated_at ?? execucao.created_at),
-              titulo: `${workflow}: ${textoOuNulo(execucao.display_title) ?? "execução com falha"}`,
-              autor: textoOuNulo(registroDe(execucao.actor).login),
-              link: textoOuNulo(execucao.html_url),
-              texto: `O workflow "${workflow}" falhou${ramo === null ? "" : ` no ramo ${ramo}`}${numero}.`,
-            };
-          });
+      if (tipo === "issue_nova" && item.pull_request !== undefined) {
+        return null;
       }
+      return EventoExterno.criar({
+        fonte: "github",
+        tipo,
+        id: `${repositorio}#${String(item.number)}`,
+        titulo: texto(item.title),
+        texto: texto(item.body) ?? "",
+        autor: texto(registro(item.user).login),
+        url: texto(item.html_url),
+        ocorridoEm: String(item.created_at),
+        repositorio,
+        canal: null,
+      });
+    } catch {
+      // Um item que a API devolveu fora do formato esperado não derruba os demais.
+      return null;
     }
   }
-
-  private chamar(caminhoComConsulta: string, repositorio: string): Promise<unknown> {
-    return comPrazo("O GitHub", this.prazoEmMs, async (sinal) => {
-      const token = await this.dependencias.tokenValido("github");
-      try {
-        const resposta = await this.fetch(`${BASE}${caminhoComConsulta}`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "orquestrador-de-agentes",
-          },
-          signal: sinal,
-        });
-        if (!resposta.ok) {
-          throw erroDaResposta(resposta, repositorio);
-        }
-        return (await resposta.json()) as unknown;
-      } catch (erro) {
-        if (erro instanceof ErroDaFonteDeEventos || erro instanceof ErroDeIntegracao) {
-          throw erro;
-        }
-        throw falhaDeRede(NOME, erro, token);
-      }
-    });
-  }
-}
-
-function listaDe(valor: unknown): Item[] {
-  return Array.isArray(valor) ? valor.filter((item): item is Item => typeof item === "object" && item !== null) : [];
-}
-
-/** O GitHub quer `YYYY-MM-DDTHH:MM:SSZ`. */
-function semMilissegundos(instante: Date): string {
-  return instante.toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-/** Limite de uso: 429, ou 403 com `retry-after` ou com `x-ratelimit-remaining: 0`. */
-function erroDaResposta(resposta: Response, repositorio: string): ErroDaFonteDeEventos {
-  const { status, headers } = resposta;
-  const semSaldo = headers.get("x-ratelimit-remaining") === "0";
-  if (status === 429 || (status === 403 && (semSaldo || headers.has("retry-after")))) {
-    let espera = segundosDoRetryAfter(resposta);
-    const volta = Number(headers.get("x-ratelimit-reset") ?? "");
-    if (espera === null && semSaldo && Number.isFinite(volta) && volta > 0) {
-      espera = volta - Date.now() / 1000;
-    }
-    return new ErroDaFonteDeEventos(`Limite de uso do GitHub atingido.${esperaInformada(espera)}`);
-  }
-  if (status === 401) {
-    return new ErroDaFonteDeEventos("O GitHub recusou o acesso: reconecte em Configurações > Integrações.");
-  }
-  if (status === 403) {
-    return new ErroDaFonteDeEventos(`Sem permissão para ler o repositório ${repositorio} no GitHub.`);
-  }
-  if (status === 404) {
-    return new ErroDaFonteDeEventos(
-      `Repositório ${repositorio} não encontrado no GitHub (ou a conta conectada não tem acesso a ele).`,
-    );
-  }
-  return new ErroDaFonteDeEventos(`O GitHub respondeu com erro ${status}.`);
 }

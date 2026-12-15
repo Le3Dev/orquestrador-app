@@ -8,7 +8,6 @@ import {
   OrigemDaExecucao,
   TAMANHO_MAXIMO_DA_RESPOSTA,
 } from "./ExecucaoDaRotina";
-import { GATILHO_DE_EVENTO_DE_TESTE, eventoDeTeste } from "./duplasDeTeste";
 import { Rotina } from "./Rotina";
 
 const PEDIDO: DadosDaEtapa = { tipo: "pedido", orquestradorId: "orq-1", texto: "Rode os testes.", modo: "execucao" };
@@ -395,60 +394,3 @@ describe("ExecucaoDaRotina: reconstituir", () => {
     );
   });
 });
-
-describe("ExecucaoDaRotina: disparada por evento", () => {
-  const rotina = Rotina.criar({
-    id: "rot-1",
-    nome: "Revisão",
-    gatilho: GATILHO_DE_EVENTO_DE_TESTE,
-    etapas: [PEDIDO],
-    agora: instante(0),
-  });
-  const evento = eventoDeTeste({ ocorridoEm: instante(1) });
-  const dadosDoEvento = {
-    id: "pr-7",
-    fonte: "github",
-    evento: "pr_aberto",
-    ocorridoEm: instante(1).toISOString(),
-    titulo: "Corrige o frete",
-    autor: "maria",
-    link: "https://github.com/acme/loja/pull/7",
-    texto: "Corrige o cálculo do frete.",
-  };
-
-  it("guarda o evento que a disparou, iniciada ou pulada, e o devolve como cópia", () => {
-    const iniciada = ExecucaoDaRotina.iniciar({ id: "exe-1", rotina, origem: "evento", agora: instante(2), evento });
-    const pulada = ExecucaoDaRotina.pular({ id: "exe-2", rotina, origem: "evento", agora: instante(2), motivo: "Ocupada.", evento });
-
-    exigirEvento(iniciada).titulo = "Outro";
-
-    expect(iniciada.paraDados()).toMatchObject({ origem: "evento", situacao: "em_andamento", evento: dadosDoEvento });
-    expect(pulada.paraDados()).toMatchObject({ origem: "evento", situacao: "pulada", evento: dadosDoEvento });
-  });
-
-  it("as outras origens não têm evento, e a origem evento não existe sem ele", () => {
-    expect(comecar([PEDIDO]).paraDados().evento).toBeNull();
-    expect(erroDe(() => ExecucaoDaRotina.iniciar({ id: "exe-1", rotina, origem: "evento", agora: instante(2) })).motivo).toBe(
-      "dados_invalidos",
-    );
-    expect(erroDe(() => ExecucaoDaRotina.iniciar({ id: "exe-1", rotina, origem: "manual", agora: instante(2), evento })).motivo).toBe(
-      "dados_invalidos",
-    );
-  });
-
-  it("reconstitui com o evento; execução de arquivo antigo, sem o campo, fica sem evento", () => {
-    const original = ExecucaoDaRotina.iniciar({ id: "exe-1", rotina, origem: "evento", agora: instante(2), evento });
-    const { evento: _evento, ...antiga } = comecar([PEDIDO]).paraDados();
-
-    expect(ExecucaoDaRotina.reconstituir(original.paraDados()).paraDados()).toEqual(original.paraDados());
-    expect(ExecucaoDaRotina.reconstituir(antiga).paraDados().evento).toBeNull();
-  });
-});
-
-function exigirEvento(execucao: ExecucaoDaRotina): NonNullable<ExecucaoDaRotina["evento"]> {
-  const evento = execucao.evento;
-  if (evento === null) {
-    throw new Error("Esperava uma execução com evento.");
-  }
-  return evento;
-}

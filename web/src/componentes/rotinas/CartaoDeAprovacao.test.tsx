@@ -9,7 +9,6 @@ function execucao(alteracoes: Partial<DadosDaExecucao> = {}): DadosDaExecucao {
     rotinaId: "r1",
     rotinaNome: "Relatório da manhã",
     origem: "agendada",
-    evento: null,
     situacao: "aguardando_aprovacao",
     etapaAtual: 1,
     etapas: [

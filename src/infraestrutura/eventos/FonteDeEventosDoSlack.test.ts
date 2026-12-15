@@ -1,158 +1,154 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ErroDeIntegracao } from "../../integracoes";
-import { DadosDoGatilhoDeEventoDa } from "../../rotinas/Gatilho";
+import { BuscaHttp } from "./FonteDeEventosDoGitHub";
 import { FonteDeEventosDoSlack } from "./FonteDeEventosDoSlack";
 
-const TOKEN = "xoxp-segredo-do-teste";
-const DESDE = new Date("2026-12-01T10:00:00.000Z");
-const SEGUNDOS = DESDE.getTime() / 1000;
-const GATILHO: DadosDoGatilhoDeEventoDa<"slack"> = { tipo: "evento", fonte: "slack", evento: "mensagem", canal: "C123" };
+const AGORA = new Date("2026-11-17T11:00:00.000Z");
+const MARCADOR = "2026-11-17T10:00:00.000Z";
+const DESDE_S = Date.parse(MARCADOR) / 1000;
 
-const json = (corpo: unknown, status = 200, cabecalhos: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify(corpo), { status, headers: cabecalhos });
+function resposta(corpo: unknown, status = 200): Response {
+  return new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
+}
 
-type Respostas = Partial<Record<string, (url: URL) => Response>>;
+function ts(minutosDepois: number): string {
+  return (DESDE_S + minutosDepois * 60).toFixed(6);
+}
 
-/** Um Slack falso: responde por método da Web API. */
-function slackFalso(respostas: Respostas = {}) {
-  return vi.fn(async (endereco: string, _init?: RequestInit) => {
-    const url = new URL(endereco);
-    const metodo = url.pathname.replace("/api/", "");
-    const padrao: Respostas = {
-      "auth.test": () => json({ ok: true, user_id: "UEU", url: "https://acme.slack.com/" }),
-      "users.info": (u) => json({ ok: true, user: { name: "ana", real_name: "Ana Souza", profile: { display_name: u.searchParams.get("user") === "UANA" ? "Ana" : "" } } }),
-      "conversations.history": () => json({ ok: true, messages: [] }),
-    };
-    const responder = respostas[metodo] ?? padrao[metodo];
-    if (responder === undefined) {
-      throw new Error(`método inesperado: ${metodo}`);
+/** Um Slack de mentira: `auth.test` devolve o usuário "UEU" e cada canal tem as suas mensagens. */
+function slackCom(canais: Record<string, unknown[]>, extras: { auth?: unknown; erroDoHistorico?: string } = {}) {
+  return vi.fn<BuscaHttp>(async (url, opcoes) => {
+    const corpo = new URLSearchParams(String(opcoes?.body ?? ""));
+    if (url.endsWith("/auth.test")) {
+      return resposta(extras.auth ?? { ok: true, user_id: "UEU", url: "https://time.slack.com/" });
     }
-    return responder(url);
+    if (extras.erroDoHistorico !== undefined) {
+      return resposta({ ok: false, error: extras.erroDoHistorico });
+    }
+    return resposta({ ok: true, messages: canais[corpo.get("channel") ?? ""] ?? [] });
   });
 }
 
-function montar(fetchFalso: ReturnType<typeof vi.fn>, tokenValido: () => Promise<string> = async () => TOKEN, prazoEmMs?: number) {
-  return new FonteDeEventosDoSlack({ tokenValido, fetch: fetchFalso as unknown as typeof fetch, prazoEmMs });
+function fonteCom(busca: ReturnType<typeof slackCom>): FonteDeEventosDoSlack {
+  return new FonteDeEventosDoSlack({ obterToken: () => Promise.resolve("token-slack"), busca, agora: () => AGORA });
 }
-
-const chamadasDe = (fetchFalso: ReturnType<typeof vi.fn>, metodo: string): URL[] =>
-  fetchFalso.mock.calls.map((c) => new URL(String(c[0]))).filter((u) => u.pathname === `/api/${metodo}`);
 
 describe("FonteDeEventosDoSlack", () => {
-  it("devolve as mensagens do canal a partir de `desde`, em ordem crescente, com autor e link", async () => {
-    const fetchFalso = slackFalso({
-      "conversations.history": () =>
-        json({
-          ok: true,
-          messages: [
-            { type: "message", user: "UBIA", text: "segunda", ts: `${SEGUNDOS + 120}.000200` },
-            { type: "message", user: "UANA", text: "Deploy falhou\ndetalhes aqui", ts: `${SEGUNDOS + 60}.123456` },
-          ],
-        }),
-    });
-    const eventos = await montar(fetchFalso).buscarDesde(GATILHO, DESDE);
+  it("sem marcador só inicializa, sem chamar a API", async () => {
+    const busca = slackCom({});
 
-    expect(eventos.map((e) => e.id)).toEqual([`slack:C123:${SEGUNDOS + 60}.123456`, `slack:C123:${SEGUNDOS + 120}.000200`]);
-    expect(eventos[0]).toMatchObject({
-      fonte: "slack",
+    const resultado = await fonteCom(busca).buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: null });
+
+    expect(resultado).toEqual({ eventos: [], marcador: AGORA.toISOString() });
+    expect(busca).not.toHaveBeenCalled();
+  });
+
+  it("converte as mensagens novas do canal (da mais antiga à mais nova) e pede só o que veio depois do marcador", async () => {
+    const busca = slackCom({
+      C1: [
+        { type: "message", user: "UANA", text: "deploy quebrou", ts: ts(20) },
+        { type: "message", user: "UBIA", text: "alguém viu?", ts: ts(10) },
+      ],
+    });
+
+    const resultado = await fonteCom(busca).buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR });
+
+    const historico = busca.mock.calls.find(([url]) => String(url).endsWith("/conversations.history")) as [string, RequestInit];
+    expect(Object.fromEntries(new URLSearchParams(String(historico[1].body)))).toEqual({
+      channel: "C1",
+      oldest: DESDE_S.toFixed(6),
+      limit: "15",
+    });
+    expect(historico[1].headers).toMatchObject({ Authorization: "Bearer token-slack" });
+    expect(resultado.eventos.map((evento) => evento.paraDados())).toEqual([
+      {
+        fonte: "slack",
+        tipo: "mensagem",
+        id: `C1/${ts(10)}`,
+        titulo: null,
+        texto: "alguém viu?",
+        autor: "UBIA",
+        url: `https://time.slack.com/archives/C1/p${ts(10).replace(".", "")}`,
+        ocorridoEm: new Date((DESDE_S + 600) * 1000).toISOString(),
+        repositorio: null,
+        canal: "C1",
+      },
+      expect.objectContaining({ texto: "deploy quebrou", autor: "UANA" }),
+    ]);
+    expect(resultado.marcador).toBe(new Date((DESDE_S + 1200) * 1000).toISOString());
+  });
+
+  it("ignora as mensagens do próprio usuário por padrão, e as conta se o filtro pedir", async () => {
+    const mensagens = [
+      { type: "message", user: "UEU", text: "eu mesmo", ts: ts(5) },
+      { type: "message", user: "UANA", text: "outra pessoa", ts: ts(6) },
+    ];
+
+    const padrao = await fonteCom(slackCom({ C1: mensagens })).buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR });
+    const incluindo = await fonteCom(slackCom({ C1: mensagens })).buscar({
       evento: "mensagem",
-      titulo: "Deploy falhou",
-      texto: "Deploy falhou\ndetalhes aqui",
-      autor: "Ana",
-      link: `https://acme.slack.com/archives/C123/p${SEGUNDOS + 60}123456`,
+      filtro: { canais: ["C1"], ignorarMinhasMensagens: false },
+      desde: MARCADOR,
     });
-    expect(eventos[0]?.ocorridoEm.toISOString()).toBe("2026-12-01T10:01:00.123Z");
-    expect(eventos[1]?.autor).toBe("Ana Souza");
 
-    const [historico] = chamadasDe(fetchFalso, "conversations.history");
-    expect(Object.fromEntries(historico!.searchParams)).toEqual({
-      channel: "C123",
-      oldest: `${SEGUNDOS}.000000`,
-      inclusive: "true",
-      limit: "50",
-    });
-    const init = fetchFalso.mock.calls[0]?.[1] as RequestInit;
-    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
-    expect(String(fetchFalso.mock.calls[0]?.[0])).not.toContain(TOKEN);
+    expect(padrao.eventos.map((evento) => evento.texto)).toEqual(["outra pessoa"]);
+    expect(incluindo.eventos.map((evento) => evento.texto)).toEqual(["eu mesmo", "outra pessoa"]);
   });
 
-  it("ignora as mensagens do dono do token e as de sistema; aceita as de robôs", async () => {
-    const fetchFalso = slackFalso({
-      "conversations.history": () =>
-        json({
-          ok: true,
-          messages: [
-            { type: "message", subtype: "bot_message", bot_id: "B1", username: "Alertas", text: "", attachments: [{ fallback: "CPU alta" }], ts: `${SEGUNDOS + 4}.000000` },
-            { type: "message", subtype: "channel_join", user: "UANA", text: "entrou no canal", ts: `${SEGUNDOS + 3}.000000` },
-            { type: "message", user: "UEU", text: "minha própria mensagem", ts: `${SEGUNDOS + 2}.000000` },
-            { type: "message", user: "UANA", text: "antes do marcador", ts: `${SEGUNDOS - 1}.999999` },
-          ],
-        }),
+  it("descarta o ruído (entrou no canal, mensagem editada) mas mantém mensagens de bots", async () => {
+    const busca = slackCom({
+      C1: [
+        { type: "message", subtype: "channel_join", user: "UANA", text: "entrou", ts: ts(1) },
+        { type: "message", subtype: "bot_message", bot_id: "B1", username: "alertas", text: "CPU alta", ts: ts(2) },
+        { type: "message", subtype: "message_changed", ts: ts(3) },
+      ],
     });
-    const eventos = await montar(fetchFalso).buscarDesde(GATILHO, DESDE);
-    expect(eventos).toHaveLength(1);
-    expect(eventos[0]).toMatchObject({ autor: "Alertas", titulo: "CPU alta", texto: "CPU alta" });
-    expect(chamadasDe(fetchFalso, "users.info")).toHaveLength(0);
+
+    const resultado = await fonteCom(busca).buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR });
+
+    expect(resultado.eventos.map((evento) => [evento.autor, evento.texto])).toEqual([["alertas", "CPU alta"]]);
   });
 
-  it("consulta `auth.test` e o nome de cada autor uma vez só; sem nome, fica o id", async () => {
-    const fetchFalso = slackFalso({
-      "users.info": () => json({ ok: false, error: "missing_scope" }),
-      "conversations.history": () =>
-        json({ ok: true, messages: [{ user: "UANA", text: "b", ts: `${SEGUNDOS + 2}.000000` }, { user: "UANA", text: "a", ts: `${SEGUNDOS + 1}.000000` }] }),
+  it("vigia no máximo 5 canais, mesmo que o filtro traga mais", async () => {
+    const busca = slackCom({});
+
+    await fonteCom(busca).buscar({
+      evento: "mensagem",
+      filtro: { canais: ["C1", "C2", "C3", "C4", "C5", "C6", "C7"] },
+      desde: MARCADOR,
     });
-    const fonte = montar(fetchFalso);
-    const eventos = await fonte.buscarDesde(GATILHO, DESDE);
-    await fonte.buscarDesde(GATILHO, DESDE);
-    expect(eventos.map((e) => e.autor)).toEqual(["UANA", "UANA"]);
-    expect(chamadasDe(fetchFalso, "auth.test")).toHaveLength(1);
-    expect(chamadasDe(fetchFalso, "conversations.history")).toHaveLength(2);
+
+    const canais = busca.mock.calls
+      .filter(([url]) => String(url).endsWith("/conversations.history"))
+      .map(([, opcoes]) => new URLSearchParams(String((opcoes as RequestInit).body)).get("channel"));
+    expect(canais).toEqual(["C1", "C2", "C3", "C4", "C5"]);
   });
 
-  it("integração não conectada: repassa a mensagem das Integrações, sem chamar a rede", async () => {
-    const fetchFalso = slackFalso();
-    const fonte = montar(fetchFalso, async () => {
-      throw new ErroDeIntegracao("nao_conectada", "Slack não está conectado.");
-    });
-    await expect(fonte.buscarDesde(GATILHO, DESDE)).rejects.toThrow("Slack não está conectado.");
-    expect(fetchFalso).not.toHaveBeenCalled();
+  it("consulta auth.test uma vez só", async () => {
+    const busca = slackCom({});
+    const fonte = fonteCom(busca);
+
+    await fonte.buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR });
+    await fonte.buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR });
+
+    expect(busca.mock.calls.filter(([url]) => String(url).endsWith("/auth.test"))).toHaveLength(1);
   });
 
   it.each([
-    ["channel_not_found", "Canal não encontrado no Slack"],
-    ["not_in_channel", "não participa desse canal"],
-    ["missing_scope", "não concedeu a permissão"],
-    ["token_revoked", "Slack não conectado"],
-    ["ratelimited", "Limite de uso do Slack atingido."],
-    ["algo_novo", "O Slack recusou a consulta (algo_novo)."],
-  ])("erro %s do Slack vira mensagem clara", async (codigo, mensagem) => {
-    const fetchFalso = slackFalso({ "conversations.history": () => json({ ok: false, error: codigo }) });
-    await expect(montar(fetchFalso).buscarDesde(GATILHO, DESDE)).rejects.toThrow(mensagem);
+    ["not_in_channel", /canal "C1" não encontrado ou sem acesso/],
+    ["invalid_auth", /conecte o Slack de novo/],
+    ["missing_scope", /faltam permissões/],
+    ["ratelimited", /limite de uso do Slack/],
+    ["algo_novo", /algo_novo/],
+  ])("erro %s do Slack vira mensagem em português", async (codigo, mensagem) => {
+    const busca = slackCom({}, { erroDoHistorico: codigo });
+
+    await expect(fonteCom(busca).buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR })).rejects.toThrow(mensagem);
   });
 
-  it("429: lança o limite de uso com a espera do Retry-After, sem tentar de novo", async () => {
-    const fetchFalso = slackFalso({ "conversations.history": () => json({ ok: false, error: "ratelimited" }, 429, { "Retry-After": "60" }) });
-    await expect(montar(fetchFalso).buscarDesde(GATILHO, DESDE)).rejects.toThrow(
-      "Limite de uso do Slack atingido. Nova tentativa possível em cerca de 60 s.",
-    );
-    expect(chamadasDe(fetchFalso, "conversations.history")).toHaveLength(1);
-  });
+  it("HTTP 429 também é limite de uso", async () => {
+    const busca = vi.fn<BuscaHttp>(async () => resposta({}, 429));
 
-  it("falha de rede: mensagem clara e sem o token", async () => {
-    const fetchFalso = vi.fn().mockRejectedValue(new Error(`socket hang up (${TOKEN})`));
-    const erro: unknown = await montar(fetchFalso).buscarDesde(GATILHO, DESDE).catch((e: unknown) => e);
-    expect((erro as Error).message).toContain("Falha de rede ao consultar o Slack");
-    expect((erro as Error).message).not.toContain(TOKEN);
-  });
-
-  it("chamada que não volta: aborta no prazo e falha", async () => {
-    let sinalRecebido: AbortSignal | undefined;
-    const fetchFalso = vi.fn((_url: string, init: RequestInit) => {
-      sinalRecebido = init.signal ?? undefined;
-      return new Promise<Response>(() => undefined);
-    });
-    await expect(montar(fetchFalso, undefined, 20).buscarDesde(GATILHO, DESDE)).rejects.toThrow("não respondeu");
-    expect(sinalRecebido?.aborted).toBe(true);
+    await expect(fonteCom(busca).buscar({ evento: "mensagem", filtro: { canais: ["C1"] }, desde: MARCADOR })).rejects.toThrow(/limite de uso/);
   });
 });

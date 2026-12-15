@@ -276,6 +276,38 @@ describe("separarAcoesDoApp", () => {
     expect(Object.isFrozen(acoes[0])).toBe(true);
   });
 
+  describe("criar_rotina", () => {
+    const rotina = {
+      nome: "Revisar PRs",
+      gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", filtro: { repositorios: ["a/b"] } },
+      etapas: [{ tipo: "pedido", orquestradorId: "o1", texto: "Revise.", modo: "execucao" }],
+      planoNaPrimeiraEtapa: true,
+    };
+
+    it("vira uma ação com a rotina como veio", () => {
+      const { texto, acoes, avisos } = separarAcoesDoApp(
+        ["Sugestão:", bloco(JSON.stringify({ tipo: "criar_rotina", rotina }))].join("\n"),
+        projetos,
+      );
+
+      expect(texto).toBe("Sugestão:");
+      expect(acoes).toEqual([{ tipo: "criar_rotina", rotina }]);
+      expect(avisos).toEqual([]);
+    });
+
+    it.each([
+      ["sem nome", { ...rotina, nome: " " }],
+      ["sem etapas", { ...rotina, etapas: [] }],
+      ["gatilho sem tipo", { ...rotina, gatilho: {} }],
+      ["etapa que não é objeto", { ...rotina, etapas: ["x"] }],
+    ])("descarta a malformada: %s", (_caso, malformada) => {
+      const { acoes, avisos } = separarAcoesDoApp(bloco(JSON.stringify({ tipo: "criar_rotina", rotina: malformada })), projetos);
+
+      expect(acoes).toEqual([]);
+      expect(avisos).toHaveLength(1);
+    });
+  });
+
   describe("subagentes prontos", () => {
     it("criar_subagente sai com os campos limpos e modelo herdar quando ausente ou nulo", () => {
       const resposta = [
@@ -342,165 +374,6 @@ describe("separarAcoesDoApp", () => {
 
       expect(acoes.map((acao) => acao.tipo)).toEqual(["criar_subagente"]);
     });
-  });
-});
-
-describe("separarAcoesDoApp: criar_rotina", () => {
-  const pastaDoPainel = path.join(raiz, "painel-app");
-  const orquestradores = [ocioso("Painel", pastaDoPainel), ocioso("Contas", path.join(raiz, "Financeiro"))];
-  const PEDIDO =
-    '{"tipo":"pedido","orquestrador":{"id":"painel-app/Painel","nome":"Painel","pasta":"painel-app"},"texto":" Rode os testes. "}';
-  const FORMATO_INVALIDO = "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.";
-
-  function rotina(gatilho: string, etapas = `[${PEDIDO}]`, nome = "Testes da manhã"): string {
-    return bloco(`{"tipo":"criar_rotina","nome":"${nome}","gatilho":${gatilho},"etapas":${etapas}}`);
-  }
-
-  it("sai no formato da rota de rotinas, com o orquestrador do pedido resolvido e o modo execução por padrão", () => {
-    const { texto, acoes, avisos } = separarAcoesDoApp(
-      `Proponho:\n${rotina('{"tipo":"diario","hora":"9:00"}', `[${PEDIDO},{"tipo":"aprovacao","mensagem":" Publicar? "},{"tipo":"espera","minutos":5}]`, " Testes da manhã ")}`,
-      projetos,
-      orquestradores,
-    );
-
-    expect(texto).toBe("Proponho:");
-    expect(avisos).toEqual([]);
-    expect(acoes).toEqual([
-      {
-        tipo: "criar_rotina",
-        nome: "Testes da manhã",
-        gatilho: { tipo: "diario", hora: "09:00" },
-        etapas: [
-          { tipo: "pedido", orquestradorId: "painel-app/Painel", orquestradorNome: "Painel", texto: "Rode os testes.", modo: "execucao" },
-          { tipo: "aprovacao", mensagem: "Publicar?" },
-          { tipo: "espera", minutos: 5 },
-        ],
-      },
-    ]);
-    const [acao] = acoes;
-    expect(Object.isFrozen(acao)).toBe(true);
-    expect(acao?.tipo === "criar_rotina" && Object.isFrozen(acao.gatilho) && Object.isFrozen(acao.etapas[0])).toBe(true);
-  });
-
-  it("aceita os gatilhos de horário e os de evento; a palavra-chave vazia ou nula fica de fora", () => {
-    const gatilhos = [
-      '{"tipo":"semanal","dias":[1,3,5],"hora":"18:30"}',
-      '{"tipo":"intervalo","minutos":60}',
-      '{"tipo":"uma_vez","em":"2026-12-01T09:00:00-03:00"}',
-      '{"tipo":"evento","fonte":"github","evento":"pr_aberto","repositorio":" dono/repo ","palavraChave":" urgente "}',
-      '{"tipo":"evento","fonte":"github","evento":"ci_quebrado","repositorio":"dono/repo","palavraChave":"  "}',
-      '{"tipo":"evento","fonte":"slack","evento":"mensagem","canal":"C0123ABCD","palavraChave":null}',
-    ];
-
-    const { acoes, avisos } = separarAcoesDoApp(gatilhos.map((gatilho) => rotina(gatilho)).join("\n"), projetos, orquestradores);
-
-    expect(avisos).toEqual([]);
-    expect(acoes.map((acao) => (acao.tipo === "criar_rotina" ? acao.gatilho : null))).toEqual([
-      { tipo: "semanal", dias: [1, 3, 5], hora: "18:30" },
-      { tipo: "intervalo", minutos: 60 },
-      { tipo: "uma_vez", em: "2026-12-01T09:00:00-03:00" },
-      { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "dono/repo", palavraChave: "urgente" },
-      { tipo: "evento", fonte: "github", evento: "ci_quebrado", repositorio: "dono/repo" },
-      { tipo: "evento", fonte: "slack", evento: "mensagem", canal: "C0123ABCD" },
-    ]);
-  });
-
-  it("o pedido leva o modo indicado e resolve o orquestrador sem id pelo nome exato e pela pasta", () => {
-    const { acoes, avisos } = separarAcoesDoApp(
-      rotina(
-        '{"tipo":"intervalo","minutos":30}',
-        '[{"tipo":"pedido","orquestrador":{"nome":"Contas","pasta":"Financeiro"},"texto":"Planeje o fechamento.","modo":"planejamento"}]',
-      ),
-      projetos,
-      orquestradores,
-    );
-
-    expect(avisos).toEqual([]);
-    expect(acoes).toMatchObject([
-      { etapas: [{ tipo: "pedido", orquestradorId: "Financeiro/Contas", orquestradorNome: "Contas", modo: "planejamento" }] },
-    ]);
-  });
-
-  describe("modo do pedido sem indicação", () => {
-    const EVENTO = '{"tipo":"evento","fonte":"github","evento":"pr_aberto","repositorio":"dono/repo"}';
-    const ESPERA = '{"tipo":"espera","minutos":5}';
-
-    function pedido(modo?: string): string {
-      return modo === undefined ? PEDIDO : PEDIDO.replace(/}$/, `,"modo":${modo}}`);
-    }
-
-    function modos(gatilho: string, etapas: string): (string | null)[] {
-      const { acoes, avisos } = separarAcoesDoApp(rotina(gatilho, etapas), projetos, orquestradores);
-      expect(avisos).toEqual([]);
-      const [acao] = acoes;
-      return acao?.tipo === "criar_rotina" ? acao.etapas.map((etapa) => (etapa.tipo === "pedido" ? etapa.modo : null)) : [];
-    }
-
-    it("rotina por evento: só o primeiro pedido nasce em planejamento, mesmo depois de outra etapa", () => {
-      expect(modos(EVENTO, `[${ESPERA},${pedido()},${pedido()}]`)).toEqual([null, "planejamento", "execucao"]);
-      expect(modos('{"tipo":"evento","fonte":"slack","evento":"mensagem","canal":"C0123ABCD"}', `[${pedido("null")}]`)).toEqual([
-        "planejamento",
-      ]);
-    });
-
-    it("rotina por evento: o modo indicado vale, e o segundo pedido não herda o planejamento", () => {
-      expect(modos(EVENTO, `[${pedido('"execucao"')},${pedido()}]`)).toEqual(["execucao", "execucao"]);
-    });
-
-    it("rotina de horário: todo pedido sem modo é de execução", () => {
-      expect(modos('{"tipo":"diario","hora":"09:00"}', `[${pedido()},${pedido()}]`)).toEqual(["execucao", "execucao"]);
-    });
-  });
-
-  it("orquestrador inexistente ou ambíguo numa etapa descarta a rotina inteira, com aviso", () => {
-    const inexistente = rotina(
-      '{"tipo":"diario","hora":"09:00"}',
-      `[${PEDIDO},{"tipo":"pedido","orquestrador":{"id":"sumiu","nome":"Fantasma","pasta":"painel-app"},"texto":"x"}]`,
-    );
-    const ambiguo = rotina(
-      '{"tipo":"diario","hora":"09:00"}',
-      '[{"tipo":"pedido","orquestrador":{"nome":"Painel","pasta":"painel-app"},"texto":"x"}]',
-    );
-
-    const { texto, acoes, avisos } = separarAcoesDoApp(`${inexistente}\n${ambiguo}`, projetos, [
-      ...orquestradores,
-      ocioso("Painel", pastaDoPainel, "painel-app/Painel-2"),
-    ]);
-
-    expect(texto).toBe("");
-    expect(acoes).toEqual([]);
-    expect(avisos).toEqual([
-      'O orquestrador "Fantasma" não existe em painel-app; a ação foi ignorada.',
-      'Há mais de um orquestrador chamado "Painel" em painel-app; a ação foi ignorada.',
-    ]);
-  });
-
-  it("malformadas viram aviso de formato inválido, sem ação", () => {
-    const onzeEtapas = `[${Array(11).fill('{"tipo":"espera","minutos":1}').join(",")}]`;
-    const resposta = [
-      rotina('{"tipo":"diario","hora":"09:00"}', "[]"),
-      rotina('{"tipo":"diario","hora":"09:00"}', onzeEtapas),
-      rotina('{"tipo":"diario","hora":"09:00"}', `[${PEDIDO}]`, " "),
-      rotina('{"tipo":"diario","hora":"nove"}'),
-      rotina('{"tipo":"semanal","dias":[],"hora":"09:00"}'),
-      rotina('{"tipo":"semanal","dias":[7],"hora":"09:00"}'),
-      rotina('{"tipo":"intervalo","minutos":0}'),
-      rotina('{"tipo":"mensal","dia":1}'),
-      rotina('{"tipo":"evento","fonte":"github","evento":"push","repositorio":"dono/repo"}'),
-      rotina('{"tipo":"evento","fonte":"github","evento":"pr_aberto","repositorio":"sem-dono"}'),
-      rotina('{"tipo":"evento","fonte":"slack","evento":"mensagem","canal":""}'),
-      rotina('{"tipo":"evento","fonte":"gitlab","evento":"pr_aberto","repositorio":"dono/repo"}'),
-      rotina('{"tipo":"diario","hora":"09:00"}', '[{"tipo":"pedido","orquestradorId":"painel-app/Painel","texto":"x"}]'),
-      rotina('{"tipo":"diario","hora":"09:00"}', `[{"tipo":"pedido","orquestrador":{"id":"painel-app/Painel","nome":"Painel","pasta":"painel-app"},"texto":"x","modo":"turbo"}]`),
-      rotina('{"tipo":"diario","hora":"09:00"}', '[{"tipo":"aprovacao","mensagem":" "}]'),
-      rotina('{"tipo":"diario","hora":"09:00"}', '[{"tipo":"espera","minutos":1.5}]'),
-    ].join("\n");
-
-    const { texto, acoes, avisos } = separarAcoesDoApp(resposta, projetos, orquestradores);
-
-    expect(texto).toBe("");
-    expect(acoes).toEqual([]);
-    expect(avisos).toEqual(Array(16).fill(FORMATO_INVALIDO));
   });
 });
 
@@ -610,9 +483,9 @@ describe("mensagemParaOChat", () => {
   it("os exemplos dos blocos de ação no contexto são blocos válidos", () => {
     const exemplo = blocoDeContexto(false)
       .replace("<nome exato da pasta>", "painel-app")
-      .replace(/<id exato da lista>/g, "painel-app/Painel")
-      .replace(/<nome exato da lista>/g, "Painel")
-      .replace(/<pasta exata da lista>/g, "painel-app");
+      .replace("<id exato da lista>", "painel-app/Painel")
+      .replace("<nome exato da lista>", "Painel")
+      .replace("<pasta exata da lista>", "painel-app");
 
     const { acoes, avisos } = separarAcoesDoApp(exemplo, projetos, contexto.orquestradores);
     expect(acoes.map((acao) => acao.tipo)).toEqual([
@@ -623,23 +496,6 @@ describe("mensagemParaOChat", () => {
       "criar_rotina",
     ]);
     expect(avisos).toEqual([]);
-  });
-
-  it("regra das rotinas: só a pedido, gatilhos de horário e de evento, etapas e a integração conectada", () => {
-    const bloco = blocoDeContexto(false);
-
-    expect(bloco).toContain("só quando o usuário pedir para criar uma rotina, responda explicando e inclua UM bloco por rotina");
-    expect(bloco).toContain('{"tipo":"criar_rotina","nome":"<nome curto da rotina>","gatilho":{"tipo":"diario","hora":"09:00"}');
-    expect(bloco).toContain('{"tipo":"semanal","dias":[1,3,5],"hora":"18:30"}');
-    expect(bloco).toContain('{"tipo":"intervalo","minutos":60}');
-    expect(bloco).toContain('{"tipo":"uma_vez","em":"2026-12-01T09:00:00-03:00"}');
-    expect(bloco).toContain('{"tipo":"evento","fonte":"github","evento":"pr_aberto","repositorio":"dono/nome"}');
-    expect(bloco).toContain('"pr_aberto", "issue_nova" ou "ci_quebrado"');
-    expect(bloco).toContain('{"tipo":"evento","fonte":"slack","evento":"mensagem","canal":"<id do canal, ex.: C0123ABCD>"}');
-    expect(bloco).toContain("Rotina por evento exige a integração (GitHub ou Slack) conectada no app: avise isso na resposta.");
-    expect(bloco).toContain("Rotina por evento começa em Plan Mode por segurança, porque o evento traz texto escrito por terceiros");
-    expect(bloco).toContain('Só use "modo":"execucao" nesse primeiro pedido se o usuário pedir explicitamente');
-    expect(bloco).toContain("Etapas (de 1 a 10, na ordem em que rodam)");
   });
 
   it("lista os subagentes prontos com nome, modelo e quando usar, sem o prompt", () => {
@@ -846,7 +702,7 @@ describe("instrucoesDoChat", () => {
     expect(instrucoes).toContain("só dentro das pastas dos projetos da pasta raiz");
     expect(instrucoes).not.toMatch(/Nunca altera nada/);
     expect(instrucoes).toContain("acao-do-app");
-    expect(instrucoes).toContain("para criar ou editar um subagente pronto, ou para criar uma rotina, siga a regra de ações");
+    expect(instrucoes).toContain("ou para criar ou editar um subagente pronto, siga a regra de ações");
   });
 
   it("explica a autorização única e o que fazer quando ela é negada", () => {

@@ -1,215 +1,162 @@
-import { ErroDeIntegracao } from "../../integracoes";
-import { criarEventoExterno, EventoExterno } from "../../rotinas/EventoExterno";
-import { FonteDeEventos } from "../../rotinas/FonteDeEventos";
-import { DadosDoGatilhoDeEventoDa } from "../../rotinas/Gatilho";
-import {
-  comPrazo,
-  DependenciasDaFonteDeEventos,
-  ErroDaFonteDeEventos,
-  esperaInformada,
-  falhaDeRede,
-  LIMITE_DE_EVENTOS_POR_CONSULTA,
-  PRAZO_DA_CHAMADA_EM_MS,
-  registroDe,
-  segundosDoRetryAfter,
-  textoOuNulo,
-} from "./ApoioDasFontesDeEventos";
+import { EventoExterno } from "../../rotinas/EventoExterno";
+import { ConsultaDeEventos, FonteDeEventos, ResultadoDaConsultaDeEventos } from "../../rotinas/FonteDeEventos";
+import { MAXIMO_DE_CANAIS_VIGIADOS } from "../../rotinas/Gatilho";
+import { BuscaHttp } from "./FonteDeEventosDoGitHub";
 
-const BASE = "https://slack.com/api/";
-const NOME = "o Slack";
-const NAO_CONECTADO = "Slack não conectado: conecte em Configurações > Integrações.";
-/** Quantos nomes de autor, no máximo, uma consulta procura (os demais ficam com o id e são procurados depois). */
-const MAXIMO_DE_NOMES_POR_CONSULTA = 10;
-const MAXIMO_DE_NOMES_LEMBRADOS = 500;
-/** Mensagens de gente e de robôs (alertas); as de sistema (entrou no canal, mudou o tópico...) ficam de fora. */
-const SUBTIPOS_ACEITOS: readonly string[] = ["bot_message", "thread_broadcast"];
+export interface DependenciasDaFonteDoSlack {
+  /** O token do usuário (vem das Integrações; o app nunca o guarda aqui). */
+  obterToken: () => Promise<string>;
+  /** Padrão: `fetch`. */
+  busca?: BuscaHttp | undefined;
+  /** Padrão: o relógio do sistema. */
+  agora?: (() => Date) | undefined;
+}
 
-const MENSAGENS_DE_ERRO: Readonly<Record<string, string>> = {
-  not_authed: NAO_CONECTADO,
-  invalid_auth: NAO_CONECTADO,
-  token_revoked: NAO_CONECTADO,
-  token_expired: NAO_CONECTADO,
-  account_inactive: NAO_CONECTADO,
-  missing_scope: "O Slack não concedeu a permissão necessária para ler o canal: reconecte em Configurações > Integrações.",
-  channel_not_found: "Canal não encontrado no Slack (ou a conta conectada não tem acesso a ele).",
-  not_in_channel: "A conta conectada do Slack não participa desse canal.",
-  ratelimited: "Limite de uso do Slack atingido.",
-};
+const API = "https://slack.com/api";
+/** O máximo que um app fora do Marketplace recebe por chamada em `conversations.history`. */
+const MENSAGENS_POR_CONSULTA = 15;
+/** Tipos de mensagem que contam: o resto (entrou no canal, mudou o tópico...) é ruído. */
+const SUBTIPOS_ACEITOS = new Set([undefined, "bot_message", "thread_broadcast"]);
 
-type Json = Record<string, unknown>;
+type Registro = Record<string, unknown>;
 
-/** Quem é o dono do token: as mensagens dele não disparam Rotinas (inclusive as que os agentes postam por ele). */
-interface ContaDoSlack {
-  token: string;
-  usuarioId: string | null;
-  /** Endereço do workspace (termina em "/"), para montar o link da mensagem. */
-  url: string | null;
+function registro(valor: unknown): Registro {
+  return typeof valor === "object" && valor !== null ? (valor as Registro) : {};
+}
+
+function texto(valor: unknown): string | null {
+  return typeof valor === "string" && valor !== "" ? valor : null;
+}
+
+/** `ts` do Slack é "segundos.microssegundos" em texto; aqui vira milissegundos. */
+function milissegundosDe(ts: string): number {
+  return Math.floor(Number(ts) * 1000);
+}
+
+function mensagemDeErro(codigo: string, canal: string | null): string {
+  switch (codigo) {
+    case "not_in_channel":
+    case "channel_not_found":
+      return `canal "${canal ?? ""}" não encontrado ou sem acesso`;
+    case "ratelimited":
+      return "limite de uso do Slack atingido; tentará de novo no próximo ciclo";
+    case "invalid_auth":
+    case "token_expired":
+    case "token_revoked":
+    case "not_authed":
+      return "o Slack recusou o acesso: conecte o Slack de novo";
+    case "missing_scope":
+      return "faltam permissões do Slack: conecte o Slack de novo";
+    default:
+      return codigo;
+  }
 }
 
 /**
- * Camada anticorrupção: traduz as mensagens de um canal do Slack
- * (`conversations.history`) em `EventoExterno`. Usa o login feito em
- * Configurações > Integrações (token de usuário; basta estar conectado).
- *
- * Uma chamada de histórico por consulta, sem paginar. O `ts` do Slack tem
- * precisão de microssegundo e o evento, de milissegundo: a mensagem do mesmo
- * instante de `desde` é devolvida, e a Rotina a barra pela identidade se já a tratou.
+ * Traduz o Slack para eventos externos: as mensagens novas dos canais vigiados
+ * (`conversations.history`). Quem sou eu e o endereço do espaço de trabalho vêm
+ * de `auth.test` (uma vez; fica em memória). Por padrão as mensagens do próprio
+ * usuário não contam.
  */
-export class FonteDeEventosDoSlack implements FonteDeEventos<"slack"> {
-  readonly fonte = "slack" as const;
-  private readonly fetch: typeof fetch;
-  private readonly prazoEmMs: number;
-  private conta: ContaDoSlack | null = null;
-  private readonly nomes = new Map<string, string>();
+export class FonteDeEventosDoSlack implements FonteDeEventos {
+  private readonly busca: BuscaHttp;
+  private readonly agora: () => Date;
+  private identidade: { usuario: string | null; endereco: string | null } | null = null;
 
-  constructor(private readonly dependencias: DependenciasDaFonteDeEventos) {
-    this.fetch = dependencias.fetch ?? fetch;
-    this.prazoEmMs = dependencias.prazoEmMs ?? PRAZO_DA_CHAMADA_EM_MS;
+  constructor(private readonly dependencias: DependenciasDaFonteDoSlack) {
+    this.busca = dependencias.busca ?? fetch;
+    this.agora = dependencias.agora ?? (() => new Date());
   }
 
-  async buscarDesde(gatilho: DadosDoGatilhoDeEventoDa<"slack">, desde: Date): Promise<EventoExterno[]> {
-    const canal = gatilho.canal;
-    const conta = await this.contaConectada();
-    const resposta = await this.chamar("conversations.history", {
-      channel: canal,
-      oldest: (desde.getTime() / 1000).toFixed(6),
-      inclusive: "true",
-      limit: String(LIMITE_DE_EVENTOS_POR_CONSULTA),
-    });
-    const mensagens = (Array.isArray(resposta.messages) ? resposta.messages : [])
-      .map(registroDe)
-      .filter((mensagem) => this.dispara(mensagem, conta));
+  async buscar(consulta: ConsultaDeEventos, sinal?: AbortSignal): Promise<ResultadoDaConsultaDeEventos> {
+    if (consulta.desde === null) {
+      return { eventos: [], marcador: this.agora().toISOString() };
+    }
+    const canais = [...new Set(consulta.filtro.canais ?? [])].slice(0, MAXIMO_DE_CANAIS_VIGIADOS);
+    const desdeMs = Date.parse(consulta.desde);
+    const token = await this.dependencias.obterToken();
+    const ignorarMinhas = consulta.filtro.ignorarMinhasMensagens ?? true;
+    const identidade = await this.identidadeDe(token, sinal);
 
     const eventos: EventoExterno[] = [];
-    let nomesProcurados = 0;
-    for (const mensagem of mensagens) {
-      const ts = String(mensagem.ts);
-      const ocorridoEmMs = instanteDoTs(ts);
-      if (ocorridoEmMs === null || ocorridoEmMs < desde.getTime()) {
-        continue;
-      }
-      let autor = textoOuNulo(mensagem.username) ?? textoOuNulo(registroDe(mensagem.bot_profile).name) ?? textoOuNulo(mensagem.bot_id);
-      const usuarioId = textoOuNulo(mensagem.user);
-      if (usuarioId !== null) {
-        const procurar = !this.nomes.has(usuarioId) && nomesProcurados < MAXIMO_DE_NOMES_POR_CONSULTA;
-        nomesProcurados += procurar ? 1 : 0;
-        autor = this.nomes.get(usuarioId) ?? (procurar ? await this.nomeDoUsuario(usuarioId) : usuarioId);
-      }
-      const texto = textoDaMensagem(mensagem);
-      try {
-        eventos.push(
-          criarEventoExterno({
-            id: `slack:${canal}:${ts}`,
-            fonte: "slack",
-            evento: "mensagem",
-            ocorridoEm: new Date(ocorridoEmMs),
-            titulo: texto?.split("\n").find((linha) => linha.trim() !== "") ?? "",
-            autor,
-            link: conta.url === null ? null : `${conta.url}archives/${canal}/p${ts.replace(".", "")}`,
-            texto,
-          }),
-        );
-      } catch {
-        // Mensagem sem o mínimo para ser um evento: fica de fora.
+    for (const canal of canais) {
+      for (const mensagem of await this.historico(canal, desdeMs, token, sinal)) {
+        if (ignorarMinhas && identidade.usuario !== null && mensagem.user === identidade.usuario) {
+          continue;
+        }
+        const evento = this.traduzir(canal, mensagem, identidade.endereco);
+        if (evento !== null && evento.ocorridoEm.getTime() > desdeMs) {
+          eventos.push(evento);
+        }
       }
     }
-    return eventos.sort((a, b) => a.ocorridoEm.getTime() - b.ocorridoEm.getTime());
+    eventos.sort((a, b) => a.ocorridoEm.getTime() - b.ocorridoEm.getTime());
+    const ultimo = eventos.at(-1);
+    return { eventos, marcador: ultimo === undefined ? consulta.desde : ultimo.ocorridoEm.toISOString() };
   }
 
-  private dispara(mensagem: Json, conta: ContaDoSlack): boolean {
-    if (mensagem.type !== undefined && mensagem.type !== "message") {
-      return false;
-    }
-    if (typeof mensagem.subtype === "string" && !SUBTIPOS_ACEITOS.includes(mensagem.subtype)) {
-      return false;
-    }
-    return conta.usuarioId === null || mensagem.user !== conta.usuarioId;
-  }
-
-  /** `auth.test` uma vez por token: o id do dono (para ignorar as mensagens dele) e o endereço do workspace. */
-  private async contaConectada(): Promise<ContaDoSlack> {
-    const token = await comPrazo("O Slack", this.prazoEmMs, () => this.dependencias.tokenValido("slack"));
-    if (this.conta !== null && this.conta.token === token) {
-      return this.conta;
-    }
-    const resposta = await this.chamar("auth.test", {});
-    const url = textoOuNulo(resposta.url);
-    this.conta = {
-      token,
-      usuarioId: textoOuNulo(resposta.user_id),
-      url: url !== null && /^https:\/\/[\w.-]+\/$/.test(url) ? url : null,
+  private async chamar(metodo: string, corpo: Record<string, string>, token: string, sinal?: AbortSignal): Promise<Registro> {
+    const init: RequestInit = {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(corpo).toString(),
     };
-    return this.conta;
+    if (sinal !== undefined) {
+      init.signal = sinal;
+    }
+    const resposta = await this.busca(`${API}/${metodo}`, init);
+    if (resposta.status === 429) {
+      throw new Error(`Slack: ${mensagemDeErro("ratelimited", null)}.`);
+    }
+    if (!resposta.ok) {
+      throw new Error(`Slack: o Slack respondeu HTTP ${resposta.status}.`);
+    }
+    const json = registro(await resposta.json());
+    if (json.ok !== true) {
+      throw new Error(`Slack: ${mensagemDeErro(texto(json.error) ?? "erro desconhecido", corpo.channel ?? null)}.`);
+    }
+    return json;
   }
 
-  /** O nome de exibição do autor; sem ele (falha, sem permissão), o próprio id. */
-  private async nomeDoUsuario(id: string): Promise<string> {
+  private async identidadeDe(token: string, sinal?: AbortSignal): Promise<{ usuario: string | null; endereco: string | null }> {
+    if (this.identidade === null) {
+      const json = await this.chamar("auth.test", {}, token, sinal);
+      this.identidade = { usuario: texto(json.user_id), endereco: texto(json.url) };
+    }
+    return this.identidade;
+  }
+
+  private async historico(canal: string, desdeMs: number, token: string, sinal?: AbortSignal): Promise<Registro[]> {
+    const json = await this.chamar(
+      "conversations.history",
+      { channel: canal, oldest: (desdeMs / 1000).toFixed(6), limit: String(MENSAGENS_POR_CONSULTA) },
+      token,
+      sinal,
+    );
+    return Array.isArray(json.messages) ? (json.messages as unknown[]).map(registro) : [];
+  }
+
+  private traduzir(canal: string, mensagem: Registro, endereco: string | null): EventoExterno | null {
+    const ts = texto(mensagem.ts);
+    const subtipo = texto(mensagem.subtype) ?? undefined;
+    if (ts === null || mensagem.type !== "message" || !SUBTIPOS_ACEITOS.has(subtipo)) {
+      return null;
+    }
     try {
-      const usuario = registroDe((await this.chamar("users.info", { user: id })).user);
-      const nome =
-        textoOuNulo(registroDe(usuario.profile).display_name) ?? textoOuNulo(usuario.real_name) ?? textoOuNulo(usuario.name);
-      if (nome === null) {
-        return id;
-      }
-      if (this.nomes.size >= MAXIMO_DE_NOMES_LEMBRADOS) {
-        this.nomes.clear();
-      }
-      this.nomes.set(id, nome);
-      return nome;
+      return EventoExterno.criar({
+        fonte: "slack",
+        tipo: "mensagem",
+        id: `${canal}/${ts}`,
+        titulo: null,
+        texto: texto(mensagem.text) ?? "",
+        autor: texto(mensagem.user) ?? texto(mensagem.username) ?? texto(mensagem.bot_id),
+        url: endereco === null ? null : `${endereco.replace(/\/+$/, "")}/archives/${canal}/p${ts.replace(".", "")}`,
+        ocorridoEm: new Date(milissegundosDe(ts)).toISOString(),
+        repositorio: null,
+        canal,
+      });
     } catch {
-      return id;
+      return null;
     }
   }
-
-  private chamar(metodo: string, parametros: Readonly<Record<string, string>>): Promise<Json> {
-    return comPrazo("O Slack", this.prazoEmMs, async (sinal) => {
-      const token = await this.dependencias.tokenValido("slack");
-      try {
-        const consulta = new URLSearchParams(parametros).toString();
-        const resposta = await this.fetch(`${BASE}${metodo}${consulta === "" ? "" : `?${consulta}`}`, {
-          method: "GET",
-          headers: { Authorization: `Bearer ${token}` },
-          signal: sinal,
-        });
-        if (resposta.status === 429) {
-          throw new ErroDaFonteDeEventos(
-            `${MENSAGENS_DE_ERRO.ratelimited ?? ""}${esperaInformada(segundosDoRetryAfter(resposta))}`,
-          );
-        }
-        if (!resposta.ok) {
-          throw new ErroDaFonteDeEventos(`O Slack respondeu com erro ${resposta.status}.`);
-        }
-        const dados = registroDe(await resposta.json());
-        if (dados.ok !== true) {
-          const codigo = String(dados.error ?? "desconhecido").replace(/[^a-z0-9_]/gi, "").slice(0, 60);
-          throw new ErroDaFonteDeEventos(MENSAGENS_DE_ERRO[codigo] ?? `O Slack recusou a consulta (${codigo}).`);
-        }
-        return dados;
-      } catch (erro) {
-        if (erro instanceof ErroDaFonteDeEventos || erro instanceof ErroDeIntegracao) {
-          throw erro;
-        }
-        throw falhaDeRede(NOME, erro, token);
-      }
-    });
-  }
-}
-
-/** "1700000000.123456" em milissegundos, sem passar por ponto flutuante; `null` se não for um `ts`. */
-function instanteDoTs(ts: string): number | null {
-  const partes = /^(\d{1,12})(?:\.(\d{1,6}))?$/.exec(ts);
-  if (partes === null) {
-    return null;
-  }
-  return Number(partes[1]) * 1000 + Number((partes[2] ?? "").padEnd(3, "0").slice(0, 3));
-}
-
-/** O texto da mensagem; a de robô costuma vir só com anexos. */
-function textoDaMensagem(mensagem: Json): string | null {
-  const texto = textoOuNulo(mensagem.text);
-  if (texto !== null) {
-    return texto;
-  }
-  const anexo = registroDe(Array.isArray(mensagem.attachments) ? mensagem.attachments[0] : null);
-  return textoOuNulo(anexo.fallback) ?? textoOuNulo(anexo.text) ?? textoOuNulo(anexo.title);
 }

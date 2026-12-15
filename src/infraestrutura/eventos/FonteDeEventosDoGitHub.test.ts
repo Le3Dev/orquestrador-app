@@ -1,149 +1,168 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ErroDeIntegracao } from "../../integracoes";
-import { DadosDoGatilhoDeEventoDa, EventoDoGitHub } from "../../rotinas/Gatilho";
 import { FonteDeEventosDoGitHub } from "./FonteDeEventosDoGitHub";
 
-const TOKEN = "gho_segredo_do_teste";
-const DESDE = new Date("2026-12-01T10:00:00.000Z");
+const AGORA = new Date("2026-11-17T11:00:00.000Z");
+const MARCADOR = "2026-11-17T10:00:00.000Z";
 
-const json = (corpo: unknown, status = 200, cabecalhos: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify(corpo), { status, headers: cabecalhos });
+function resposta(corpo: unknown, status = 200): Response {
+  return new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
+}
 
-const gatilho = (evento: EventoDoGitHub): DadosDoGatilhoDeEventoDa<"github"> => ({
-  tipo: "evento",
-  fonte: "github",
-  evento,
-  repositorio: "acme/loja",
+function fonteCom(busca: (url: string, opcoes?: RequestInit) => Promise<Response>): FonteDeEventosDoGitHub {
+  return new FonteDeEventosDoGitHub({ obterToken: () => Promise.resolve("token-github"), busca, agora: () => AGORA });
+}
+
+const PR = (numero: number, criadoEm: string, extras: Record<string, unknown> = {}): Record<string, unknown> => ({
+  number: numero,
+  title: `PR ${numero}`,
+  body: `corpo ${numero}`,
+  user: { login: "maria" },
+  html_url: `https://github.com/dono/repo/pull/${numero}`,
+  created_at: criadoEm,
+  ...extras,
 });
 
-function montar(fetchFalso: ReturnType<typeof vi.fn>, tokenValido: () => Promise<string> = async () => TOKEN, prazoEmMs?: number) {
-  return new FonteDeEventosDoGitHub({ tokenValido, fetch: fetchFalso as unknown as typeof fetch, prazoEmMs });
-}
-
-function urlChamada(fetchFalso: ReturnType<typeof vi.fn>, indice = 0): URL {
-  return new URL(String(fetchFalso.mock.calls[indice]?.[0]));
-}
-
 describe("FonteDeEventosDoGitHub", () => {
-  it("pr_aberto: devolve os PRs criados a partir de `desde`, em ordem crescente", async () => {
-    const fetchFalso = vi.fn().mockResolvedValue(
-      json([
-        { number: 12, title: "Mais novo", html_url: "https://github.com/acme/loja/pull/12", created_at: "2026-12-01T10:07:00Z", user: { login: "bia" }, body: "corpo" },
-        { number: 11, title: "Novo", html_url: "https://github.com/acme/loja/pull/11", created_at: "2026-12-01T10:05:00Z", user: { login: "ana" }, body: null },
-        { number: 10, title: "Antigo", html_url: "https://github.com/acme/loja/pull/10", created_at: "2026-12-01T09:59:59Z", user: { login: "ana" } },
-      ]),
-    );
-    const eventos = await montar(fetchFalso).buscarDesde(gatilho("pr_aberto"), DESDE);
+  it("sem marcador só inicializa: devolve agora, nenhum evento e não chama a API", async () => {
+    const busca = vi.fn();
 
-    expect(eventos.map((e) => e.id)).toEqual(["github:pr:acme/loja#11", "github:pr:acme/loja#12"]);
-    expect(eventos[0]).toMatchObject({ fonte: "github", evento: "pr_aberto", titulo: "Novo", autor: "ana", texto: null, link: "https://github.com/acme/loja/pull/11" });
-    expect(eventos[0]?.ocorridoEm.toISOString()).toBe("2026-12-01T10:05:00.000Z");
+    const resultado = await fonteCom(busca).buscar({ evento: "pr_aberto", filtro: { repositorios: ["dono/repo"] }, desde: null });
 
-    const url = urlChamada(fetchFalso);
-    expect(url.origin + url.pathname).toBe("https://api.github.com/repos/acme/loja/pulls");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ state: "all", sort: "created", direction: "desc", per_page: "50" });
-    const init = fetchFalso.mock.calls[0]?.[1] as RequestInit;
-    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(resultado).toEqual({ eventos: [], marcador: AGORA.toISOString() });
+    expect(busca).not.toHaveBeenCalled();
   });
 
-  it("issue_nova: exclui os pull requests e as issues criadas antes (só atualizadas depois)", async () => {
-    const fetchFalso = vi.fn().mockResolvedValue(
-      json([
-        { number: 5, title: "Bug novo", html_url: "https://github.com/acme/loja/issues/5", created_at: "2026-12-01T10:01:00Z", user: { login: "ana" }, body: "quebrou" },
-        { number: 4, title: "É um PR", created_at: "2026-12-01T10:00:30Z", pull_request: { url: "x" } },
-        { number: 3, title: "Antiga comentada agora", created_at: "2026-11-01T08:00:00Z" },
-      ]),
+  it("PRs abertos: pede os pulls abertos do repositório com o token e devolve só os novos, do mais antigo ao mais novo", async () => {
+    const busca = vi.fn().mockResolvedValue(
+      resposta([PR(3, "2026-11-17T10:40:00Z"), PR(2, "2026-11-17T10:20:00Z"), PR(1, "2026-11-17T09:00:00Z")]),
     );
-    const eventos = await montar(fetchFalso).buscarDesde(gatilho("issue_nova"), DESDE);
 
-    expect(eventos.map((e) => e.id)).toEqual(["github:issue:acme/loja#5"]);
-    expect(eventos[0]).toMatchObject({ evento: "issue_nova", titulo: "Bug novo", texto: "quebrou" });
-    const url = urlChamada(fetchFalso);
-    expect(url.pathname).toBe("/repos/acme/loja/issues");
-    expect(url.searchParams.get("since")).toBe("2026-12-01T10:00:00Z");
-    expect(url.searchParams.get("state")).toBe("all");
+    const resultado = await fonteCom(busca).buscar({
+      evento: "pr_aberto",
+      filtro: { repositorios: ["dono/repo"] },
+      desde: MARCADOR,
+    });
+
+    const [url, opcoes] = busca.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api.github.com/repos/dono/repo/pulls?state=open&sort=created&direction=desc&per_page=30");
+    expect(opcoes.headers).toMatchObject({ Authorization: "Bearer token-github", Accept: "application/vnd.github+json" });
+    expect(resultado.eventos.map((evento) => evento.paraDados())).toEqual([
+      {
+        fonte: "github",
+        tipo: "pr_aberto",
+        id: "dono/repo#2",
+        titulo: "PR 2",
+        texto: "corpo 2",
+        autor: "maria",
+        url: "https://github.com/dono/repo/pull/2",
+        ocorridoEm: "2026-11-17T10:20:00.000Z",
+        repositorio: "dono/repo",
+        canal: null,
+      },
+      expect.objectContaining({ id: "dono/repo#3" }),
+    ]);
+    expect(resultado.marcador).toBe("2026-11-17T10:40:00.000Z");
   });
 
-  it("ci_quebrado: só execuções concluídas com falha, pelo instante em que terminaram", async () => {
-    const fetchFalso = vi.fn().mockResolvedValue(
-      json({
+  it("sem novidade, o marcador não anda", async () => {
+    const busca = vi.fn().mockResolvedValue(resposta([PR(1, "2026-11-17T09:00:00Z")]));
+
+    const resultado = await fonteCom(busca).buscar({ evento: "pr_aberto", filtro: { repositorios: ["dono/repo"] }, desde: MARCADOR });
+
+    expect(resultado).toEqual({ eventos: [], marcador: MARCADOR });
+  });
+
+  it("issues novas: ignora os PRs que a API mistura nas issues e usa `since`", async () => {
+    const busca = vi.fn().mockResolvedValue(
+      resposta([
+        PR(5, "2026-11-17T10:30:00Z", { pull_request: { url: "x" } }),
+        PR(4, "2026-11-17T10:10:00Z"),
+        PR(2, "2026-11-10T10:10:00Z"),
+      ]),
+    );
+
+    const resultado = await fonteCom(busca).buscar({ evento: "issue_nova", filtro: { repositorios: ["dono/repo"] }, desde: MARCADOR });
+
+    expect((busca.mock.calls[0] as [string])[0]).toContain("/repos/dono/repo/issues?state=open&sort=created&direction=desc&per_page=30&since=2026-11-17T10%3A00%3A00.000Z");
+    expect(resultado.eventos.map((evento) => [evento.tipo, evento.id])).toEqual([["issue_nova", "dono/repo#4"]]);
+  });
+
+  it("CI quebrado: runs com conclusion failure, pela data de atualização", async () => {
+    const busca = vi.fn().mockResolvedValue(
+      resposta({
         total_count: 3,
         workflow_runs: [
-          { id: 900, name: "CI", display_title: "feat: carrinho", conclusion: "failure", status: "completed", html_url: "https://github.com/acme/loja/actions/runs/900", created_at: "2026-12-01T09:55:00Z", updated_at: "2026-12-01T10:03:00Z", head_branch: "main", run_number: 41, actor: { login: "ana" } },
-          { id: 899, name: "CI", display_title: "ok", conclusion: "success", status: "completed", created_at: "2026-12-01T10:01:00Z", updated_at: "2026-12-01T10:02:00Z" },
-          { id: 898, name: "CI", display_title: "falha velha", conclusion: "failure", status: "completed", created_at: "2026-12-01T09:00:00Z", updated_at: "2026-12-01T09:10:00Z" },
+          {
+            id: 99,
+            run_attempt: 2,
+            name: "CI",
+            display_title: "Corrige login",
+            conclusion: "failure",
+            head_branch: "main",
+            head_commit: { message: "fix: login" },
+            actor: { login: "joao" },
+            html_url: "https://github.com/dono/repo/actions/runs/99",
+            updated_at: "2026-11-17T10:50:00Z",
+          },
+          { id: 98, conclusion: "success", updated_at: "2026-11-17T10:45:00Z" },
+          { id: 97, conclusion: "failure", name: "CI", display_title: "Velho", updated_at: "2026-11-17T08:00:00Z" },
         ],
       }),
     );
-    const eventos = await montar(fetchFalso).buscarDesde(gatilho("ci_quebrado"), DESDE);
 
-    expect(eventos.map((e) => e.id)).toEqual(["github:run:900"]);
-    expect(eventos[0]).toMatchObject({ evento: "ci_quebrado", titulo: "CI: feat: carrinho", autor: "ana" });
-    expect(eventos[0]?.texto).toContain("no ramo main");
-    expect(eventos[0]?.ocorridoEm.toISOString()).toBe("2026-12-01T10:03:00.000Z");
-    const url = urlChamada(fetchFalso);
-    expect(url.pathname).toBe("/repos/acme/loja/actions/runs");
-    expect(url.searchParams.get("status")).toBe("failure");
+    const resultado = await fonteCom(busca).buscar({ evento: "ci_quebrado", filtro: { repositorios: ["dono/repo"] }, desde: MARCADOR });
+
+    expect((busca.mock.calls[0] as [string])[0]).toBe("https://api.github.com/repos/dono/repo/actions/runs?status=failure&per_page=30");
+    expect(resultado.eventos.map((evento) => evento.paraDados())).toEqual([
+      expect.objectContaining({
+        tipo: "ci_quebrado",
+        id: "dono/repo/runs/99/2",
+        titulo: "CI: Corrige login",
+        texto: "Branch: main\nCommit: fix: login",
+        autor: "joao",
+        ocorridoEm: "2026-11-17T10:50:00.000Z",
+        repositorio: "dono/repo",
+      }),
+    ]);
   });
 
-  it("devolve no máximo 50 eventos, os mais antigos primeiro", async () => {
-    const issues = Array.from({ length: 80 }, (_, i) => ({
-      number: i + 1,
-      title: `Issue ${i + 1}`,
-      created_at: new Date(DESDE.getTime() + (i + 1) * 1000).toISOString(),
-    })).reverse();
-    const eventos = await montar(vi.fn().mockResolvedValue(json(issues))).buscarDesde(gatilho("issue_nova"), DESDE);
-    expect(eventos).toHaveLength(50);
-    expect(eventos[0]?.id).toBe("github:issue:acme/loja#1");
-    expect(eventos[49]?.id).toBe("github:issue:acme/loja#50");
-  });
+  it("junta vários repositórios em ordem cronológica", async () => {
+    const busca = vi.fn(async (url: string) =>
+      resposta(url.includes("/dono/a/") ? [PR(1, "2026-11-17T10:30:00Z")] : [PR(7, "2026-11-17T10:10:00Z")]),
+    );
 
-  it("ignora itens malformados em vez de falhar a consulta", async () => {
-    const fetchFalso = vi.fn().mockResolvedValue(json([{ number: 1, title: "sem data" }, "lixo", { number: 2, title: "ok", created_at: "2026-12-01T10:00:01Z" }]));
-    const eventos = await montar(fetchFalso).buscarDesde(gatilho("pr_aberto"), DESDE);
-    expect(eventos.map((e) => e.id)).toEqual(["github:pr:acme/loja#2"]);
-  });
+    const resultado = await fonteCom(busca).buscar({ evento: "pr_aberto", filtro: { repositorios: ["dono/a", "dono/b"] }, desde: MARCADOR });
 
-  it("integração não conectada: repassa a mensagem das Integrações, sem chamar a rede", async () => {
-    const fetchFalso = vi.fn();
-    const fonte = montar(fetchFalso, async () => {
-      throw new ErroDeIntegracao("nao_conectada", "GitHub não está conectado.");
-    });
-    await expect(fonte.buscarDesde(gatilho("pr_aberto"), DESDE)).rejects.toThrow("GitHub não está conectado.");
-    expect(fetchFalso).not.toHaveBeenCalled();
+    expect(resultado.eventos.map((evento) => evento.id)).toEqual(["dono/b#7", "dono/a#1"]);
   });
 
   it.each([
-    [401, {}, "reconecte em Configurações > Integrações"],
-    [403, {}, "Sem permissão para ler o repositório acme/loja"],
-    [404, {}, "Repositório acme/loja não encontrado"],
-    [500, {}, "respondeu com erro 500"],
-    [429, { "retry-after": "30" }, "Limite de uso do GitHub atingido. Nova tentativa possível em cerca de 30 s."],
-    [403, { "retry-after": "600" }, "Limite de uso do GitHub atingido. Nova tentativa possível em cerca de 10 min."],
-    [403, { "x-ratelimit-remaining": "0" }, "Limite de uso do GitHub atingido."],
-  ])("HTTP %i %o vira erro claro, numa chamada só", async (status, cabecalhos, mensagem) => {
-    const fetchFalso = vi.fn().mockResolvedValue(json({ message: "x" }, status, cabecalhos));
-    await expect(montar(fetchFalso).buscarDesde(gatilho("issue_nova"), DESDE)).rejects.toThrow(mensagem);
-    expect(fetchFalso).toHaveBeenCalledOnce();
+    [401, /conecte o GitHub de novo/],
+    [403, /negou o acesso/],
+    [404, /dono\/repo.*não encontrado/],
+    [500, /HTTP 500/],
+  ])("HTTP %i vira erro em português (e nada é entregue)", async (status, mensagem) => {
+    const busca = vi.fn().mockResolvedValue(resposta({ message: "x" }, status));
+
+    await expect(
+      fonteCom(busca).buscar({ evento: "pr_aberto", filtro: { repositorios: ["dono/repo"] }, desde: MARCADOR }),
+    ).rejects.toThrow(mensagem);
   });
 
-  it("falha de rede: mensagem clara e sem o token", async () => {
-    const fetchFalso = vi.fn().mockRejectedValue(new Error(`getaddrinfo ENOTFOUND api.github.com (Bearer ${TOKEN})`));
-    const erro: unknown = await montar(fetchFalso).buscarDesde(gatilho("pr_aberto"), DESDE).catch((e: unknown) => e);
-    expect(erro).toBeInstanceOf(Error);
-    expect((erro as Error).message).toContain("Falha de rede ao consultar o GitHub");
-    expect((erro as Error).message).not.toContain(TOKEN);
+  it("sem token (integração não conectada) a consulta falha com o erro da integração", async () => {
+    const fonte = new FonteDeEventosDoGitHub({ obterToken: () => Promise.reject(new Error("GitHub não está conectado.")), busca: vi.fn() });
+
+    await expect(fonte.buscar({ evento: "pr_aberto", filtro: { repositorios: ["dono/repo"] }, desde: MARCADOR })).rejects.toThrow(
+      "GitHub não está conectado.",
+    );
   });
 
-  it("chamada que não volta: aborta no prazo e falha", async () => {
-    let sinalRecebido: AbortSignal | undefined;
-    const fetchFalso = vi.fn((_url: string, init: RequestInit) => {
-      sinalRecebido = init.signal ?? undefined;
-      return new Promise<Response>(() => undefined);
-    });
-    await expect(montar(fetchFalso, undefined, 20).buscarDesde(gatilho("pr_aberto"), DESDE)).rejects.toThrow("não respondeu");
-    expect(sinalRecebido?.aborted).toBe(true);
+  it("um item fora do formato não derruba os demais", async () => {
+    const busca = vi.fn().mockResolvedValue(resposta([{ number: 9, created_at: "ontem" }, PR(8, "2026-11-17T10:30:00Z")]));
+
+    const resultado = await fonteCom(busca).buscar({ evento: "pr_aberto", filtro: { repositorios: ["dono/repo"] }, desde: MARCADOR });
+
+    expect(resultado.eventos.map((evento) => evento.id)).toEqual(["dono/repo#8"]);
   });
 });

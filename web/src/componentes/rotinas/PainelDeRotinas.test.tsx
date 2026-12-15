@@ -15,7 +15,6 @@ function execucao(id: string, rotinaId: string, alteracoes: Partial<DadosDaExecu
     rotinaId,
     rotinaNome: `Rotina ${rotinaId}`,
     origem: "agendada",
-    evento: null,
     situacao: "concluida",
     etapaAtual: null,
     etapas: [
@@ -45,8 +44,6 @@ function rotina(id: string, alteracoes: Partial<ResumoDaRotina> = {}): ResumoDaR
     criadaEm: "2026-11-05T12:00:00Z",
     ultimaExecucaoEm: null,
     proximaExecucaoEm: null,
-    ultimoEventoVistoEm: null,
-    eventosVistos: [],
     execucaoAtiva: null,
     ...alteracoes,
   };

@@ -1,4 +1,5 @@
 import { ErroDeRotina } from "./ErroDeRotina";
+import { EventoExterno, FONTES_DE_EVENTO, FonteDoEvento, TIPOS_DE_EVENTO_POR_FONTE, TipoDeEvento } from "./EventoExterno";
 
 export const MINUTOS_MINIMOS_DO_INTERVALO = 15;
 /** Um ano: mais que isso é um erro de digitação, e evita datas fora do alcance do `Date`. */
@@ -9,50 +10,52 @@ export const MENSAGEM_DE_DIAS_INVALIDOS =
   "Escolha ao menos um dia da semana, de 0 (domingo) a 6 (sábado), sem repetir.";
 export const MENSAGEM_DE_INTERVALO_INVALIDO = `O intervalo deve ser de ${MINUTOS_MINIMOS_DO_INTERVALO} a ${MINUTOS_MAXIMOS_DO_INTERVALO} minutos.`;
 export const MENSAGEM_DE_DATA_INVALIDA = "Informe a data e a hora da execução única (por exemplo, 2026-12-01T09:00:00-03:00).";
-export const MENSAGEM_DE_GATILHO_INVALIDO = "O gatilho deve ser diário, semanal, intervalo, uma vez ou por evento.";
+export const MENSAGEM_DE_GATILHO_INVALIDO = "O gatilho deve ser diário, semanal, intervalo ou uma vez.";
 
+export const MAXIMO_DE_REPOSITORIOS_VIGIADOS = 10;
+/** Cada canal vigiado é uma consulta a cada 2 minutos: o limite protege o limite de uso do Slack. */
+export const MAXIMO_DE_CANAIS_VIGIADOS = 5;
 export const TAMANHO_MAXIMO_DA_PALAVRA_CHAVE = 100;
 
-export const MENSAGEM_DE_FONTE_INVALIDA = "O evento deve vir do GitHub ou do Slack.";
-export const MENSAGEM_DE_EVENTO_DO_GITHUB_INVALIDO =
-  "No GitHub, o evento deve ser pull request aberto, issue nova ou CI quebrado.";
-export const MENSAGEM_DE_EVENTO_DO_SLACK_INVALIDO = "No Slack, o evento deve ser mensagem nova no canal.";
-export const MENSAGEM_DE_REPOSITORIO_INVALIDO = 'Informe o repositório do GitHub no formato "dono/nome".';
-export const MENSAGEM_DE_CANAL_INVALIDO = "Escolha o canal do Slack.";
-export const MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA = `A palavra-chave deve ser um texto de até ${TAMANHO_MAXIMO_DA_PALAVRA_CHAVE} caracteres.`;
+export const MENSAGEM_DE_EVENTO_DO_GATILHO_INVALIDO =
+  "Escolha a fonte do evento (GitHub ou Slack) e um tipo de evento que ela ofereça.";
+export const MENSAGEM_DE_REPOSITORIOS_INVALIDOS = `Informe de 1 a ${MAXIMO_DE_REPOSITORIOS_VIGIADOS} repositórios no formato dono/repositório.`;
+export const MENSAGEM_DE_CANAIS_INVALIDOS = `Informe de 1 a ${MAXIMO_DE_CANAIS_VIGIADOS} canais (pelo identificador do canal).`;
+export const MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA = `A palavra-chave deve ter até ${TAMANHO_MAXIMO_DA_PALAVRA_CHAVE} caracteres.`;
+export const MENSAGEM_DE_FILTRO_INVALIDO = "O filtro do evento deve ser um objeto com repositórios, canais, palavra-chave e se ignora as suas mensagens.";
 
-export const FONTES_DE_EVENTO = ["github", "slack"] as const;
-/** De onde vem o evento que dispara a Rotina. */
-export type FonteDoEvento = (typeof FONTES_DE_EVENTO)[number];
+const FORMATO_DO_REPOSITORIO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const FORMATO_DO_CANAL = /^[A-Za-z0-9_-]{1,40}$/;
 
-export const EVENTOS_DO_GITHUB = ["pr_aberto", "issue_nova", "ci_quebrado"] as const;
-export type EventoDoGitHub = (typeof EVENTOS_DO_GITHUB)[number];
-export const EVENTOS_DO_SLACK = ["mensagem"] as const;
-export type EventoDoSlack = (typeof EVENTOS_DO_SLACK)[number];
-/** O que aconteceu lá fora. */
-export type TipoDeEventoExterno = EventoDoGitHub | EventoDoSlack;
+/**
+ * O que restringe um gatilho por evento. Repositórios valem para o GitHub
+ * (obrigatório); canais, para o Slack (obrigatório). A palavra-chave vale para
+ * todos e ignora maiúsculas. `ignorarMinhasMensagens` (padrão: sim) vale para o
+ * Slack: as mensagens do próprio usuário não disparam.
+ */
+export interface FiltroDoEvento {
+  repositorios?: string[] | undefined;
+  canais?: string[] | undefined;
+  palavraChave?: string | undefined;
+  ignorarMinhasMensagens?: boolean | undefined;
+}
 
 export type DadosDoGatilho =
   | { tipo: "diario"; hora: string }
   | { tipo: "semanal"; dias: number[]; hora: string }
   | { tipo: "intervalo"; minutos: number }
   | { tipo: "uma_vez"; /** ISO 8601 */ em: string }
-  | { tipo: "evento"; fonte: "github"; evento: EventoDoGitHub; /** "dono/nome" */ repositorio: string; palavraChave?: string | undefined }
-  | { tipo: "evento"; fonte: "slack"; evento: EventoDoSlack; /** id do canal */ canal: string; palavraChave?: string | undefined };
+  | { tipo: "evento"; fonte: FonteDoEvento; evento: TipoDeEvento; filtro?: FiltroDoEvento | undefined };
+
+/** O gatilho por evento como a Rotina o guarda: o filtro sempre completo. */
+export interface DadosDoGatilhoPorEvento {
+  tipo: "evento";
+  fonte: FonteDoEvento;
+  evento: TipoDeEvento;
+  filtro: FiltroDoEvento & { ignorarMinhasMensagens: boolean };
+}
 
 export type TipoDeGatilho = DadosDoGatilho["tipo"];
-
-export type DadosDoGatilhoDeEvento = Extract<DadosDoGatilho, { tipo: "evento" }>;
-/** Os dados do gatilho de evento de uma fonte só (por exemplo, `DadosDoGatilhoDeEventoDa<"github">`). */
-export type DadosDoGatilhoDeEventoDa<F extends FonteDoEvento> = Extract<DadosDoGatilhoDeEvento, { fonte: F }>;
-
-/** O que o gatilho precisa saber de um evento para dizer se dispara com ele. */
-export interface EventoParaOGatilho {
-  fonte: FonteDoEvento;
-  evento: TipoDeEventoExterno;
-  titulo: string;
-  texto: string | null;
-}
 
 /** Dia do calendário: `mes` de 0 (janeiro) a 11, como no `Date`. */
 export interface DiaDoCalendario {
@@ -87,9 +90,6 @@ export const FUSO_DO_SISTEMA: FusoHorario = {
 const FORMATO_DA_HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const FORMATO_DA_DATA = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const UM_MINUTO_EM_MS = 60_000;
-/** "dono/nome", com os caracteres que o GitHub aceita. */
-const FORMATO_DO_REPOSITORIO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
-const FORMATO_DO_CANAL = /^[A-Za-z0-9_-]{1,100}$/;
 /** Mais que uma semana à frente não é preciso procurar: o dia permitido sempre aparece antes. */
 const DIAS_PROCURADOS = 8;
 
@@ -134,61 +134,61 @@ function dataValida(em: unknown): number {
   return Date.parse(em);
 }
 
-function repositorioValido(repositorio: unknown): string {
-  const aparado = typeof repositorio === "string" ? repositorio.trim() : "";
-  if (!FORMATO_DO_REPOSITORIO.test(aparado)) {
-    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_REPOSITORIO_INVALIDO);
+function listaDeTextos(valor: unknown, formato: RegExp, maximo: number, mensagem: string): string[] {
+  if (!Array.isArray(valor) || valor.length === 0 || valor.length > maximo) {
+    throw new ErroDeRotina("dados_invalidos", mensagem);
   }
-  return aparado;
-}
-
-function canalValido(canal: unknown): string {
-  const aparado = typeof canal === "string" ? canal.trim() : "";
-  if (!FORMATO_DO_CANAL.test(aparado)) {
-    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_CANAL_INVALIDO);
-  }
-  return aparado;
-}
-
-/** Sem palavra-chave (ausente, nula ou em branco), o gatilho dispara com qualquer evento. */
-function palavraChaveValida(palavraChave: unknown): string | null {
-  if (palavraChave === undefined || palavraChave === null) {
-    return null;
-  }
-  if (typeof palavraChave !== "string" || palavraChave.trim().length > TAMANHO_MAXIMO_DA_PALAVRA_CHAVE) {
-    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA);
-  }
-  const aparada = palavraChave.trim();
-  return aparada === "" ? null : aparada;
-}
-
-function gatilhoDeEventoValido(dados: {
-  fonte?: unknown;
-  evento?: unknown;
-  repositorio?: unknown;
-  canal?: unknown;
-  palavraChave?: unknown;
-}): DadosDoGatilhoDeEvento {
-  const palavraChave = palavraChaveValida(dados.palavraChave);
-  const comPalavraChave = palavraChave === null ? {} : { palavraChave };
-  switch (dados.fonte) {
-    case "github": {
-      const evento = EVENTOS_DO_GITHUB.find((nome) => nome === dados.evento);
-      if (evento === undefined) {
-        throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_EVENTO_DO_GITHUB_INVALIDO);
-      }
-      return { tipo: "evento", fonte: "github", evento, repositorio: repositorioValido(dados.repositorio), ...comPalavraChave };
+  const unicos = new Set<string>();
+  for (const item of valor as unknown[]) {
+    if (typeof item !== "string" || !formato.test(item.trim())) {
+      throw new ErroDeRotina("dados_invalidos", mensagem);
     }
-    case "slack": {
-      const evento = EVENTOS_DO_SLACK.find((nome) => nome === dados.evento);
-      if (evento === undefined) {
-        throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_EVENTO_DO_SLACK_INVALIDO);
-      }
-      return { tipo: "evento", fonte: "slack", evento, canal: canalValido(dados.canal), ...comPalavraChave };
-    }
-    default:
-      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FONTE_INVALIDA);
+    unicos.add(item.trim());
   }
+  return [...unicos];
+}
+
+function eventoValido(dados: unknown): DadosDoGatilhoPorEvento {
+  const bruto = dados as { fonte?: unknown; evento?: unknown; filtro?: unknown };
+  const fonte = FONTES_DE_EVENTO.find((candidata) => candidata === bruto.fonte);
+  const tipos: readonly unknown[] = fonte === undefined ? [] : TIPOS_DE_EVENTO_POR_FONTE[fonte];
+  if (fonte === undefined || !tipos.includes(bruto.evento)) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_EVENTO_DO_GATILHO_INVALIDO);
+  }
+  const filtroBruto: unknown = bruto.filtro ?? {};
+  if (typeof filtroBruto !== "object" || filtroBruto === null || Array.isArray(filtroBruto)) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+  }
+  const { repositorios, canais, palavraChave, ignorarMinhasMensagens } = filtroBruto as Record<string, unknown>;
+
+  const filtro: DadosDoGatilhoPorEvento["filtro"] = { ignorarMinhasMensagens: true };
+  if (fonte === "github") {
+    if (canais !== undefined) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+    }
+    filtro.repositorios = listaDeTextos(repositorios, FORMATO_DO_REPOSITORIO, MAXIMO_DE_REPOSITORIOS_VIGIADOS, MENSAGEM_DE_REPOSITORIOS_INVALIDOS);
+  } else {
+    if (repositorios !== undefined) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+    }
+    filtro.canais = listaDeTextos(canais, FORMATO_DO_CANAL, MAXIMO_DE_CANAIS_VIGIADOS, MENSAGEM_DE_CANAIS_INVALIDOS);
+  }
+  if (palavraChave !== undefined && palavraChave !== null) {
+    const aparada = typeof palavraChave === "string" ? palavraChave.trim() : null;
+    if (aparada === null || aparada.length > TAMANHO_MAXIMO_DA_PALAVRA_CHAVE) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA);
+    }
+    if (aparada !== "") {
+      filtro.palavraChave = aparada;
+    }
+  }
+  if (ignorarMinhasMensagens !== undefined) {
+    if (typeof ignorarMinhasMensagens !== "boolean") {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+    }
+    filtro.ignorarMinhasMensagens = ignorarMinhasMensagens;
+  }
+  return { tipo: "evento", fonte, evento: bruto.evento as TipoDeEvento, filtro };
 }
 
 /**
@@ -199,10 +199,8 @@ function gatilhoDeEventoValido(dados: {
  * - `semanal`: nos dias da semana (0 = domingo ... 6 = sábado), na hora local.
  * - `intervalo`: a cada N minutos (no mínimo 15), contados da última ocorrência.
  * - `uma_vez`: numa data e hora só.
- * - `evento`: quando algo acontece lá fora (pull request aberto, issue nova ou
- *   CI quebrado num repositório do GitHub; mensagem nova num canal do Slack),
- *   opcionalmente só se o título ou o texto tiver a palavra-chave. Não tem
- *   horário: `proximaOcorrencia` é sempre `null`.
+ * - `evento`: quando algo acontece numa fonte externa (PR aberto, mensagem...).
+ *   Não tem horário: `proximaOcorrencia` é sempre `null`.
  */
 export class Gatilho {
   private constructor(private readonly dados: Readonly<DadosDoGatilho>) {
@@ -234,7 +232,7 @@ export class Gatilho {
           Object.freeze({ tipo: "uma_vez", em: new Date(dataValida((dados as { em?: unknown }).em)).toISOString() }),
         );
       case "evento":
-        return new Gatilho(Object.freeze(gatilhoDeEventoValido(dados as Record<string, unknown>)));
+        return new Gatilho(Object.freeze(eventoValido(dados)));
       default:
         throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_GATILHO_INVALIDO);
     }
@@ -248,32 +246,44 @@ export class Gatilho {
     return this.dados.tipo;
   }
 
-  /** Dispara por evento externo, e não por horário: não tem agenda. */
+  /** Dispara por um evento externo, e não por horário. */
   get porEvento(): boolean {
     return this.dados.tipo === "evento";
   }
 
+  /** O gatilho por evento completo (uma cópia), ou `null` se o gatilho é de horário. */
+  dadosDoEvento(): DadosDoGatilhoPorEvento | null {
+    const dados = this.paraDados();
+    return dados.tipo === "evento" ? (dados as DadosDoGatilhoPorEvento) : null;
+  }
+
   /**
-   * O evento é do tipo que este gatilho espera e, havendo palavra-chave, ela
-   * aparece no título ou no texto (sem diferenciar maiúsculas de minúsculas).
-   * De qual repositório ou canal o evento veio é com quem o buscou.
+   * Este evento atende ao gatilho? Confere fonte, tipo, repositório, canal e
+   * palavra-chave (sem diferenciar maiúsculas; procura no título e no texto).
+   * `ignorarMinhasMensagens` é da fonte, que conhece o usuário.
    */
-  disparaCom(evento: EventoParaOGatilho): boolean {
-    const dados = this.dados;
-    if (dados.tipo !== "evento" || dados.fonte !== evento.fonte || dados.evento !== evento.evento) {
+  aceita(evento: EventoExterno): boolean {
+    const dados = this.dadosDoEvento();
+    if (dados === null || dados.fonte !== evento.fonte || dados.evento !== evento.tipo) {
       return false;
     }
-    if (dados.palavraChave === undefined) {
-      return true;
+    const { repositorios, canais, palavraChave } = dados.filtro;
+    if (repositorios !== undefined && !repositorios.some((repo) => repo.toLowerCase() === evento.repositorio?.toLowerCase())) {
+      return false;
     }
-    const conteudo = `${evento.titulo}\n${evento.texto ?? ""}`.toLocaleLowerCase();
-    return conteudo.includes(dados.palavraChave.toLocaleLowerCase());
+    if (canais !== undefined && !canais.some((canal) => canal === evento.canal)) {
+      return false;
+    }
+    if (palavraChave !== undefined) {
+      const conteudo = `${evento.titulo ?? ""}\n${evento.texto}`.toLowerCase();
+      return conteudo.includes(palavraChave.toLowerCase());
+    }
+    return true;
   }
 
   /**
    * A primeira ocorrência estritamente depois de `depoisDe`, ou `null` quando
-   * não há mais nenhuma (`uma_vez` que já passou) ou o gatilho é por `evento`
-   * (confira `porEvento` antes de tratar o `null` como "acabou").
+   * não há mais nenhuma (`uma_vez` que já passou).
    *
    * Para `intervalo`, `depoisDe` é a âncora: a última execução (ou a criação).
    */
@@ -286,12 +296,12 @@ export class Gatilho {
         const em = Date.parse(dados.em);
         return em > depoisDe.getTime() ? new Date(em) : null;
       }
+      case "evento":
+        return null;
       case "diario":
         return proximoHorarioDoDia(depoisDe, fuso, dados.hora, null);
       case "semanal":
         return proximoHorarioDoDia(depoisDe, fuso, dados.hora, dados.dias);
-      case "evento":
-        return null;
     }
   }
 
@@ -311,8 +321,20 @@ export class Gatilho {
         return { tipo: "intervalo", minutos: dados.minutos };
       case "uma_vez":
         return { tipo: "uma_vez", em: dados.em };
-      case "evento":
-        return { ...dados };
+      case "evento": {
+        const { repositorios, canais, palavraChave, ignorarMinhasMensagens } = dados.filtro ?? {};
+        return {
+          tipo: "evento",
+          fonte: dados.fonte,
+          evento: dados.evento,
+          filtro: {
+            ...(repositorios === undefined ? {} : { repositorios: [...repositorios] }),
+            ...(canais === undefined ? {} : { canais: [...canais] }),
+            ...(palavraChave === undefined ? {} : { palavraChave }),
+            ignorarMinhasMensagens: ignorarMinhasMensagens ?? true,
+          },
+        } satisfies DadosDoGatilhoPorEvento;
+      }
     }
   }
 }

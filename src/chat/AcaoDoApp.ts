@@ -13,6 +13,7 @@
  *   para o orquestrador que for criado (ex.: "Correção da memória"); quem
  *   reaproveita um existente o ignora.
  * - `criar_subagente`: acrescentar um subagente pronto à biblioteca global.
+ * - `criar_rotina`: uma rotina nova (corpo de `POST /api/rotinas`).
  * - `editar_subagente`: trocar campos de um subagente pronto existente, pelo
  *   nome; os campos nulos ficam como estão.
  *
@@ -23,95 +24,15 @@
  *   confere de novo no clique. As gravadas antes do `id` não o têm: a tela
  *   resolve essas pelo nome exato e pela pasta, e recusa se houver mais de um.
  *
- * - `criar_rotina`: criar uma Rotina (nome, gatilho e de 1 a 10 etapas), no
- *   formato que `POST /api/rotinas` aceita. As etapas de pedido já vêm com o
- *   id de um Orquestrador existente, conferido pelo servidor, e com o modo
- *   resolvido: sem indicação é `execucao`, menos no primeiro pedido de uma
- *   Rotina por evento, que nasce em `planejamento` (o evento traz texto de
- *   terceiros). As regras de negócio (horas, limites, integração conectada)
- *   são conferidas ao gravar.
- *
  * As duas de subagente não são conferidas aqui contra a biblioteca: a tela
  * relê a lista no clique e o servidor valida ao gravar.
  */
 export type AcaoDoApp =
   | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarRotina
   | AcaoDeCriarSubagente
   | AcaoDeEditarSubagente
-  | AcaoDePausaDoOrquestrador
-  | AcaoDeCriarRotina;
-
-export const MINIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT = 1;
-export const MAXIMO_DE_ETAPAS_DA_ROTINA_NO_CHAT = 10;
-
-export const EVENTOS_DO_GITHUB_NO_CHAT = ["pr_aberto", "issue_nova", "ci_quebrado"] as const;
-export type EventoDoGithubNoChat = (typeof EVENTOS_DO_GITHUB_NO_CHAT)[number];
-
-export const MODOS_DO_PEDIDO_NO_CHAT = ["execucao", "planejamento"] as const;
-export type ModoDoPedidoNoChat = (typeof MODOS_DO_PEDIDO_NO_CHAT)[number];
-
-/**
- * Quando a Rotina proposta dispara: num horário ou por um evento de uma
- * integração (GitHub ou Slack). `palavraChave` só existe quando foi indicada.
- */
-export type GatilhoDaRotinaNoChat =
-  | { readonly tipo: "diario"; readonly hora: string }
-  /** `dias`: de 0 (domingo) a 6 (sábado). */
-  | { readonly tipo: "semanal"; readonly dias: readonly number[]; readonly hora: string }
-  | { readonly tipo: "intervalo"; readonly minutos: number }
-  /** `em`: ISO 8601. */
-  | { readonly tipo: "uma_vez"; readonly em: string }
-  | {
-      readonly tipo: "evento";
-      readonly fonte: "github";
-      readonly evento: EventoDoGithubNoChat;
-      /** "dono/nome". */
-      readonly repositorio: string;
-      readonly palavraChave?: string;
-    }
-  | {
-      readonly tipo: "evento";
-      readonly fonte: "slack";
-      readonly evento: "mensagem";
-      /** O id do canal. */
-      readonly canal: string;
-      readonly palavraChave?: string;
-    };
-
-export type EtapaDaRotinaNoChat =
-  | {
-      readonly tipo: "pedido";
-      /** O id de um Orquestrador existente, já conferido pelo servidor. */
-      readonly orquestradorId: string;
-      /** O nome real dele, para leitura no cartão. */
-      readonly orquestradorNome: string;
-      readonly texto: string;
-      readonly modo: ModoDoPedidoNoChat;
-    }
-  | { readonly tipo: "aprovacao"; readonly mensagem: string }
-  | { readonly tipo: "espera"; readonly minutos: number };
-
-export interface AcaoDeCriarRotina {
-  readonly tipo: "criar_rotina";
-  readonly nome: string;
-  readonly gatilho: GatilhoDaRotinaNoChat;
-  /** De 1 a 10, na ordem em que rodam. */
-  readonly etapas: readonly EtapaDaRotinaNoChat[];
-}
-
-export function criarRotina(
-  nome: string,
-  gatilho: GatilhoDaRotinaNoChat,
-  etapas: readonly EtapaDaRotinaNoChat[],
-): AcaoDeCriarRotina {
-  const gatilhoCopiado = gatilho.tipo === "semanal" ? { ...gatilho, dias: Object.freeze([...gatilho.dias]) } : { ...gatilho };
-  return Object.freeze({
-    tipo: "criar_rotina",
-    nome,
-    gatilho: Object.freeze(gatilhoCopiado),
-    etapas: Object.freeze(etapas.map((etapa) => Object.freeze({ ...etapa }))),
-  });
-}
+  | AcaoDePausaDoOrquestrador;
 
 export interface AcaoDeAbrirOrquestrador {
   readonly tipo: "abrir_orquestrador";
@@ -144,6 +65,29 @@ export interface AcaoDeCriarSubagente {
   readonly prompt: string;
   /** `herdar` quando o Claude não indicou. */
   readonly modelo: ModeloDoSubagenteNoChat;
+}
+
+/**
+ * A rotina sugerida, no formato do corpo de `POST /api/rotinas` (gatilho e
+ * etapas como a tela os envia). Só o formato básico é conferido ao interpretar
+ * o bloco; o servidor de rotinas valida tudo de novo quando o usuário clica.
+ */
+export interface RotinaSugerida {
+  readonly nome: string;
+  readonly gatilho: Readonly<Record<string, unknown>> & { readonly tipo: string };
+  readonly etapas: ReadonlyArray<Readonly<Record<string, unknown>> & { readonly tipo: string }>;
+  readonly aoPerder?: "executar_ao_abrir" | "pular";
+  readonly planoNaPrimeiraEtapa?: boolean;
+}
+
+/** `criar_rotina`: uma rotina nova, criada só quando o usuário clica no cartão. */
+export interface AcaoDeCriarRotina {
+  readonly tipo: "criar_rotina";
+  readonly rotina: RotinaSugerida;
+}
+
+export function criarRotina(rotina: RotinaSugerida): AcaoDeCriarRotina {
+  return Object.freeze({ tipo: "criar_rotina", rotina: Object.freeze(rotina) });
 }
 
 export interface AcaoDeEditarSubagente {

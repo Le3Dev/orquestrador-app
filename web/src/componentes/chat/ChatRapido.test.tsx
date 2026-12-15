@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { api } from "../../shared/api/cliente";
-import { apiDasRotinas, type ResumoDaRotina } from "../../shared/api/rotinas";
 import type { MensagemDoChat } from "../../shared/api/tipos";
 import type { FaseDoDitado } from "../../shared/ditado/useDitado";
 import { LIMITE_DO_PRINT_DA_ESCUTA_MS } from "../../shared/escuta/printDaEscuta";
@@ -2086,39 +2085,6 @@ describe("ChatRapido", () => {
     expect(screen.getByRole("button", { name: "aplicar" })).toBeInTheDocument();
     // Só o cartão de editar lê a biblioteca ao aparecer, para mostrar o antes.
     await waitFor(() => expect(ler).toHaveBeenCalledTimes(1));
-  });
-
-  it("a ação de criar rotina vira o cartão de rotina, que só cria no clique", async () => {
-    const criar = vi.spyOn(apiDasRotinas, "criar").mockResolvedValue({} as ResumoDaRotina);
-    renderizar({
-      ...OCIOSO,
-      mensagens: [
-        mensagem("c1", "claude", {
-          texto: "Proponho esta rotina.",
-          acoes: [
-            {
-              tipo: "criar_rotina",
-              nome: "Testes da manhã",
-              gatilho: { tipo: "diario", hora: "09:00" },
-              etapas: [{ tipo: "pedido", orquestradorId: "o1", orquestradorNome: "Painel", texto: "Rode os testes.", modo: "execucao" }],
-            },
-          ],
-        }),
-      ],
-    });
-
-    expect(screen.getByText("Criar rotina")).toBeInTheDocument();
-    expect(screen.getByText("quando: Todo dia às 09:00")).toBeInTheDocument();
-    expect(criar).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "criar" }));
-
-    expect(await screen.findByRole("button", { name: "criada ✓" })).toBeDisabled();
-    expect(criar).toHaveBeenCalledWith({
-      nome: "Testes da manhã",
-      gatilho: { tipo: "diario", hora: "09:00" },
-      etapas: [{ tipo: "pedido", orquestradorId: "o1", texto: "Rode os testes.", modo: "execucao" }],
-    });
   });
 
   describe("autorização de alterações", () => {

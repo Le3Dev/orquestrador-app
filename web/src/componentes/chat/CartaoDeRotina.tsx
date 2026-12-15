@@ -1,107 +1,155 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
-import { apiDasRotinas, type DadosDaEtapa, type DadosDoGatilho, type NovaRotina } from "../../shared/api/rotinas";
-import type { AcaoDeCriarRotina, EtapaDaRotinaNoChat } from "../../shared/api/tipos";
+import { apiDasRotinas, type NovaRotina } from "../../shared/api/rotinas";
+import type { AcaoDeCriarRotina } from "../../shared/api/tipos";
 import { IconeRelogio } from "../Icones";
-import { descreverEtapa } from "../rotinas/textos";
-import { descreverGatilhoDaRotina } from "./gatilhoDaRotina";
+import type { PropsDasAcoesDoChat } from "./CartaoDeAcao";
+import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
 
-interface Props {
+interface Props extends PropsDeResolucaoDaAcao {
   acao: AcaoDeCriarRotina;
+  orquestradores: PropsDasAcoesDoChat["orquestradores"];
 }
 
-type Etapa = { tipo: "pronto" } | { tipo: "executando" } | { tipo: "feito" } | { tipo: "erro"; mensagem: string };
+type Etapa = { tipo: "pronto" } | { tipo: "criando" } | { tipo: "criada" } | { tipo: "descartada" } | { tipo: "erro"; mensagem: string };
 
-/** A etapa como a rota de rotinas a recebe: sem o nome do orquestrador, que é só leitura. */
-function etapaParaOServidor(etapa: EtapaDaRotinaNoChat): DadosDaEtapa {
-  if (etapa.tipo !== "pedido") {
-    return etapa;
+const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+const EVENTOS: Record<string, string> = {
+  pr_aberto: "um pull request for aberto",
+  issue_nova: "uma issue nova for criada",
+  ci_quebrado: "o CI quebrar",
+  mensagem: "chegar uma mensagem",
+};
+
+function texto(valor: unknown): string {
+  return typeof valor === "string" ? valor : "";
+}
+
+function lista(valor: unknown): string[] {
+  return Array.isArray(valor) ? valor.filter((item): item is string => typeof item === "string") : [];
+}
+
+/** O gatilho em linguagem humana. */
+function descreverGatilho(gatilho: AcaoDeCriarRotina["rotina"]["gatilho"]): string {
+  switch (gatilho.tipo) {
+    case "diario":
+      return `Todo dia às ${texto(gatilho.hora)}`;
+    case "semanal": {
+      const dias = Array.isArray(gatilho.dias) ? gatilho.dias.map((dia) => DIAS[Number(dia)] ?? String(dia)) : [];
+      return `Toda ${dias.join(", ")} às ${texto(gatilho.hora)}`;
+    }
+    case "intervalo":
+      return `A cada ${String(gatilho.minutos)} minutos`;
+    case "uma_vez": {
+      const data = new Date(texto(gatilho.em));
+      return `Uma vez, em ${Number.isNaN(data.getTime()) ? texto(gatilho.em) : data.toLocaleString("pt-BR")}`;
+    }
+    case "evento": {
+      const filtro = (gatilho.filtro ?? {}) as Record<string, unknown>;
+      const onde = gatilho.fonte === "slack" ? lista(filtro.canais) : lista(filtro.repositorios);
+      const fonte = gatilho.fonte === "slack" ? "Slack" : "GitHub";
+      const palavra = texto(filtro.palavraChave);
+      return (
+        `Quando ${EVENTOS[texto(gatilho.evento)] ?? texto(gatilho.evento)} no ${fonte}` +
+        (onde.length > 0 ? ` (${onde.join(", ")})` : "") +
+        (palavra !== "" ? `, com "${palavra}"` : "")
+      );
+    }
+    default:
+      return gatilho.tipo;
   }
-  const { tipo, orquestradorId, texto, modo } = etapa;
-  return { tipo, orquestradorId, texto, modo };
 }
 
-function rotinaParaOServidor(acao: AcaoDeCriarRotina): NovaRotina {
-  return {
-    nome: acao.nome,
-    // O gatilho de evento ainda não está no tipo de `shared/api/rotinas`; o servidor é quem o confere.
-    gatilho: acao.gatilho as DadosDoGatilho,
-    etapas: acao.etapas.map(etapaParaOServidor),
-  };
+function descreverEtapa(etapa: AcaoDeCriarRotina["rotina"]["etapas"][number], orquestradores: Props["orquestradores"]): string {
+  if (etapa.tipo === "pedido") {
+    const id = texto(etapa.orquestradorId);
+    const nome = orquestradores.find((candidato) => candidato.id === id)?.nome ?? id;
+    return `${etapa.modo === "planejamento" ? "Planejar" : "Pedir"} a ${nome}: ${texto(etapa.texto)}`;
+  }
+  if (etapa.tipo === "aprovacao") {
+    return `Aguardar aprovação: ${texto(etapa.mensagem)}`;
+  }
+  if (etapa.tipo === "espera") {
+    return `Esperar ${String(etapa.minutos)} minutos`;
+  }
+  return etapa.tipo;
 }
 
 /**
- * Ação sugerida pelo Claude no chat: criar uma rotina. Só acontece no clique,
- * pela mesma rota do painel Rotinas; o que o servidor recusar (hora, limites,
- * orquestrador removido, integração não conectada) aparece no cartão com a
- * mensagem dele. O painel Rotinas se atualiza pelos eventos do servidor.
+ * Rotina sugerida pelo Claude no chat. Só é criada no clique, pela mesma rota
+ * `POST /api/rotinas` da tela de Rotinas; o servidor valida tudo de novo e o
+ * erro 400 aparece no cartão.
  */
-export function CartaoDeRotina({ acao }: Props) {
-  const [etapa, setEtapa] = useState<Etapa>({ tipo: "pronto" });
+export function CartaoDeRotina({ acao, orquestradores, resolvida, ...posicao }: Props) {
+  const [localEtapa, setEtapa] = useState<Etapa>({ tipo: "pronto" });
+  // Guarda contra duplo clique: o estado só muda no próximo render.
+  const emCriacao = useRef(false);
+  const { rotina } = acao;
+  // O que o servidor guardou vale depois de recarregar; sem isso vale o estado local.
+  const etapa: Etapa =
+    localEtapa.tipo === "criando" || localEtapa.tipo === "criada" || localEtapa.tipo === "descartada"
+      ? localEtapa
+      : resolvida === "feita"
+        ? { tipo: "criada" }
+        : resolvida === "descartada"
+          ? { tipo: "descartada" }
+          : localEtapa;
+  const encerrado = etapa.tipo === "criando" || etapa.tipo === "criada" || etapa.tipo === "descartada";
 
-  async function executar(): Promise<void> {
-    if (etapa.tipo === "executando" || etapa.tipo === "feito") {
+  async function criar(): Promise<void> {
+    if (encerrado || emCriacao.current) {
       return;
     }
-    setEtapa({ tipo: "executando" });
+    emCriacao.current = true;
+    setEtapa({ tipo: "criando" });
     try {
-      await apiDasRotinas.criar(rotinaParaOServidor(acao));
-      setEtapa({ tipo: "feito" });
+      await apiDasRotinas.criar(rotina as unknown as NovaRotina);
+      setEtapa({ tipo: "criada" });
+      registrarResolucaoDaAcao(posicao, "feita");
     } catch (falha) {
+      emCriacao.current = false;
       setEtapa({ tipo: "erro", mensagem: mensagemDeErro(falha) });
     }
   }
 
   return (
-    <div className="cartao-de-acao cartao-de-subagente-chega">
+    <div className="cartao-de-acao cartao-de-subagente-chega" data-testid="cartao-de-rotina">
       <span className="icone-do-cartao" aria-hidden="true">
         <IconeRelogio tamanho={16} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="titulo-do-cartao">Criar rotina</span>
-        <span className="texto-longo text-secondary" title={acao.nome}>
-          {acao.nome}
-        </span>
-        <span className="texto-longo text-[12px] text-secondary">quando: {descreverGatilhoDaRotina(acao.gatilho)}</span>
-        <ol className="flex list-decimal flex-col gap-0.5 pl-4 text-[12px] text-secondary" aria-label="Etapas da rotina">
-          {acao.etapas.map((item, indice) => (
+        <span className="titulo-do-cartao">Nova rotina</span>
+        <span className="texto-longo text-secondary">{rotina.nome}</span>
+        <span className="texto-longo text-[12px] text-secondary">{descreverGatilho(rotina.gatilho)}</span>
+        <ol className="list-decimal pl-4 text-[12px] text-secondary">
+          {rotina.etapas.map((passo, indice) => (
             <li key={indice} className="texto-longo">
-              {descreverEtapa(item, () => (item.tipo === "pedido" ? item.orquestradorNome : null))}
+              {descreverEtapa(passo, orquestradores)}
             </li>
           ))}
         </ol>
-        {acao.etapas.some((item) => item.tipo === "pedido" && item.modo === "planejamento") && (
-          <span className="texto-longo text-[11.5px] text-muted">
-            Plan Mode: no pedido para planejar, o orquestrador devolve um plano e espera a sua aprovação.
-          </span>
-        )}
-        {acao.gatilho.tipo === "evento" && (
-          <span className="texto-longo text-[11.5px] text-muted">
-            Precisa da integração com o {acao.gatilho.fonte === "github" ? "GitHub" : "Slack"} conectada.
-          </span>
-        )}
         {etapa.tipo === "erro" && (
           <span className="hint-error texto-longo" role="alert">
             {etapa.mensagem}
           </span>
         )}
       </div>
-      <button
-        type="button"
-        className={`btn btn-sm ${etapa.tipo === "feito" ? "btn-outline" : "btn-cta"}`}
-        disabled={etapa.tipo === "executando" || etapa.tipo === "feito"}
-        onClick={() => void executar()}
-      >
-        {etapa.tipo === "executando"
-          ? "criando…"
-          : etapa.tipo === "feito"
-            ? "criada ✓"
-            : etapa.tipo === "erro"
-              ? "tentar de novo"
-              : "criar"}
-      </button>
+      <div className="flex flex-col gap-1">
+        <button type="button" className={`btn btn-sm ${etapa.tipo === "criada" ? "btn-outline" : "btn-cta"}`} disabled={encerrado} onClick={() => void criar()}>
+          {etapa.tipo === "criando" ? "criando…" : etapa.tipo === "criada" ? "criada ✓" : etapa.tipo === "descartada" ? "descartada" : etapa.tipo === "erro" ? "tentar de novo" : "criar"}
+        </button>
+        {!encerrado && (
+          <button type="button" className="btn btn-sm btn-outline" onClick={() => {
+              setEtapa({ tipo: "descartada" });
+              registrarResolucaoDaAcao(posicao, "descartada");
+            }}>
+            descartar
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DadosDaEtapa, MENSAGEM_DE_MODO_INVALIDO, MENSAGEM_DE_TEXTO_VAZIO } from "./EtapaDaRotina";
-import { GATILHO_DE_EVENTO_DE_TESTE, eventoDeTeste } from "./duplasDeTeste";
+import { DadosDaEtapa, MENSAGEM_DE_TEXTO_VAZIO } from "./EtapaDaRotina";
 import { ErroDeRotina } from "./ErroDeRotina";
 import {
   AlteracoesDaRotina,
@@ -10,7 +9,6 @@ import {
   MENSAGEM_DE_DATA_PASSADA,
   MENSAGEM_DE_ETAPAS_INVALIDAS,
   MENSAGEM_DE_NOME_INVALIDO,
-  MAXIMO_DE_EVENTOS_LEMBRADOS,
   NovaRotina,
   Rotina,
 } from "./Rotina";
@@ -59,8 +57,9 @@ describe("Rotina: criar", () => {
       criadaEm: local(17, 8).toISOString(),
       ultimaExecucaoEm: null,
       proximaExecucaoEm: local(17, 9).toISOString(),
-      ultimoEventoVistoEm: null,
-      eventosVistos: [],
+      planoNaPrimeiraEtapa: true,
+      marcadorDeEventos: null,
+      disparosPorEventoEm: [],
     });
   });
 
@@ -262,120 +261,5 @@ describe("Rotina: reconstituir", () => {
     expect(() => Rotina.reconstituir({ ...dados, nome: "" })).toThrow(ErroDeRotina);
     expect(() => Rotina.reconstituir({ ...dados, etapas: [] })).toThrow(ErroDeRotina);
     expect(() => Rotina.reconstituir({ ...dados, gatilho: { tipo: "intervalo", minutos: 1 } })).toThrow(ErroDeRotina);
-  });
-});
-
-describe("Rotina: gatilho por evento", () => {
-  function porEvento(extras: Partial<NovaRotina> = {}): Rotina {
-    return Rotina.criar(nova({ gatilho: GATILHO_DE_EVENTO_DE_TESTE, ...extras }));
-  }
-
-  it("nasce ativa, sem próxima execução, aguardando os eventos a partir de agora", () => {
-    const rotina = porEvento();
-
-    expect(rotina.ativa).toBe(true);
-    expect(rotina.aguardaEventos).toBe(true);
-    expect(rotina.proximaExecucaoEm).toBeNull();
-    expect(rotina.ultimoEventoVistoEm).toEqual(local(17, 8));
-    expect(rotina.venceu(local(30, 8))).toBe(false);
-  });
-
-  it("criada sem dizer o modo, a primeira etapa de pedido nasce em planejamento; o modo informado é obedecido", () => {
-    const semModo = { tipo: "pedido", orquestradorId: "orq-1", texto: "Revise." } as unknown as DadosDaEtapa;
-
-    expect(porEvento({ etapas: [semModo, PEDIDO] }).paraDados().etapas).toEqual([
-      { ...semModo, modo: "planejamento" },
-      PEDIDO,
-    ]);
-    expect(porEvento({ etapas: [PEDIDO] }).paraDados().etapas).toEqual([PEDIDO]);
-    // Só a primeira etapa tem padrão, e só no gatilho por evento.
-    expect(erroDe(() => porEvento({ etapas: [PEDIDO, semModo] })).message).toBe(MENSAGEM_DE_MODO_INVALIDO);
-    expect(erroDe(() => Rotina.criar(nova({ etapas: [semModo] }))).message).toBe(MENSAGEM_DE_MODO_INVALIDO);
-  });
-
-  it("não vê o evento ocorrido antes do marcador nem o que já tratou; o marcador anda com os eventos", () => {
-    const rotina = porEvento();
-    const antigo = eventoDeTeste({ id: "pr-1", ocorridoEm: local(17, 7) });
-    const novo = eventoDeTeste({ id: "pr-2", ocorridoEm: local(17, 8, 30) });
-    const doMesmoInstante = eventoDeTeste({ id: "pr-3", ocorridoEm: local(17, 8, 30) });
-
-    expect(rotina.jaViu(antigo)).toBe(true);
-    expect(rotina.jaViu(novo)).toBe(false);
-    rotina.registrarEventoVisto(novo, local(17, 9));
-
-    expect(rotina.jaViu(novo)).toBe(true);
-    expect(rotina.jaViu(doMesmoInstante)).toBe(false);
-    expect(rotina.ultimoEventoVistoEm).toEqual(local(17, 8, 30));
-    expect(rotina.paraDados().eventosVistos).toEqual(["pr-2"]);
-  });
-
-  it("o evento com a data adiantada não leva o marcador além de agora", () => {
-    const rotina = porEvento();
-
-    rotina.registrarEventoVisto(eventoDeTeste({ id: "pr-1", ocorridoEm: local(18, 8) }), local(17, 9));
-
-    expect(rotina.ultimoEventoVistoEm).toEqual(local(17, 9));
-  });
-
-  it(`lembra só as ${MAXIMO_DE_EVENTOS_LEMBRADOS} identidades mais recentes`, () => {
-    const rotina = porEvento();
-
-    for (let numero = 0; numero <= MAXIMO_DE_EVENTOS_LEMBRADOS; numero++) {
-      rotina.registrarEventoVisto(eventoDeTeste({ id: `pr-${numero}`, ocorridoEm: local(17, 8, 1) }), local(17, 9));
-    }
-
-    const vistos = rotina.paraDados().eventosVistos;
-    expect(vistos).toHaveLength(MAXIMO_DE_EVENTOS_LEMBRADOS);
-    expect(vistos[0]).toBe("pr-1");
-  });
-
-  it("desativar esquece o marcador; ativar recomeça de agora, sem recusar por falta de horário", () => {
-    const rotina = porEvento();
-    rotina.registrarEventoVisto(eventoDeTeste({ id: "pr-1", ocorridoEm: local(17, 8, 30) }), local(17, 9));
-
-    rotina.desativar();
-    expect(rotina.paraDados()).toMatchObject({ ativa: false, ultimoEventoVistoEm: null, eventosVistos: [] });
-    expect(rotina.jaViu(eventoDeTeste({ ocorridoEm: local(17, 10) }))).toBe(true);
-
-    rotina.ativar(local(18, 8));
-    expect(rotina.paraDados()).toMatchObject({
-      ativa: true,
-      proximaExecucaoEm: null,
-      ultimoEventoVistoEm: local(18, 8).toISOString(),
-    });
-  });
-
-  it("trocar para um gatilho por evento (ou entre dois deles) recomeça de agora; trocar pelo mesmo não mexe", () => {
-    const rotina = Rotina.criar(nova());
-
-    rotina.alterar({ gatilho: GATILHO_DE_EVENTO_DE_TESTE }, local(17, 10));
-    expect(rotina.paraDados()).toMatchObject({ ativa: true, proximaExecucaoEm: null, ultimoEventoVistoEm: local(17, 10).toISOString() });
-
-    rotina.registrarEventoVisto(eventoDeTeste({ id: "pr-1", ocorridoEm: local(17, 10, 30) }), local(17, 11));
-    rotina.alterar({ gatilho: { ...GATILHO_DE_EVENTO_DE_TESTE }, nome: "Outro nome" }, local(17, 12));
-    expect(rotina.paraDados().eventosVistos).toEqual(["pr-1"]);
-
-    rotina.alterar({ gatilho: { ...GATILHO_DE_EVENTO_DE_TESTE, repositorio: "acme/site" } }, local(17, 13));
-    expect(rotina.paraDados()).toMatchObject({ ultimoEventoVistoEm: local(17, 13).toISOString(), eventosVistos: [] });
-
-    rotina.alterar({ gatilho: { tipo: "diario", hora: "09:00" } }, local(17, 14));
-    expect(rotina.paraDados()).toMatchObject({ ultimoEventoVistoEm: null, proximaExecucaoEm: local(18, 9).toISOString() });
-  });
-
-  it("avançar a agenda não desativa a rotina por evento", () => {
-    const rotina = porEvento();
-
-    rotina.avancarAgenda(local(17, 9));
-
-    expect(rotina.ativa).toBe(true);
-  });
-
-  it("reconstitui o marcador e os eventos vistos; arquivo antigo, sem esses campos, continua válido", () => {
-    const rotina = porEvento();
-    rotina.registrarEventoVisto(eventoDeTeste({ id: "pr-1", ocorridoEm: local(17, 8, 30) }), local(17, 9));
-    const { ultimoEventoVistoEm: _marcador, eventosVistos: _vistos, ...antigo } = Rotina.criar(nova()).paraDados();
-
-    expect(Rotina.reconstituir(rotina.paraDados()).paraDados()).toEqual(rotina.paraDados());
-    expect(Rotina.reconstituir(antigo).paraDados()).toMatchObject({ ultimoEventoVistoEm: null, eventosVistos: [] });
   });
 });

@@ -6,17 +6,10 @@ import {
   DadosDoGatilho,
   Gatilho,
   MENSAGEM_DE_DATA_INVALIDA,
-  MENSAGEM_DE_CANAL_INVALIDO,
   MENSAGEM_DE_DIAS_INVALIDOS,
-  MENSAGEM_DE_EVENTO_DO_GITHUB_INVALIDO,
-  MENSAGEM_DE_EVENTO_DO_SLACK_INVALIDO,
-  MENSAGEM_DE_FONTE_INVALIDA,
   MENSAGEM_DE_GATILHO_INVALIDO,
   MENSAGEM_DE_HORA_INVALIDA,
   MENSAGEM_DE_INTERVALO_INVALIDO,
-  MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA,
-  MENSAGEM_DE_REPOSITORIO_INVALIDO,
-  TAMANHO_MAXIMO_DA_PALAVRA_CHAVE,
 } from "./Gatilho";
 
 const UTC = fusoDe("UTC");
@@ -225,82 +218,5 @@ describe("Gatilho como objeto de valor", () => {
     expect(a.igualA(Gatilho.criar({ tipo: "semanal", dias: [1, 3], hora: "09:00" }))).toBe(true);
     expect(a.igualA(Gatilho.criar({ tipo: "semanal", dias: [1, 3], hora: "09:01" }))).toBe(false);
     expect(a.igualA(Gatilho.criar({ tipo: "diario", hora: "09:00" }))).toBe(false);
-  });
-});
-
-describe("Gatilho por evento", () => {
-  const DO_GITHUB: DadosDoGatilho = { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "acme/loja" };
-  const DO_SLACK: DadosDoGatilho = { tipo: "evento", fonte: "slack", evento: "mensagem", canal: "C0123ABCD" };
-  const PR = { fonte: "github", evento: "pr_aberto", titulo: "Corrige o frete", texto: "Arredondamento ERRADO no carrinho." } as const;
-
-  it("aceita os eventos do GitHub e do Slack, aparando os textos e sem palavra-chave em branco", () => {
-    expect(Gatilho.criar(DO_GITHUB).paraDados()).toEqual(DO_GITHUB);
-    expect(Gatilho.criar(DO_SLACK).paraDados()).toEqual(DO_SLACK);
-    expect(Gatilho.criar({ ...DO_GITHUB, evento: "ci_quebrado", repositorio: " acme/loja.web ", palavraChave: "  main " }).paraDados()).toEqual({
-      tipo: "evento",
-      fonte: "github",
-      evento: "ci_quebrado",
-      repositorio: "acme/loja.web",
-      palavraChave: "main",
-    });
-    expect(Gatilho.criar({ ...DO_SLACK, palavraChave: "   " }).paraDados()).toEqual(DO_SLACK);
-    expect(Gatilho.criar(dadosInvalidos({ ...DO_GITHUB, canal: "C1", sobra: true })).paraDados()).toEqual(DO_GITHUB);
-  });
-
-  it("não tem horário: a próxima ocorrência é sempre nula", () => {
-    const gatilho = Gatilho.criar(DO_GITHUB);
-
-    expect(gatilho.tipo).toBe("evento");
-    expect(gatilho.porEvento).toBe(true);
-    expect(gatilho.proximaOcorrencia(new Date("2026-11-17T08:00:00Z"), UTC)).toBeNull();
-    expect(Gatilho.criar({ tipo: "diario", hora: "09:00" }).porEvento).toBe(false);
-  });
-
-  it.each([
-    ["fonte desconhecida", { ...DO_GITHUB, fonte: "jira" }, MENSAGEM_DE_FONTE_INVALIDA],
-    ["fonte ausente", { tipo: "evento", evento: "pr_aberto" }, MENSAGEM_DE_FONTE_INVALIDA],
-    ["evento do Slack no GitHub", { ...DO_GITHUB, evento: "mensagem" }, MENSAGEM_DE_EVENTO_DO_GITHUB_INVALIDO],
-    ["evento do GitHub no Slack", { ...DO_SLACK, evento: "pr_aberto" }, MENSAGEM_DE_EVENTO_DO_SLACK_INVALIDO],
-    ["repositório sem dono", { ...DO_GITHUB, repositorio: "loja" }, MENSAGEM_DE_REPOSITORIO_INVALIDO],
-    ["repositório com caminho a mais", { ...DO_GITHUB, repositorio: "acme/loja/pulls" }, MENSAGEM_DE_REPOSITORIO_INVALIDO],
-    ["repositório ausente", { tipo: "evento", fonte: "github", evento: "pr_aberto" }, MENSAGEM_DE_REPOSITORIO_INVALIDO],
-    ["canal em branco", { ...DO_SLACK, canal: "  " }, MENSAGEM_DE_CANAL_INVALIDO],
-    ["canal com espaço", { ...DO_SLACK, canal: "canal geral" }, MENSAGEM_DE_CANAL_INVALIDO],
-    ["palavra-chave que não é texto", { ...DO_GITHUB, palavraChave: 7 }, MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA],
-    ["palavra-chave longa demais", { ...DO_GITHUB, palavraChave: "x".repeat(TAMANHO_MAXIMO_DA_PALAVRA_CHAVE + 1) }, MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA],
-  ])("recusa %s", (_caso, dados, mensagem) => {
-    const erro = erroDe(() => Gatilho.criar(dadosInvalidos(dados)));
-
-    expect(erro.motivo).toBe("dados_invalidos");
-    expect(erro.message).toBe(mensagem);
-  });
-
-  it("sem palavra-chave, dispara com qualquer evento do tipo e da fonte dele", () => {
-    const gatilho = Gatilho.criar(DO_GITHUB);
-
-    expect(gatilho.disparaCom(PR)).toBe(true);
-    expect(gatilho.disparaCom({ ...PR, evento: "issue_nova" })).toBe(false);
-    expect(gatilho.disparaCom({ ...PR, fonte: "slack", evento: "mensagem" })).toBe(false);
-    expect(Gatilho.criar({ tipo: "diario", hora: "09:00" }).disparaCom(PR)).toBe(false);
-  });
-
-  it("com palavra-chave, procura no título e no texto sem diferenciar maiúsculas", () => {
-    const com = (palavraChave: string): Gatilho => Gatilho.criar({ ...DO_GITHUB, palavraChave });
-
-    expect(com("FRETE").disparaCom(PR)).toBe(true);
-    expect(com("errado").disparaCom(PR)).toBe(true);
-    expect(com("pagamento").disparaCom(PR)).toBe(false);
-    expect(com("frete").disparaCom({ ...PR, titulo: "Outro assunto", texto: null })).toBe(false);
-  });
-
-  it("é igual a outro com os mesmos dados; muda o repositório, o evento ou a palavra-chave, deixa de ser", () => {
-    const gatilho = Gatilho.criar({ ...DO_GITHUB, palavraChave: "frete" });
-
-    expect(gatilho.igualA(Gatilho.criar({ ...DO_GITHUB, palavraChave: " frete " }))).toBe(true);
-    expect(gatilho.igualA(Gatilho.criar(DO_GITHUB))).toBe(false);
-    expect(gatilho.igualA(Gatilho.criar({ ...DO_GITHUB, palavraChave: "frete", repositorio: "acme/site" }))).toBe(false);
-    expect(Gatilho.criar(DO_GITHUB).igualA(Gatilho.criar({ ...DO_GITHUB, evento: "issue_nova" }))).toBe(false);
-    expect(Gatilho.criar(DO_GITHUB).igualA(Gatilho.criar(DO_SLACK))).toBe(false);
-    expect(Object.isFrozen(gatilho)).toBe(true);
   });
 });

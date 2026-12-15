@@ -1,24 +1,32 @@
-import { EventoExterno } from "./EventoExterno";
-import { DadosDoGatilhoDeEventoDa, FonteDoEvento } from "./Gatilho";
+import { EventoExterno, TipoDeEvento } from "./EventoExterno";
+import { FiltroDoEvento } from "./Gatilho";
+
+export interface ConsultaDeEventos {
+  evento: TipoDeEvento;
+  filtro: FiltroDoEvento;
+  /**
+   * O marcador devolvido pela consulta anterior (um instante ISO 8601): só
+   * contam os eventos posteriores a ele. `null` só inicializa: a fonte devolve
+   * o marcador de agora e nenhum evento.
+   */
+  desde: string | null;
+}
+
+export interface ResultadoDaConsultaDeEventos {
+  /** Do mais antigo para o mais novo. */
+  eventos: readonly EventoExterno[];
+  /** Guardar e passar como `desde` na próxima consulta. */
+  marcador: string;
+}
 
 /**
- * Porta: de onde vêm os eventos externos que disparam Rotinas. Uma
- * implementação por fonte (GitHub, Slack), na infraestrutura, usando o login
- * que o usuário fez nas Integrações.
- *
- * Quem implementa uma fonte só declara a dela: `FonteDeEventos<"github">`
- * recebe o gatilho já com `repositorio`; `FonteDeEventos<"slack">`, com `canal`.
+ * Porta: de onde vêm os eventos externos. Cada fonte (GitHub, Slack) traduz o
+ * que o provedor devolve para `EventoExterno`; a Rotina não conhece a API de
+ * nenhuma. Lança `Error` se a fonte não estiver disponível (por exemplo, a
+ * integração não está conectada): quem consulta registra e tenta de novo depois.
  */
-export interface FonteDeEventos<F extends FonteDoEvento = FonteDoEvento> {
-  readonly fonte: F;
-  /**
-   * Os eventos do tipo, repositório ou canal do gatilho ocorridos
-   * estritamente depois de `desde`, em ordem crescente de `ocorridoEm`. A
-   * palavra-chave do gatilho não precisa ser aplicada aqui: quem filtra é a Rotina.
-   *
-   * Erro da fonte (integração não conectada, limite de uso, rede) é exceção
-   * com mensagem clara: o vigia registra e segue para a próxima Rotina. A
-   * consulta deve ter prazo próprio: o vigia não corta uma chamada que não volta.
-   */
-  buscarDesde(gatilho: DadosDoGatilhoDeEventoDa<F>, desde: Date): Promise<EventoExterno[]>;
+export interface FonteDeEventos {
+  buscar(consulta: ConsultaDeEventos, sinal?: AbortSignal): Promise<ResultadoDaConsultaDeEventos>;
 }
+
+export type FontesDeEventos = Partial<Record<EventoExterno["fonte"], FonteDeEventos>>;

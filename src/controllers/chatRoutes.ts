@@ -91,6 +91,13 @@ const esquemaDasPreferencias = z.object({
     .optional(),
 });
 
+const MENSAGEM_DA_RESOLUCAO_INVALIDA = 'A resolução da ação deve ser "feita" ou "descartada".';
+
+const esquemaDaResolucao = z.object(
+  { resolucao: z.enum(["feita", "descartada"], { error: MENSAGEM_DA_RESOLUCAO_INVALIDA }) },
+  { error: MENSAGEM_DA_RESOLUCAO_INVALIDA },
+);
+
 const MENSAGEM_DA_AUTORIZACAO_INVALIDA = "A autorização deve ser verdadeira ou falsa.";
 
 const esquemaDaAutorizacao = z.object(
@@ -186,6 +193,16 @@ export function criarChatRoutes({ servico, canal, anexos, motorExiste = ehMotorE
     rota(async (requisicao, resposta) => {
       const { autorizado } = esquemaDaAutorizacao.parse(requisicao.body ?? {});
       resposta.json(await servico.alterarAutorizacao(autorizado));
+    }),
+  );
+
+  /** Registra como o usuário resolveu o cartão de ação `indice` da mensagem (`feita` ou `descartada`). */
+  rotas.put(
+    "/chat/mensagens/:mensagemId/acoes/:indice",
+    rota<{ mensagemId: string; indice: string }>(async (requisicao, resposta) => {
+      const { resolucao } = esquemaDaResolucao.parse(requisicao.body ?? {});
+      await servico.resolverAcao(requisicao.params.mensagemId, Number(requisicao.params.indice), resolucao);
+      resposta.json({ resolucao });
     }),
   );
 

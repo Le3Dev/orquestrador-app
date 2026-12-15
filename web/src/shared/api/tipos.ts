@@ -865,44 +865,24 @@ export interface MotoresDoChat {
  */
 export type AcaoDoApp =
   | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarRotina
   | AcaoDeCriarSubagente
   | AcaoDeEditarSubagente
-  | AcaoDePausaDoOrquestrador
-  | AcaoDeCriarRotina;
+  | AcaoDePausaDoOrquestrador;
 
-/**
- * Quando a rotina proposta no chat dispara: num horário ou por um evento de uma
- * integração (GitHub ou Slack). `palavraChave` só vem quando foi indicada.
- */
-export type GatilhoDaRotinaNoChat =
-  | { tipo: "diario"; hora: string }
-  /** `dias`: de 0 (domingo) a 6 (sábado). */
-  | { tipo: "semanal"; dias: number[]; hora: string }
-  | { tipo: "intervalo"; minutos: number }
-  /** `em`: ISO 8601. */
-  | { tipo: "uma_vez"; em: string }
-  | {
-      tipo: "evento";
-      fonte: "github";
-      evento: "pr_aberto" | "issue_nova" | "ci_quebrado";
-      /** "dono/nome". */
-      repositorio: string;
-      palavraChave?: string;
-    }
-  | { tipo: "evento"; fonte: "slack"; evento: "mensagem"; /** O id do canal. */ canal: string; palavraChave?: string };
+/** A rotina sugerida: o corpo de `POST /api/rotinas`; o servidor valida tudo no clique. */
+export interface RotinaSugeridaNoChat {
+  nome: string;
+  gatilho: { tipo: string; [campo: string]: unknown };
+  etapas: Array<{ tipo: string; [campo: string]: unknown }>;
+  aoPerder?: "executar_ao_abrir" | "pular";
+  planoNaPrimeiraEtapa?: boolean;
+}
 
-export type EtapaDaRotinaNoChat =
-  /** `orquestradorId` já foi conferido pelo servidor; `orquestradorNome` é só para leitura. */
-  | { tipo: "pedido"; orquestradorId: string; orquestradorNome: string; texto: string; modo: "execucao" | "planejamento" }
-  | { tipo: "aprovacao"; mensagem: string }
-  | { tipo: "espera"; minutos: number };
-
-/** Criar uma rotina (o servidor valida ao gravar): nome, gatilho e de 1 a 10 etapas. */
+/** Criar uma rotina nova, só quando o usuário clica no cartão. */
 export interface AcaoDeCriarRotina {
   tipo: "criar_rotina";
-  nome: string;
-  gatilho: GatilhoDaRotinaNoChat;
-  etapas: EtapaDaRotinaNoChat[];
+  rotina: RotinaSugeridaNoChat;
 }
 
 /** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes. */
@@ -1001,7 +981,12 @@ export interface MensagemDoChat {
    * congelado. Só existe durante a pausa; a situação continua "respondendo".
    */
   pausadaDesde?: string | null;
+  /** Como o usuário resolveu cada cartão de ação, pela posição em `acoes`. Falta nas mensagens antigas. */
+  acoesResolvidas?: Record<string, ResolucaoDaAcao>;
 }
+
+/** `feita`: o cartão foi executado; `descartada`: o usuário o dispensou. */
+export type ResolucaoDaAcao = "feita" | "descartada";
 
 /** O trecho transcrito pela escuta e, opcionalmente, o que veio logo antes, para dar sentido a ele. */
 export interface PedidoDeClassificacaoDaEscuta {
@@ -1063,7 +1048,9 @@ export type EventoDoChat =
   // O usuário autorizou o chat a editar arquivos e rodar comandos, até o próximo `/clear`.
   | { tipo: "alteracoes_autorizadas" }
   // O usuário revogou a autorização (o ✕ do selo).
-  | { tipo: "autorizacao_revogada" };
+  | { tipo: "autorizacao_revogada" }
+  // O usuário executou ou descartou o cartão de ação `indice` da resposta.
+  | { tipo: "acao_resolvida"; mensagemId: string; indice: number; resolucao: ResolucaoDaAcao };
 
 export type EventoDoChatRegistrado = EventoDoChat & { sequencia: number; em: string };
 

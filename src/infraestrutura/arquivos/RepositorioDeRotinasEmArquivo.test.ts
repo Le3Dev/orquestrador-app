@@ -4,9 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GATILHO_DE_EVENTO_DE_TESTE, eventoDeTeste, exigir } from "../../rotinas/duplasDeTeste";
+import { exigir } from "../../rotinas/duplasDeTeste";
 import { DadosDaEtapa } from "../../rotinas/EtapaDaRotina";
+import { EventoExterno } from "../../rotinas/EventoExterno";
 import { ExecucaoDaRotina } from "../../rotinas/ExecucaoDaRotina";
+import { DadosDoGatilho } from "../../rotinas/Gatilho";
 import { Rotina } from "../../rotinas/Rotina";
 import { LIMITE_DE_EXECUCOES_GUARDADAS, RepositorioDeRotinasEmArquivo } from "./RepositorioDeRotinasEmArquivo";
 
@@ -258,80 +260,6 @@ describe("RepositorioDeRotinasEmArquivo", () => {
     });
   });
 
-  describe("rotinas por evento", () => {
-    function porEvento(id: string): Rotina {
-      return Rotina.criar({
-        id,
-        nome: `Rotina ${id}`,
-        gatilho: { ...GATILHO_DE_EVENTO_DE_TESTE, palavraChave: "frete" },
-        etapas: [PEDIDO],
-        agora: instante(0),
-      });
-    }
-
-    it("guarda o gatilho por evento, o marcador e os eventos vistos, e devolve igual depois de reabrir", async () => {
-      const original = porEvento("rot-1");
-      original.registrarEventoVisto(eventoDeTeste({ id: "pr-1", ocorridoEm: instante(5) }), instante(6));
-      const doSlack = Rotina.criar({
-        id: "rot-2",
-        nome: "Do Slack",
-        gatilho: { tipo: "evento", fonte: "slack", evento: "mensagem", canal: "C0123ABCD" },
-        etapas: [PEDIDO],
-        agora: instante(1),
-      });
-      await repositorio.salvar(original);
-      await repositorio.salvar(doSlack);
-
-      const arquivo = JSON.parse(await readFile(path.join(pastaDasRotinas, "rot-1.json"), "utf8")) as unknown;
-      const reaberto = await reabrir();
-
-      expect(arquivo).toMatchObject({
-        gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "acme/loja", palavraChave: "frete" },
-        proximaExecucaoEm: null,
-        ultimoEventoVistoEm: instante(5).toISOString(),
-        eventosVistos: ["pr-1"],
-      });
-      expect(reaberto.todas().map((lida) => lida.paraDados())).toEqual([original.paraDados(), doSlack.paraDados()]);
-    });
-
-    it("guarda o evento da execução e o devolve depois de reabrir", async () => {
-      const dona = porEvento("rot-1");
-      await repositorio.salvar(dona);
-      const evento = eventoDeTeste({ ocorridoEm: instante(5) });
-      const iniciada = ExecucaoDaRotina.iniciar({ id: "exe-1", rotina: dona, origem: "evento", agora: instante(6), evento });
-      await repositorio.salvarExecucao(iniciada);
-
-      const reaberto = await reabrir();
-
-      expect(exigir(reaberto.buscarExecucao("exe-1")).paraDados()).toEqual(iniciada.paraDados());
-      expect(exigir(reaberto.buscarExecucao("exe-1")).evento).toMatchObject({ id: "pr-7", ocorridoEm: instante(5).toISOString() });
-    });
-
-    it("arquivos de antes do gatilho por evento (sem marcador, eventos vistos nem evento) continuam válidos, sem migração", async () => {
-      const { ultimoEventoVistoEm: _marcador, eventosVistos: _vistos, ...rotinaAntiga } = rotina("rot-1").paraDados();
-      const { evento: _evento, ...execucaoAntiga } = execucaoPulada(rotina("rot-1"), "exe-1", 3).paraDados();
-      await writeFile(path.join(pastaDasRotinas, "rot-1.json"), JSON.stringify(rotinaAntiga));
-      await mkdir(path.join(pastaDasRotinas, "rot-1", "execucoes"), { recursive: true });
-      await writeFile(path.join(pastaDasRotinas, "rot-1", "execucoes", "exe-1.json"), JSON.stringify(execucaoAntiga));
-
-      const reaberto = await reabrir();
-
-      expect(exigir(reaberto.buscar("rot-1")).paraDados()).toEqual(rotina("rot-1").paraDados());
-      expect(exigir(reaberto.buscarExecucao("exe-1")).paraDados()).toMatchObject({ situacao: "pulada", evento: null });
-    });
-
-    it("gatilho por evento com dados fora das regras é ignorado como qualquer arquivo ilegível", async () => {
-      const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const dados = { ...porEvento("rot-1").paraDados(), gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "sem-dono" } };
-      await writeFile(path.join(pastaDasRotinas, "rot-1.json"), JSON.stringify(dados));
-
-      const reaberto = await reabrir();
-
-      expect(reaberto.todas()).toEqual([]);
-      expect(aviso).toHaveBeenCalledTimes(1);
-    });
-  });
-
   describe("arquivos ilegíveis", () => {
     it("pula o que não dá para ler (e mantém o arquivo), sem impedir as outras de abrir", async () => {
       const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -375,4 +303,75 @@ describe("RepositorioDeRotinasEmArquivo", () => {
       expect(aviso).not.toHaveBeenCalled();
     });
   });
-});
+
+  describe("rotinas por evento", () => {
+    const GATILHO: DadosDoGatilho = { tipo: "evento", fonte: "slack", evento: "mensagem", filtro: { canais: ["C1"], palavraChave: "deploy" } };
+
+    it("grava e reabre o gatilho, o marcador, os disparos e o Plan Mode da rotina por evento", async () => {
+      const original = Rotina.criar({ id: "rot-evento", nome: "Slack", gatilho: GATILHO, etapas: [PEDIDO], planoNaPrimeiraEtapa: false, agora: instante(0) });
+      original.definirMarcadorDeEventos(instante(5).toISOString());
+      original.registrarDisparoPorEvento(instante(6));
+      await repositorio.salvar(original);
+
+      const reaberto = await reabrir();
+
+      const dados = exigir(reaberto.buscar("rot-evento")).paraDados();
+      expect(dados).toEqual(original.paraDados());
+      expect(dados).toMatchObject({
+        gatilho: { tipo: "evento", fonte: "slack", evento: "mensagem", filtro: { canais: ["C1"], palavraChave: "deploy", ignorarMinhasMensagens: true } },
+        proximaExecucaoEm: null,
+        planoNaPrimeiraEtapa: false,
+        marcadorDeEventos: instante(5).toISOString(),
+        disparosPorEventoEm: [instante(6).toISOString()],
+      });
+    });
+
+    it("rotina e execução gravadas antes dos eventos continuam válidas, com os padrões", async () => {
+      const antiga = rotina("rot-antiga");
+      const {
+        planoNaPrimeiraEtapa: _plano,
+        marcadorDeEventos: _marcador,
+        disparosPorEventoEm: _disparos,
+        ...semOsCamposNovos
+      } = antiga.paraDados();
+      const execucao = execucaoPulada(antiga, "exec-antiga", 1);
+      const { evento: _evento, ...execucaoAntiga } = execucao.paraDados();
+      await mkdir(path.join(pastaDasRotinas, "rot-antiga", "execucoes"), { recursive: true });
+      await writeFile(path.join(pastaDasRotinas, "rot-antiga.json"), JSON.stringify(semOsCamposNovos));
+      await writeFile(path.join(pastaDasRotinas, "rot-antiga", "execucoes", "exec-antiga.json"), JSON.stringify(execucaoAntiga));
+
+      const reaberto = await RepositorioDeRotinasEmArquivo.abrir(pasta);
+
+      expect(exigir(reaberto.buscar("rot-antiga")).paraDados()).toMatchObject({
+        planoNaPrimeiraEtapa: true,
+        marcadorDeEventos: null,
+        disparosPorEventoEm: [],
+      });
+      expect(exigir(reaberto.buscarExecucao("exec-antiga")).paraDados().evento).toBeNull();
+    });
+
+    it("a execução guarda o evento que a disparou", async () => {
+      const dona = Rotina.criar({ id: "rot-evento", nome: "Slack", gatilho: GATILHO, etapas: [PEDIDO], agora: instante(0) });
+      await repositorio.salvar(dona);
+      const evento = EventoExterno.criar({
+        fonte: "slack",
+        tipo: "mensagem",
+        id: "C1/1.0",
+        titulo: null,
+        texto: "deploy falhou",
+        autor: "UANA",
+        url: null,
+        ocorridoEm: instante(2).toISOString(),
+        repositorio: null,
+        canal: "C1",
+      });
+      await repositorio.salvarExecucao(ExecucaoDaRotina.iniciar({ id: "exec-1", rotina: dona, origem: "evento", agora: instante(3), evento }));
+
+      const reaberto = await reabrir();
+
+      const execucao = exigir(reaberto.buscarExecucao("exec-1")).paraDados();
+      expect(execucao.origem).toBe("evento");
+      expect(execucao.evento).toEqual(evento.paraDados());
+      expect(execucao.etapas[0]).toMatchObject({ tipo: "pedido", modo: "planejamento" });
+    });
+  });});

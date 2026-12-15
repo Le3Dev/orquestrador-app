@@ -9,7 +9,7 @@ import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ResumoDaRotina } from "../controllers/rotinasRoutes";
-import { ExecutorFalso, FonteFalsa, RelogioFalso, eventoDeTeste, inicioDosTestes } from "../rotinas/duplasDeTeste";
+import { ExecutorFalso, RelogioFalso, inicioDosTestes } from "../rotinas/duplasDeTeste";
 import { DadosDaExecucao } from "../rotinas/ExecucaoDaRotina";
 import { MontagemDasRotinas, montarRotinas } from "./montarRotinas";
 
@@ -24,13 +24,11 @@ describe("montarRotinas", () => {
   let servidor: Server | null;
   let montagem: MontagemDasRotinas | null;
   let base: string;
-  let fonte: FonteFalsa;
 
   beforeEach(async () => {
     pasta = await mkdtemp(path.join(tmpdir(), "montar-rotinas-teste-"));
     relogio = new RelogioFalso(inicioDosTestes());
     executor = new ExecutorFalso();
-    fonte = new FonteFalsa("github");
     servidor = null;
     montagem = null;
   });
@@ -48,7 +46,6 @@ describe("montarRotinas", () => {
       executorDePedidos: executor,
       agora: relogio.agora,
       temporizador: relogio,
-      fontesDeEventos: [fonte],
     });
     const aplicacao = express();
     aplicacao.use(express.json());
@@ -162,28 +159,5 @@ describe("montarRotinas", () => {
     expect((await esperarSituacao(queExecuta.id, "concluida")).origem).toBe("perdida");
     expect(await execucoesDe(quePula.id)).toHaveLength(1);
     expect(await execucoesDe(queExecuta.id)).toHaveLength(1);
-  });
-
-  it("o vigia consulta as fontes recebidas a cada 2 min; o evento ocorrido com o app fechado não dispara, o de depois sim", async () => {
-    await subir();
-    const rotina = await criarRotina({
-      gatilho: { tipo: "evento", fonte: "github", evento: "pr_aberto", repositorio: "acme/loja" },
-    });
-    await descer();
-
-    relogio.saltar(HORA);
-    fonte.publicar(eventoDeTeste({ id: "pr-fechado", ocorridoEm: relogio.agora() }));
-    relogio.saltar(HORA);
-    await subir();
-    await relogio.avancar(60_000);
-    fonte.publicar(eventoDeTeste({ id: "pr-aberto", ocorridoEm: relogio.agora() }));
-    await relogio.avancar(60_000);
-
-    await vi.waitFor(() => expect(executor.quantosPendentes).toBe(1));
-    const execucoes = await execucoesDe(rotina.id);
-    expect(execucoes.map((execucao) => [execucao.origem, execucao.evento?.id])).toEqual([["evento", "pr-aberto"]]);
-    expect(fonte.consultas).toHaveLength(1);
-    // A primeira etapa, criada sem indicação... aqui veio com modo: é o informado que vale.
-    expect(executor.pedidos[0]?.modo).toBe("execucao");
   });
 });
