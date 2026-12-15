@@ -1,3 +1,4 @@
+import { useGruposDaCota } from "../../shared/hooks/useGruposDaCota";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -168,9 +169,7 @@ export function PopoverDoUso({ id, cota, gatilho, aoFechar }: PropsDoPopoverDoUs
     };
   }, [gatilho, aoFechar]);
 
-  const janelas = cota ?? [];
-  const gerais = janelas.filter((janela) => !JANELA_DE_MODELO.test(janela.nome));
-  const porModelo = janelas.filter((janela) => JANELA_DE_MODELO.test(janela.nome));
+  const grupos = useGruposDaCota(cota);
   const total = (consumos ?? []).reduce((soma, consumo) => soma + consumo.indiceDeCusto, 0);
 
   return createPortal(
@@ -185,25 +184,23 @@ export function PopoverDoUso({ id, cota, gatilho, aoFechar }: PropsDoPopoverDoUs
     >
       <section className="secao-do-uso" aria-label="Cotas da assinatura">
         <span className="rotulo-tecnico">cotas da assinatura</span>
-        {janelas.length === 0 ? (
-          <p className="nota-do-uso">
-            A cota aparece depois do primeiro pedido: o Claude informa o uso a cada resposta.
-          </p>
-        ) : (
-          <>
-            {gerais.map((janela) => (
-              <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
-            ))}
-            {porModelo.length > 0 && (
-              <>
-                <span className="rotulo-tecnico">por modelo</span>
-                {porModelo.map((janela) => (
-                  <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
-                ))}
-              </>
-            )}
-          </>
-        )}
+        {grupos.length === 0 && <p className="nota-do-uso">Nenhum motor com conexão confirmada.</p>}
+        {grupos.map(({ motor, nome, janelas }) => {
+          const porModelo = janelas.filter((janela) => JANELA_DE_MODELO.test(janela.nome));
+          return (
+            <section className="secao-do-uso" key={motor} aria-label={nome}>
+              <strong>{nome}</strong>
+              {!janelas.length && <p className="nota-do-uso">Uso indisponível. A cota aparece depois do primeiro pedido, se o motor informar.</p>}
+              {janelas.filter((j) => !porModelo.includes(j)).map((janela) => (
+                <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
+              ))}
+              {porModelo.length > 0 && <span className="rotulo-tecnico">por modelo</span>}
+              {porModelo.map((janela) => (
+                <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
+              ))}
+            </section>
+          );
+        })}
       </section>
       <hr className="separador-do-menu" />
       <section className="secao-do-uso" aria-label="Consumo por orquestrador">

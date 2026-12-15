@@ -1,3 +1,4 @@
+import { useGruposDaCota } from "../../shared/hooks/useGruposDaCota";
 import type { ReactNode } from "react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
@@ -231,7 +232,7 @@ function CartaoDaCota({ cota, agora }: { cota: JanelaDaCota[] | null; agora: Dat
   if (cota === null || cota.length === 0) {
     return (
       <div className="cfgapp-cartao">
-        <p className="cfgapp-vazio">O uso aparece depois do primeiro pedido.</p>
+        <p className="cfgapp-vazio">Uso indisponível. Este motor ainda não informou a cota.</p>
       </div>
     );
   }
@@ -245,7 +246,7 @@ function CartaoDaCota({ cota, agora }: { cota: JanelaDaCota[] | null; agora: Dat
 }
 
 interface Props {
-  /** As janelas da cota do Claude; nulo até o primeiro pedido. */
+  /** As janelas das cotas por motor; nulo até o primeiro pedido. */
   cota?: JanelaDaCota[] | null;
   /** Hora de referência da renovação da cota (os testes fixam). */
   agora?: Date;
@@ -260,15 +261,21 @@ interface Props {
 }
 
 /**
- * A aba Uso, de cima para baixo: a cota do Claude, a memória do computador
+ * A aba Uso, de cima para baixo: a cota por motor, a memória do computador
  * (anel, nível e barra empilhada) e o uso por orquestrador, com o limite de
  * abertos no rodapé da tabela. Só leitura: os ajustes ficam nas outras abas.
  */
 export function AbaDoSistema({ cota = null, agora = new Date(), memoria = null, orquestradores, abertos, sistema }: Props) {
+  const grupos = useGruposDaCota(cota);
   return (
     <>
-      <h3 className="cfgapp-titulo">Cota do Claude</h3>
-      <CartaoDaCota cota={cota} agora={agora} />
+      {grupos.length === 0 && <p className="cfgapp-vazio">Nenhum motor com conexão confirmada.</p>}
+      {grupos.map(({ motor, nome, janelas }) => (
+        <section key={motor} aria-label={nome}>
+          <h3 className="cfgapp-titulo">Cota do {nome}</h3>
+          <CartaoDaCota cota={janelas} agora={agora} />
+        </section>
+      ))}
       <h3 className="cfgapp-titulo">Memória do computador</h3>
       {memoria !== null ? <CartaoDaMemoria memoria={memoria} /> : sistema}
       {orquestradores !== undefined && (

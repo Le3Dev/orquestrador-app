@@ -686,6 +686,9 @@ export interface UsoDoTurno {
 }
 
 export interface JanelaDaCota {
+  /** Leituras antigas sem motor são do Claude. */
+  motor?: Motor;
+  lidaEm?: string;
   nome: string;
   utilizacao: number;
   renovaEm: string | null;

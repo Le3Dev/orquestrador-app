@@ -1,3 +1,4 @@
+import { nomeDaCota, useGruposDaCota } from "../../shared/hooks/useGruposDaCota";
 import { useReactFlow, useStore } from "@xyflow/react";
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
@@ -89,7 +90,7 @@ export function IlhaDoNome(menu: PropsDoMenuNovo) {
 interface PropsDoAnel {
   /** Quanto do arco fica preenchido, de 0 a 1. */
   usada: number;
-  /** O anel da memória (com o chip) ou o da cota (com o número); a cota do Claude tem ainda a classe do nível. */
+  /** O anel da memória (com o chip) ou o da cota (com o número); a cota de cada motor tem ainda a classe do nível. */
   classe: string;
   /** Sem uso, o anel da cota fica só com a trilha; o da memória sempre desenha o arco. */
   omitirArcoVazio?: boolean;
@@ -153,6 +154,8 @@ function nivelDaJanela(janela: JanelaDaCota): NivelDaCota {
   return janela.utilizacao >= COTA_ALTA ? "alta" : "normal";
 }
 
+const chaveDaCota = (j: JanelaDaCota) => JSON.stringify([j.motor ?? "claude-code", j.nome, j.renovaEm]);
+
 const aPercentual = (utilizacao: number) => Math.min(100, Math.max(0, Math.round(utilizacao * 100)));
 
 interface ResumoDaCota {
@@ -191,15 +194,15 @@ function trechoDaJanela(janela: JanelaDaCota, agora: Date, comRenovacao: boolean
   return `${nome}${modelo === undefined ? "" : ` (${modelo})`} ${aPercentual(janela.utilizacao)}%${renovacao}`;
 }
 
-function resumirCota(cota: JanelaDaCota[] | null, agora: Date): ResumoDaCota {
+function resumirCota(cota: JanelaDaCota[], agora: Date, nome: string): ResumoDaCota {
   const janelas = cota ?? [];
   if (janelas.length === 0) {
-    return { principal: null, nivel: "normal", rotulo: "Uso do Claude: sem leitura ainda. Abrir Configurações, Uso" };
+    return { principal: null, nivel: "normal", rotulo: `Uso do ${nome}: sem leitura ainda. Abrir Configurações, Uso` };
   }
   const principal =
     janelas.find((janela) => janela.vencida !== true && nomeLegivelDaCota(janela.nome) === "Cota da semana") ??
     maisUsada(janelas, ehDaSemana) ??
-    maisUsada(janelas, (janela) => !ehDaSessao(janela));
+    maisUsada(janelas, (janela) => (janela.motor ?? "claude-code") !== "claude-code" || !ehDaSessao(janela));
   const nivel = janelas.reduce<NivelDaCota>((pior, janela) => {
     const dela = nivelDaJanela(janela);
     return PESO_DO_NIVEL_DA_COTA[dela] > PESO_DO_NIVEL_DA_COTA[pior] ? dela : pior;
@@ -209,11 +212,11 @@ function resumirCota(cota: JanelaDaCota[] | null, agora: Date): ResumoDaCota {
     ...janelas.filter((janela) => janela !== principal).map((janela) => trechoDaJanela(janela, agora, false)),
   ];
   const aviso = nivel === "normal" ? "" : ` ${TEXTO_DO_NIVEL_DA_COTA[nivel]}.`;
-  return { principal, nivel, rotulo: `Uso do Claude: ${partes.join("; ")}.${aviso} Abrir Configurações, Uso` };
+  return { principal, nivel, rotulo: `Uso do ${nome}: ${partes.join("; ")}.${aviso} Abrir Configurações, Uso` };
 }
 
 /**
- * O anel de uso da cota do Claude: o arco é a janela principal (a semana) e o número no meio, o percentual
+ * O anel de uso da cota do motor: o arco é a janela principal (a semana) e o número no meio, o percentual
  * inteiro dela. Ele tem a cor do nível da própria janela; sem leitura, "–" e só a trilha.
  */
 function AnelDeUso({ principal }: { principal: JanelaDaCota | null }) {
@@ -232,7 +235,7 @@ interface PropsDaIlhaDaDireita {
   /** Orquestradores trabalhando agora. */
   trabalhando: number;
   memoria: LeituraDeMemoria | null;
-  /** As janelas da cota do Claude (a leitura mais recente); nulo ou vazio até o primeiro pedido. */
+  /** As janelas da cota do motor (a leitura mais recente); nulo ou vazio até o primeiro pedido. */
   cota: JanelaDaCota[] | null;
   /** Abre as Configurações (ou fecha, se já estavam na mesma aba); sem aba, na aba padrão. */
   aoAlternarConfiguracoes: (aba?: "sistema" | "conta") => void;
@@ -248,7 +251,7 @@ interface PropsDaIlhaDaDireita {
 
 /**
  * Ilha do canto superior direito: a lupa (paleta de comandos), o contador de
- * quem está trabalhando, o anel de uso da semana do Claude e o anel de memória
+ * quem está trabalhando, os anéis de uso por motor e o anel de memória
  * (os dois abrem Configurações na aba Uso) e a engrenagem (abre
  * Configurações). No app desktop o fundo dela arrasta a janela
  * (`ilha-arrasta`); o que é clicável é `no-drag`.
@@ -266,8 +269,7 @@ export function IlhaDaDireita({
   const nivel = memoria === null ? "normal" : nivelDaMemoria(memoria);
   const percentual = memoria === null ? null : Math.round((1 - memoria.livreBytes / memoria.totalBytes) * 100);
   const texto = TEXTO_DO_NIVEL[nivel];
-  const resumoDaCota = resumirCota(cota, new Date());
-  const textoDaCota = TEXTO_DO_NIVEL_DA_COTA[resumoDaCota.nivel];
+  const grupos = useGruposDaCota(cota);
   const rotuloDoAnel =
     percentual === null
       ? "Memória do computador: sem leitura ainda. Abrir Configurações, Uso"
@@ -302,18 +304,26 @@ export function IlhaDaDireita({
           </span>
         </span>
       )}
-      <button
-        type="button"
-        className={`anel-da-ilha anel-da-ilha-${resumoDaCota.nivel} no-drag`}
-        aria-pressed={configuracoesAbertas && abaAberta === "conta"}
-        aria-label={resumoDaCota.rotulo}
-        title={resumoDaCota.rotulo}
-        data-testid="indicador-de-uso"
-        onClick={() => aoAlternarConfiguracoes("conta")}
-      >
-        <AnelDeUso principal={resumoDaCota.principal} />
-        {textoDaCota !== "" && <span className="texto-do-anel">{textoDaCota}</span>}
-      </button>
+      {grupos.map(({ motor, nome, janelas }) => {
+        const resumoDaCota = resumirCota(janelas, new Date(), nome);
+        const textoDaCota = TEXTO_DO_NIVEL_DA_COTA[resumoDaCota.nivel];
+        return (
+          <button
+            key={motor}
+            type="button"
+            className={`anel-da-ilha anel-da-ilha-${resumoDaCota.nivel} no-drag`}
+            aria-pressed={configuracoesAbertas && abaAberta === "conta"}
+            aria-label={resumoDaCota.rotulo}
+            title={resumoDaCota.rotulo}
+            data-testid="indicador-de-uso"
+            onClick={() => aoAlternarConfiguracoes("conta")}
+          >
+            <span className="nome-do-motor-da-cota mono">{nome}</span>
+            <AnelDeUso principal={resumoDaCota.principal} />
+            {grupos.length === 1 && textoDaCota !== "" && <span className="texto-do-anel">{textoDaCota}</span>}
+          </button>
+        );
+      })}
       <button
         type="button"
         className={`anel-da-ilha anel-da-ilha-${nivel} no-drag`}
@@ -595,15 +605,15 @@ export function NotificacoesDoCanvas({
   if (nivel === "normal" && memoriaDispensada !== null) {
     setMemoriaDispensada(null);
   }
-  const cotasAltas = (cota ?? []).filter((janela) => janela.utilizacao >= COTA_ALTA);
-  const aindaAltas = [...cotasDispensadas].filter((nome) => cotasAltas.some((janela) => janela.nome === nome));
+  const cotasAltas = (cota ?? []).filter((janela) => nivelDaJanela(janela) !== "normal");
+  const aindaAltas = [...cotasDispensadas].filter((nome) => cotasAltas.some((janela) => chaveDaCota(janela) === nome));
   if (aindaAltas.length !== cotasDispensadas.size) {
     setCotasDispensadas(new Set(aindaAltas));
   }
 
   const avisoDaMemoria =
     nivel === "normal" || memoriaDispensada === "critica" || memoriaDispensada === nivel ? null : nivel;
-  const avisosDaCota = cotasAltas.filter((janela) => !cotasDispensadas.has(janela.nome));
+  const avisosDaCota = cotasAltas.filter((janela) => !cotasDispensadas.has(chaveDaCota(janela)));
   const atualizacao =
     estado?.situacao === "baixando" ||
     estado?.situacao === "aguardando" ||
@@ -632,15 +642,15 @@ export function NotificacoesDoCanvas({
       )}
       {avisosDaCota.map((janela) => (
         <Notificacao
-          key={janela.nome}
+          key={chaveDaCota(janela)}
           tom="cota"
-          rotulo={`Cota · ${janela.nome}`}
+          rotulo={`${nomeDaCota(janela)} · ${janela.nome}`}
           titulo={`Cota (${janela.nome}) em ${formatarPercentual(janela.utilizacao)}.`}
           aoVerSistema={aoVerSistema}
-          aoEntendi={() => setCotasDispensadas((atuais) => new Set(atuais).add(janela.nome))}
-          rotuloDoEntendi={`Entendi: cota ${janela.nome}`}
+          aoEntendi={() => setCotasDispensadas((atuais) => new Set(atuais).add(chaveDaCota(janela)))}
+          rotuloDoEntendi={`Entendi: cota ${janela.nome} · ${nomeDaCota(janela)}`}
         >
-          Passou do limite de aviso ({formatarPercentual(COTA_ALTA)}).
+          {janela.situacao === "rejected" ? "Limite atingido." : `Passou do limite de aviso (${formatarPercentual(COTA_ALTA)}).`}
           {janela.renovaEm ? ` Renova ${formatarMomento(janela.renovaEm)}.` : ""}
         </Notificacao>
       ))}

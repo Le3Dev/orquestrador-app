@@ -1,3 +1,4 @@
+import { MotoresDaCota, motoresComCota } from "../../shared/hooks/useGruposDaCota";
 import { act, render, screen, within } from "@testing-library/react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
@@ -177,6 +178,20 @@ describe("AbaDoSistema (aba Uso)", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("exibe login confirmado sem leitura e exclui desconectados mesmo com leitura antiga", () => {
+    const cota = [{ nome: "7 dias", utilizacao: .4, situacao: "allowed", renovaEm: null }];
+    const motores = motoresComCota([
+      { motor: "claude-code", instalado: true, logado: false },
+      { motor: "codex", instalado: true, logado: true },
+      { motor: "gemini", instalado: true, logado: null },
+    ], cota);
+    render(<MotoresDaCota.Provider value={motores}><AbaDoSistema cota={cota} /></MotoresDaCota.Provider>);
+    expect(screen.getByText("Cota do Codex")).toBeVisible();
+    expect(screen.getByText(/Uso indisponível/)).toBeVisible();
+    expect(screen.queryByText("Cota do Claude")).toBeNull();
+    expect(screen.queryByText("Cota do Gemini")).toBeNull();
+  });
+
   describe("Cota do Claude", () => {
     it("dá nomes legíveis às janelas que o Claude manda", () => {
       expect(nomeLegivelDaCota("5 horas")).toBe("Cota da sessão");
@@ -221,11 +236,11 @@ describe("AbaDoSistema (aba Uso)", () => {
       expect(screen.queryByText(/% usada/)).not.toBeInTheDocument();
     });
 
-    it("sem cota (nula ou vazia), diz que o uso aparece depois do primeiro pedido", () => {
+    it("sem cota (nula ou vazia), indica uso indisponível", () => {
       const { rerender } = render(<AbaDoSistema cota={null} />);
-      expect(screen.getByText("O uso aparece depois do primeiro pedido.")).toBeInTheDocument();
+      expect(screen.getByText(/Uso indisponível/)).toBeInTheDocument();
       rerender(<AbaDoSistema cota={[]} />);
-      expect(screen.getByText("O uso aparece depois do primeiro pedido.")).toBeInTheDocument();
+      expect(screen.getByText(/Uso indisponível/)).toBeInTheDocument();
       expect(screen.queryByRole("meter")).not.toBeInTheDocument();
     });
   });
