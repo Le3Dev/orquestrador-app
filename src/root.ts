@@ -7,7 +7,7 @@ import express, { Express } from "express";
 import { MotorDeChat } from "./chat/MotorDeChat";
 import { motorDasChamadasCurtas } from "./chat/MotorDoChat";
 import { ProjetosDoChat } from "./chat/ProjetosDoChat";
-import { ServicoDeChat } from "./chat/ServicoDeChat";
+import { ID_DO_CHAT, ServicoDeChat } from "./chat/ServicoDeChat";
 import { SubagentesDoChat } from "./chat/SubagentesDoChat";
 import { acessoSoPeloApp } from "./controllers/acessoSoPeloApp";
 import { ServicoDeAgentes } from "./agentes/ServicoDeAgentes";
@@ -494,6 +494,8 @@ async function iniciar(): Promise<void> {
   const doAcp = (perfil: PerfilAcp) => ({ perfil, registro, acompanhamento: rastreador, plataforma });
   const motorDeChatClaude = new MotorDeChatClaudeCodeCli(
     new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador),
+    process.env,
+    anexos.pastaDe(ID_DO_CHAT),
   );
   const motorDeChatCodex = new MotorDeChatCodex(doCodex);
   // O chat, a melhoria e a escuta consultam a situação dos motores a cada chamada: vale a da última consulta do

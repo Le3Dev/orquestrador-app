@@ -139,7 +139,12 @@ export interface ArquivosDoChat {
  * `--disallowedTools` é variádica e fica por último, para não engolir as
  * opções seguintes.
  */
-export function montarArgumentosDoChat(pergunta: PerguntaAoMotorDeChat, arquivos: ArquivosDoChat): string[] {
+export function montarArgumentosDoChat(
+  pergunta: PerguntaAoMotorDeChat,
+  arquivos: ArquivosDoChat,
+  /** Processo pronto da escuta: ainda não há anexos, mas a pasta deles já entra em `--add-dir` (os documentos que vierem a precisar). */
+  incluirPastaDosAnexos = false,
+): string[] {
   const esforco = nivelDeEsforcoDoClaudeCode(pergunta.esforco);
   const adicionais = [
     ...ferramentasDoEsforco(pergunta.esforco),
@@ -163,7 +168,7 @@ export function montarArgumentosDoChat(pergunta: PerguntaAoMotorDeChat, arquivos
     pergunta.pastaDosProjetos,
     "--add-dir",
     pergunta.pastaDeArtefatos,
-    ...(pergunta.anexos.length > 0 && pergunta.pastaDosAnexos !== null ? ["--add-dir", pergunta.pastaDosAnexos] : []),
+    ...((pergunta.anexos.length > 0 || incluirPastaDosAnexos) && pergunta.pastaDosAnexos !== null ? ["--add-dir", pergunta.pastaDosAnexos] : []),
     ...(pergunta.sessaoIniciada ? ["--resume", pergunta.sessaoId] : ["--session-id", pergunta.sessaoId]),
     "--model",
     pergunta.modelo,

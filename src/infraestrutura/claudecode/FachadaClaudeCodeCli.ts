@@ -1,9 +1,10 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 
 import { encerrarArvore } from "../sistema/Processos";
 import { AcompanhamentoDeProcessos } from "../sistema/RastreadorDeProcessosDeixados";
 import { RegistroDeProcessos } from "../sistema/RegistroDeProcessos";
+import { ProcessoProntoDoClaudeCode } from "./ProcessoProntoDoClaudeCode";
 
 export interface ExecucaoDoClaudeCode {
   argumentos: readonly string[];
@@ -212,6 +213,73 @@ export class FachadaClaudeCodeCli {
       // o motivo real aparece no código de saída e no stderr.
       filho.stdin.on("error", () => undefined);
       filho.stdin.end(execucao.entrada);
+    });
+  }
+
+  /**
+   * Abre o processo e o deixa esperando no stdin, sem enviar nada: a
+   * `ProcessoProntoDoClaudeCode` devolvida atende vários turnos (`enviar`).
+   * Mesmas tentativas ao iniciar, registro e acompanhamento do `executar`.
+   * Resolve quando o processo nasceu; rejeita com mensagem clara se não deu.
+   */
+  async abrir(execucao: Omit<ExecucaoDoClaudeCode, "entrada">, sinal: AbortSignal): Promise<ProcessoProntoDoClaudeCode> {
+    try {
+      return await comNovasTentativas(() => this.abrirUmaVez(execucao), {
+        tentativas: TENTATIVAS_AO_INICIAR,
+        esperaMs: this.esperaEntreTentativasMs,
+        sinal,
+      });
+    } catch (erro) {
+      if (erro instanceof ErroAoIniciarProcesso) {
+        throw new Error(
+          `Não foi possível iniciar o Claude Code em "${this.caminhoDoExecutavel}" (${erro.codigo ?? erro.message}), ` +
+            `mesmo depois de ${TENTATIVAS_AO_INICIAR} tentativas. Ele pode estar se atualizando ou não estar instalado — ` +
+            "tente de novo em instantes ou confira a variável CLAUDE_CODE_BIN.",
+        );
+      }
+      throw erro;
+    }
+  }
+
+  private abrirUmaVez(execucao: Omit<ExecucaoDoClaudeCode, "entrada">): Promise<ProcessoProntoDoClaudeCode> {
+    return new Promise((resolver, rejeitar) => {
+      const filho: ChildProcessWithoutNullStreams = spawn(this.caminhoDoExecutavel, [...execucao.argumentos], {
+        cwd: execucao.pasta,
+        env: execucao.ambiente,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        detached: process.platform !== "win32",
+      });
+      const pid = filho.pid;
+      if (pid !== undefined) {
+        this.registro.registrar({ pid, ...execucao.dono, iniciadoEm: new Date().toISOString() });
+        this.acompanhamento?.iniciou({ pid, orquestradorId: execucao.dono.orquestradorId, pasta: execucao.pasta });
+      }
+      const aoFechar = (): void => {
+        if (pid !== undefined) {
+          this.registro.remover(pid);
+          this.acompanhamento?.terminou(pid);
+        }
+      };
+      filho.once("error", (erro: NodeJS.ErrnoException) => {
+        aoFechar();
+        rejeitar(new ErroAoIniciarProcesso(`Falha ao iniciar o Claude Code: ${erro.message}.`, erro.code));
+      });
+      filho.once("spawn", () => {
+        filho.removeAllListeners("error");
+        filho.on("error", () => undefined);
+        resolver(
+          new ProcessoProntoDoClaudeCode(
+            filho,
+            () => {
+              if (pid !== undefined) {
+                this.acompanhamento?.resultadoChegou(pid);
+              }
+            },
+            aoFechar,
+          ),
+        );
+      });
     });
   }
 }
