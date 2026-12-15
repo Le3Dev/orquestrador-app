@@ -37,7 +37,7 @@ export function anuncioDoDitado(
   inserido: boolean,
 ): string {
   if (fase === "pedindo-microfone") return "Permita o acesso ao microfone.";
-  if (fase === "gravando") return "Gravando. Enter conclui, Esc descarta.";
+  if (fase === "gravando") return "Gravando. Enter ou Esc conclui.";
   if (fase === "transcrevendo") {
     return baixando !== null ? "Baixando o modelo de voz, só na primeira vez." : "Transcrevendo o áudio.";
   }
