@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { HISTORICO_VAZIO } from "../../chat/HistoricoDoChat";
-import type { EventoDoMotorDeChat, PerguntaAoMotorDeChat, ResultadoDaResposta } from "../../chat/MotorDeChat";
+import type { EventoDoMotorDeChat, PerguntaAoMotorDeChat, PreparoDoMotorDeChat, ResultadoDaResposta } from "../../chat/MotorDeChat";
 import { ChamadaCurtaDoCodex } from "./ChamadaCurtaDoCodex";
 import { MotorDeChatCodex } from "./MotorDeChatCodex";
 
@@ -202,6 +202,152 @@ describe("Codex no chat e nas chamadas curtas, com um app-server falso", { timeo
         new AbortController().signal,
       );
       expect(semCli).toMatchObject({ sucesso: false, motivo: expect.stringContaining("O Codex não foi encontrado nesta máquina") });
+    });
+  });
+
+  describe("processo pronto (escuta)", () => {
+    const escuta = (mensagem: string, sobrepor: Partial<PerguntaAoMotorDeChat> = {}) =>
+      pergunta(mensagem, { usarProcessoPronto: true, esforco: "baixo", ...sobrepor });
+    const preparoDe = (sobrepor: Partial<PerguntaAoMotorDeChat> = {}): PreparoDoMotorDeChat => {
+      const { mensagem: _m, anexos: _a, pastaDosAnexos: _p, pastaDoProjeto: _d, usarProcessoPronto: _u, ...preparo } = escuta("", sobrepor);
+      return preparo;
+    };
+    const processosAbertos = () => lerLog().filter((linha) => linha.tipo === "argv").length;
+    const pidDoPrimeiro = () => (lerLog().find((linha) => linha.tipo === "argv") as unknown as { pid: number }).pid;
+    const viva = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    let motor: MotorDeChatCodex;
+    const sinal = () => new AbortController().signal;
+    const perguntar = async (enviada: PerguntaAoMotorDeChat, aoObservar: (e: EventoDoMotorDeChat) => void = () => undefined) =>
+      motor.responder(enviada, aoObservar, sinal());
+
+    beforeEach(() => {
+      motor = new MotorDeChatCodex(dependencias());
+    });
+    afterEach(async () => {
+      await motor.liberar();
+    });
+
+    it("preparar abre o processo e a thread, e é idempotente", async () => {
+      await motor.preparar(preparoDe());
+      await motor.preparar(preparoDe());
+
+      expect(processosAbertos()).toBe(1);
+      expect(recebidos("initialize")).toHaveLength(1);
+      expect(recebidos("thread/start")).toHaveLength(1);
+      expect(recebidos("turn/start")).toHaveLength(0);
+      expect(recebidos("thread/start")[0]?.params).toMatchObject({ config: { model_reasoning_effort: "low" } });
+    });
+
+    it("preparar com sessão existente retoma a thread", async () => {
+      await motor.preparar(preparoDe({ sessaoDoMotor: "thread-antiga" }));
+
+      expect(recebidos("thread/resume")[0]?.params).toMatchObject({ threadId: "thread-antiga" });
+      expect(recebidos("thread/start")).toHaveLength(0);
+    });
+
+    it("duas perguntas da escuta seguidas respondem no mesmo processo e na mesma thread", async () => {
+      await motor.preparar(preparoDe());
+      const eventos: EventoDoMotorDeChat[] = [];
+      const primeira = await perguntar(escuta("a [[FALAR=Um.]]"), (e) => eventos.push(e));
+      const segunda = await perguntar(escuta("b [[FALAR=Dois.]]"));
+
+      expect(primeira).toMatchObject({ sucesso: true, resposta: "Um.", uso: { tokensDeEntrada: 100, tokensDeSaida: 20, modeloUsado: "gpt-falso" } });
+      expect(segunda).toMatchObject({ sucesso: true, resposta: "Dois.", uso: { tokensDeEntrada: 100, tokensDeSaida: 20 } });
+      expect(eventos.find((e) => e.tipo === "sessao_aberta")).toEqual({ tipo: "sessao_aberta", sessaoDoMotor: expect.stringMatching(/^thread-falsa-/) });
+      expect(processosAbertos()).toBe(1);
+      const turnos = recebidos("turn/start");
+      expect(turnos).toHaveLength(2);
+      expect(turnos[0]?.params?.["threadId"]).toBe(turnos[1]?.params?.["threadId"]);
+      expect(turnos[0]?.params).toMatchObject({ effort: "low" });
+      // A segunda pergunta já traz o id da thread (como o serviço faz) e continua válida.
+      const threadId = turnos[0]?.params?.["threadId"] as string;
+      expect(await perguntar(escuta("c", { sessaoDoMotor: threadId }))).toMatchObject({ sucesso: true });
+      expect(processosAbertos()).toBe(1);
+    });
+
+    it("sem preparar, a pergunta da escuta segue pelo caminho normal", async () => {
+      expect(await perguntar(escuta("oi"))).toMatchObject({ sucesso: true });
+      expect(processosAbertos()).toBe(1);
+      expect(recebidos("turn/start")[0]?.params).not.toHaveProperty("effort");
+    });
+
+    it("pergunta digitada descarta o processo pronto e responde pelo caminho normal", async () => {
+      await motor.preparar(preparoDe());
+      const pid = pidDoPrimeiro();
+
+      expect(await perguntar(pergunta("digitada", { esforco: "baixo" }))).toMatchObject({ sucesso: true });
+      expect(processosAbertos()).toBe(2);
+      await expect.poll(() => viva(pid), { timeout: 10_000 }).toBe(false);
+      // Sem novo preparar, a seguinte da escuta também abre processo novo.
+      expect(await perguntar(escuta("outra"))).toMatchObject({ sucesso: true });
+      expect(processosAbertos()).toBe(3);
+    });
+
+    it("preparo diferente reabre; pergunta que não bate com o preparo é respondida em processo novo", async () => {
+      await motor.preparar(preparoDe());
+      await motor.preparar(preparoDe({ alteracoesAutorizadas: true }));
+      expect(processosAbertos()).toBe(2);
+
+      expect(await perguntar(escuta("x", { alteracoesAutorizadas: false }))).toMatchObject({ sucesso: true });
+      expect(processosAbertos()).toBe(3);
+      expect(recebidos("turn/start")).toHaveLength(1);
+    });
+
+    it("thread perdida: abre outra e a primeira pergunta leva o histórico", async () => {
+      await motor.preparar(preparoDe({ sessaoDoMotor: "thread-perdida" }));
+      expect(recebidos("thread/start")).toHaveLength(1);
+
+      const historico = { trocas: [{ pergunta: "antes?", resposta: "sim" }], vistasPelaSessao: 1 };
+      await perguntar(escuta("agora", { sessaoDoMotor: "thread-perdida", historico }));
+      expect(textoDoTurno()).toContain("antes?");
+      expect(processosAbertos()).toBe(1);
+    });
+
+    it("queda do processo pronto: a pergunta segue pelo caminho normal", async () => {
+      await motor.preparar(preparoDe());
+      const pid = pidDoPrimeiro();
+      process.kill(pid);
+      await expect.poll(() => viva(pid), { timeout: 10_000 }).toBe(false);
+
+      expect(await perguntar(escuta("ainda responde [[FALAR=Sim.]]"))).toMatchObject({ sucesso: true, resposta: "Sim." });
+      expect(processosAbertos()).toBe(2);
+    });
+
+    it("liberar encerra o processo e é idempotente", async () => {
+      await motor.liberar();
+      await motor.preparar(preparoDe());
+      const pid = pidDoPrimeiro();
+      expect(viva(pid)).toBe(true);
+
+      await motor.liberar();
+      await motor.liberar();
+      await expect.poll(() => viva(pid), { timeout: 10_000 }).toBe(false);
+    });
+
+    it("cancelar interrompe só o turno: o processo continua pronto para a próxima", async () => {
+      await motor.preparar(preparoDe());
+      const controle = new AbortController();
+      const resposta = motor.responder(escuta("[[DEMORAR]]"), () => undefined, controle.signal);
+      await expect.poll(() => recebidos("turn/start").length, { timeout: 15_000 }).toBe(1);
+      controle.abort();
+
+      expect(await resposta).toMatchObject({ sucesso: false, motivo: "Cancelada." });
+      expect(recebidos("turn/interrupt")).toHaveLength(1);
+      expect(await perguntar(escuta("depois [[FALAR=Voltei.]]"))).toMatchObject({ sucesso: true, resposta: "Voltei." });
+      expect(processosAbertos()).toBe(1);
+    });
+
+    it("preparar rejeita com mensagem clara quando o Codex não abre", async () => {
+      const semCli = new MotorDeChatCodex({ executavel: path.join(raiz, "nao-existe.exe") });
+      await expect(semCli.preparar(preparoDe())).rejects.toThrow("O Codex não foi encontrado nesta máquina");
+      await expect(semCli.liberar()).resolves.toBeUndefined();
     });
   });
 

@@ -15,6 +15,7 @@ registrar({
   tipo: "argv",
   argv: process.argv.slice(2),
   cwd: process.cwd(),
+  pid: process.pid,
   tokenMcp: process.env.ORQUESTRADOR_MCP_TOKEN_DO_TURNO ?? null,
   chaveDoApp: process.env.ORQUESTRADOR_CHAVE_DE_ACESSO ?? null,
 });

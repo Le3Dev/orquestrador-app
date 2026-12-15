@@ -48,6 +48,8 @@ export interface ParametrosDoTurnoDoCodex {
   approvalPolicy: string;
   sandboxPolicy: Record<string, unknown>;
   model?: string;
+  /** Nível de raciocínio só deste turno (`effort` do `turn/start`); ausente: o da thread. */
+  effort?: string;
 }
 
 function lerThread(resposta: unknown): ThreadDoCodex {
@@ -168,6 +170,7 @@ export class FachadaCodex {
       approvalPolicy: parametros.approvalPolicy,
       sandboxPolicy: parametros.sandboxPolicy,
       ...(parametros.model === undefined ? {} : { model: parametros.model }),
+      ...(parametros.effort === undefined ? {} : { effort: parametros.effort }),
     });
     return texto(objeto(resposta, "turn"), "id");
   }
