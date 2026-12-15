@@ -41,7 +41,7 @@ describe("PopoverDoUso", () => {
     vi.useFakeTimers({ now: AGORA, toFake: ["Date"] });
     vi.spyOn(api, "lerConsumoDosOrquestradores").mockResolvedValue([]);
     renderizar();
-    const medidor = screen.getByRole("button", { name: "Cota de 5 horas: 42%" });
+    const medidor = screen.getByRole("button", { name: "Claude · Cota de 5 horas: 42%" });
     expect(medidor).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(medidor);
@@ -68,7 +68,7 @@ describe("PopoverDoUso", () => {
     const ler = vi.spyOn(api, "lerConsumoDosOrquestradores").mockResolvedValue(consumos);
     renderizar();
 
-    fireEvent.click(screen.getByRole("button", { name: "Cota de 7 dias: 85%" }));
+    fireEvent.click(screen.getByRole("button", { name: "Claude · Cota de 7 dias: 85%" }));
 
     const secao = within(popover()!).getByRole("region", { name: "Consumo por orquestrador" });
     expect(secao).toHaveTextContent("carregando…");
@@ -84,7 +84,7 @@ describe("PopoverDoUso", () => {
     vi.spyOn(api, "lerConsumoDosOrquestradores").mockRejectedValue(new Error("Servidor fora."));
     renderizar();
 
-    fireEvent.click(screen.getByRole("button", { name: "Cota de 5 horas: 42%" }));
+    fireEvent.click(screen.getByRole("button", { name: "Claude · Cota de 5 horas: 42%" }));
 
     expect(await within(popover()!).findByRole("alert")).toHaveTextContent("Servidor fora.");
     expect(popover()).toHaveTextContent("Limite de 5 horas");
@@ -93,7 +93,7 @@ describe("PopoverDoUso", () => {
   it("fecha com Esc (o foco volta ao medidor), com clique fora e no próprio medidor", () => {
     vi.spyOn(api, "lerConsumoDosOrquestradores").mockResolvedValue([]);
     renderizar();
-    const medidor = screen.getByRole("button", { name: "Cota de 5 horas: 42%" });
+    const medidor = screen.getByRole("button", { name: "Claude · Cota de 5 horas: 42%" });
 
     fireEvent.click(medidor);
     fireEvent.keyDown(popover()!, { key: "Escape" });

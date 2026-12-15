@@ -1,22 +1,27 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { EsforcoDeRaciocinio, ModeloClaude } from "../../shared/api/tipos";
-import { ESFORCOS_DO_CHAT, MODELOS_DO_CHAT, nomeComVersao, rotuloDoEsforco } from "../../shared/modelos";
+import type { EsforcoDeRaciocinio, Motor } from "../../shared/api/tipos";
+import { aceitaEsforco, esforcoQueValeNoMotor, esforcosDoMotor } from "../../shared/esforcoDosMotores";
+import {
+  aceitaModelosClaude, comoModeloClaude, MODELO_PADRAO_DO_CLI, MODELOS_DO_CHAT, modelosDoCli, nomeDoModeloDoMotor,
+  PADRAO_DO_ID_DE_MODELO, ROTULO_DO_MODELO_PADRAO_DO_CLI, rotuloDoEsforco,
+} from "../../shared/modelos";
 
 interface Props {
   id?: string;
   /** Nome acessível do botão, que diz de quem é o ajuste. Ex.: "Modelo do orquestrador". */
   rotulo: string;
-  modelo: ModeloClaude;
+  motor: Motor;
+  modelo: string;
   esforco: EsforcoDeRaciocinio;
   /** Oferece "ultracode" no esforço (só o orquestrador: o servidor recusa nos subagentes). */
   comUltracode?: boolean;
-  aoEscolherModelo: (modelo: ModeloClaude) => void;
+  aoEscolherModelo: (modelo: string) => void;
   aoEscolherEsforco: (esforco: EsforcoDeRaciocinio) => void;
 }
 
-type Vista = "raiz" | "esforco";
+type Vista = "raiz" | "esforco" | "id";
 
 const MARGEM = 8;
 const LARGURA_DA_FOLHA = 520;
@@ -33,7 +38,14 @@ function ehFolha(): boolean {
  * menu como o do Chat rápido. É controlado: só chama os callbacks. O menu vive
  * num portal no body (o canvas tem transformações e corta o que vaza).
  */
-export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false, aoEscolherModelo, aoEscolherEsforco }: Props) {
+export function MenuDeModelo(props: Props) {
+  const { id, rotulo, motor, comUltracode = false, aoEscolherModelo, aoEscolherEsforco } = props;
+  const claude = aceitaModelosClaude(motor);
+  const modelo = claude ? comoModeloClaude(props.modelo, comUltracode ? "opus" : "sonnet") : props.modelo;
+  const esforco = esforcoQueValeNoMotor(motor, props.esforco);
+  const comEsforco = aceitaEsforco(motor);
+  const opcoes = [{ modelo: MODELO_PADRAO_DO_CLI, nome: ROTULO_DO_MODELO_PADRAO_DO_CLI }, ...modelosDoCli(motor)];
+  const personalizado = !opcoes.some((item) => item.modelo === modelo);
   const [aberto, setAberto] = useState(false);
   const [vista, setVista] = useState<Vista>("raiz");
   const [folha, setFolha] = useState(false);
@@ -42,9 +54,10 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
   const botao = useRef<HTMLButtonElement>(null);
   const lista = useRef<HTMLDivElement>(null);
   const idDoMenu = useId();
-  const nome = nomeComVersao(modelo, null);
+  const nome = nomeDoModeloDoMotor(motor, modelo) || "Outro modelo…";
   const nomeDoEsforco = rotuloDoEsforco(esforco);
-  const esforcos = ESFORCOS_DO_CHAT.filter((item) => comUltracode || item.esforco !== "ultracode");
+  const esforcos = esforcosDoMotor(motor, comUltracode ? "orquestrador" : "subagentes");
+  const invalido = !claude && !PADRAO_DO_ID_DE_MODELO.test(modelo);
 
   function abrir(): void {
     setFolha(ehFolha());
@@ -81,6 +94,12 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
   // Foco no item escolhido (ou no primeiro) ao abrir e ao trocar de vista.
   useEffect(() => {
     if (!aberto) {
+      return;
+    }
+    if (vista === "id") {
+      const campo = lista.current?.querySelector("input");
+      campo?.focus();
+      campo?.select();
       return;
     }
     const itens = lista.current?.querySelectorAll<HTMLButtonElement>("button") ?? [];
@@ -126,7 +145,7 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
   }, [aberto]);
 
   function aoTeclarNaLista(evento: KeyboardEvent<HTMLDivElement>): void {
-    if (evento.key !== "ArrowDown" && evento.key !== "ArrowUp") {
+    if (vista === "id" || (evento.key !== "ArrowDown" && evento.key !== "ArrowUp")) {
       return;
     }
     evento.preventDefault();
@@ -150,13 +169,15 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        aria-label={`${rotulo}: ${nome}, esforço ${nomeDoEsforco.toLowerCase()}`}
+        aria-invalid={invalido || undefined}
+        title={nome}
+        aria-label={rotulo + ": " + nome + (comEsforco ? ", esforço " + nomeDoEsforco.toLowerCase() : "")}
         onClick={() => (aberto ? fechar() : abrir())}
       >
         <span className="menu-de-modelo-nome">{nome}</span>
-        <span className={`menu-de-modelo-detalhe ${esforco !== "padrao" ? "menu-de-modelo-detalhe-personalizado" : ""}`}>
+        {comEsforco && <span className={`menu-de-modelo-detalhe ${esforco !== "padrao" ? "menu-de-modelo-detalhe-personalizado" : ""}`}>
           · esforço {nomeDoEsforco.toLowerCase()}
-        </span>
+        </span>}
         <svg
           className="menu-de-modelo-seta"
           aria-hidden="true"
@@ -178,15 +199,40 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
           <div
             ref={lista}
             id={idDoMenu}
-            role="menu"
-            aria-label={vista === "raiz" ? rotulo : "Esforço"}
+            role={vista === "id" ? "dialog" : "menu"}
+            aria-label={vista === "esforco" ? "Esforço" : rotulo}
             className={`menu-de-modelo-lista nodrag nowheel ${folha ? "menu-de-modelo-folha" : ""}`}
             style={estiloFinal}
             onKeyDown={aoTeclarNaLista}
           >
-            {vista === "raiz" ? (
+            {vista === "id" ? (
+              <div className="flex flex-col gap-2 p-2">
+                <label htmlFor={idDoMenu + "-id"} className="menu-de-modelo-titulo">Id do {rotulo.toLowerCase()}</label>
+                <input
+                  id={idDoMenu + "-id"}
+                  className="input campo-escuro campo-do-id-do-modelo mono"
+                  aria-invalid={invalido}
+                  aria-describedby={idDoMenu + "-ajuda"}
+                  value={modelo}
+                  maxLength={64}
+                  placeholder="Ex.: gpt-5"
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(evento) => aoEscolherModelo(evento.target.value.trim())}
+                  onKeyDown={(evento) => {
+                    if (evento.key === "Enter") {
+                      evento.preventDefault();
+                      evento.stopPropagation();
+                      if (!invalido) fechar();
+                    }
+                  }}
+                />
+                <span className="hint" id={idDoMenu + "-ajuda"}>Use até 64 letras, números ou sinais . _ : - sem espaços.</span>
+                <button type="button" className="menu-de-modelo-item" onClick={() => setVista("raiz")}>Voltar</button>
+              </div>
+            ) : vista === "raiz" ? (
               <>
-                {MODELOS_DO_CHAT.map((item) => {
+                {claude ? MODELOS_DO_CHAT.map((item) => {
                   const escolhido = item.modelo === modelo;
                   return (
                     <button
@@ -211,20 +257,48 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
                       </span>
                     </button>
                   );
-                })}
-                <hr className="menu-de-modelo-separador" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-haspopup="menu"
-                  className="menu-de-modelo-item"
-                  onClick={() => setVista("esforco")}
-                >
-                  <span className="menu-de-modelo-titulo">Esforço</span>
-                  <span className="menu-de-modelo-valor">
-                    {nomeDoEsforco} <span aria-hidden="true">›</span>
-                  </span>
-                </button>
+                }) : (
+                  <>
+                    {opcoes.map((item) => (
+                      <button key={item.modelo} type="button" role="menuitemradio" aria-checked={modelo === item.modelo}
+                        className="menu-de-modelo-item" onClick={() => {
+                          aoEscolherModelo(item.modelo);
+                          fechar();
+                        }}>
+                        <span className="menu-de-modelo-titulo">{item.nome}</span>
+                        <span aria-hidden="true" className="menu-de-modelo-marca">{modelo === item.modelo && "✓"}</span>
+                      </button>
+                    ))}
+                    <button type="button" role="menuitemradio" aria-checked={personalizado} aria-haspopup="dialog"
+                      className="menu-de-modelo-item" onClick={() => {
+                        if (!personalizado) aoEscolherModelo("");
+                        setVista("id");
+                      }}>
+                      <span className="menu-de-modelo-texto">
+                        <span className="menu-de-modelo-titulo">Outro modelo…</span>
+                        {personalizado && <span className="menu-de-modelo-descricao mono break-all">{modelo}</span>}
+                      </span>
+                      <span aria-hidden="true" className="menu-de-modelo-marca">{personalizado && "✓"}</span>
+                    </button>
+                  </>
+                )}
+                {comEsforco && (
+                  <>
+                    <hr className="menu-de-modelo-separador" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      className="menu-de-modelo-item"
+                      onClick={() => setVista("esforco")}
+                    >
+                      <span className="menu-de-modelo-titulo">Esforço</span>
+                      <span className="menu-de-modelo-valor">
+                        {nomeDoEsforco} <span aria-hidden="true">›</span>
+                      </span>
+                    </button>
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -234,21 +308,21 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
                   </button>
                   <span className="menu-de-modelo-titulo">Esforço</span>
                 </div>
-                {esforcos.map((item) => {
-                  const escolhido = item.esforco === esforco;
+                {esforcos.map((nivel) => {
+                  const escolhido = nivel === esforco;
                   return (
                     <button
-                      key={item.esforco}
+                      key={nivel}
                       type="button"
                       role="menuitemradio"
                       aria-checked={escolhido}
                       className="menu-de-modelo-item"
                       onClick={() => {
-                        aoEscolherEsforco(item.esforco);
+                        aoEscolherEsforco(nivel);
                         setVista("raiz");
                       }}
                     >
-                      <span className="menu-de-modelo-titulo">{item.rotulo}</span>
+                      <span className="menu-de-modelo-titulo">{!claude && nivel === "padrao" ? "Padrão do CLI" : rotuloDoEsforco(nivel)}</span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
                         {escolhido ? "✓" : ""}
                       </span>

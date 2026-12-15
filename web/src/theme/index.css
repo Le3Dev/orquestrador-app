@@ -4603,11 +4603,9 @@ html.modo-invisivel .barra-de-titulo * {
   border-color: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .menu-de-modelo-botao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.menu-de-modelo-nome { font-weight: 500; flex: none; }
+.menu-de-modelo-nome { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-de-modelo-detalhe {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   color: var(--secondary);
   font-family: var(--fonte-texto);
   font-weight: 400;
@@ -4638,6 +4636,8 @@ html.modo-invisivel .barra-de-titulo * {
 }
 .menu-de-modelo-item {
   display: flex;
+  flex-shrink: 0;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;

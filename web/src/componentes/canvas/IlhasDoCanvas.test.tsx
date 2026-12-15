@@ -347,6 +347,13 @@ describe("IlhaDaDireita", () => {
     };
     const numeroDoAnel = (indicador: HTMLElement) => indicador.querySelector(".valor-do-anel")?.textContent;
 
+    it("separa janelas de mesmo nome por motor", () => {
+      const base = { nome: "7 dias", renovaEm: null, situacao: "allowed" as const };
+      render(<IlhaDaDireita {...propsSemCota} cota={[{ ...base, utilizacao: .2 }, { ...base, motor: "codex", utilizacao: .6 }]} />);
+      expect(screen.getByRole("button", { name: /Uso do Claude: semana 20%/ })).toBeVisible();
+      expect(screen.getByRole("button", { name: /Uso do Codex: semana 60%/ })).toBeVisible();
+    });
+
     it("sem leitura (cota nula ou vazia): número \"–\", só a trilha, sem texto de alerta e a frase diz isso", () => {
       const { unmount } = render(<IlhaDaDireita {...propsSemCota} cota={null} />);
       const indicador = screen.getByTestId("indicador-de-uso");
@@ -728,6 +735,12 @@ describe("NotificacoesDoCanvas", () => {
     expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
   });
 
+  it("dispensar uma cota mantém o aviso do outro motor", () => {
+    montar(memoria(10), [...cotaAlta, ...cotaAlta.map(j => ({ ...j, motor: "codex" }))]);
+    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Codex");
+  });
+
   it("cota acima do limite de aviso: uma notificação só da janela alta, com Ver uso e Entendi", () => {
     const { aoVerSistema } = montar(memoria(10), cotaAlta);
 
@@ -739,7 +752,7 @@ describe("NotificacoesDoCanvas", () => {
     fireEvent.click(within(aviso).getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(aviso).getByRole("button", { name: "Entendi: cota 7 dias" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
@@ -755,7 +768,7 @@ describe("NotificacoesDoCanvas", () => {
 
   it("a cota dispensada volta se cair abaixo do limite e passar de novo", () => {
     const { atualizar } = montar(memoria(10), cotaAlta);
-    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias" }));
+    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
 
     atualizar(memoria(10), [{ nome: "7 dias", utilizacao: 0.5, renovaEm: null, situacao: "allowed" }]);
     atualizar(memoria(10), cotaAlta);

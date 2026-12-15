@@ -596,7 +596,7 @@ describe("PainelDeConfiguracao", () => {
       );
 
       expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("codex");
-      expect(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" })).toHaveValue("gpt-5");
+      expect(screen.getByRole("button", { name: /^Modelo do orquestrador: gpt-5/ })).toBeInTheDocument();
       const reserva = within(screen.getByRole("group", { name: "Ordem de reserva" }));
       expect(reserva.getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
         "Claude Code",
@@ -645,7 +645,8 @@ describe("PainelDeConfiguracao", () => {
     it("sem o id do modelo de outro motor, o Salvar fica desabilitado e o rodapé diz o que falta", () => {
       renderizar(orquestrador({ motorDosSubagentes: "copilot", modeloDosSubagentes: "padrao" }));
 
-      fireEvent.change(screen.getByRole("combobox", { name: "Modelo dos subagentes" }), { target: { value: "outro" } });
+      fireEvent.click(screen.getByRole("button", { name: /^Modelo dos subagentes:/ }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
 
       expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
       expect(screen.getByText("Informe o modelo dos subagentes (ou escolha o padrão do CLI).")).toBeInTheDocument();

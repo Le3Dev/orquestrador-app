@@ -20,6 +20,9 @@ export interface UsoDoTurno {
 
 /** Uma janela de limite da assinatura (ex.: 5 horas, 7 dias) e quanto dela já foi usado. */
 export interface JanelaDaCota {
+  /** Leituras antigas sem motor são do Claude. */
+  motor?: Motor;
+  lidaEm?: string;
   nome: string;
   /** De 0 a 1. */
   utilizacao: number;

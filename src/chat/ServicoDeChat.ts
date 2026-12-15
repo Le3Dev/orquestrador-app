@@ -504,7 +504,7 @@ export class ServicoDeChat {
           });
           return;
         case "uso_da_cota":
-          this.publicar({ tipo: "uso_da_cota", janelas: evento.janelas });
+          this.registrarUsoDaCota(evento.janelas, motor);
           return;
         default:
           return;
@@ -532,8 +532,12 @@ export class ServicoDeChat {
   }
 
   /** Publica (e grava no histórico) o uso da assinatura consultado fora de um turno. */
-  registrarUsoDaCota(janelas: JanelaDaCota[]): void {
-    this.publicar({ tipo: "uso_da_cota", janelas });
+  registrarUsoDaCota(janelas: JanelaDaCota[], motor: Motor = MOTOR_PADRAO): void {
+    const lidaEm = this.dependencias.agora().toISOString();
+    this.publicar({
+      tipo: "uso_da_cota",
+      janelas: janelas.map((janela) => ({ ...janela, motor: janela.motor ?? motor, lidaEm: janela.lidaEm ?? lidaEm })),
+    });
   }
 
   private publicar(evento: EventoDoChat): void {

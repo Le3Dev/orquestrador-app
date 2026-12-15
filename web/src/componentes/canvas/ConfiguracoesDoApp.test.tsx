@@ -460,7 +460,7 @@ describe("ConfiguracoesDoApp", () => {
     it("sem cota: mensagem curta", async () => {
       renderizar({ abaInicial: "uso" });
       await esperar();
-      expect(screen.getByText("O uso aparece depois do primeiro pedido.")).toBeInTheDocument();
+      expect(screen.getByText(/Uso indisponível/)).toBeInTheDocument();
     });
   });
 

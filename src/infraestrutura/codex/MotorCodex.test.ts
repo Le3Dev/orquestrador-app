@@ -335,8 +335,8 @@ describe("MotorCodex com um app-server falso", () => {
       expect(eventos).toContainEqual({
         tipo: "uso_da_cota",
         janelas: [
-          { nome: "5 horas", utilizacao: 1, renovaEm: expect.any(String), situacao: "rejected" },
-          { nome: "7 dias", utilizacao: 0.4, renovaEm: expect.any(String), situacao: "rejected" },
+          { motor: "codex", lidaEm: expect.any(String), nome: "5 horas", utilizacao: 1, renovaEm: expect.any(String), situacao: "rejected" },
+          { motor: "codex", lidaEm: expect.any(String), nome: "7 dias", utilizacao: 0.4, renovaEm: expect.any(String), situacao: "rejected" },
         ],
       });
     });

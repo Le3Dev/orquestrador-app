@@ -245,10 +245,18 @@ export function janelaVigente(janela: JanelaDaCota, agora: Date): JanelaDaCota {
   return { ...janela, utilizacao: 0, situacao: "ok", vencida: true };
 }
 
-/** Junta a leitura nova à anterior por nome de janela: uma janela que o evento não trouxe não some. */
+/** Preserva a leitura mais recente de cada janela de cada motor. */
 export function mesclarCota(anterior: JanelaDaCota[] | null, novas: JanelaDaCota[]): JanelaDaCota[] {
-  const nomes = new Set(novas.map((janela) => janela.nome));
-  return [...(anterior ?? []).filter((janela) => !nomes.has(janela.nome)), ...novas];
+  const janelas = new Map<string, JanelaDaCota>();
+  for (const janela of [...(anterior ?? []), ...novas]) {
+    const chave = JSON.stringify([janela.motor ?? "claude-code", janela.nome]);
+    const atual = janelas.get(chave);
+    if (atual?.lidaEm && (!janela.lidaEm || Date.parse(janela.lidaEm) < Date.parse(atual.lidaEm))) {
+      continue;
+    }
+    janelas.set(chave, janela);
+  }
+  return [...janelas.values()];
 }
 
 export const TEXTO_DA_JANELA_RENOVADA = "já renovou: o uso atualiza no próximo pedido";

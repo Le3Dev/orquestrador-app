@@ -4,8 +4,11 @@
  * classes da criação (`.linha-da-criacao`). */
 
 /* Dois seletores de classe: ganham do `.select-compacto` (largura fixa) sem depender da ordem dos arquivos. */
-.select-compacto.select-do-motor { width: auto; min-width: 11rem; }
-.select-compacto.select-do-modelo-do-cli { width: auto; min-width: 9.5rem; }
+.select-compacto.select-do-motor { flex: 1 1 9rem; min-width: 0; max-width: min(100%, 15rem); }
+.select-do-motor + .menu-de-modelo { max-width: min(100%, 15rem); }
+@media (pointer: coarse) {
+  .select-compacto.select-do-motor, .menu-de-modelo-lista .campo-do-id-do-modelo, .menu-de-modelo-voltar { min-height: 44px; }
+}
 .input.campo-escuro.campo-do-id-do-modelo { width: 12rem; min-width: 0; max-width: 100%; height: 32px; font-size: 12px; }
 .input.campo-escuro.campo-do-id-do-modelo[aria-invalid="true"] { border-color: var(--error); }
 
