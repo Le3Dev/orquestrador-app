@@ -227,4 +227,47 @@ describe("BotaoDeDitado: retorno visual", () => {
     expect(gravacao.descartar).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("com chave, remontar no meio da gravação (tela cheia) segue a mesma gravação, o cronômetro e a onda", async () => {
+    const gravacao = gravacaoFalsa();
+    const audio = new Float32Array(16_000 * 7).fill(0.3);
+    gravacao.parar.mockResolvedValue(audio);
+    falso.comecar.mockResolvedValue(gravacao);
+    falso.transcrever.mockResolvedValue("a fala inteira");
+    const chave = `teste-remontar:${Date.now()}`;
+    const montarComChave = (aoTranscrever = vi.fn()) =>
+      render(
+        <div className="prompt-do-terminal">
+          <textarea aria-label="Mensagem" />
+          <BotaoDeDitado destino="a mensagem" aoTranscrever={aoTranscrever} chave={chave} />
+        </div>,
+      );
+
+    const primeiro = montarComChave();
+    fireEvent.click(microfone());
+    await esvaziar();
+    act(() => vi.advanceTimersByTime(4_100));
+    expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:04");
+    primeiro.unmount();
+    expect(gravacao.descartar).not.toHaveBeenCalled();
+
+    const aoTranscrever = vi.fn();
+    montarComChave(aoTranscrever);
+    expect(falso.comecar).toHaveBeenCalledTimes(1);
+    // O tempo já decorrido e a onda já desenhada aparecem logo, sem voltar a zero.
+    expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:04");
+    const ultimaBarra = [...screen.getByTestId("onda-do-ditado").children].at(-1) as HTMLElement;
+    expect(ultimaBarra.style.transform).toBe("scaleY(0.400)");
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:06");
+
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    await esvaziar();
+    await esvaziar();
+    expect(gravacao.parar).toHaveBeenCalledTimes(1);
+    expect(falso.transcrever).toHaveBeenCalledTimes(1);
+    expect(falso.transcrever.mock.calls[0]?.[0]).toEqual(audio);
+    expect(aoTranscrever).toHaveBeenCalledWith("a fala inteira");
+    expect(falso.comecar).toHaveBeenCalledTimes(1);
+  });
 });

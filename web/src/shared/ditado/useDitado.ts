@@ -6,8 +6,24 @@ import { motorDeTranscricao } from "./motor";
 
 export type FaseDoDitado = "parado" | "pedindo-microfone" | "gravando" | "transcrevendo";
 
+/**
+ * O que a onda e o aviso de silêncio já mostraram nesta gravação. Fica com a
+ * gravação (não com o painel), para a onda seguir de onde estava quando o
+ * painel é montado de novo (ex.: entrar ou sair da tela cheia).
+ */
+export interface MemoriaDaOnda {
+  /** Os últimos níveis desenhados, o mais novo no fim. */
+  historico: number[];
+  /** Quando a voz passou do limiar pela última vez (ms, `Date.now()`). */
+  ultimaVoz: number;
+}
+
 export interface Ditado {
   fase: FaseDoDitado;
+  /** Quando a gravação atual começou (ms, `Date.now()`), ou null sem gravação: o cronômetro conta a partir daqui. */
+  gravandoDesde: number | null;
+  /** A memória da onda da gravação atual (o mesmo objeto enquanto a sessão existir). */
+  onda: MemoriaDaOnda;
   /** Progresso do primeiro download do modelo (0 a 100), ou null fora dele. */
   baixando: number | null;
   /** Duração do áudio que está sendo transcrito, em segundos (null até o áudio ficar pronto). */
@@ -29,13 +45,14 @@ export interface Ditado {
 
 interface EstadoDoDitado {
   fase: FaseDoDitado;
+  gravandoDesde: number | null;
   baixando: number | null;
   segundosDeAudio: number | null;
   erro: string | null;
   temAudioGuardado: boolean;
 }
 
-const PARADO: EstadoDoDitado = { fase: "parado", baixando: null, segundosDeAudio: null, erro: null, temAudioGuardado: false };
+const PARADO: EstadoDoDitado = { fase: "parado", gravandoDesde: null, baixando: null, segundosDeAudio: null, erro: null, temAudioGuardado: false };
 
 /**
  * Uma gravação e a transcrição dela, fora do componente: com chave, sobrevive
@@ -46,6 +63,7 @@ interface Sessao {
   estado: EstadoDoDitado;
   ouvintes: Set<() => void>;
   gravacao: Gravacao | null;
+  onda: MemoriaDaOnda;
   /** O áudio original, guardado até o texto chegar (o motor recebe uma cópia). */
   audio: Float32Array | null;
   /** Quem recebe o texto agora (o campo montado), ou null sem campo. */
@@ -57,7 +75,7 @@ interface Sessao {
 }
 
 function novaSessao(): Sessao {
-  return { estado: PARADO, ouvintes: new Set(), gravacao: null, audio: null, entregar: null, pendentes: [], abandonada: false };
+  return { estado: PARADO, ouvintes: new Set(), gravacao: null, onda: { historico: [], ultimaVoz: 0 }, audio: null, entregar: null, pendentes: [], abandonada: false };
 }
 
 const sessoesPorChave = new Map<string, Sessao>();
@@ -85,7 +103,7 @@ function entregarTexto(sessao: Sessao, texto: string): void {
 function descartarGravacao(sessao: Sessao): void {
   sessao.gravacao?.descartar();
   sessao.gravacao = null;
-  if (sessao.estado.fase === "gravando") mudar(sessao, { fase: "parado" });
+  if (sessao.estado.fase === "gravando") mudar(sessao, { fase: "parado", gravandoDesde: null });
 }
 
 async function transcrever(sessao: Sessao, audio: Float32Array): Promise<void> {
@@ -132,7 +150,10 @@ function alternarSessao(sessao: Sessao): void {
           return;
         }
         sessao.gravacao = nova;
-        mudar(sessao, { fase: "gravando" });
+        const agora = Date.now();
+        sessao.onda.historico = [];
+        sessao.onda.ultimaVoz = agora;
+        mudar(sessao, { fase: "gravando", gravandoDesde: agora });
       },
       (motivo: unknown) => {
         mudar(sessao, { fase: "parado", erro: mensagemDoErroDeDitado(motivo) });
@@ -144,7 +165,7 @@ function alternarSessao(sessao: Sessao): void {
 
   const atual = sessao.gravacao;
   sessao.gravacao = null;
-  mudar(sessao, { fase: "transcrevendo" });
+  mudar(sessao, { fase: "transcrevendo", gravandoDesde: null });
   void (async () => {
     let audio: Float32Array;
     try {
@@ -220,5 +241,5 @@ export function useDitado(aoTranscrever: (texto: string) => void, chave?: string
     mudar(sessao, { erro: null, temAudioGuardado: false });
   }, [sessao]);
 
-  return { ...estado, lerNivel, alternar, descartar, transcreverDeNovo, fecharErro };
+  return { ...estado, onda: sessao.onda, lerNivel, alternar, descartar, transcreverDeNovo, fecharErro };
 }

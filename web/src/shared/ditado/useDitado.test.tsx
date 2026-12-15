@@ -77,6 +77,27 @@ describe("useDitado", () => {
     expect(segundo.result.current.fase).toBe("parado");
   });
 
+  it("com chave, o início da gravação e a onda ficam na sessão: remontar não começa outra gravação", async () => {
+    falso.comecar.mockResolvedValue(gravacaoFalsa());
+    const chave = chaveNova();
+    const primeiro = renderHook(() => useDitado(vi.fn(), chave));
+    act(() => primeiro.result.current.alternar());
+    await esvaziar();
+    const inicio = primeiro.result.current.gravandoDesde;
+    expect(inicio).not.toBeNull();
+    primeiro.result.current.onda.historico.push(0.7);
+    primeiro.unmount();
+
+    const segundo = renderHook(() => useDitado(vi.fn(), chave));
+    expect(falso.comecar).toHaveBeenCalledTimes(1);
+    expect(segundo.result.current.fase).toBe("gravando");
+    expect(segundo.result.current.gravandoDesde).toBe(inicio);
+    expect(segundo.result.current.onda.historico).toEqual([0.7]);
+    expect(segundo.result.current.lerNivel()).toBe(0.4);
+    act(() => segundo.result.current.descartar());
+    expect(segundo.result.current.gravandoDesde).toBeNull();
+  });
+
   it("com chave, o texto que termina sem campo montado fica pendente e entra no próximo campo", async () => {
     falso.comecar.mockResolvedValue(gravacaoFalsa());
     const transcricao = resolvivel<string>();

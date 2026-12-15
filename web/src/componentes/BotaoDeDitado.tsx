@@ -47,8 +47,20 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }:
     },
     [aoTranscrever],
   );
-  const { fase, baixando, segundosDeAudio, erro, temAudioGuardado, lerNivel, alternar, descartar, transcreverDeNovo, fecharErro } =
-    useDitado(aoEntregar, chave);
+  const {
+    fase,
+    gravandoDesde,
+    onda,
+    baixando,
+    segundosDeAudio,
+    erro,
+    temAudioGuardado,
+    lerNivel,
+    alternar,
+    descartar,
+    transcreverDeNovo,
+    fecharErro,
+  } = useDitado(aoEntregar, chave);
   const gravando = fase === "gravando";
   const ocupado = fase === "pedindo-microfone" || fase === "transcrevendo";
 
@@ -119,6 +131,8 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }:
         baixando={baixando}
         segundosDeAudio={segundosDeAudio}
         lerNivel={lerNivel}
+        gravandoDesde={gravandoDesde}
+        onda={onda}
         inserido={inserido}
         aoConcluir={agirNoPainel(alternar)}
         aoDescartar={agirNoPainel(descartar)}
