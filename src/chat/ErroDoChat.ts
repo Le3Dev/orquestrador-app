@@ -7,7 +7,9 @@ export type MotivoDoErroDoChat =
   /** Continuar uma resposta que não está pausada. */
   | "sem_pausa"
   /** Não há processo para congelar (ainda não abriu, já terminou, ou Windows). */
-  | "pausa_indisponivel";
+  | "pausa_indisponivel"
+  /** O motor não pôde deixar o processo pronto (desconhecido, não instalado, falhou ao abrir). */
+  | "motor_indisponivel";
 
 /**
  * Violação de uma regra do chat. O `motivo` é o que a camada HTTP usa para

@@ -68,6 +68,66 @@ describe("roteadores do chat, da melhoria e da escuta", () => {
     });
   });
 
+  describe("processo pronto da escuta", () => {
+    const { mensagem: _mensagem, anexos: _anexos, pastaDosAnexos: _pastaDosAnexos, ...preparo } = pergunta("codex");
+
+    /** Motor com as operações opcionais, que registra o que recebe. */
+    function motorComProcessoPronto(nome: string, registro: string[]): MotorDeChat {
+      return {
+        ...motorQueResponde(nome),
+        preparar: async () => {
+          registro.push(`preparar:${nome}`);
+        },
+        liberar: async () => {
+          registro.push(`liberar:${nome}`);
+        },
+      };
+    }
+
+    it("preparar e liberar vão ao motor certo; as perguntas do motor pronto reusam a mesma instância", async () => {
+      const registro: string[] = [];
+      const motorDe = vi.fn((motor: string) => motorComProcessoPronto(motor, registro));
+      const roteador = new RoteadorDoMotorDeChat({ motorDe, instrucoesDoUsuario: () => "<bloco/>" });
+
+      await roteador.preparar(preparo);
+      await roteador.responder(pergunta("codex"), () => undefined, sinal);
+      expect(motorDe).toHaveBeenCalledTimes(1);
+
+      await roteador.liberar();
+      await roteador.liberar();
+      expect(registro).toEqual(["preparar:codex", "liberar:codex"]);
+    });
+
+    it("preparar em outro motor ou perguntar em outro motor libera o anterior", async () => {
+      const registro: string[] = [];
+      const roteador = new RoteadorDoMotorDeChat({ motorDe: (motor) => motorComProcessoPronto(motor, registro) });
+
+      await roteador.preparar(preparo);
+      await roteador.preparar({ ...preparo, motor: "gemini" });
+      await roteador.responder(pergunta("claude-code"), () => undefined, sinal);
+
+      expect(registro).toEqual(["preparar:codex", "liberar:codex", "preparar:gemini", "liberar:gemini"]);
+    });
+
+    it("motor sem as operações opcionais: preparar e liberar não fazem nada; motor desconhecido ou falha rejeitam com mensagem", async () => {
+      const roteador = new RoteadorDoMotorDeChat({ motorDe: (motor) => (motor === "desconhecido" ? null : motorQueResponde(motor)) });
+
+      await expect(roteador.preparar(preparo)).resolves.toBeUndefined();
+      await expect(roteador.liberar()).resolves.toBeUndefined();
+      await expect(roteador.preparar({ ...preparo, motor: "desconhecido" })).rejects.toThrow("O agente desconhecido não está cadastrado.");
+
+      const falha = new RoteadorDoMotorDeChat({
+        motorDe: () => ({
+          ...motorQueResponde("x"),
+          preparar: async () => {
+            throw new Error("sem rede");
+          },
+        }),
+      });
+      await expect(falha.preparar(preparo)).rejects.toThrow("sem rede");
+    });
+  });
+
   it("o chat fora do Claude Code recebe <instrucoes-do-usuario> da pasta do projeto; o do Claude Code, não", async () => {
     const recebidas: PerguntaAoMotorDeChat[] = [];
     const motorDe = (): MotorDeChat => ({

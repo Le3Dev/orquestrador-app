@@ -85,7 +85,24 @@ export interface PerguntaAoMotorDeChat {
    * a sessão.
    */
   instrucoesDoUsuario?: string;
+  /**
+   * Verdadeiro nas perguntas da escuta (`origem: "escuta"`): o motor deve
+   * respondê-las pelo processo deixado pronto por `preparar`, se ele ainda
+   * valer (ver `MotorDeChat.preparar`). Ausente ou falso (pergunta digitada):
+   * a resposta NÃO vem do processo pronto, e o motor o descarta.
+   */
+  usarProcessoPronto?: boolean;
 }
+
+/**
+ * O que `MotorDeChat.preparar` recebe: o mesmo que `responder`, menos o que é
+ * da pergunta em si (mensagem, anexos e a pasta do projeto de que ela fala).
+ * `modelo` e `esforco` já são os da resposta da escuta (`modeloDaRespostaDaEscuta`).
+ */
+export type PreparoDoMotorDeChat = Omit<
+  PerguntaAoMotorDeChat,
+  "mensagem" | "anexos" | "pastaDosAnexos" | "pastaDoProjeto" | "usarProcessoPronto"
+>;
 
 /** O que acontece enquanto o motor responde, para a tela acompanhar ao vivo. */
 export type EventoDoMotorDeChat =
@@ -133,4 +150,37 @@ export interface MotorDeChat {
     aoObservar: (evento: EventoDoMotorDeChat) => void,
     sinal: AbortSignal,
   ): Promise<ResultadoDaResposta>;
+
+  /**
+   * OPCIONAL. Abre (ou retoma a sessão em) um processo do motor e o deixa
+   * "pronto" para as próximas perguntas da escuta, que então respondem sem
+   * pagar a abertura (`PerguntaAoMotorDeChat.usarProcessoPronto`). Resolve
+   * quando o processo está pronto; rejeita com mensagem clara se não deu.
+   * Chamar de novo com os mesmos dados não faz nada; com dados que não batem
+   * com o processo atual, o descarta e reabre. Há no máximo UM processo pronto.
+   *
+   * Regras de validade que o motor deve respeitar:
+   * - o processo pronto só serve a uma pergunta cuja sessão (`sessaoId` e
+   *   `sessaoDoMotor`), `modelo`, `esforco`, `alteracoesAutorizadas`,
+   *   `permitirArtefatosOnline` e pastas (`pastaDaSessao`, `pastaDosProjetos`,
+   *   `pastaDeArtefatos`) batam com as do `preparar` que o abriu; se algo não
+   *   bate, o motor o descarta e responde pelo caminho normal (processo novo);
+   * - toda resposta que NÃO vem do processo pronto (pergunta digitada, isto é,
+   *   sem `usarProcessoPronto`) o invalida: o motor o descarta e só o reabre
+   *   num novo `preparar`;
+   * - morte do processo, timeout ou erro nele: o motor o descarta e a pergunta
+   *   segue pelo caminho normal (nunca falha só por isso); o `preparar` seguinte
+   *   reabre;
+   * - cancelar uma resposta (`sinal`) interrompe só o turno, ou descarta o
+   *   processo se não houver como interromper só o turno.
+   *
+   * Motor que não implementa: nada é preparado e as perguntas seguem como sempre.
+   */
+  preparar?(preparo: PreparoDoMotorDeChat): Promise<void>;
+
+  /**
+   * OPCIONAL. Encerra o processo pronto, se houver. Idempotente: sem processo
+   * pronto, ou chamado várias vezes, não faz nada e nunca rejeita.
+   */
+  liberar?(): Promise<void>;
 }

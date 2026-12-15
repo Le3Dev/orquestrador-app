@@ -31,7 +31,7 @@ export async function motorDaPergunta(preferencias: PreferenciasDoChat, motorPad
   return { motor, modelo: preferencias.modeloPara(motor) };
 }
 
-/** O modelo rápido que responde as perguntas ouvidas pela escuta no Claude Code (o mesmo das chamadas curtas). */
+/** O modelo rápido que responde as perguntas ouvidas pela escuta no Claude Code (o mesmo das chamadas curtas); nos outros motores vale o modelo das preferências. */
 export const MODELO_DA_RESPOSTA_DA_ESCUTA: ModeloClaude = "haiku";
 /** O esforço mais baixo aceito: a pergunta ouvida precisa da primeira palavra logo. */
 export const ESFORCO_DA_RESPOSTA_DA_ESCUTA: EsforcoDeRaciocinio = "baixo";
@@ -42,9 +42,10 @@ export interface ModeloEEsforco {
 }
 
 /**
- * O modelo e o esforço da resposta: pergunta da escuta no Claude Code vai ao
- * modelo rápido (Haiku, esforço baixo); qualquer outra (digitada, ou em outro
- * motor, que não tem equivalente garantido) vale as preferências do chat.
+ * O modelo e o esforço da resposta: pergunta da escuta responde com esforço
+ * baixo em qualquer motor, e no Claude Code também com o modelo rápido (Haiku);
+ * nos outros motores, o modelo é o das preferências. A digitada vale as
+ * preferências do chat.
  */
 export function modeloDaRespostaDaEscuta(
   preferencias: PreferenciasDoChat,
@@ -52,8 +53,11 @@ export function modeloDaRespostaDaEscuta(
   modeloDasPreferencias: ModeloDoMotor,
   origem: OrigemDaPergunta | undefined,
 ): ModeloEEsforco {
-  if (origem === "escuta" && motor === MOTOR_PADRAO) {
-    return { modelo: MODELO_DA_RESPOSTA_DA_ESCUTA, esforco: ESFORCO_DA_RESPOSTA_DA_ESCUTA };
+  if (origem === "escuta") {
+    return {
+      modelo: motor === MOTOR_PADRAO ? MODELO_DA_RESPOSTA_DA_ESCUTA : modeloDasPreferencias,
+      esforco: ESFORCO_DA_RESPOSTA_DA_ESCUTA,
+    };
   }
   return { modelo: modeloDasPreferencias, esforco: preferencias.esforco };
 }

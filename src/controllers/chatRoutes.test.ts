@@ -12,6 +12,7 @@ import type {
   EventoDoMotorDeChat,
   MotorDeChat,
   PerguntaAoMotorDeChat,
+  PreparoDoMotorDeChat,
   ResultadoDaResposta,
 } from "../chat/MotorDeChat";
 import { ServicoDeChat } from "../chat/ServicoDeChat";
@@ -44,6 +45,22 @@ class MotorDoTeste implements MotorDeChat {
       this.terminar = resolver;
       sinal.addEventListener("abort", () => resolver({ sucesso: false, motivo: "cancelado", uso: null }));
     });
+  }
+
+  readonly preparos: PreparoDoMotorDeChat[] = [];
+  liberacoes = 0;
+  /** Quando preenchido, o preparo falha com esta mensagem. */
+  falhaDoPreparo: string | null = null;
+
+  async preparar(preparo: PreparoDoMotorDeChat): Promise<void> {
+    if (this.falhaDoPreparo !== null) {
+      throw new Error(this.falhaDoPreparo);
+    }
+    this.preparos.push(preparo);
+  }
+
+  async liberar(): Promise<void> {
+    this.liberacoes += 1;
   }
 }
 
@@ -526,6 +543,27 @@ describe("rotas do chat", () => {
     const estado = (await (await fetch(`${base}/chat`)).json()) as { mensagens: unknown[]; sessaoId: string };
     expect(estado.mensagens).toEqual([]);
     expect(estado.sessaoId).not.toBe("sessao-1");
+  });
+
+  it("POST /chat/preparar responde 204 sem corpo e pede ao motor o processo pronto da escuta", async () => {
+    const resposta = await enviar("/chat/preparar", "POST");
+    expect(resposta.status).toBe(204);
+    expect(await resposta.text()).toBe("");
+    expect(motor.preparos).toHaveLength(1);
+    expect(motor.preparos[0]).toMatchObject({ motor: "claude-code", sessaoId: "sessao-1", modelo: "haiku", esforco: "baixo" });
+  });
+
+  it("POST /chat/preparar responde 409 com a mensagem quando o motor não consegue abrir o processo", async () => {
+    motor.falhaDoPreparo = "o CLI não está instalado";
+    const resposta = await enviar("/chat/preparar", "POST");
+    expect(resposta.status).toBe(409);
+    expect(((await resposta.json()) as { erro: string }).erro).toContain("o CLI não está instalado");
+  });
+
+  it("POST /chat/liberar responde 204 e é seguro repetir", async () => {
+    expect((await enviar("/chat/liberar", "POST")).status).toBe(204);
+    expect((await enviar("/chat/liberar", "POST")).status).toBe(204);
+    expect(motor.liberacoes).toBe(2);
   });
 
   it("GET /chat/eventos envia o histórico com id, trechos e atividades sem id, e respeita Last-Event-ID", async () => {

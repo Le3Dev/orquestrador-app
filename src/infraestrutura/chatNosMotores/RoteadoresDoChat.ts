@@ -1,4 +1,4 @@
-import type { EventoDoMotorDeChat, MotorDeChat, PerguntaAoMotorDeChat, ResultadoDaResposta } from "../../chat/MotorDeChat";
+import type { EventoDoMotorDeChat, MotorDeChat, PerguntaAoMotorDeChat, PreparoDoMotorDeChat, ResultadoDaResposta } from "../../chat/MotorDeChat";
 import type { MotorEModelo } from "../../chat/MotorDoChat";
 import type { ClassificadorDePergunta, PedidoAoClassificador, ResultadoDoClassificador } from "../../escuta/ClassificadorDePergunta";
 import type { ModeloDoMotor } from "../../orquestracao/ModeloDoMotor";
@@ -35,16 +35,81 @@ export interface DependenciasDoRoteadorDoChat {
  * cadastrado). É o único motor que o `ServicoDeChat` recebe.
  */
 export class RoteadorDoMotorDeChat implements MotorDeChat {
+  /**
+   * O motor que está com o processo pronto da escuta, e a instância que o
+   * guarda (`motorDe` pode montar uma nova a cada chamada, que não conheceria
+   * o processo): as perguntas desse motor passam por ela, as de outro motor a
+   * liberam.
+   */
+  private pronto: { readonly motor: Motor; readonly implementacao: MotorDeChat } | null = null;
+
   constructor(private readonly dependencias: DependenciasDoRoteadorDoChat) {}
+
+  /** Deixa o processo pronto no motor do preparo; o de outro motor, que estava pronto, é encerrado antes. */
+  async preparar(preparo: PreparoDoMotorDeChat): Promise<void> {
+    if (this.pronto !== null && this.pronto.motor !== preparo.motor) {
+      await this.liberar();
+    }
+    let implementacao: MotorDeChat | null;
+    if (this.pronto !== null) {
+      implementacao = this.pronto.implementacao;
+    } else {
+      try {
+        implementacao = this.dependencias.motorDe(preparo.motor);
+      } catch (erro) {
+        throw new Error(`Não foi possível preparar o motor do chat: ${descrever(erro)}`);
+      }
+    }
+    if (implementacao === null) {
+      throw new Error(motivoDoMotorDesconhecido(preparo.motor));
+    }
+    if (implementacao.preparar === undefined) {
+      return; // Motor sem processo pronto: as perguntas seguem como sempre.
+    }
+    const montar = this.dependencias.instrucoesDoUsuario ?? instrucoesDoUsuarioParaMotores;
+    let instrucoesDoUsuario = "";
+    if (preparo.motor !== MOTOR_PADRAO) {
+      try {
+        instrucoesDoUsuario = montar(null);
+      } catch {
+        // Sem o bloco, o motor prepara do mesmo jeito.
+      }
+    }
+    this.pronto = { motor: preparo.motor, implementacao };
+    try {
+      await implementacao.preparar(instrucoesDoUsuario === "" ? preparo : { ...preparo, instrucoesDoUsuario });
+    } catch (erro) {
+      await this.liberar();
+      throw erro;
+    }
+  }
+
+  /** Encerra o processo pronto, do motor que o tiver; idempotente e nunca rejeita. */
+  async liberar(): Promise<void> {
+    const pronto = this.pronto;
+    this.pronto = null;
+    if (pronto === null || pronto.implementacao.liberar === undefined) {
+      return;
+    }
+    try {
+      await pronto.implementacao.liberar();
+    } catch (erro) {
+      console.warn("[chat] Não foi possível encerrar o processo pronto:", descrever(erro));
+    }
+  }
 
   async responder(
     pergunta: PerguntaAoMotorDeChat,
     aoObservar: (evento: EventoDoMotorDeChat) => void,
     sinal: AbortSignal,
   ): Promise<ResultadoDaResposta> {
+    if (this.pronto !== null && this.pronto.motor !== pergunta.motor) {
+      await this.liberar();
+    }
     let motor: MotorDeChat | null;
     try {
-      motor = this.dependencias.motorDe(pergunta.motor);
+      // Do motor com processo pronto, a mesma instância (também a pergunta digitada, para ela o descartar).
+      motor = this.pronto?.implementacao ?? this.dependencias.motorDe(pergunta.motor);
     } catch (erro) {
       return { sucesso: false, motivo: `Não foi possível preparar o motor do chat: ${descrever(erro)}`, uso: null };
     }

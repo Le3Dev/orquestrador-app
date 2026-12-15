@@ -789,6 +789,8 @@ async function iniciar(): Promise<void> {
     terminais.encerrarTodos();
     conexaoDosTerminais.encerrar();
     servidor.close();
+    // O processo que o chat deixou pronto para a escuta não sobrevive ao app.
+    void servicoDeChat.liberarRespostaDaEscuta();
     // Cancela os comandos do navegador em andamento, revoga os tokens e para o servidor MCP do app.
     motores
       .encerrar()

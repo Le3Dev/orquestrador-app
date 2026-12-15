@@ -112,6 +112,7 @@ const STATUS_POR_MOTIVO: Readonly<Record<MotivoDoErroDoChat, number>> = {
   ja_pausada: 409,
   sem_pausa: 409,
   pausa_indisponivel: 409,
+  motor_indisponivel: 409,
 };
 
 function responderErro(resposta: Response, erro: unknown): void {
@@ -235,6 +236,24 @@ export function criarChatRoutes({ servico, canal, anexos, motorExiste = ehMotorE
     "/chat/limpar",
     rota(async (_requisicao, resposta) => {
       resposta.json(await servico.limpar());
+    }),
+  );
+
+  /** Escuta ligada: deixa um processo do motor do chat pronto para as perguntas ouvidas; 409 se o motor não pôde abri-lo. */
+  rotas.post(
+    "/chat/preparar",
+    rota(async (_requisicao, resposta) => {
+      await servico.prepararRespostaDaEscuta();
+      resposta.status(204).end();
+    }),
+  );
+
+  /** Escuta desligada: encerra o processo pronto; sem processo pronto, não faz nada. */
+  rotas.post(
+    "/chat/liberar",
+    rota(async (_requisicao, resposta) => {
+      await servico.liberarRespostaDaEscuta();
+      resposta.status(204).end();
     }),
   );
 

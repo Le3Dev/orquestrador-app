@@ -115,6 +115,9 @@ function descreverErro(erro: unknown): string {
  * fica no `ControleDeExecucoes`.
  */
 export class ServicoDeChat {
+  /** Só ordena preparar/liberar do processo pronto; não guarda dados do chat. */
+  private filaDoProcessoPronto: Promise<void> = Promise.resolve();
+
   constructor(private readonly dependencias: DependenciasDoServicoDeChat) {}
 
   estado(): EstadoDoChat {
@@ -283,16 +286,90 @@ export class ServicoDeChat {
     const { registrado, gravacao } = repositorio.arquivarConversa(conversa, evento);
     publicador.publicar(registrado);
     await gravacao;
+    // Outra sessão: o processo pronto da escuta é da conversa que acabou.
+    await this.liberarRespostaDaEscuta();
     return { totalDeMensagens: conversa.totalDeMensagens };
   }
 
   /** Vale a partir da próxima pergunta e vira o padrão das seguintes. */
   async alterarPreferencias(alteracoes: AlteracoesDasPreferenciasDoChat): Promise<DadosDasPreferenciasDoChat> {
     const { repositorio } = this.dependencias;
+    const anteriores = repositorio.preferencias().paraDados();
     const preferencias = repositorio.preferencias().com(alteracoes);
     await repositorio.salvarPreferencias(preferencias);
     this.publicar({ tipo: "preferencias_alteradas", preferencias: preferencias.paraDados() });
+    // Motor, modelo, esforço ou artefatos online mudaram: o processo pronto (do motor anterior, se trocou) não vale mais.
+    if (JSON.stringify(anteriores) !== JSON.stringify(preferencias.paraDados())) {
+      await this.liberarRespostaDaEscuta();
+    }
     return preferencias.paraDados();
+  }
+
+  /**
+   * Escuta ligada: pede ao motor do chat que deixe um processo pronto para as
+   * perguntas ouvidas (`origem: "escuta"`), com a sessão, o modelo e o esforço
+   * da resposta da escuta. Repetir é seguro: o motor reaproveita o processo que
+   * ainda vale. Motor sem a operação: não faz nada. Falha do motor: `ErroDoChat`
+   * `motor_indisponivel` (as perguntas seguem pelo caminho normal).
+   */
+  async prepararRespostaDaEscuta(): Promise<void> {
+    const { motor, repositorio, pastaDaSessao, pastaDosProjetos, pastaDeArtefatos } = this.dependencias;
+    if (motor.preparar === undefined) {
+      return;
+    }
+    const preparar = motor.preparar.bind(motor);
+    const conversa = repositorio.conversa();
+    const preferencias = repositorio.preferencias();
+    await this.emFila(async () => {
+      try {
+        const { motor: motorDaResposta, modelo: modeloDasPreferencias } = await this.motorDaPergunta(preferencias);
+        const { modelo, esforco } = modeloDaRespostaDaEscuta(preferencias, motorDaResposta, modeloDasPreferencias, "escuta");
+        await preparar({
+          motor: motorDaResposta,
+          sessaoId: conversa.sessaoId,
+          sessaoIniciada: conversa.sessaoIniciada,
+          sessaoDoMotor: conversa.sessaoDoMotor(motorDaResposta),
+          historico: conversa.historicoPara(motorDaResposta),
+          instrucoes: instrucoesDoChat(motorDaResposta),
+          pastaDaSessao,
+          pastaDosProjetos,
+          pastaDeArtefatos,
+          modelo,
+          esforco,
+          permitirArtefatosOnline: preferencias.permitirArtefatosOnline && motorDaResposta === MOTOR_PADRAO,
+          alteracoesAutorizadas: conversa.alteracoesAutorizadas,
+        });
+      } catch (erro) {
+        throw new ErroDoChat("motor_indisponivel", `Não foi possível deixar o motor pronto para a escuta: ${descreverErro(erro)}`);
+      }
+    });
+  }
+
+  /**
+   * Escuta desligada (ou algo que invalida o processo pronto: troca de
+   * preferências, conversa nova, fechar o app): encerra o processo pronto.
+   * Idempotente; uma falha ao encerrar só é registrada.
+   */
+  async liberarRespostaDaEscuta(): Promise<void> {
+    const { motor } = this.dependencias;
+    if (motor.liberar === undefined) {
+      return;
+    }
+    const liberar = motor.liberar.bind(motor);
+    await this.emFila(async () => {
+      try {
+        await liberar();
+      } catch (erro) {
+        console.warn("[chat] Não foi possível encerrar o processo pronto da escuta:", descreverErro(erro));
+      }
+    });
+  }
+
+  /** Prepara e libera nunca se sobrepõem: chamadas repetidas valem na ordem em que chegaram. */
+  private emFila(operacao: () => Promise<void>): Promise<void> {
+    const execucao = this.filaDoProcessoPronto.then(operacao, operacao);
+    this.filaDoProcessoPronto = execucao.catch(() => undefined);
+    return execucao;
   }
 
   /**
@@ -307,6 +384,8 @@ export class ServicoDeChat {
     if (evento !== null) {
       this.publicar(evento);
       await repositorio.salvar(conversa);
+      // As permissões do processo pronto já não são as da conversa.
+      await this.liberarRespostaDaEscuta();
     }
     return { autorizado: conversa.alteracoesAutorizadas };
   }
@@ -411,6 +490,7 @@ export class ServicoDeChat {
           esforco,
           permitirArtefatosOnline,
           alteracoesAutorizadas,
+          ...(origem === "escuta" ? { usarProcessoPronto: true } : {}),
         },
         (evento) => this.observar(conversa, mensagemId, motorDaResposta, evento),
         sinal,

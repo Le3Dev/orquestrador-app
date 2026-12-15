@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { Anexo } from "../orquestracao/Anexo";
@@ -12,6 +12,7 @@ import {
   EventoDoMotorDeChat,
   MotorDeChat,
   PerguntaAoMotorDeChat,
+  PreparoDoMotorDeChat,
   ResultadoDaResposta,
   UsoDaResposta,
 } from "./MotorDeChat";
@@ -103,6 +104,21 @@ class MotorFalso implements MotorDeChat {
 
   concluir(resultado: ResultadoDaResposta): void {
     this.terminar?.(resultado);
+  }
+
+  readonly preparos: PreparoDoMotorDeChat[] = [];
+  liberacoes = 0;
+  falhaDoPreparo: string | null = null;
+
+  async preparar(preparo: PreparoDoMotorDeChat): Promise<void> {
+    if (this.falhaDoPreparo !== null) {
+      throw new Error(this.falhaDoPreparo);
+    }
+    this.preparos.push(preparo);
+  }
+
+  async liberar(): Promise<void> {
+    this.liberacoes += 1;
   }
 }
 
@@ -384,12 +400,123 @@ describe("ServicoDeChat", () => {
     expect(servico.estado().preferencias).toMatchObject({ modelo: "opus", esforco: "maximo" });
   });
 
-  it("pergunta da escuta em outro motor mantém o modelo e o esforço das preferências", async () => {
-    await servico.alterarPreferencias({ motor: "codex", modelo: "padrao", esforco: "alto" });
+  it("pergunta da escuta em outro motor mantém o modelo das preferências e usa o esforço baixo", async () => {
+    await servico.alterarPreferencias({ motor: "codex", modelo: "gpt-5", esforco: "alto" });
     await servico.perguntar({ texto: "Qual o prazo?", origem: "escuta" });
     await aguardarMotor();
 
-    expect(motor.perguntas[0]).toMatchObject({ motor: "codex", modelo: "padrao", esforco: "alto" });
+    expect(motor.perguntas[0]).toMatchObject({ motor: "codex", modelo: "gpt-5", esforco: "baixo" });
+    expect(servico.estado().preferencias).toMatchObject({ esforco: "alto" });
+  });
+
+  it("só a pergunta da escuta pede o processo pronto", async () => {
+    const digitada = await servico.perguntar({ texto: "oi" });
+    await aguardarMotor();
+    motor.concluir(sucesso("olá"));
+    await digitada.conclusao;
+    await servico.perguntar({ texto: "Qual o prazo?", origem: "escuta" });
+    await aguardarMotor(2);
+
+    expect(motor.perguntas[0]?.usarProcessoPronto).toBeUndefined();
+    expect(motor.perguntas[1]?.usarProcessoPronto).toBe(true);
+  });
+
+  describe("processo pronto da escuta", () => {
+    it("prepararRespostaDaEscuta passa ao motor a sessão, o modelo e o esforço da resposta da escuta", async () => {
+      await servico.alterarPreferencias({ modelo: "opus", esforco: "maximo" });
+      motor.liberacoes = 0;
+      await servico.prepararRespostaDaEscuta();
+
+      expect(motor.preparos).toHaveLength(1);
+      expect(motor.preparos[0]).toMatchObject({
+        motor: "claude-code",
+        sessaoId: "sessao-1",
+        sessaoIniciada: false,
+        modelo: "haiku",
+        esforco: "baixo",
+        alteracoesAutorizadas: false,
+        permitirArtefatosOnline: false,
+        pastaDaSessao: "/dados/chat/sessao",
+      });
+      expect(motor.preparos[0]).not.toHaveProperty("mensagem");
+    });
+
+    it("prepara o motor escolhido, com o modelo das preferências e o esforço baixo", async () => {
+      await servico.alterarPreferencias({ motor: "codex", modelo: "gpt-5", esforco: "alto" });
+      await servico.prepararRespostaDaEscuta();
+
+      expect(motor.preparos[0]).toMatchObject({ motor: "codex", modelo: "gpt-5", esforco: "baixo" });
+    });
+
+    it("sem as operações opcionais no motor, preparar e liberar não fazem nada", async () => {
+      const semProcessoPronto: MotorDeChat = { responder: motor.responder.bind(motor) };
+      const outro = new ServicoDeChat({ ...dependencias, motor: semProcessoPronto });
+
+      await expect(outro.prepararRespostaDaEscuta()).resolves.toBeUndefined();
+      await expect(outro.liberarRespostaDaEscuta()).resolves.toBeUndefined();
+    });
+
+    it("falha do motor ao preparar vira motor_indisponivel com a mensagem", async () => {
+      motor.falhaDoPreparo = "o CLI não está instalado";
+
+      await expect(servico.prepararRespostaDaEscuta()).rejects.toMatchObject({
+        motivo: "motor_indisponivel",
+        message: expect.stringContaining("o CLI não está instalado"),
+      });
+    });
+
+    it("chamadas repetidas e simultâneas chegam ao motor na ordem, sem erro", async () => {
+      await Promise.all([
+        servico.prepararRespostaDaEscuta(),
+        servico.prepararRespostaDaEscuta(),
+        servico.liberarRespostaDaEscuta(),
+        servico.liberarRespostaDaEscuta(),
+      ]);
+
+      expect(motor.preparos).toHaveLength(2);
+      expect(motor.liberacoes).toBe(2);
+    });
+
+    it("liberar não rejeita quando o motor falha ao encerrar", async () => {
+      motor.liberar = async () => {
+        throw new Error("travou");
+      };
+      const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      await expect(servico.liberarRespostaDaEscuta()).resolves.toBeUndefined();
+      aviso.mockRestore();
+    });
+
+    it("trocar de motor, de modelo ou de esforço libera o processo; repetir a mesma preferência não", async () => {
+      await servico.alterarPreferencias({ motor: "codex" });
+      expect(motor.liberacoes).toBe(1);
+      await servico.alterarPreferencias({ modelo: "gpt-5" });
+      expect(motor.liberacoes).toBe(2);
+      await servico.alterarPreferencias({ esforco: "alto" });
+      expect(motor.liberacoes).toBe(3);
+      await servico.alterarPreferencias({ esforco: "alto" });
+      expect(motor.liberacoes).toBe(3);
+    });
+
+    it("conversa nova ('/clear') libera o processo; limpar o que já está vazio não", async () => {
+      await servico.limpar();
+      expect(motor.liberacoes).toBe(0);
+
+      const { conclusao } = await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      motor.concluir(sucesso("olá"));
+      await conclusao;
+      await servico.limpar();
+
+      expect(motor.liberacoes).toBe(1);
+    });
+
+    it("mudar a autorização de alterações libera o processo", async () => {
+      await servico.alterarAutorizacao(true);
+      expect(motor.liberacoes).toBe(1);
+      await servico.alterarAutorizacao(true);
+      expect(motor.liberacoes).toBe(1);
+    });
   });
 
   it("pergunta digitada mantém o modelo e o esforço das preferências", async () => {
