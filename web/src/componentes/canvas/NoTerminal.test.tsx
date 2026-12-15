@@ -2578,3 +2578,167 @@ describe("NoTerminal · navegador do agente", () => {
     expect(screen.queryByRole("button", { name: "Abrir o navegador do agente" })).not.toBeInTheDocument();
   });
 });
+
+describe("NoTerminal · rolagem da conversa", () => {
+  /** Medidas simuladas da caixa da conversa (o jsdom não tem layout). */
+  const medidas = { altura: 300, conteudo: 1000 };
+  const topos = new WeakMap<HTMLElement, number>();
+  const avisos: (() => void)[] = [];
+  class ObservadorDeTamanhoSimulado {
+    constructor(aviso: () => void) {
+      avisos.push(aviso);
+    }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  const originais = ["scrollTop", "scrollHeight", "clientHeight"].map(
+    (nome) => [nome, Object.getOwnPropertyDescriptor(HTMLElement.prototype, nome)] as const,
+  );
+  const ehCaixa = (elemento: HTMLElement) => elemento.classList.contains("corpo-do-terminal");
+  const maximo = () => Math.max(0, medidas.conteudo - medidas.altura);
+
+  beforeEach(() => {
+    medidas.altura = 300;
+    medidas.conteudo = 1000;
+    avisos.length = 0;
+    vi.stubGlobal("ResizeObserver", ObservadorDeTamanhoSimulado);
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return ehCaixa(this) ? medidas.altura : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return ehCaixa(this) ? medidas.conteudo : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return topos.get(this) ?? 0;
+      },
+      set(this: HTMLElement, valor: number) {
+        topos.set(this, Math.min(Math.max(0, valor), maximo()));
+      },
+    });
+    // Começa sem posição guardada: abrir com a conversa vazia a esquece.
+    render(<Terminal canvas={canvasDoTerminal(ESTADO_INICIAL)} no={propsDoNo()} />).unmount();
+  });
+
+  afterEach(() => {
+    for (const [nome, descritor] of originais) {
+      if (descritor === undefined) {
+        Reflect.deleteProperty(HTMLElement.prototype, nome);
+      } else {
+        Object.defineProperty(HTMLElement.prototype, nome, descritor);
+      }
+    }
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const caixa = (): HTMLElement => {
+    const elementos = document.querySelectorAll<HTMLElement>(".corpo-do-terminal");
+    expect(elementos).toHaveLength(1);
+    return elementos[0] as HTMLElement;
+  };
+  /** O usuário (ou o navegador) rola a caixa para `topo`. */
+  const rolarPara = (topo: number) => {
+    const elemento = caixa();
+    topos.set(elemento, topo);
+    fireEvent.scroll(elemento);
+  };
+  const avisarMudancaDeTamanho = () =>
+    act(() => {
+      for (const aviso of avisos) {
+        aviso();
+      }
+    });
+
+  it("abre mostrando as mensagens mais recentes", () => {
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(700);
+  });
+
+  it("rolada ao meio, continua no mesmo ponto ao entrar e sair da tela cheia e ao reabrir", () => {
+    const { unmount } = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+    const tela = screen.getByRole("dialog", { name: "Painel de salas em tela cheia" });
+    expect(caixa().scrollTop).toBe(250);
+
+    fireEvent.keyDown(within(tela).getByRole("textbox", { name: "Mensagem para o orquestrador" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Painel de salas em tela cheia" })).not.toBeInTheDocument();
+    expect(caixa().scrollTop).toBe(250);
+
+    unmount();
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(250);
+  });
+
+  it("a rolagem da caixa sem altura é ignorada e a posição volta quando ela reaparece", () => {
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+
+    // Encolhida a zero, o navegador a leva ao topo sozinho.
+    medidas.altura = 0;
+    rolarPara(0);
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(0);
+
+    medidas.altura = 300;
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(250);
+  });
+
+  it("no fim, continua no fim quando a caixa ou o conteúdo mudam de tamanho e com mensagem nova", () => {
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(700);
+
+    medidas.conteudo = 1500;
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(1200);
+
+    medidas.altura = 500;
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(1000);
+
+    medidas.conteudo = 1800;
+    rerender(
+      <Terminal
+        canvas={canvasDoTerminal(aplicar(conversaOciosa(), { tipo: "turno_iniciado", turnoId: "t2", texto: "mais", configuracao }))}
+        no={propsDoNo()}
+      />,
+    );
+    expect(caixa().scrollTop).toBe(1300);
+  });
+
+  it("no meio, mensagem nova não arrasta a rolagem", () => {
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+
+    medidas.conteudo = 1800;
+    rerender(
+      <Terminal
+        canvas={canvasDoTerminal(aplicar(conversaOciosa(), { tipo: "turno_iniciado", turnoId: "t2", texto: "mais", configuracao }))}
+        no={propsDoNo()}
+      />,
+    );
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(250);
+  });
+
+  it("aberta com a conversa vazia, termina no fim quando ela carrega", () => {
+    const primeira = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+    primeira.unmount();
+
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(ESTADO_INICIAL)} no={propsDoNo()} />);
+    rerender(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(700);
+  });
+});
