@@ -4,7 +4,6 @@ import {
   aceitaEsforco,
   DICA_DO_ESFORCO_SEM_SUPORTE,
   esforcoQueValeNoMotor,
-  esforcosDoMotor,
 } from "../../shared/esforcoDosMotores";
 import { AVISO_DO_ULTRACODE, ROTULOS_DOS_ESFORCOS } from "../../shared/formatacao";
 import {
@@ -15,14 +14,9 @@ import {
 import {
   aceitaModelosClaude,
   comMotorDoPapel,
-  comoModeloClaude,
-  MODELO_PADRAO_DO_CLI,
-  type PapelDoModelo,
-  PADRAO_DO_ID_DE_MODELO,
   motorDoOrquestradorDe,
   motorDosSubagentesDe,
   ordemDeReservaDe,
-  ROTULO_DO_MODELO_PADRAO_DO_CLI,
   rotuloDoMotor,
 } from "../../shared/modelos";
 import "../../theme/motores.css";
@@ -130,96 +124,15 @@ function MotoresNaoVerificados({ situacao }: { situacao: SituacaoDosMotores }) {
   return situacao.naoVerificou ? <span className="hint">Não foi possível verificar quais motores estão instalados.</span> : null;
 }
 
-interface PropsDoModelo {
-  id: string;
-  papel: PapelDoModelo;
-  valor: DadosDaConfiguracao;
-  aoMudar: (configuracao: DadosDaConfiguracao) => void;
-}
-
-/**
- * O modelo de um motor que não fala os modelos do Claude: o padrão do CLI ou o id de um modelo, digitado (o servidor
- * repassa o id ao CLI como veio). O esforço, quando o CLI o aceita, vem ao lado (`EsforcoDoCli`).
- */
-function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
-  const dono = papel === "orquestrador" ? "do orquestrador" : "dos subagentes";
-  const modelo = papel === "orquestrador" ? valor.modeloDoOrquestrador : valor.modeloDosSubagentes;
-  const campo = papel === "orquestrador" ? "modeloDoOrquestrador" : "modeloDosSubagentes";
-  const personalizado = modelo !== MODELO_PADRAO_DO_CLI;
-  const invalido = personalizado && !PADRAO_DO_ID_DE_MODELO.test(modelo);
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <select
-        id={id}
-        className="select select-compacto select-do-modelo-do-cli"
-        aria-label={`Modelo ${dono}`}
-        value={personalizado ? "outro" : MODELO_PADRAO_DO_CLI}
-        onChange={(evento) => aoMudar({ ...valor, [campo]: evento.target.value === "outro" ? "" : MODELO_PADRAO_DO_CLI })}
-      >
-        <option value={MODELO_PADRAO_DO_CLI}>{ROTULO_DO_MODELO_PADRAO_DO_CLI}</option>
-        <option value="outro">Outro modelo…</option>
-      </select>
-      {personalizado && (
-        <input
-          className="input campo-escuro campo-do-id-do-modelo mono"
-          aria-label={`Id do modelo ${dono}`}
-          aria-invalid={invalido}
-          value={modelo}
-          maxLength={64}
-          placeholder="Ex.: gpt-5"
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(evento) => aoMudar({ ...valor, [campo]: evento.target.value.trim() })}
-        />
-      )}
-    </div>
-  );
-}
-
-/**
- * O esforço de um papel num CLI que o aceita e não fala os modelos do Claude (Codex, Copilot, Gemini), só com os
- * níveis dele (`esforcosDoMotor`). Mostra o nível que vale no motor: um escolhido que ele não tem (ex.: "Máximo"
- * vindo do Claude Code) aparece como o mais alto dele abaixo, com a explicação.
- */
-function EsforcoDoCli({ id, papel, motor, valor, aoMudar }: PropsDoModelo & { motor: Motor }) {
-  const dono = papel === "orquestrador" ? "do orquestrador" : "dos subagentes";
-  const campo = papel === "orquestrador" ? "esforcoDoOrquestrador" : "esforcoDosSubagentes";
-  const escolhido = papel === "orquestrador" ? valor.esforcoDoOrquestrador : valor.esforcoDosSubagentes;
+function AvisoDoEsforcoDoCli({ motor, escolhido }: { motor: Motor; escolhido: EsforcoDeRaciocinio }) {
+  if (!aceitaEsforco(motor)) {
+    return <span className="hint">{DICA_DO_ESFORCO_SEM_SUPORTE}</span>;
+  }
   const vale = esforcoQueValeNoMotor(motor, escolhido);
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <select
-        id={`${id}-esforco`}
-        className="select select-compacto"
-        aria-label={`Esforço ${dono}`}
-        value={vale}
-        onChange={(evento) => aoMudar({ ...valor, [campo]: evento.target.value as EsforcoDeRaciocinio })}
-      >
-        {esforcosDoMotor(motor, papel).map((esforco) => (
-          <option key={esforco} value={esforco}>
-            {esforco === "padrao" ? "Esforço padrão do CLI" : `Esforço ${ROTULOS_DOS_ESFORCOS[esforco].toLowerCase()}`}
-          </option>
-        ))}
-      </select>
-      {vale !== escolhido && (
-        <span className="hint">
-          {`${ROTULOS_DOS_ESFORCOS[escolhido]} não existe no ${rotuloDoMotor(motor)}: vale ${ROTULOS_DOS_ESFORCOS[vale].toLowerCase()}.`}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** No lugar do menu do Claude: o modelo do CLI e, se ele aceita, o esforço; senão, a dica de que o esforço não vale. */
-function ModeloEEsforcoDoCli({ id, papel, motor, valor, aoMudar }: PropsDoModelo & { motor: Motor }) {
-  return (
-    <>
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <ModeloDoCli id={id} papel={papel} valor={valor} aoMudar={aoMudar} />
-        {aceitaEsforco(motor) && <EsforcoDoCli id={id} papel={papel} motor={motor} valor={valor} aoMudar={aoMudar} />}
-      </div>
-      {!aceitaEsforco(motor) && <span className="hint">{DICA_DO_ESFORCO_SEM_SUPORTE}</span>}
-    </>
+  return vale === escolhido ? null : (
+    <span className="hint">
+      {`${ROTULOS_DOS_ESFORCOS[escolhido]} não existe no ${rotuloDoMotor(motor)}: vale ${ROTULOS_DOS_ESFORCOS[vale].toLowerCase()}.`}
+    </span>
   );
 }
 
@@ -265,17 +178,16 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             situacao={motores}
             catalogo={catalogo}
           />
-          {orquestradorNoClaude && (
-            <MenuDeModelo
-              id={`${idDoCampo}-orquestrador`}
-              rotulo="Modelo do orquestrador"
-              modelo={comoModeloClaude(valor.modeloDoOrquestrador, "opus")}
-              esforco={valor.esforcoDoOrquestrador}
-              comUltracode
-              aoEscolherModelo={(modelo) => aoMudar({ ...valor, modeloDoOrquestrador: modelo })}
-              aoEscolherEsforco={(esforco) => aoMudar({ ...valor, esforcoDoOrquestrador: esforco })}
-            />
-          )}
+          <MenuDeModelo
+            id={`${idDoCampo}-orquestrador`}
+            rotulo="Modelo do orquestrador"
+            motor={motorDoOrquestrador}
+            modelo={valor.modeloDoOrquestrador}
+            esforco={valor.esforcoDoOrquestrador}
+            comUltracode
+            aoEscolherModelo={(modelo) => aoMudar({ ...valor, modeloDoOrquestrador: modelo })}
+            aoEscolherEsforco={(esforco) => aoMudar({ ...valor, esforcoDoOrquestrador: esforco })}
+          />
         </div>
         {orquestradorNoClaude ? (
           <>
@@ -283,13 +195,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             {valor.esforcoDoOrquestrador === "ultracode" && <span className="hint-warning">{AVISO_DO_ULTRACODE}</span>}
           </>
         ) : (
-          <ModeloEEsforcoDoCli
-            id={`${idDoCampo}-orquestrador`}
-            papel="orquestrador"
-            motor={motorDoOrquestrador}
-            valor={valor}
-            aoMudar={aoMudar}
-          />
+          <AvisoDoEsforcoDoCli motor={motorDoOrquestrador} escolhido={valor.esforcoDoOrquestrador} />
         )}
         <AvisosDoMotorEscolhido motor={motorDoOrquestrador} situacao={motores} />
         <MotoresNaoVerificados situacao={motores} />
@@ -312,27 +218,20 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             situacao={motores}
             catalogo={catalogo}
           />
-          {subagentesNoClaude && (
-            <MenuDeModelo
-              id={`${idDoCampo}-subagentes`}
-              rotulo="Modelo dos subagentes"
-              modelo={comoModeloClaude(valor.modeloDosSubagentes, "sonnet")}
-              esforco={valor.esforcoDosSubagentes}
-              aoEscolherModelo={(modelo) => aoMudar({ ...valor, modeloDosSubagentes: modelo })}
-              aoEscolherEsforco={(esforco) => aoMudar({ ...valor, esforcoDosSubagentes: esforco })}
-            />
-          )}
+          <MenuDeModelo
+            id={`${idDoCampo}-subagentes`}
+            rotulo="Modelo dos subagentes"
+            motor={motorDosSubagentes}
+            modelo={valor.modeloDosSubagentes}
+            esforco={valor.esforcoDosSubagentes}
+            aoEscolherModelo={(modelo) => aoMudar({ ...valor, modeloDosSubagentes: modelo })}
+            aoEscolherEsforco={(esforco) => aoMudar({ ...valor, esforcoDosSubagentes: esforco })}
+          />
         </div>
         {subagentesNoClaude ? (
           <AvisoDoEsforcoHerdado esforco={valor.esforcoDosSubagentes} herdado={herdados?.subagentes ?? null} />
         ) : (
-          <ModeloEEsforcoDoCli
-            id={`${idDoCampo}-subagentes`}
-            papel="subagentes"
-            motor={motorDosSubagentes}
-            valor={valor}
-            aoMudar={aoMudar}
-          />
+          <AvisoDoEsforcoDoCli motor={motorDosSubagentes} escolhido={valor.esforcoDosSubagentes} />
         )}
         {motorDosSubagentes !== motorDoOrquestrador && <AvisosDoMotorEscolhido motor={motorDosSubagentes} situacao={motores} />}
       </div>
