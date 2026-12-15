@@ -79,6 +79,48 @@ export {
 /** O modelo que o próprio CLI usa quando nenhum é pedido (todos os motores menos o Claude Code). */
 export const MODELO_PADRAO_DO_CLI = "padrao";
 export const ROTULO_DO_MODELO_PADRAO_DO_CLI = "Padrão do CLI";
+
+interface ModeloDoCli {
+  modelo: string;
+  nome: string;
+}
+
+const modelosPorMotor = new Map<Motor, readonly ModeloDoCli[]>([
+  ["codex", [
+    { modelo: "gpt-6.3-astra", nome: "GPT-6.3 Astra" },
+    { modelo: "gpt-6.2-astra", nome: "GPT-6.2 Astra" },
+    { modelo: "gpt-6.2-sol", nome: "GPT-6.2 Sol" },
+    { modelo: "gpt-6.1-terra", nome: "GPT-6.1 Terra" },
+    { modelo: "gpt-6.1-sol", nome: "GPT-6.1 Sol" },
+    { modelo: "gpt-6-astra", nome: "GPT-6 Astra" },
+    { modelo: "gpt-6-sol", nome: "GPT-6 Sol" },
+    { modelo: "gpt-6-luna", nome: "GPT-6 Luna" },
+    { modelo: "gpt-5.6-luna", nome: "GPT-5.6 Luna" },
+  ]],
+  ["copilot", [
+    { modelo: "claude-sonnet-5.5", nome: "Claude Sonnet 5.5" },
+    { modelo: "claude-opus-5.5", nome: "Claude Opus 5.5" },
+    { modelo: "claude-haiku-5.5", nome: "Claude Haiku 5.5" },
+    { modelo: "gpt-6.2-sol", nome: "GPT-6.2 Sol" },
+    { modelo: "gpt-6.2-astra", nome: "GPT-6.2 Astra" },
+    { modelo: "gpt-6.1-terra", nome: "GPT-6.1 Terra" },
+    { modelo: "gpt-5.4", nome: "GPT-5.4" },
+    { modelo: "gpt-5.3-codex", nome: "GPT-5.3 Codex" },
+    { modelo: "gemini-3.8-flash", nome: "Gemini 3.8 Flash" },
+    { modelo: "gemini-4-hydrogen", nome: "Gemini 4 Hydrogen" },
+  ]],
+  ["gemini", [
+    { modelo: "gemini-3.1-pro-preview", nome: "Gemini 3.1 Pro Preview" },
+    { modelo: "gemini-3-flash-preview", nome: "Gemini 3 Flash Preview" },
+    { modelo: "gemini-2.5-pro", nome: "Gemini 2.5 Pro" },
+    { modelo: "gemini-2.5-flash", nome: "Gemini 2.5 Flash" },
+  ]],
+]);
+
+export function modelosDoCli(motor: Motor): readonly ModeloDoCli[] {
+  return modelosPorMotor.get(motor) ?? [];
+}
+
 /** Letras, números e `. _ : -`, de 1 a 64 caracteres: como o servidor confere o id de um modelo. */
 export const PADRAO_DO_ID_DE_MODELO = /^[A-Za-z0-9._:-]{1,64}$/;
 
@@ -222,14 +264,13 @@ export function comPredefinicao(
   };
 }
 
-/**
- * O modelo de um papel como a tela o mostra: "Opus 5.5" no Claude Code; "Padrão do CLI" ou o id nos outros motores.
- */
+/** Mostra o nome do catálogo e preserva o id de modelos personalizados. */
 export function nomeDoModeloDoMotor(motor: Motor, modelo: ModeloDoMotor, modeloUsado: string | null = null): string {
   if (aceitaModelosClaude(motor)) {
     return ehModeloClaude(modelo) ? nomeComVersao(modelo, modeloUsado) : modelo;
   }
-  return modelo === MODELO_PADRAO_DO_CLI ? ROTULO_DO_MODELO_PADRAO_DO_CLI : modelo;
+  if (modelo === MODELO_PADRAO_DO_CLI) return ROTULO_DO_MODELO_PADRAO_DO_CLI;
+  return modelosDoCli(motor).find((item) => item.modelo === modelo)?.nome ?? modelo;
 }
 
 export function modeloNoSeletor(modelo: ModeloClaude): ModeloNoSeletor {

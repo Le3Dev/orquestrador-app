@@ -4636,6 +4636,8 @@ html.modo-invisivel .barra-de-titulo * {
 }
 .menu-de-modelo-item {
   display: flex;
+  flex-shrink: 0;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;

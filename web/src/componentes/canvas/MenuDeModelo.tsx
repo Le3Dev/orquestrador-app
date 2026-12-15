@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import type { EsforcoDeRaciocinio, Motor } from "../../shared/api/tipos";
 import { aceitaEsforco, esforcoQueValeNoMotor, esforcosDoMotor } from "../../shared/esforcoDosMotores";
 import {
-  aceitaModelosClaude, comoModeloClaude, MODELO_PADRAO_DO_CLI, MODELOS_DO_CHAT, nomeDoModeloDoMotor,
+  aceitaModelosClaude, comoModeloClaude, MODELO_PADRAO_DO_CLI, MODELOS_DO_CHAT, modelosDoCli, nomeDoModeloDoMotor,
   PADRAO_DO_ID_DE_MODELO, ROTULO_DO_MODELO_PADRAO_DO_CLI, rotuloDoEsforco,
 } from "../../shared/modelos";
 
@@ -44,7 +44,8 @@ export function MenuDeModelo(props: Props) {
   const modelo = claude ? comoModeloClaude(props.modelo, comUltracode ? "opus" : "sonnet") : props.modelo;
   const esforco = esforcoQueValeNoMotor(motor, props.esforco);
   const comEsforco = aceitaEsforco(motor);
-  const personalizado = modelo !== MODELO_PADRAO_DO_CLI;
+  const opcoes = [{ modelo: MODELO_PADRAO_DO_CLI, nome: ROTULO_DO_MODELO_PADRAO_DO_CLI }, ...modelosDoCli(motor)];
+  const personalizado = !opcoes.some((item) => item.modelo === modelo);
   const [aberto, setAberto] = useState(false);
   const [vista, setVista] = useState<Vista>("raiz");
   const [folha, setFolha] = useState(false);
@@ -258,14 +259,16 @@ export function MenuDeModelo(props: Props) {
                   );
                 }) : (
                   <>
-                    <button type="button" role="menuitemradio" aria-checked={!personalizado} className="menu-de-modelo-item"
-                      onClick={() => {
-                        aoEscolherModelo(MODELO_PADRAO_DO_CLI);
-                        fechar();
-                      }}>
-                      <span className="menu-de-modelo-titulo">{ROTULO_DO_MODELO_PADRAO_DO_CLI}</span>
-                      <span aria-hidden="true" className="menu-de-modelo-marca">{!personalizado && "✓"}</span>
-                    </button>
+                    {opcoes.map((item) => (
+                      <button key={item.modelo} type="button" role="menuitemradio" aria-checked={modelo === item.modelo}
+                        className="menu-de-modelo-item" onClick={() => {
+                          aoEscolherModelo(item.modelo);
+                          fechar();
+                        }}>
+                        <span className="menu-de-modelo-titulo">{item.nome}</span>
+                        <span aria-hidden="true" className="menu-de-modelo-marca">{modelo === item.modelo && "✓"}</span>
+                      </button>
+                    ))}
                     <button type="button" role="menuitemradio" aria-checked={personalizado} aria-haspopup="dialog"
                       className="menu-de-modelo-item" onClick={() => {
                         if (!personalizado) aoEscolherModelo("");

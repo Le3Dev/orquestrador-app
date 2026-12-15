@@ -65,6 +65,32 @@ function escolherEsforco(dono: Dono, nivel: string): void {
   fireEvent.keyDown(document, { key: "Escape" });
 }
 
+it.each([
+  ["codex", "GPT-6.3 Astra", "gpt-6.3-astra", 9],
+  ["copilot", "Claude Sonnet 5.5", "claude-sonnet-5.5", 10],
+  ["gemini", "Gemini 3.1 Pro Preview", "gemini-3.1-pro-preview", 4],
+] as const)("seleciona modelos do %s nas duas linhas sem digitar", (motor, nome, id, quantidade) => {
+  const { aoMudar } = renderizar({
+    motorDoOrquestrador: motor, modeloDoOrquestrador: "padrao",
+    motorDosSubagentes: motor, modeloDosSubagentes: "padrao",
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  });
+  for (const dono of ["do orquestrador", "dos subagentes"] as const) {
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(quantidade + 2);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: nome }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(menuDoModelo(dono)).toHaveTextContent(nome);
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName(nome);
+    fireEvent.keyDown(document, { key: "Escape" });
+  }
+  expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({
+    modeloDoOrquestrador: id, modeloDosSubagentes: id,
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  }));
+});
+
 const ECONOMICO: DadosDaPredefinicao = {
   nome: "economico",
   rotulo: "Modo econômico",
