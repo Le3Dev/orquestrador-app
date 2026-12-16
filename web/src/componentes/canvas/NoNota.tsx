@@ -10,7 +10,7 @@ import { escreverPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
 import { alternarItem, linhasDaNota } from "../../shared/checklistDaNota";
 import { type SituacaoDoSalvamento, useEdicaoDaNota } from "../../shared/hooks/useEdicaoDaNota";
 import { rodandoNoDesktop } from "../../shared/ponteDoDesktop";
-import { IconeAlerta, IconeDocumento } from "../Icones";
+import { IconeAlerta, IconeDocumento, IconeFalha } from "../Icones";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 
@@ -187,7 +187,14 @@ const JanelaDaNota = memo(function JanelaDaNota({ notaId, minimizada }: PropsDaJ
         </div>
         {!minimizada && (
           <p className={`mono texto-longo px-3 py-2 ${erroAoCarregar === null ? "text-muted" : "text-error"}`}>
-            {erroAoCarregar === null ? "carregando nota…" : `✗ Não foi possível carregar a nota. ${erroAoCarregar}`}
+            {erroAoCarregar === null ? (
+              "carregando nota…"
+            ) : (
+              <>
+                <IconeFalha className="mr-1.5" />
+                {`Não foi possível carregar a nota. ${erroAoCarregar}`}
+              </>
+            )}
           </p>
         )}
       </div>

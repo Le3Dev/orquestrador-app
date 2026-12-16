@@ -50,10 +50,11 @@ describe("AvisoDeAtualizacao", () => {
     return resultado;
   }
 
-  const pilula = () => screen.getByRole("button", { name: "Atualização pronta (v0.2.1)" });
-  const abrirCartao = () => {
-    fireEvent.click(pilula());
-    return screen.getByRole("dialog", { name: "Atualização pronta" });
+  /** O corpo do cartão pronto (o mesmo elemento nos passos de confirmação). */
+  const cartaoPronto = () => {
+    const corpo = screen.getByText("Versão 0.2.1 pronta. Instala ao fechar o app.").closest(".corpo-da-atualizacao");
+    expect(corpo).not.toBeNull();
+    return corpo as HTMLElement;
   };
 
   it("sem a ponte (navegador), não desenha nada", async () => {
@@ -93,31 +94,47 @@ describe("AvisoDeAtualizacao", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Baixando atualização 80%");
   });
 
-  it("pronta: a pílula (no-drag) abre o cartão, e \"Reiniciar agora\" instala", async () => {
+  it("pronta: frase curta, \"Depois\" e \"Reiniciar agora\" no próprio cartão (no-drag), sem pílula nem cartão flutuante", async () => {
     const instalarAgora = vi.fn(async () => undefined);
     instalarPonte(PRONTA, instalarAgora);
     await renderizar();
 
-    expect(pilula().parentElement).toHaveClass("no-drag");
-    expect(pilula()).toHaveAttribute("aria-expanded", "false");
-    const cartao = abrirCartao();
-
-    expect(pilula()).toHaveAttribute("aria-expanded", "true");
-    expect(cartao).toHaveTextContent(
-      "A versão 0.2.1 foi baixada. Ela será instalada quando você fechar o app, ou reinicie agora.",
-    );
+    const cartao = cartaoPronto();
     expect(cartao).toHaveClass("no-drag");
-    expect(cartao).toHaveFocus();
-    fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
+    expect(within(cartao).getAllByRole("button").map((botao) => botao.textContent)).toEqual(["Depois", "Reiniciar agora"]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Atualização pronta/ })).not.toBeInTheDocument();
 
+    fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
     expect(instalarAgora).toHaveBeenCalledTimes(1);
+  });
+
+  it("sem versão conhecida, a frase fala da nova versão", async () => {
+    instalarPonte(estado({ situacao: "pronta" }));
+    await renderizar();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Nova versão pronta. Instala ao fechar o app.");
+  });
+
+  it("\"Depois\" dispensa: chama quem desenha a pilha ou, sem ele, some sozinho", async () => {
+    instalarPonte(PRONTA);
+    const aoDispensar = vi.fn();
+    const { unmount } = render(<AvisoDeAtualizacao pedidosEmAndamento={0} aoDispensar={aoDispensar} />);
+    await act(async () => undefined);
+    fireEvent.click(within(cartaoPronto()).getByRole("button", { name: "Depois" }));
+    expect(aoDispensar).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const { container } = await renderizar();
+    fireEvent.click(within(cartaoPronto()).getByRole("button", { name: "Depois" }));
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("com pedidos em andamento, avisa e pede confirmação antes de reiniciar", async () => {
     const instalarAgora = vi.fn(async () => undefined);
     instalarPonte(PRONTA, instalarAgora);
     await renderizar(2);
-    const cartao = abrirCartao();
+    const cartao = cartaoPronto();
 
     fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
 
@@ -125,48 +142,34 @@ describe("AvisoDeAtualizacao", () => {
     expect(within(cartao).getByRole("alert")).toHaveTextContent(
       "Há 2 pedidos em andamento; reiniciar agora vai cancelá-los.",
     );
+    // O botão clicado some: o foco fica no cartão.
+    expect(cartao).toHaveFocus();
     // "Voltar" desiste e volta ao primeiro passo.
     fireEvent.click(within(cartao).getByRole("button", { name: "Voltar" }));
     expect(instalarAgora).not.toHaveBeenCalled();
+    expect(within(cartao).getByRole("button", { name: "Depois" })).toBeInTheDocument();
     fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
     fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar mesmo assim" }));
 
     expect(instalarAgora).toHaveBeenCalledTimes(1);
   });
 
-  it("\"Depois\" esconde a pílula até o estado mudar de novo", async () => {
-    const { avisar } = instalarPonte(PRONTA);
-    const { container } = await renderizar();
-    const cartao = abrirCartao();
-
-    fireEvent.click(within(cartao).getByRole("button", { name: "Depois" }));
-
-    expect(container).toBeEmptyDOMElement();
-    avisar(estado({ situacao: "verificando" }));
-    avisar(PRONTA);
-    expect(pilula()).toBeInTheDocument();
-    // Volta fechada: o cartão não reabre sozinho.
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("Esc e clique fora fecham o cartão; a pílula continua", async () => {
+  it("Esc na confirmação volta ao convite, sem dispensar o cartão", async () => {
     instalarPonte(PRONTA);
-    await renderizar();
+    await renderizar(1);
+    const cartao = cartaoPronto();
+    fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
 
-    fireEvent.keyDown(abrirCartao(), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(pilula()).toHaveFocus();
+    fireEvent.keyDown(cartao, { key: "Escape" });
 
-    abrirCartao();
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(pilula()).toBeInTheDocument();
+    expect(within(cartao).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(cartao).getAllByRole("button").map((botao) => botao.textContent)).toEqual(["Depois", "Reiniciar agora"]);
   });
 
   it("se reiniciar falha, o motivo aparece no cartão", async () => {
     instalarPonte(PRONTA, vi.fn().mockRejectedValue(new Error("arquivo em uso")));
     await renderizar();
-    const cartao = abrirCartao();
+    const cartao = cartaoPronto();
 
     await act(async () => {
       fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
@@ -220,7 +223,7 @@ describe("AvisoDeAtualizacao", () => {
     it("pronta: reinicia direto pela ponte, sem a confirmação da tela, mesmo com pedidos em andamento", async () => {
       const { atualizacao } = instalarPonteNova(PRONTA);
       await renderizar(2);
-      const cartao = abrirCartao();
+      const cartao = cartaoPronto();
 
       await act(async () => {
         fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
@@ -235,7 +238,7 @@ describe("AvisoDeAtualizacao", () => {
       const instalarAgora = vi.fn(async () => ({ iniciou: false, orquestradoresTrabalhando: 2 }));
       const { atualizacao, avisar } = instalarPonteNova(PRONTA, instalarAgora);
       await renderizar();
-      const cartao = abrirCartao();
+      const cartao = cartaoPronto();
 
       await act(async () => {
         fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));
@@ -253,9 +256,9 @@ describe("AvisoDeAtualizacao", () => {
       fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar quando terminarem" }));
       expect(atualizacao.instalarQuandoLivre).toHaveBeenCalledTimes(1);
 
-      // O app passa a aguardar: some a pílula e entra o aviso da espera.
+      // O app passa a aguardar: some o convite e entra o aviso da espera.
       avisar(estado({ situacao: "aguardando", versaoNova: "0.2.1", orquestradoresTrabalhando: 2 }));
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reiniciar agora" })).not.toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent("Reinicia quando 2 orquestradores terminarem");
     });
 
@@ -273,7 +276,7 @@ describe("AvisoDeAtualizacao", () => {
     it("erro longo ao reiniciar: só a primeira linha, o resto em \"Ver detalhes\"", async () => {
       instalarPonteNova(PRONTA, vi.fn().mockRejectedValue(new Error("npm ci falhou\nnpm ERR! code 1\nnpm ERR! path /tmp")));
       await renderizar();
-      const cartao = abrirCartao();
+      const cartao = cartaoPronto();
 
       await act(async () => {
         fireEvent.click(within(cartao).getByRole("button", { name: "Reiniciar agora" }));

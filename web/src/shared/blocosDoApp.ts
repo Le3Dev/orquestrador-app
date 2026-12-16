@@ -8,8 +8,10 @@ export const CERCA_DE_PERGUNTA = "```pergunta-do-app";
  * turno; na tela ele nunca aparece.
  */
 export const CERCA_DE_PREVIA = "```previa-do-app";
+/** Bloco em que o Orquestrador pede permissão para usar uma integração (vira o cartão de permissão). */
+export const CERCA_DE_PERMISSAO = "```permissao-do-app";
 /** Os blocos que o Orquestrador escreve para o app e que a transcrição esconde. */
-export const CERCAS_DO_ORQUESTRADOR = [CERCA_DE_PERGUNTA, CERCA_DE_PREVIA] as const;
+export const CERCAS_DO_ORQUESTRADOR = [CERCA_DE_PERGUNTA, CERCA_DE_PREVIA, CERCA_DE_PERMISSAO] as const;
 
 /**
  * O texto sem os blocos das `cercas` (da abertura até a cerca de fechamento

@@ -154,6 +154,11 @@ entrada.on("line", (linha) => {
       break;
     case "initialized":
       break;
+    case "account/rateLimits/read":
+      if (process.env.FALSO_TRAVAR_COTA !== "1") {
+        enviar({ id: m.id, result: { rateLimits: { primary: { usedPercent: 33, windowDurationMins: 300 }, secondary: {} } } });
+      }
+      break;
     case "account/read":
       enviar({ id: m.id, result: process.env.FALSO_SEM_LOGIN === "1" ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "x@y.z", planType: "plus" }, requiresOpenaiAuth: true } });
       break;

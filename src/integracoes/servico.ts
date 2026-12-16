@@ -80,6 +80,16 @@ export class ServicoDeIntegracoes {
     return CATALOGO.map((definicao) => this.estadoDe(definicao));
   }
 
+  /** Como `listar()`, mas antes aguarda a configuração do servidor (cache vazio/velho); falha = responde com o que há. */
+  async listarAtualizado(): Promise<EstadoDaIntegracao[]> {
+    try {
+      await this.prepararServidor();
+    } catch {
+      // segue com a última configuração conhecida
+    }
+    return this.listar();
+  }
+
   buscar(id: IdDaIntegracao): EstadoDaIntegracao {
     return this.estadoDe(definicaoDe(id));
   }
@@ -90,6 +100,14 @@ export class ServicoDeIntegracoes {
       .todos()
       .filter((r) => r.orquestradores.includes(orquestradorId))
       .map((r) => r.id);
+  }
+
+  /** Integrações conectadas que ainda NÃO estão liberadas a este Orquestrador: o que ele pode pedir. */
+  integracoesParaPedir(orquestradorId: string): { id: IdDaIntegracao; nome: string }[] {
+    return this.dep.repositorio
+      .todos()
+      .filter((r) => !r.orquestradores.includes(orquestradorId))
+      .map((r) => ({ id: r.id, nome: definicaoDe(r.id).nome }));
   }
 
   private estadoDe(definicao: DefinicaoDeIntegracao): EstadoDaIntegracao {
@@ -283,9 +301,9 @@ export class ServicoDeIntegracoes {
         code: codigo,
         redirect_uri: pendente.redirectUri,
       };
-      if (definicao.endpoints.pkce) {
-        corpo.code_verifier = pendente.verifier;
-      }
+      // Vai sempre: o servidor de licenças exige o code_verifier no tipo "codigo" (e o ignora nos provedores
+      // sem PKCE). No modo direto, ele só é enviado ao provedor quando há PKCE (ver pedirToken).
+      corpo.code_verifier = pendente.verifier;
       const lido = await this.pedirToken(definicao, cliente, corpo);
       const credencial = this.paraCredencial(lido, null);
       let conta = lido.conta;
@@ -454,6 +472,7 @@ export class ServicoDeIntegracoes {
     }
     const cabecalhos: Record<string, string> = { Accept: "application/json" };
     const campos = { ...corpo };
+    if (!endpoints.pkce) delete campos.code_verifier;
     if (endpoints.autenticacaoDoCliente === "basic") {
       cabecalhos.Authorization = `Basic ${Buffer.from(`${cliente.id}:${cliente.segredo ?? ""}`).toString("base64")}`;
     } else {

@@ -40,10 +40,11 @@ import {
 } from "../../shared/formatacao";
 import { useRelogio } from "../../shared/hooks/useRelogio";
 import { ChipDeAnexo } from "../ChipDeAnexo";
-import { IconeAlerta, IconeCoracao, IconeOrquestrador } from "../Icones";
+import { IconeAlerta, IconeCoracao, IconeOrquestrador, IconePausar } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
+import { CartaoDePermissao } from "./CartaoDePermissao";
 import { CustoDoTurno, UsoForaDoClaude } from "./CustoDoTurno";
 import { FichasDaSintese } from "./FichasDaSintese";
 import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
@@ -190,7 +191,9 @@ function LinhaDaPausa() {
   return (
     <div className="linha-do-terminal linha-sistema">
       <span />
-      <span className="linha-simbolo text-warning">⏸</span>
+      <span className="linha-simbolo text-warning">
+        <IconePausar />
+      </span>
       <span className="linha-texto col-span-2 text-warning">
         Orquestrador pausado · o Continuar segue de onde parou
       </span>
@@ -316,6 +319,7 @@ function CartaoDeDesistencia({ recuperacao }: { recuperacao: RecuperacaoNaTela }
 interface PropsDoTurno {
   turno: TurnoNaTela;
   orquestradorId: string;
+  nomeDoOrquestrador: string;
   configuracao: DadosDaConfiguracao;
   ultimo: boolean;
   sinal: SinalDeVida | undefined;
@@ -338,6 +342,7 @@ interface PropsDoTurno {
 const Turno = memo(function Turno({
   turno,
   orquestradorId,
+  nomeDoOrquestrador,
   configuracao,
   ultimo,
   sinal,
@@ -527,6 +532,16 @@ const Turno = memo(function Turno({
           aoResponder={aoResponderPergunta}
         />
       )}
+      {turno.situacao === "concluido" &&
+        (turno.permissoes ?? []).map((pedido) => (
+          <CartaoDePermissao
+            key={pedido.id}
+            orquestradorId={orquestradorId}
+            nomeDoOrquestrador={nomeDoOrquestrador}
+            pedido={pedido}
+            desabilitado={desconectado}
+          />
+        ))}
       {turno.situacao === "falhou" && turno.motivoDaFalha !== null && (
         <p className="mono texto-longo text-error">{turno.motivoDaFalha}</p>
       )}
@@ -660,6 +675,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           key={turno.id}
           turno={turno}
           orquestradorId={orquestradorId}
+          nomeDoOrquestrador={nome}
           configuracao={configuracao}
           ultimo={indice === turnos.length - 1}
           // Só o pedido em andamento mostra o sinal de vida: os outros não

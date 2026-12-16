@@ -13,7 +13,7 @@ describe("limite de orquestradores abertos", () => {
   it("o limite é 20 e o aviso usa o número da constante", () => {
     expect(LIMITE).toBe(20);
     expect(AVISO_DO_LIMITE_DE_ORQUESTRADORES).toBe(
-      "Limite de 20 orquestradores abertos. Feche um dos orquestradores (✕ na barra do terminal) antes de iniciar outro.",
+      "Limite de 20 orquestradores abertos. Feche um antes de abrir outro.",
     );
   });
 

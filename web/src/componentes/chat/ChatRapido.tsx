@@ -79,6 +79,7 @@ import {
 import type { CapturaDeTela } from "../../shared/ponteDoDesktop";
 import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
+import { IconeContinuar, IconeEnter, IconeFechar, IconePausar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import { TextoFormatado } from "../TextoFormatado";
 // Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
@@ -87,6 +88,7 @@ import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
 import { CartaoDeAutorizacao } from "./CartaoDeAutorizacao";
 import { CartaoDePausaDoOrquestrador } from "./CartaoDePausaDoOrquestrador";
 import { CartaoDePergunta } from "./CartaoDePergunta";
+import { CartaoDeRotina } from "./CartaoDeRotina";
 import { CartaoDeSubagente } from "./CartaoDeSubagente";
 import { HoraDaMensagem } from "./HoraDaMensagem";
 import { MenuDeMaisAcoes, type ItemDoMenuDeMaisAcoes } from "./MenuDeMaisAcoes";
@@ -540,7 +542,7 @@ function ImagemAmpliada({ imagem, aoFechar }: { imagem: AnexoDaMensagemDoChat; a
         <figcaption>
           <span className="truncate">{imagem.nome}</span>
           <button ref={fechar} type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
-            ✕
+            <IconeFechar tamanho={14} />
           </button>
         </figcaption>
       </figure>
@@ -657,8 +659,23 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
           />
         ) : ehAcaoDePausaDoOrquestrador(acao) ? (
           <CartaoDePausaDoOrquestrador key={`${acao.tipo}:${indice}`} acao={acao} orquestradores={orquestradores} aoAtualizarOrquestradores={aoAtualizarOrquestradores} />
+        ) : acao.tipo === "criar_rotina" ? (
+          <CartaoDeRotina
+            key={`${acao.tipo}:${indice}`}
+            acao={acao}
+            orquestradores={orquestradores}
+            mensagemId={mensagem.id}
+            indice={indice}
+            resolvida={mensagem.acoesResolvidas?.[String(indice)]}
+          />
         ) : (
-          <CartaoDeSubagente key={`${acao.tipo}:${indice}`} acao={acao} />
+          <CartaoDeSubagente
+            key={`${acao.tipo}:${indice}`}
+            acao={acao}
+            mensagemId={mensagem.id}
+            indice={indice}
+            resolvida={mensagem.acoesResolvidas?.[String(indice)]}
+          />
         ),
       )}
       <footer className="rodape-da-mensagem mono text-muted">
@@ -1500,7 +1517,7 @@ export function ChatRapido({
   const dicaDoCampo = desconectado
     ? "Servidor desconectado: dá para escrever, o envio volta quando ele voltar"
     : pausada
-      ? "Resposta pausada: ▶ continua de onde parou, esc cancela"
+      ? "Resposta pausada: o botão de continuar retoma de onde parou, esc cancela"
       : respondendo
         ? "Respondendo: esc cancela, e já dá para escrever a próxima pergunta"
         : "Enter envia, Shift+Enter quebra a linha, / para comandos";
@@ -1834,7 +1851,7 @@ export function ChatRapido({
                   aoAtualizarOrquestradores={aoAtualizarOrquestradores}
                   // Só quem tem cartões de abrir orquestrador acompanha a lista: as outras não re-renderizam a cada consulta.
                   orquestradores={
-                    mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador" || ehAcaoDePausaDoOrquestrador(acao)) ? orquestradores : SEM_ORQUESTRADORES
+                    mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador" || acao.tipo === "criar_rotina" || ehAcaoDePausaDoOrquestrador(acao)) ? orquestradores : SEM_ORQUESTRADORES
                   }
                 />
                 {/* Fora da mensagem memorizada: o cartão depende do estado do chat, não só da mensagem. */}
@@ -1934,7 +1951,7 @@ export function ChatRapido({
                   >
                     <img src={anexo.previa} alt={anexo.nome} />
                     <button type="button" className="miniatura-remover" aria-label={`Remover ${anexo.nome}`} onClick={remover}>
-                      ✕
+                      <IconeFechar tamanho={10} />
                     </button>
                   </figure>
                 ) : (
@@ -2018,7 +2035,7 @@ export function ChatRapido({
                   disabled={revogando || desconectado}
                   onClick={() => void revogarAutorizacao()}
                 >
-                  ✕
+                  <IconeFechar tamanho={9} />
                 </button>
               </span>
             )}
@@ -2062,7 +2079,7 @@ export function ChatRapido({
                 onClick={() => void alternarPausa()}
                 disabled={alternandoPausa || cancelando || desconectado}
               >
-                <span aria-hidden="true">{pausada ? "▶" : "⏸"}</span>
+                {pausada ? <IconeContinuar /> : <IconePausar />}
               </button>
             )}
             {respondendo ? (
@@ -2081,7 +2098,7 @@ export function ChatRapido({
                 onClick={() => void enviar()}
                 disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
               >
-                {enviando ? "…" : "enviar ⏎"}
+                {enviando ? "…" : <>enviar<IconeEnter /></>}
               </button>
             )}
             {/* O menu ⋯, no fim da barra: as ações menos usadas (a coluna tem os controles no cabeçalho). */}

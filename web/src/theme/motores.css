@@ -1,11 +1,14 @@
 /* ---------------- Motores (o Claude Code, os outros CLIs embutidos e os agentes ACP) ----------------
  * O motor e o modelo de cada papel, a ordem de reserva, o selo do motor no pedido, o aviso de quando o
- * pedido passa para outro motor e a aba Agentes de IA das Configurações. As linhas do formulário usam as
+ * pedido passa para outro motor e a aba Motores das Configurações. As linhas do formulário usam as
  * classes da criação (`.linha-da-criacao`). */
 
 /* Dois seletores de classe: ganham do `.select-compacto` (largura fixa) sem depender da ordem dos arquivos. */
-.select-compacto.select-do-motor { width: auto; min-width: 11rem; }
-.select-compacto.select-do-modelo-do-cli { width: auto; min-width: 9.5rem; }
+.select-compacto.select-do-motor { flex: 1 1 9rem; min-width: 0; max-width: min(100%, 15rem); }
+.select-do-motor + .menu-de-modelo { max-width: min(100%, 15rem); }
+@media (pointer: coarse) {
+  .select-compacto.select-do-motor, .menu-de-modelo-lista .campo-do-id-do-modelo, .menu-de-modelo-voltar { min-height: 44px; }
+}
 .input.campo-escuro.campo-do-id-do-modelo { width: 12rem; min-width: 0; max-width: 100%; height: 32px; font-size: 12px; }
 .input.campo-escuro.campo-do-id-do-modelo[aria-invalid="true"] { border-color: var(--error); }
 
@@ -32,8 +35,6 @@
 .selo-do-motor-do-turno { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, var(--border)); }
 
 .selo-da-conta-do-turno { color: var(--secondary); }
-.contas-do-claude { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
-.contas-do-claude .cfgapp-titulo { margin: 4px 0 0; }
 .aviso-de-troca-de-motor > .btn { margin-left: auto; }
 
 /* O pedido continuou em outro motor: o limite de uso ou a sobrecarga do principal. */
@@ -51,31 +52,34 @@
 }
 .aviso-de-troca-de-motor > svg { flex-shrink: 0; color: var(--warning); }
 
-/* ---------------- Agentes de IA (aba das Configurações) ----------------
- * "Bancada de instrumentos": cada motor é uma ficha com a sigla no lugar do logo e um LED no canto dela,
- * aceso na cor do estado (pronto, falta entrar, instalado, não instalado, sem verificação). O mesmo tom
- * pinta o trilho da borda esquerda e o selo, que diz o estado em palavras (a cor nunca fala sozinha).
- * Testando, uma varredura corre o topo da ficha e o LED pulsa: só transform e opacity. */
+/* ---------------- Motores (aba das Configurações) ----------------
+ * Cada motor é uma ficha com a sigla no lugar do logo. O estado vem num selo com texto e um ponto na cor dele
+ * (a cor nunca fala sozinha); o cartão em si não ganha faixa colorida. Testando, um fio no topo da ficha pulsa:
+ * só opacity. Os que faltam instalar ficam num grupo recolhido, uma linha por motor. */
 .agentes-de-ia { display: flex; flex-direction: column; gap: 8px; }
-.agentes-de-ia-introducao { margin: 2px 0 0; max-width: 62ch; font-size: 12.5px; line-height: 1.5; color: var(--secondary); }
-.agentes-de-ia-cabecalho { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.agentes-de-ia-cabecalho { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .agentes-de-ia-cabecalho .cfgapp-titulo { margin: 0; }
+.agentes-de-ia-cabecalho > .btn { margin-left: auto; }
 .agentes-de-ia-falha { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 
 .lista-de-motores { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .lista-de-motores > li { display: flex; flex-direction: column; gap: 6px; }
 
 .cartao-do-motor {
-  --cor-do-estado: var(--secondary);
+  --cor-do-estado: var(--muted);
   position: relative;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  gap: 12px;
-  padding: 12px 14px 10px;
-  overflow: hidden;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 14px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
+  /* A entrada anima um número registrado, não opacity e transform: assim o Chromium não promove cada ficha a
+   * uma camada própria no meio da entrada. Essa troca de camadas, com a memória de GPU disputada, fazia o canvas
+   * inteiro sumir enquanto as fichas surgiam. O `top` só desloca (a ficha já é relative), sem mexer no layout. */
+  opacity: var(--surgir-a-ficha);
+  top: calc((1 - var(--surgir-a-ficha)) * 4px);
   animation: surgir-a-ficha 260ms var(--curva-de-mola) backwards;
   animation-delay: calc(var(--ordem, 0) * 45ms);
 }
@@ -83,80 +87,67 @@
 .cartao-do-motor-sem-login { --cor-do-estado: var(--warning); }
 .cartao-do-motor-instalado { --cor-do-estado: var(--info); }
 .cartao-do-motor-nao-instalado { --cor-do-estado: var(--error); }
-/* O trilho: um fio na borda esquerda, no tom do estado. */
-.cartao-do-motor::before {
-  content: "";
-  position: absolute;
-  inset: 12px auto 12px 0;
-  width: 2px;
-  border-radius: 0 2px 2px 0;
-  background: var(--cor-do-estado);
-  opacity: .75;
-}
-/* A varredura do teste: um brilho que atravessa o topo da ficha. */
+/* Testando: um fio no topo da ficha, que pulsa. */
 .cartao-do-motor[aria-busy="true"]::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 45%;
+  top: -1px;
+  left: 14px;
+  right: 14px;
   height: 2px;
+  border-radius: 2px;
   background: linear-gradient(90deg, transparent, var(--info), transparent);
-  animation: varrer-a-ficha 1.1s cubic-bezier(.45, 0, .55, 1) infinite;
+  animation: pulsar-o-fio 1.1s ease-in-out infinite;
 }
-@keyframes surgir-a-ficha { from { opacity: 0; transform: translateY(4px); } }
-@keyframes varrer-a-ficha { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
-@keyframes pulsar-o-led { 50% { opacity: .45; transform: scale(.7); } }
+/* De 0 (invisível, 4 px abaixo) a 1 (no lugar). Sem suporte a @property, a ficha aparece pronta, sem animar. */
+@property --surgir-a-ficha { syntax: "<number>"; inherits: false; initial-value: 1; }
+@keyframes surgir-a-ficha { from { --surgir-a-ficha: 0; } }
+@keyframes pulsar-o-fio { 50% { opacity: .25; } }
 
 .cartao-do-motor-sigla {
-  position: relative;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   border: 1px solid var(--border-forte);
   background: var(--surface-3);
-  font: 600 13px/1 var(--fonte-mono);
+  font: 600 12px/1 var(--fonte-mono);
   letter-spacing: -.02em;
   color: var(--caption);
 }
-.cartao-do-motor-led {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--cor-do-estado);
-  box-shadow: 0 0 0 2px var(--surface-2), 0 0 10px -1px color-mix(in srgb, var(--cor-do-estado) 70%, transparent);
-}
-.cartao-do-motor[aria-busy="true"] .cartao-do-motor-led { animation: pulsar-o-led 900ms ease-in-out infinite; }
 
 .cartao-do-motor-corpo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cartao-do-motor-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 22px; }
 .cartao-do-motor-topo h4 { margin: 0; font: 600 13.5px/1.3 var(--fonte-titulo); color: var(--primary); overflow-wrap: anywhere; }
-.selo-do-motor {
+/* O selo do estado (do motor e da conta): texto e um ponto na cor do estado, borda inteira. */
+.selo-do-motor,
+.selo-da-conta {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   height: 22px;
-  margin-left: auto;
   padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--cor-do-estado) 38%, transparent);
-  background: color-mix(in srgb, var(--cor-do-estado) 12%, transparent);
+  border: 1px solid var(--border-forte);
   font: 500 11px/1 var(--fonte-titulo);
   white-space: nowrap;
-  color: color-mix(in srgb, var(--cor-do-estado) 70%, var(--primary));
+  color: var(--caption);
 }
-.cartao-do-motor-detalhe {
+.selo-do-motor { margin-left: auto; }
+.selo-do-motor > i,
+.selo-da-conta > i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--cor-do-estado); }
+.cartao-do-motor-detalhe,
+.cartao-do-motor-orientacao {
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted);
 }
-.cartao-do-motor-orientacao { margin: 0; max-width: 64ch; font-size: 12.5px; line-height: 1.45; color: var(--caption); }
+.cartao-do-motor-detalhe { color: var(--muted); }
+.cartao-do-motor-orientacao { font-size: 12.5px; line-height: 1.45; color: var(--caption); }
+.cartao-do-motor-orientacao.mono { font-size: 11.5px; }
 .cartao-do-motor-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .cartao-do-motor-respiro { flex: 1; }
 .cartao-do-motor-resultado { margin: 0; font-size: 12px; line-height: 1.45; color: var(--secondary); }
@@ -165,9 +156,96 @@
 .cartao-do-motor-resultado-aviso { color: var(--warning); }
 .cartao-do-motor-resultado-erro { color: var(--error); }
 
+/* As contas do Claude: um subgrupo dentro do cartão do Claude Code, uma linha por conta. */
+.contas-do-claude {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.contas-do-claude-topo { display: flex; align-items: center; gap: 6px; padding: 7px 12px 0; }
+.contas-do-claude-topo h5 { margin: 0; font: 500 11.5px/1.3 var(--fonte-titulo); color: var(--secondary); }
+.contas-do-claude > .alert { margin: 6px 8px 0; }
+.lista-de-contas { margin: 0; padding: 0; list-style: none; }
+.lista-de-contas > li + li { border-top: 1px solid var(--border); }
+.linha-da-conta {
+  --cor-do-estado: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 42px;
+  padding: 7px 12px;
+}
+.linha-da-conta[data-estado="conectada"] { --cor-do-estado: var(--success); }
+.linha-da-conta[data-estado="no-limite"],
+.linha-da-conta[data-estado="esperando"] { --cor-do-estado: var(--warning); }
+.selo-da-conta[data-estado="no-limite"] {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+.linha-da-conta-texto { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.linha-da-conta-texto b { font: 500 12.5px/1.35 var(--fonte-titulo); color: var(--primary); }
+.linha-da-conta-texto span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--secondary);
+}
+.linha-da-conta-texto span.mono { color: var(--muted); }
+.linha-da-conta > .cartao-do-motor-resultado { flex-basis: 100%; }
+
+/* Para instalar: grupo recolhido, com a seta desenhada que gira ao abrir. */
+.grupo-para-instalar {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+.grupo-para-instalar > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-card);
+  list-style: none;
+  cursor: pointer;
+  font: 500 13px/1.3 var(--fonte-titulo);
+  color: var(--caption);
+}
+.grupo-para-instalar > summary::-webkit-details-marker { display: none; }
+.grupo-para-instalar > summary:hover { color: var(--primary); }
+.grupo-para-instalar > summary:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.grupo-para-instalar[open] > summary { border-bottom: 1px solid var(--border); border-radius: var(--radius-card) var(--radius-card) 0 0; }
+.seta-do-grupo { flex: none; color: var(--muted); transition: transform .15s ease-out; }
+details[open] > summary .seta-do-grupo { transform: rotate(90deg); }
+.lista-para-instalar { margin: 0; padding: 0; list-style: none; }
+.lista-para-instalar > li + li { border-top: 1px solid var(--border); }
+.linha-para-instalar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 14px;
+}
+.linha-para-instalar-texto { display: flex; flex: 1; flex-direction: column; min-width: 10rem; }
+.linha-para-instalar-texto b { font: 500 13px/1.35 var(--fonte-titulo); color: var(--primary); }
+.linha-para-instalar-texto span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.linha-para-instalar-texto span.mono { font-size: 11.5px; color: var(--muted); }
+.linha-para-instalar-acoes { display: flex; gap: 6px; }
+.linha-para-instalar > .cartao-do-motor-resultado { flex-basis: 100%; padding-left: 44px; }
+
 /* O esqueleto: a mesma forma da ficha, sem animar (a entrada já anima quando os dados chegam). */
 .cartao-do-motor-esqueleto { animation: none; }
-.cartao-do-motor-esqueleto::before { display: none; }
 .cartao-do-motor-esqueleto .cartao-do-motor-sigla { border-color: var(--border); }
 .cartao-do-motor-esqueleto .cartao-do-motor-corpo { gap: 8px; padding-top: 4px; }
 .cartao-do-motor-esqueleto .cartao-do-motor-corpo i { display: block; height: 8px; border-radius: 4px; background: var(--surface-3); }
@@ -175,18 +253,21 @@
 .cartao-do-motor-esqueleto .cartao-do-motor-corpo i:nth-child(2) { width: 72%; }
 .cartao-do-motor-esqueleto .cartao-do-motor-corpo i:nth-child(3) { width: 54%; }
 
-/* Sem agentes ACP: o convite, tracejado como um espaço à espera de uma ficha. */
+/* Sem outros motores: uma linha tracejada com o Adicionar. */
 .agentes-de-ia-vazio {
-  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 10px 14px;
   border: 1px dashed var(--border-forte);
   border-radius: var(--radius-card);
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--secondary);
 }
-.agentes-de-ia-vazio p { margin: 0; max-width: 62ch; }
-.agentes-de-ia-vazio b { color: var(--primary); font-weight: 500; }
-.botao-de-adicionar-agente { align-self: flex-start; }
+.botao-de-adicionar-agente { align-self: flex-start; gap: 6px; }
 
 /* O recado depois de salvar ou remover, com o Desfazer. */
 .faixa-dos-agentes {
@@ -243,6 +324,7 @@
 .nota-do-modelo-pronto { margin: 0; font-size: 12px; color: var(--secondary); }
 .link-do-agente { color: var(--info); text-decoration: underline; text-underline-offset: 2px; }
 .link-do-agente:hover { color: var(--primary); }
+.link-do-agente-icone { display: inline-block; vertical-align: -1px; }
 .link-do-agente:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; border-radius: 2px; }
 
 .campos-do-agente { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 12px; }
@@ -255,11 +337,11 @@
 .formulario-do-agente .alert { margin: 0; }
 .formulario-do-agente-acoes { display: flex; justify-content: flex-end; gap: 8px; }
 
-/* Movimento reduzido: as fichas entram paradas, sem varredura; o LED fica aceso sem pulsar. */
+/* Movimento reduzido: as fichas entram paradas, o fio do teste fica aceso sem pulsar e a seta não gira. */
 @media (prefers-reduced-motion: reduce) {
   .cartao-do-motor,
-  .cartao-do-motor[aria-busy="true"] .cartao-do-motor-led { animation: none; }
-  .cartao-do-motor[aria-busy="true"]::after { display: none; }
+  .cartao-do-motor[aria-busy="true"]::after { animation: none; }
+  .seta-do-grupo { transition: none; }
 }
 
 /* Na tela de toque, os alvos da aba crescem para 44 px. */

@@ -1,11 +1,12 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import type { SituacaoDaTarefa, TarefaDoOrquestrador } from "../../shared/api/tipos";
+import { IconeEmAndamento, IconeMarcado, IconePendente } from "../Icones";
 
-const MARCAS: Readonly<Record<SituacaoDaTarefa, string>> = {
-  concluida: "✓",
-  em_andamento: "▸",
-  pendente: "○",
+const MARCAS: Readonly<Record<SituacaoDaTarefa, ReactNode>> = {
+  concluida: <IconeMarcado />,
+  em_andamento: <IconeEmAndamento />,
+  pendente: <IconePendente />,
 };
 
 const SITUACOES_LEGIVEIS: Readonly<Record<SituacaoDaTarefa, string>> = {
@@ -26,7 +27,8 @@ export function ProgressoDasTarefas({ tarefas }: { tarefas: readonly TarefaDoOrq
   const concluidas = tarefas.filter((tarefa) => tarefa.situacao === "concluida").length;
   const emAndamento = tarefas.find((tarefa) => tarefa.situacao === "em_andamento") ?? null;
   const contagem = `${concluidas} de ${tarefas.length} tarefas`;
-  const lista = tarefas.map((tarefa) => `${MARCAS[tarefa.situacao]} ${tarefa.texto}`).join("\n");
+  // O `title` é só texto: a situação vai por extenso no lugar do ícone.
+  const lista = tarefas.map((tarefa) => `${tarefa.texto} (${SITUACOES_LEGIVEIS[tarefa.situacao]})`).join("\n");
 
   return (
     <div className="progresso-das-tarefas">

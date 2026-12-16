@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { LIMIAR_DE_SILENCIO, TEMPO_PARA_AVISAR_SILENCIO_MS } from "../shared/ditado/gravacao";
 import { formatarCronometro, TEXTO_DO_SILENCIO } from "../shared/ditado/texto";
-import type { FaseDoDitado } from "../shared/ditado/useDitado";
+import type { FaseDoDitado, MemoriaDaOnda } from "../shared/ditado/useDitado";
+import { IconeMarcado } from "./Icones";
 
 /** Quantas barras a onda tem; cada uma é um instante da voz, e a mais nova fica à direita. */
 const BARRAS_DA_ONDA = 28;
@@ -19,6 +20,10 @@ function prefereMovimentoReduzido(): boolean {
 
 interface PropsDaGravacao {
   lerNivel: () => number | null;
+  /** Quando a gravação começou (ms); sem ele, conta a partir da montagem. */
+  gravandoDesde?: number | null;
+  /** A onda guardada com a gravação; sem ela, a onda começa vazia. */
+  onda?: MemoriaDaOnda;
   aoConcluir: () => void;
   aoDescartar: () => void;
 }
@@ -27,19 +32,27 @@ interface PropsDaGravacao {
  * Enquanto grava: ponto vermelho, cronômetro, ondas que seguem a voz e o aviso
  * de silêncio. Tudo vive num único `requestAnimationFrame` que lê o nível do
  * microfone; as barras são desenhadas direto no DOM (sem estado por quadro).
- * Ao desmontar (concluir, descartar ou sair da tela) o laço para.
+ * Ao desmontar (concluir, descartar ou sair da tela) o laço para. O início e a
+ * onda vêm da gravação: montado de novo (ex.: tela cheia), o cronômetro e a onda
+ * seguem de onde estavam.
  */
-function PainelGravando({ lerNivel, aoConcluir, aoDescartar }: PropsDaGravacao) {
+function PainelGravando({ lerNivel, gravandoDesde = null, onda, aoConcluir, aoDescartar }: PropsDaGravacao) {
   const barras = useRef<Array<HTMLSpanElement | null>>([]);
-  const [segundos, setSegundos] = useState(0);
+  const [segundos, setSegundos] = useState(() =>
+    gravandoDesde === null ? 0 : Math.max(0, Math.floor((Date.now() - gravandoDesde) / 1000)),
+  );
   const [semSom, setSemSom] = useState(false);
 
   useEffect(() => {
     const reduzido = prefereMovimentoReduzido();
-    const inicio = Date.now();
-    const historico: number[] = new Array<number>(BARRAS_DA_ONDA).fill(0);
-    let ultimaVoz = inicio;
-    let ultimoPasso = inicio;
+    const agoraNaMontagem = Date.now();
+    const inicio = gravandoDesde ?? agoraNaMontagem;
+    const memoria: MemoriaDaOnda = onda ?? { historico: [], ultimaVoz: inicio };
+    if (memoria.historico.length !== BARRAS_DA_ONDA) {
+      memoria.historico = [...new Array<number>(BARRAS_DA_ONDA).fill(0), ...memoria.historico].slice(-BARRAS_DA_ONDA);
+    }
+    const historico = memoria.historico;
+    let ultimoPasso = agoraNaMontagem;
     let pico = 0;
     let quadro = 0;
 
@@ -58,8 +71,8 @@ function PainelGravando({ lerNivel, aoConcluir, aoDescartar }: PropsDaGravacao) 
       const nivel = lerNivel();
       if (nivel !== null) {
         pico = Math.max(pico, nivel);
-        if (nivel >= LIMIAR_DE_SILENCIO) ultimaVoz = agora;
-        setSemSom(agora - ultimaVoz >= TEMPO_PARA_AVISAR_SILENCIO_MS);
+        if (nivel >= LIMIAR_DE_SILENCIO) memoria.ultimaVoz = agora;
+        setSemSom(agora - memoria.ultimaVoz >= TEMPO_PARA_AVISAR_SILENCIO_MS);
       }
       if (agora - ultimoPasso >= (reduzido ? PASSO_ESTATICO_MS : PASSO_DA_ONDA_MS)) {
         ultimoPasso = agora;
@@ -71,9 +84,11 @@ function PainelGravando({ lerNivel, aoConcluir, aoDescartar }: PropsDaGravacao) 
       quadro = requestAnimationFrame(passo);
     }
 
+    // A onda que já existia aparece logo, sem esperar o primeiro passo.
+    desenhar();
     quadro = requestAnimationFrame(passo);
     return () => cancelAnimationFrame(quadro);
-  }, [lerNivel]);
+  }, [lerNivel, gravandoDesde, onda]);
 
   return (
     <>
@@ -100,7 +115,7 @@ function PainelGravando({ lerNivel, aoConcluir, aoDescartar }: PropsDaGravacao) 
           Descartar
         </button>
       </div>
-      <span className="dica-do-ditado">Enter conclui, Esc descarta</span>
+      <span className="dica-do-ditado">Enter ou Esc conclui</span>
       <span className="aviso-de-silencio-do-ditado" role="status" aria-live="polite">
         {semSom ? TEXTO_DO_SILENCIO : ""}
       </span>
@@ -113,6 +128,10 @@ interface Props {
   baixando: number | null;
   segundosDeAudio: number | null;
   lerNivel: () => number | null;
+  /** Quando a gravação começou (ms), para o cronômetro seguir ao remontar. */
+  gravandoDesde?: number | null;
+  /** A onda guardada com a gravação, para seguir ao remontar. */
+  onda?: MemoriaDaOnda;
   /** O texto acabou de entrar no campo (some sozinho). */
   inserido: boolean;
   aoConcluir: () => void;
@@ -124,7 +143,17 @@ interface Props {
  * gravando (cronômetro e ondas), baixando o modelo ou transcrevendo, e o aviso
  * de que o texto entrou. Fora disso não renderiza nada.
  */
-export function PainelDoDitado({ fase, baixando, segundosDeAudio, lerNivel, inserido, aoConcluir, aoDescartar }: Props) {
+export function PainelDoDitado({
+  fase,
+  baixando,
+  segundosDeAudio,
+  lerNivel,
+  gravandoDesde,
+  onda,
+  inserido,
+  aoConcluir,
+  aoDescartar,
+}: Props) {
   if (fase === "parado" && !inserido) return null;
 
   let conteudo;
@@ -139,7 +168,15 @@ export function PainelDoDitado({ fase, baixando, segundosDeAudio, lerNivel, inse
       </>
     );
   } else if (fase === "gravando") {
-    conteudo = <PainelGravando lerNivel={lerNivel} aoConcluir={aoConcluir} aoDescartar={aoDescartar} />;
+    conteudo = (
+      <PainelGravando
+        lerNivel={lerNivel}
+        gravandoDesde={gravandoDesde}
+        onda={onda}
+        aoConcluir={aoConcluir}
+        aoDescartar={aoDescartar}
+      />
+    );
   } else if (fase === "transcrevendo" && baixando !== null) {
     conteudo = (
       <>
@@ -180,9 +217,7 @@ export function PainelDoDitado({ fase, baixando, segundosDeAudio, lerNivel, inse
   } else {
     conteudo = (
       <div className="linha-do-ditado">
-        <span className="visto-do-ditado" aria-hidden="true">
-          ✓
-        </span>
+        <IconeMarcado tamanho={13} className="visto-do-ditado" />
         <strong className="titulo-do-ditado">Texto adicionado ao campo</strong>
       </div>
     );

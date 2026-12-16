@@ -342,6 +342,8 @@ describe("NoRascunho", () => {
       ordemDeReserva: [],
       navegadorDoAgente: false,
       compactarConversasLongas: false,
+      // Orquestradores novos nascem no Automático.
+      modelosAutomaticos: true,
       quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
       nivelDePermissao: "leitura",
       permitirCommitEPush: false,
@@ -356,7 +358,8 @@ describe("NoRascunho", () => {
     await abrirComPasta();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do orquestrador" }), { target: { value: "outro" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Modelo do orquestrador:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt-5" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Ordem de reserva" })).getByRole("checkbox", { name: "Claude Code" }));
     fireEvent.click(screen.getByRole("switch", { name: "Navegador do agente" }));
@@ -381,7 +384,8 @@ describe("NoRascunho", () => {
     await abrirComPasta();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "copilot" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo dos subagentes" }), { target: { value: "outro" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Modelo dos subagentes:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
 
     expect(screen.getByText("Informe o modelo dos subagentes (ou escolha o padrão do CLI).")).toBeInTheDocument();
     expect(botaoDeComecar()).toBeDisabled();
@@ -415,7 +419,8 @@ describe("NoRascunho", () => {
     const criar = espiarCriacao();
     await abrirComPasta();
     fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do orquestrador" }), { target: { value: "outro" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Modelo do orquestrador:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt-5" } });
 
     fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));

@@ -29,7 +29,7 @@ import {
   type TipoDaLinhaDoDiff,
 } from "../../shared/api/alteracoes";
 import { mensagemDeErro } from "../../shared/api/cliente";
-import { IconeBranch } from "../Icones";
+import { IconeBranch, IconeFechar } from "../Icones";
 
 interface PropsDoPainel {
   orquestradorId: string;
@@ -379,7 +379,7 @@ export const PainelDeAlteracoes = memo(function PainelDeAlteracoes({
             {carregando ? "atualizando…" : "atualizar"}
           </button>
           <button type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
-            ✕
+            <IconeFechar tamanho={14} />
           </button>
         </div>
         <ConteudoDoPainel orquestradorId={orquestradorId} consulta={consulta} aoAtualizar={aoAtualizar} />

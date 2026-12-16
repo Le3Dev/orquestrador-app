@@ -10,7 +10,7 @@ import { ConversaDoChat, SituacaoDaConversa } from "./ConversaDoChat";
 import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat, EventoDoChatRegistrado, PublicadorDoChat } from "./EventoDoChat";
 import { instrucoesDoChat, mensagemParaOChat, separarAcoesDoApp } from "./InstrucoesDoChat";
-import type { DadosDaMensagemDoChat } from "./MensagemDoChat";
+import type { DadosDaMensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
 import type { AnexoDaPergunta, EventoDoMotorDeChat, MotorDeChat, ResultadoDaResposta } from "./MotorDeChat";
 import { motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
@@ -310,6 +310,17 @@ export class ServicoDeChat {
     return { autorizado: conversa.alteracoesAutorizadas };
   }
 
+  /** Grava como o usuário resolveu um cartão de ação (criada/descartada), para valer depois de recarregar. */
+  async resolverAcao(mensagemId: string, indice: number, resolucao: ResolucaoDaAcao): Promise<void> {
+    const { repositorio } = this.dependencias;
+    const conversa = repositorio.conversa();
+    const evento = conversa.resolverAcao(mensagemId, indice, resolucao);
+    if (evento !== null) {
+      this.publicar(evento);
+      await repositorio.salvar(conversa);
+    }
+  }
+
   /**
    * Ao subir o servidor, nenhuma resposta pode estar de fato rodando: o
    * processo morreu junto com o servidor anterior. Devolve se havia uma.
@@ -493,7 +504,7 @@ export class ServicoDeChat {
           });
           return;
         case "uso_da_cota":
-          this.publicar({ tipo: "uso_da_cota", janelas: evento.janelas });
+          this.registrarUsoDaCota(evento.janelas, motor);
           return;
         default:
           return;
@@ -521,8 +532,12 @@ export class ServicoDeChat {
   }
 
   /** Publica (e grava no histórico) o uso da assinatura consultado fora de um turno. */
-  registrarUsoDaCota(janelas: JanelaDaCota[]): void {
-    this.publicar({ tipo: "uso_da_cota", janelas });
+  registrarUsoDaCota(janelas: JanelaDaCota[], motor: Motor = MOTOR_PADRAO): void {
+    const lidaEm = this.dependencias.agora().toISOString();
+    this.publicar({
+      tipo: "uso_da_cota",
+      janelas: janelas.map((janela) => ({ ...janela, motor: janela.motor ?? motor, lidaEm: janela.lidaEm ?? lidaEm })),
+    });
   }
 
   private publicar(evento: EventoDoChat): void {

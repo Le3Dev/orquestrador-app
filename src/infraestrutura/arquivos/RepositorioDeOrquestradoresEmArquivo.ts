@@ -59,6 +59,7 @@ const esquemaDoArquivo = z.object({
     permitirArtefatosOnline: z.boolean().optional(),
     navegadorDoAgente: z.boolean().optional(),
     compactarConversasLongas: z.boolean().optional(),
+    modelosAutomaticos: z.boolean().optional(),
     esforcoDoOrquestrador: z.enum(ESFORCOS_DE_RACIOCINIO).optional(),
     esforcoDosSubagentes: z.enum(ESFORCOS_DE_RACIOCINIO).optional(),
     instrucoesPersonalizadas: z.string().optional(),
@@ -177,6 +178,12 @@ const esquemaDoArquivo = z.object({
   // `liberaEm` do limite de uso de cada um. Ausentes nos arquivos antigos: nenhuma.
   sessoesDosMotores: z.partialRecord(idDoMotor, z.string()).optional(),
   liberaEmDosMotores: z.partialRecord(idDoMotor, dataIso).optional(),
+  // O último bloco `<configuracao-do-pedido>` completo enviado ao Claude Code. Ausente: o próximo vai completo.
+  blocoDaSessao: z
+    .object({ chave: z.string(), hash: z.string(), linhas: z.array(z.string()), pedidos: z.number().int().min(1) })
+    .nullable()
+    .optional()
+    .catch(undefined),
 });
 
 async function lerSeExistir(caminho: string): Promise<string | null> {

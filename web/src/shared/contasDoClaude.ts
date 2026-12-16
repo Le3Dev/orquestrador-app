@@ -5,7 +5,13 @@ export const INTERVALO_DO_LOGIN_MS = 3_000;
 export const LIMITE_DO_LOGIN_MS = 180_000;
 
 export const EXPLICACAO_DAS_CONTAS =
-  "A conta principal é usada primeiro. Ao bater o limite de uso, o pedido continua na secundária, com a conversa repassada, e volta sozinho para a principal quando o limite renovar. Sem conta livre, passa ao próximo motor da reserva. Só assinaturas (Pro, Max ou Team). Cada conta tem a própria configuração: as skills e os plugins de ~/.claude não valem nela.";
+  "A principal é usada primeiro. No limite, o pedido segue na secundária e volta sozinho quando renovar. Só assinaturas (Pro, Max ou Team). Skills e plugins de ~/.claude não valem nelas.";
+
+/** A linha de cada conta sem login: o papel dela, em poucas palavras. */
+export const PAPEL_DA_CONTA: Readonly<Record<string, string>> = {
+  principal: "Usada primeiro.",
+  secundaria: "Assume quando a principal bate o limite.",
+};
 
 /** Até quando a conta está esgotada, se ainda estiver (o horário passou: livre). */
 export function esgotadaAteAgora(conta: SituacaoDaContaDoClaude, agora: Date): string | null {

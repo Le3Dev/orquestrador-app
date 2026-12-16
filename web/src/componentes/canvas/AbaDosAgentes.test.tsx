@@ -89,7 +89,7 @@ const esperar = () => act(async () => undefined);
 
 describe("AbaDosAgentes", () => {
   beforeEach(() => {
-    // As contas do Claude (seção no topo da aba) têm testes próprios; aqui só não podem atrapalhar os dos motores.
+    // As contas do Claude (subgrupo no cartão do Claude Code) têm testes próprios; aqui só não podem atrapalhar os dos motores.
     vi.spyOn(api, "listarContasDoClaude").mockResolvedValue({ contas: [] });
   });
   afterEach(() => {
@@ -97,7 +97,7 @@ describe("AbaDosAgentes", () => {
     vi.restoreAllMocks();
   });
 
-  it("enquanto lê, mostra a forma dos cartões; depois, um cartão por motor com o estado em palavras", async () => {
+  it("enquanto lê, mostra a forma dos cartões; depois, os instalados em cartões com o estado em palavras", async () => {
     servidor();
     renderizar();
 
@@ -105,20 +105,22 @@ describe("AbaDosAgentes", () => {
     expect(await screen.findByRole("article", { name: "Claude Code" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Verificando os motores…" })).not.toBeInTheDocument();
 
-    expect(within(screen.getByRole("list", { name: "Embutidos" })).getAllByRole("article").map((item) => item.dataset.motor)).toEqual([
-      "claude-code",
-      "codex",
-      "copilot",
-      "gemini",
-    ]);
+    expect(
+      within(screen.getByRole("list", { name: "Prontos para usar" }))
+        .getAllByRole("article")
+        .filter((item) => item.dataset.motor !== undefined)
+        .map((item) => item.dataset.motor),
+    ).toEqual(["claude-code", "codex", "gemini"]);
     expect(within(cartao("Claude Code")).getByText("Pronto")).toBeInTheDocument();
     expect(within(cartao("Claude Code")).getByText("v1.0.0 · C:\\bin\\claude-code.exe")).toBeInTheDocument();
     expect(within(cartao("Codex")).getByText("Falta entrar")).toBeInTheDocument();
     expect(within(cartao("Codex")).getByText("Clique em Entrar para rodar codex login num terminal.")).toBeInTheDocument();
-    expect(within(cartao("GitHub Copilot CLI")).getByText("Não instalado")).toBeInTheDocument();
-    expect(within(cartao("GitHub Copilot CLI")).getByText("Copilot não encontrado no PATH.")).toBeInTheDocument();
-    // Não instalado: entrar não adianta.
-    expect(within(cartao("GitHub Copilot CLI")).queryByRole("button", { name: /^Entrar/ })).not.toBeInTheDocument();
+    // Não instalado: vai para o grupo "Para instalar", com o comando e sem Entrar nem Testar conexão.
+    const paraInstalar = within(screen.getByRole("list", { name: "Para instalar" }));
+    expect(within(paraInstalar.getByRole("article", { name: "GitHub Copilot CLI" })).getByText("npm install -g @github/copilot")).toBeInTheDocument();
+    expect(paraInstalar.getByRole("button", { name: "Copiar o comando de instalar o GitHub Copilot CLI" })).toBeInTheDocument();
+    expect(paraInstalar.getByRole("button", { name: "Verificar o GitHub Copilot CLI" })).toBeInTheDocument();
+    expect(paraInstalar.queryByRole("button", { name: /^Entrar|^Testar/ })).not.toBeInTheDocument();
     expect(within(cartao("Gemini CLI")).getByText("Instalado")).toBeInTheDocument();
     // O que falta fazer ganha o destaque: o Entrar de quem está sem login.
     expect(within(cartao("Codex")).getByRole("button", { name: "Entrar no Codex" })).toHaveClass("btn-cta");
@@ -129,8 +131,9 @@ describe("AbaDosAgentes", () => {
     servidor();
     renderizar();
 
-    expect(await screen.findByText("Nenhum agente ACP ainda.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Adicionar agente ACP" })).toHaveClass("btn-cta");
+    expect(await screen.findByText("Nenhum ainda.")).toBeInTheDocument();
+    // Discreto: o laranja fica para o que destrava o uso.
+    expect(screen.getByRole("button", { name: "Adicionar motor (ACP)" })).toHaveClass("btn-outline");
   });
 
   it("a lista que não veio mostra o erro e tenta de novo", async () => {
@@ -150,10 +153,10 @@ describe("AbaDosAgentes", () => {
     renderizar();
 
     expect(
-      await screen.findByText("Este servidor ainda não aceita agentes ACP. Atualize o app para cadastrar outros agentes."),
+      await screen.findByText("Este servidor não aceita outros motores. Atualize o app."),
     ).toBeInTheDocument();
     expect(screen.getByRole("article", { name: "Codex" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Adicionar agente ACP" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Adicionar motor (ACP)" })).not.toBeInTheDocument();
   });
 
   it("Testar conexão verifica só aquele motor, anuncia o resultado e atualiza o cartão e o catálogo", async () => {
@@ -166,10 +169,10 @@ describe("AbaDosAgentes", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Testar a conexão do Codex" }));
 
     expect(testar).toHaveBeenCalledWith("codex");
-    expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent("Testando o Codex…");
+    expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent("Testando…");
     expect(cartao("Codex")).toHaveAttribute("aria-busy", "true");
     await waitFor(() =>
-      expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent("Conexão ok: Codex v0.6.0 respondeu e o login está feito."),
+      expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent("Funcionando."),
     );
     expect(within(cartao("Codex")).getByText("Pronto")).toBeInTheDocument();
     expect(cartao("Codex")).toHaveAttribute("aria-busy", "false");
@@ -184,7 +187,7 @@ describe("AbaDosAgentes", () => {
 
     await waitFor(() =>
       expect(within(cartao("Gemini CLI")).getByRole("status")).toHaveTextContent(
-        "O Gemini CLI não existe mais no servidor. Clique em Verificar de novo.",
+        "Não existe mais. Clique em Verificar de novo.",
       ),
     );
   });
@@ -199,7 +202,7 @@ describe("AbaDosAgentes", () => {
 
     await waitFor(() => expect(shells.abrirShell).toHaveBeenCalledWith({ pasta: "C:\\projetos" }, { comandoInicial: "codex login" }));
     expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent(
-      "Um terminal abriu no canvas rodando codex login. Termine o login por lá e clique em Testar conexão.",
+      "Terminal aberto com codex login. Termine o login lá e teste.",
     );
   });
 
@@ -210,7 +213,7 @@ describe("AbaDosAgentes", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Entrar no Codex" }));
 
     expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent(
-      "Rode codex login num terminal deste computador e depois teste a conexão.",
+      "Rode codex login num terminal e depois teste.",
     );
   });
 
@@ -230,14 +233,56 @@ describe("AbaDosAgentes", () => {
     expect(shells.abrirShell).not.toHaveBeenCalled();
   });
 
+  it("as contas do Claude ficam dentro do cartão do Claude Code", async () => {
+    servidor();
+    vi.spyOn(api, "listarContasDoClaude").mockResolvedValue({
+      contas: [{ id: "principal", rotulo: "Principal", conectada: true, email: "voce@exemplo.com", plano: "max", esgotadaAte: null }],
+    });
+    renderizar();
+
+    const contas = await within(await screen.findByRole("article", { name: "Claude Code" })).findByRole("region", { name: "Contas do Claude" });
+    expect(within(contas).getByRole("article", { name: "Conta principal do Claude" })).toHaveTextContent("voce@exemplo.com · plano Max");
+    expect(within(cartao("Codex")).queryByRole("region", { name: "Contas do Claude" })).not.toBeInTheDocument();
+  });
+
+  it("Para instalar: Copiar comando copia e avisa; Verificar sobe o motor para os prontos quando ele aparece", async () => {
+    servidor();
+    const escrever = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    const testar = vi
+      .spyOn(api, "testarMotor")
+      .mockResolvedValueOnce(situacao("copilot", "GitHub Copilot CLI", { instalado: false, versao: null, caminho: null, logado: null }))
+      .mockResolvedValueOnce(situacao("copilot", "GitHub Copilot CLI", { comandoDeLogin: "copilot login" }));
+    try {
+      renderizar();
+      const linha = await screen.findByRole("article", { name: "GitHub Copilot CLI" });
+
+      fireEvent.click(within(linha).getByRole("button", { name: "Copiar o comando de instalar o GitHub Copilot CLI" }));
+      await waitFor(() => expect(within(linha).getByRole("status")).toHaveTextContent("Comando copiado."));
+      expect(escrever).toHaveBeenCalledWith("npm install -g @github/copilot");
+
+      fireEvent.click(within(linha).getByRole("button", { name: "Verificar o GitHub Copilot CLI" }));
+      await waitFor(() => expect(within(linha).getByRole("status")).toHaveTextContent("Ainda não está instalado."));
+
+      fireEvent.click(within(linha).getByRole("button", { name: "Verificar o GitHub Copilot CLI" }));
+      await waitFor(() =>
+        expect(within(screen.getByRole("list", { name: "Prontos para usar" })).getByRole("article", { name: "GitHub Copilot CLI" })).toBeInTheDocument(),
+      );
+      expect(screen.queryByRole("list", { name: "Para instalar" })).not.toBeInTheDocument();
+      expect(testar).toHaveBeenCalledWith("copilot");
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   describe("cadastro de agente ACP", () => {
     it("um modelo pronto preenche tudo, mostra o site e o aviso de segurança, e o agente aparece ao salvar", async () => {
       const { listarMotores } = servidor();
       const cadastrar = vi.spyOn(api, "cadastrarAgente").mockResolvedValue(AGENTE_QWEN);
       renderizar();
 
-      fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
-      const formulario = screen.getByRole("form", { name: "Adicionar agente ACP" });
+      fireEvent.click(await screen.findByRole("button", { name: "Adicionar motor (ACP)" }));
+      const formulario = screen.getByRole("form", { name: "Adicionar motor (ACP)" });
       // Abre na escolha do modelo, com o foco nela.
       expect(within(formulario).getByRole("radio", { name: /Modelo pronto/ })).toBeChecked();
       expect(within(formulario).getByRole("radio", { name: /Modelo pronto/ })).toHaveFocus();
@@ -270,7 +315,7 @@ describe("AbaDosAgentes", () => {
       );
       expect(await screen.findByRole("article", { name: "Qwen Code" })).toBeInTheDocument();
       expect(screen.queryByRole("form")).not.toBeInTheDocument();
-      expect(screen.getByText("Qwen Code foi adicionado. Clique em Testar conexão para ver se ele responde.")).toBeInTheDocument();
+      expect(screen.getByText("Qwen Code adicionado. Teste a conexão para ver se responde.")).toBeInTheDocument();
       // A lista do servidor chega: o nome vale na tela toda.
       await waitFor(() => expect(rotuloDoMotor("agente-qwen")).toBe("Qwen Code"));
       expect(within(cartao("Qwen Code")).getByText("ACP")).toBeInTheDocument();
@@ -282,8 +327,8 @@ describe("AbaDosAgentes", () => {
       const cadastrar = vi.spyOn(api, "cadastrarAgente");
       renderizar();
 
-      fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
-      const formulario = screen.getByRole("form", { name: "Adicionar agente ACP" });
+      fireEvent.click(await screen.findByRole("button", { name: "Adicionar motor (ACP)" }));
+      const formulario = screen.getByRole("form", { name: "Adicionar motor (ACP)" });
       // Sem modelos prontos, vai direto ao comando livre.
       expect(within(formulario).queryByRole("radio")).not.toBeInTheDocument();
       fireEvent.change(within(formulario).getByRole("textbox", { name: /^Nome/ }), { target: { value: "codex" } });
@@ -303,8 +348,8 @@ describe("AbaDosAgentes", () => {
       const cadastrar = vi.spyOn(api, "cadastrarAgente");
       renderizar();
 
-      fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
-      const formulario = screen.getByRole("form", { name: "Adicionar agente ACP" });
+      fireEvent.click(await screen.findByRole("button", { name: "Adicionar motor (ACP)" }));
+      const formulario = screen.getByRole("form", { name: "Adicionar motor (ACP)" });
       fireEvent.click(within(formulario).getByRole("button", { name: "Adicionar agente" }));
 
       expect(within(formulario).getByText("Escolha um dos agentes ou passe para Comando livre.")).toBeInTheDocument();
@@ -319,8 +364,8 @@ describe("AbaDosAgentes", () => {
       vi.spyOn(api, "cadastrarAgente").mockRejectedValue(new ErroDaApi("O comando \"goose\" não foi encontrado no PATH.", 400));
       renderizar();
 
-      fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
-      const formulario = screen.getByRole("form", { name: "Adicionar agente ACP" });
+      fireEvent.click(await screen.findByRole("button", { name: "Adicionar motor (ACP)" }));
+      const formulario = screen.getByRole("form", { name: "Adicionar motor (ACP)" });
       fireEvent.click(within(formulario).getByRole("radio", { name: /Goose/ }));
       fireEvent.click(within(formulario).getByRole("button", { name: "Adicionar agente" }));
 
@@ -339,8 +384,8 @@ describe("AbaDosAgentes", () => {
       try {
         renderizar();
 
-        fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
-        const formulario = screen.getByRole("form", { name: "Adicionar agente ACP" });
+        fireEvent.click(await screen.findByRole("button", { name: "Adicionar motor (ACP)" }));
+        const formulario = screen.getByRole("form", { name: "Adicionar motor (ACP)" });
         fireEvent.click(within(formulario).getByRole("radio", { name: /Qwen Code/ }));
         fireEvent.submit(within(formulario).getByRole("textbox", { name: /^Nome/ }));
 
@@ -359,11 +404,11 @@ describe("AbaDosAgentes", () => {
       document.addEventListener("keydown", noPainel);
       renderizar();
 
-      fireEvent.click(await screen.findByRole("button", { name: "Adicionar agente ACP" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Adicionar motor (ACP)" }));
       fireEvent.keyDown(within(screen.getByRole("form")).getByRole("radio", { name: /Modelo pronto/ }), { key: "Escape" });
 
       expect(screen.queryByRole("form")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Adicionar agente ACP" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Adicionar motor (ACP)" })).toHaveFocus();
       expect(noPainel).not.toHaveBeenCalled();
       document.removeEventListener("keydown", noPainel);
     });
@@ -386,7 +431,7 @@ describe("AbaDosAgentes", () => {
       await waitFor(() =>
         expect(alterar).toHaveBeenCalledWith("agente-qwen", expect.objectContaining({ nome: "Qwen", comando: "qwen", modeloPronto: "qwen-code" })),
       );
-      expect(await screen.findByText("Qwen foi salvo. Clique em Testar conexão para ver se ele responde.")).toBeInTheDocument();
+      expect(await screen.findByText("Qwen salvo. Teste a conexão para ver se responde.")).toBeInTheDocument();
     });
 
     it("remover recusado (409) mostra quais Orquestradores usam o agente", async () => {
@@ -417,7 +462,7 @@ describe("AbaDosAgentes", () => {
 
       const desfazer = await screen.findByRole("button", { name: "Desfazer" });
       expect(screen.queryByRole("article", { name: "Qwen Code" })).not.toBeInTheDocument();
-      expect(screen.getByText("Qwen Code foi removido.")).toBeInTheDocument();
+      expect(screen.getByText("Qwen Code removido.")).toBeInTheDocument();
       expect(desfazer).toHaveFocus();
       await esperar();
 
@@ -453,7 +498,7 @@ describe("AbaDosAgentes", () => {
       // Primeiro só avisa, sem remover.
       await waitFor(() =>
         expect(within(cartao("Qwen Code")).getByRole("status")).toHaveTextContent(
-          "Qwen Code é o motor padrão dos novos orquestradores. Se remover, o padrão volta para Automático.",
+          "É o motor padrão. Removendo, o padrão volta para Automático.",
         ),
       );
       expect(remover).not.toHaveBeenCalled();
@@ -461,7 +506,7 @@ describe("AbaDosAgentes", () => {
       fireEvent.click(screen.getByRole("button", { name: "Confirmar a remoção de Qwen Code" }));
 
       expect(
-        await screen.findByText("Qwen Code foi removido. O motor padrão dos novos orquestradores voltou para Automático."),
+        await screen.findByText("Qwen Code removido. O padrão voltou para Automático."),
       ).toBeInTheDocument();
       expect(remover).toHaveBeenCalledWith("agente-qwen");
       expect(alterarPreferencias).toHaveBeenCalledWith({ motorPadrao: null });
@@ -469,7 +514,7 @@ describe("AbaDosAgentes", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
 
-      expect(await screen.findByText("Qwen Code voltou. Ele é de novo o motor padrão dos novos orquestradores.")).toBeInTheDocument();
+      expect(await screen.findByText("Qwen Code voltou. É de novo o motor padrão.")).toBeInTheDocument();
       expect(alterarPreferencias).toHaveBeenLastCalledWith({ motorPadrao: "agente-qwen" });
     });
   });

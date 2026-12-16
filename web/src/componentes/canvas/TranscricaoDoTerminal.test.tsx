@@ -475,7 +475,7 @@ describe("TranscricaoDoTerminal", () => {
 
       const resumo = screen.getByRole("button", { name: /2 de 4 tarefas/ });
       expect(resumo).toHaveTextContent("· Rodando os testes");
-      expect(resumo).toHaveAttribute("title", "✓ Ler o código\n✓ Corrigir o cálculo\n▸ Rodando os testes\n○ Atualizar o README");
+      expect(resumo).toHaveAttribute("title", "Ler o código (concluída)\nCorrigir o cálculo (concluída)\nRodando os testes (em andamento)\nAtualizar o README (pendente)");
       expect(screen.getByRole("progressbar", { name: "Tarefas concluídas" })).toHaveAttribute("aria-valuenow", "2");
       expect(screen.queryByRole("list", { name: "Tarefas do orquestrador" })).not.toBeInTheDocument();
 
@@ -484,10 +484,10 @@ describe("TranscricaoDoTerminal", () => {
       const lista = screen.getByRole("list", { name: "Tarefas do orquestrador" });
       expect(resumo).toHaveAttribute("aria-expanded", "true");
       expect([...lista.querySelectorAll("li")].map((item) => [item.className, item.textContent])).toEqual([
-        ["tarefa-concluida", "✓Ler o código (concluída)"],
-        ["tarefa-concluida", "✓Corrigir o cálculo (concluída)"],
-        ["tarefa-em_andamento", "▸Rodando os testes (em andamento)"],
-        ["tarefa-pendente", "○Atualizar o README (pendente)"],
+        ["tarefa-concluida", "Ler o código (concluída)"],
+        ["tarefa-concluida", "Corrigir o cálculo (concluída)"],
+        ["tarefa-em_andamento", "Rodando os testes (em andamento)"],
+        ["tarefa-pendente", "Atualizar o README (pendente)"],
       ]);
     });
 

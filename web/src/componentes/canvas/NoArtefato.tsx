@@ -42,7 +42,7 @@ import {
 } from "../../shared/desenhoNaPagina";
 import { BASE_DA_PAGINA, TAG_DO_SCRIPT_DE_COMPATIBILIDADE } from "../../shared/compatibilidadeDoArtefato";
 import { TAG_DO_SCRIPT_DE_NAVEGACAO, useNavegacaoDoQuadro } from "../../shared/navegacaoDoArtefato";
-import { IconeCaneta } from "../Icones";
+import { IconeCaneta, IconeFalha } from "../Icones";
 import { TextoFormatado } from "../TextoFormatado";
 import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
@@ -420,7 +420,10 @@ function CorpoDoArtefato({
     case "erro":
       return (
         <div className="estado-do-artefato text-error" role="alert">
-          <span>✗ Não foi possível carregar a versão {numero}. {conteudo.mensagem}</span>
+          <span>
+            <IconeFalha className="mr-1.5" />
+            Não foi possível carregar a versão {numero}. {conteudo.mensagem}
+          </span>
           <button type="button" className="botao-de-texto nodrag" onClick={aoTentarDeNovo}>
             tentar de novo
           </button>
@@ -640,11 +643,16 @@ const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId, minimizada
 
   if (artefato === undefined) {
     const mensagem =
-      erroAoCarregar !== null
-        ? `✗ Não foi possível carregar o artefato. ${erroAoCarregar}`
-        : carregada
-          ? "Este artefato não existe mais."
-          : "carregando artefato…";
+      erroAoCarregar !== null ? (
+        <span>
+          <IconeFalha className="mr-1.5" />
+          {`Não foi possível carregar o artefato. ${erroAoCarregar}`}
+        </span>
+      ) : carregada ? (
+        "Este artefato não existe mais."
+      ) : (
+        "carregando artefato…"
+      );
     return (
       <div className={`janela-artefato ${minimizada ? "janela-artefato-minimizada" : ""}`}>
         <div className={`barra-do-artefato ${ALCA_DO_ARTEFATO}`}>

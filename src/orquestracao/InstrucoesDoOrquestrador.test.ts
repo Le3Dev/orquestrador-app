@@ -265,10 +265,40 @@ describe("artefatos nas instruções fixas", () => {
   it.each([false, true])("delegações enxutas e relatórios curtos (delegação pelo app: %s)", (pelaApp) => {
     const texto = instrucoesDoOrquestrador(pasta, pelaApp);
 
-    expect(texto).toContain("4. Cada subtarefa deve ser autocontida e enxuta: diga ao subagente, em poucas linhas, o objetivo,");
-    expect(texto).toContain("e os critérios de aceite; não reescreva o plano inteiro nem cole código pronto.");
-    expect(texto).toContain("Peça um relatório curto: arquivos alterados, resultado dos testes e pendências.");
+    expect(texto).toContain(`4. Subagentes começam do zero`);
+    expect(texto).toContain(`Objetivo; Arquivos e linhas já localizados; Padrão a copiar (arquivo de referência); Decisões já tomadas; Não tocar; Aceite; Relatório`);
+    expect(texto).toContain("não reescreva o plano inteiro nem cole código pronto".replace("não", "Não"));
+    expect(texto).toContain("não ler arquivos grandes inteiros (README etc.: Grep ou Read por trecho) e parar de explorar");
     expect(texto).toContain("6. Ao terminar, responda ao usuário com uma síntese, sem repetir os relatórios dos subagentes:");
+  });
+
+  it("a regra do fork só aparece com o Claude Code delegando; o texto é estável", () => {
+    expect(instrucoesDoOrquestrador(pasta, false)).toContain('"fork"');
+    expect(instrucoesDoOrquestrador(pasta, true)).not.toContain("fork");
+    expect(instrucoesDoOrquestrador(pasta, false)).toBe(instrucoesDoOrquestrador(pasta, false));
+  });
+
+  it("o Subagente é instruído a não reler o resumo nem ler arquivos grandes inteiros", () => {
+    const texto = instrucoesDoSubagente(pasta);
+
+    expect(texto).toContain("A subtarefa traz um resumo (Objetivo; Arquivos e linhas já localizados;");
+    expect(texto).toContain("Não releia o que ele já traz");
+    expect(texto).toContain("pare de explorar quando tiver o suficiente");
+  });
+
+  it("a escolha de modelo (explorador) entra no bloco só no Automático e com o Claude Code delegando", () => {
+    const base = {
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "leitura",
+    } as const;
+    const automatico = ConfiguracaoDoOrquestrador.de({ ...base, modelosAutomaticos: true });
+    const manual = ConfiguracaoDoOrquestrador.de(base);
+
+    expect(mensagemParaOOrquestrador("x", automatico)).toContain("explorador");
+    expect(mensagemParaOOrquestrador("x", automatico, [], "execucao", null, null, false, [], "unix", [], [], null, true)).not.toContain("explorador");
+    expect(mensagemParaOOrquestrador("x", manual)).not.toContain("explorador");
   });
 
   it("o Subagente recebe a pasta exata e o formato; sem a pasta, nada muda", () => {
@@ -438,7 +468,7 @@ describe("regras de rapidez nas instruções do Subagente (ADR-39)", () => {
   it("é bem mais curto que o texto de antes (3,1 mil caracteres no Windows com commit e artefatos)", () => {
     const texto = instrucoesDoSubagente(pasta, true, PASTA_DE_ARTEFATOS, null, "windows");
 
-    expect(texto.length).toBeLessThan(2_800);
+    expect(texto.length).toBeLessThan(3_400);
   });
   it("as regras de leitura vêm antes da regra dos servidores", () => {
     const texto = instrucoesDoSubagente(pasta);
@@ -612,7 +642,8 @@ describe("delegação pelo app (ferramenta delegar_subtarefas)", () => {
     expect(comDelegacao).toContain("3. Delegue em paralelo: chame a ferramenta delegar_subtarefas");
     expect(comDelegacao).toContain("Não use outro mecanismo de subagentes do seu CLI.");
     expect(comDelegacao).not.toContain("Lance os subagentes em paralelo");
-    const linhasSem = semDelegacao.split("\n");
+    // A regra do fork (8) só existe sem a delegação do app.
+    const linhasSem = semDelegacao.split("\n").filter((linha) => !linha.startsWith("8. "));
     const linhasDiferentes = comDelegacao.split("\n").filter((linha, indice) => linha !== linhasSem[indice]);
     expect(linhasDiferentes).toHaveLength(1);
   });

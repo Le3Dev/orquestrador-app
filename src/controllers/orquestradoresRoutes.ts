@@ -231,6 +231,10 @@ const objetoDaConfiguracao = z.object({
   compactarConversasLongas: z
     .boolean({ error: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' })
     .optional(),
+  // Opcional também na criação: ausente vale `false` (modelo e esforço fixos, como antes).
+  modelosAutomaticos: z
+    .boolean({ error: 'A opção "Modelos automáticos" deve ser verdadeira ou falsa.' })
+    .optional(),
   // Opcionais também na criação: ausentes valem "padrao".
   esforcoDoOrquestrador: z
     .enum(ESFORCOS_DE_RACIOCINIO, { error: "Esforço do orquestrador inválido." })
@@ -404,6 +408,10 @@ const esquemaDoPedidoNaFila = z.object({
   // Congelados no pedido: ele sai mais tarde com o contexto ligado na hora de enfileirar.
   itensLigados: esquemaDosItensLigados,
   previasAbertas: esquemaDasPreviasAbertas,
+});
+
+const esquemaDaResolucaoDePermissao = z.object({
+  resolucao: z.enum(["permitida", "recusada"]),
 });
 
 const esquemaDeAprovacaoDoPlano = z.object({
@@ -885,6 +893,19 @@ export function criarOrquestradoresRoutes({
       const { observacoes, commitarAoFinal } = esquemaDeAprovacaoDoPlano.parse(requisicao.body ?? {});
       const { turnoId } = await servico.aprovarPlano(requisicao.params.id, observacoes, commitarAoFinal);
       resposta.status(202).json({ turnoId });
+    }),
+  );
+
+  /** O usuário permite ou recusa o pedido de acesso a uma integração feito pelo Orquestrador. */
+  rotas.post(
+    "/orquestradores/:id/permissoes/:pedidoId",
+    rota<{ id: string; pedidoId: string }>(async (requisicao, resposta) => {
+      const lido = esquemaDaResolucaoDePermissao.safeParse(requisicao.body ?? {});
+      if (!lido.success) {
+        throw new ErroDeOrquestracao("dados_invalidos", 'Informe a resolução: "permitida" ou "recusada".');
+      }
+      const pedido = await servico.resolverPermissao(requisicao.params.id, requisicao.params.pedidoId, lido.data.resolucao);
+      resposta.status(200).json({ pedido });
     }),
   );
 

@@ -1,4 +1,5 @@
 import type {
+  ResolucaoDaAcao,
   AgenteAcp,
   ClassificacaoDaEscuta,
   ConsumoDoOrquestrador,
@@ -30,6 +31,7 @@ import type {
   PastaDeProjeto,
   PedidoDeClassificacaoDaEscuta,
   PedidoDeMelhoria,
+  PedidoDePermissao,
   PluginInstalado,
   PreferenciasDoChat,
   PreviaDoPrompt,
@@ -332,6 +334,13 @@ export const api = {
   cancelar: (id: string) =>
     requisitar<{ cancelando: boolean }>(`/orquestradores/${encodeURIComponent(id)}/cancelar`, { method: "POST" }),
 
+  /** Permite ou recusa o pedido de permissão para usar uma integração; ao permitir, o servidor retoma o Orquestrador. */
+  resolverPermissao: (orquestradorId: string, pedidoId: string, resolucao: "permitida" | "recusada") =>
+    requisitar<{ pedido: PedidoDePermissao }>(
+      `/orquestradores/${encodeURIComponent(orquestradorId)}/permissoes/${encodeURIComponent(pedidoId)}`,
+      { method: "POST", body: JSON.stringify({ resolucao }) },
+    ),
+
   /** Pausa o pedido em andamento sem perder onde estava. Recusado (409) sem pedido rodando ou já pausado. */
   pausar: (id: string) =>
     requisitar<{ pausa: DadosDaPausa }>(`/orquestradores/${encodeURIComponent(id)}/pausar`, { method: "POST" }),
@@ -520,6 +529,13 @@ export const api = {
    */
   autorizarAlteracoesDoChat: (autorizado: boolean) =>
     requisitar<{ autorizado: boolean }>("/chat/autorizacao", { method: "PATCH", body: JSON.stringify({ autorizado }) }),
+
+  /** Grava no servidor como o usuário resolveu o cartão de ação `indice` da mensagem. */
+  resolverAcaoDoChat: (mensagemId: string, indice: number, resolucao: ResolucaoDaAcao) =>
+    requisitar<{ resolucao: ResolucaoDaAcao }>(`/chat/mensagens/${encodeURIComponent(mensagemId)}/acoes/${indice}`, {
+      method: "PUT",
+      body: JSON.stringify({ resolucao }),
+    }),
 
   cancelarRespostaDoChat: () => requisitar<{ cancelando: boolean }>("/chat/cancelar", { method: "POST" }),
 

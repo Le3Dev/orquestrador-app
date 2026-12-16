@@ -122,6 +122,21 @@ describe("aplicarEventoDoChat", () => {
     expect(estado.ultimaSequencia).toBe(5);
   });
 
+  it("alterna motores sem perder janelas nem aceitar leituras mais antigas", () => {
+    const legado = { nome: "5 horas", utilizacao: 0.2, renovaEm: null, situacao: "ok" };
+    const semanal = { ...legado, nome: "7 dias" };
+    const codex = { ...legado, motor: "codex", lidaEm: "2026-12-15T12:00:00Z", utilizacao: 0.6 };
+    const claude = { ...legado, motor: "claude-code", lidaEm: "2026-12-15T11:00:00Z", utilizacao: 0.3 };
+    const atrasada = { ...codex, lidaEm: "2026-12-15T08:00:00-03:00", utilizacao: 0.5 };
+    const estado = aplicar([
+      { tipo: "uso_da_cota", janelas: [legado, semanal] },
+      { tipo: "uso_da_cota", janelas: [codex] },
+      { tipo: "uso_da_cota", janelas: [claude] },
+      { tipo: "uso_da_cota", janelas: [atrasada] },
+    ]);
+    expect(estado.cota).toEqual([claude, semanal, codex]);
+  });
+
   it("ignora eventos repetidos ou fora de ordem pela sequência", () => {
     const estado = aplicar([pergunta, { tipo: "conversa_limpa" }]);
 
@@ -205,6 +220,11 @@ describe("aplicarEventoDoChat", () => {
       const limpo = aplicar([{ tipo: "alteracoes_autorizadas" }, { tipo: "conversa_limpa" }]);
       expect(limpo.alteracoesAutorizadas).toBe(false);
       expect(limpo.ultimaSequencia).toBe(2);
+    });
+
+    it("acao_resolvida marca a posição da ação na mensagem", () => {
+      const estado = aplicar([pergunta, { tipo: "acao_resolvida", mensagemId: "c1", indice: 1, resolucao: "feita" }]);
+      expect(estado.mensagens.find((mensagem) => mensagem.id === "c1")?.acoesResolvidas).toEqual({ "1": "feita" });
     });
 
     it("eventos de autorização repetidos ou fora de ordem são ignorados pela sequência", () => {

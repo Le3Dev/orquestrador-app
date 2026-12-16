@@ -1,13 +1,18 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useGruposDaCota } from "../../shared/hooks/useGruposDaCota";
+import type { ReactNode } from "react";
 
-import { api, mensagemDeErro } from "../../shared/api/cliente";
-import type { LeituraDeMemoria } from "../../shared/api/tipos";
+import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { LIMITE_DE_ORQUESTRADORES_ABERTOS } from "../../shared/canvas/limiteDeTerminais";
-import type { AjustesDoAplicativo } from "../../shared/hooks/useAjustesDoAplicativo";
-import { definirAutorrecuperacao, useValorDaAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
+import { descreverRenovacao, TEXTO_DA_JANELA_RENOVADA } from "../../shared/formatacao";
 import { type NivelDaMemoria, nivelDaMemoria } from "../../shared/memoria";
-import { InterruptorDaConfiguracao, LinhaDaConfiguracao } from "./ControlesDasConfiguracoes";
-import { type OrquestradorDaTabela, formatarGb, formatarMb, ordenarOrquestradores } from "./usoDoSistema";
+import { COTA_ALTA } from "./PopoverDoUso";
+import {
+  type OrquestradorDaTabela,
+  formatarGb,
+  formatarMb,
+  nomeLegivelDaCota,
+  ordenarOrquestradores,
+} from "./usoDoSistema";
 
 const TITULO_DO_NIVEL: Record<NivelDaMemoria, string> = {
   normal: "Memória tranquila",
@@ -96,157 +101,186 @@ function CartaoDaMemoria({ memoria }: { memoria: LeituraDeMemoria }) {
   );
 }
 
+
+/** A situação de cada linha em texto (nunca só por cor). */
+const TEXTO_DA_SITUACAO: Record<OrquestradorDaTabela["situacao"], string> = {
+  ocioso: "parado",
+  trabalhando: "trabalhando",
+  pausado: "pausado",
+};
+
+/** O rodapé da tabela: quantos estão abertos, de quantos cabem; sem a contagem, só o limite. */
+function RodapeDoLimite({ abertos }: { abertos?: number }) {
+  if (abertos === undefined) {
+    return <p className="cfgapp-uso-rodape">Até {LIMITE_DE_ORQUESTRADORES_ABERTOS} abertos ao mesmo tempo</p>;
+  }
+  const cheio = abertos >= LIMITE_DE_ORQUESTRADORES_ABERTOS;
+  return (
+    <p className={`cfgapp-uso-rodape ${cheio ? "cfgapp-uso-rodape-cheio" : ""}`}>
+      {abertos} {abertos === 1 ? "aberto" : "abertos"} de {LIMITE_DE_ORQUESTRADORES_ABERTOS}
+      {cheio && ". Feche um para abrir outro."}
+    </p>
+  );
+}
+
+/**
+ * Por orquestrador: a tabela rola por dentro (altura máxima, cabeçalho fixo) e
+ * o resto da aba fica parado. No painel estreito, cada linha quebra em duas
+ * (só CSS, pela container query de configuracoes-do-app.css).
+ */
 function TabelaDeUso({
   orquestradores,
   porOrquestrador,
+  abertos,
 }: {
   orquestradores: readonly OrquestradorDaTabela[];
   porOrquestrador: Record<string, number>;
+  abertos?: number;
 }) {
   const linhas = ordenarOrquestradores(orquestradores, porOrquestrador);
+  const trabalhando = linhas.filter((linha) => linha.situacao === "trabalhando").length;
   return (
-    <div className="cfgapp-cartao">
-      {linhas.length === 0 ? (
-        <p className="cfgapp-vazio">Nenhum orquestrador ainda.</p>
-      ) : (
-        <table className="cfgapp-tabela">
-          <caption className="sr-only">Memória usada por orquestrador</caption>
-          <thead>
-            <tr>
-              <th scope="col">Orquestrador</th>
-              <th scope="col">Situação</th>
-              <th scope="col" className="cfgapp-numero">
-                Memória
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {linhas.map((linha) => (
-              <tr key={linha.id}>
-                <td className="cfgapp-tabela-nome">{linha.nome}</td>
-                <td>{linha.situacao === "ocioso" ? "parado" : linha.situacao}</td>
-                <td className="cfgapp-numero">{formatarMb(linha.bytes)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+    <>
+      <h3 className="cfgapp-titulo">
+        Por orquestrador
+        {linhas.length > 0 && (
+          <span className="cfgapp-titulo-resumo">
+            {linhas.length} · {trabalhando} trabalhando
+          </span>
+        )}
+      </h3>
+      <div className="cfgapp-cartao cfgapp-uso-cartao">
+        {linhas.length === 0 ? (
+          <p className="cfgapp-vazio">Nenhum orquestrador ainda.</p>
+        ) : (
+          // Focável e com nome: dá para rolar a lista pelas setas do teclado.
+          <div className="cfgapp-uso-rolagem" role="region" aria-label="Por orquestrador" tabIndex={0}>
+            <table className="cfgapp-tabela">
+              <caption className="sr-only">Memória usada por orquestrador</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="cfgapp-tabela-nome">
+                    Orquestrador
+                  </th>
+                  <th scope="col" className="cfgapp-tabela-situacao">
+                    Situação
+                  </th>
+                  <th scope="col" className="cfgapp-numero">
+                    Memória
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {linhas.map((linha) => (
+                  <tr key={linha.id}>
+                    <td className="cfgapp-tabela-nome" title={linha.nome}>
+                      {linha.nome}
+                    </td>
+                    <td className={`cfgapp-tabela-situacao cfgapp-situacao-${linha.situacao}`}>
+                      {TEXTO_DA_SITUACAO[linha.situacao]}
+                    </td>
+                    <td className="cfgapp-numero">{formatarMb(linha.bytes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <RodapeDoLimite abertos={abertos} />
+      </div>
+    </>
+  );
+}
+
+/** Uma janela da cota: nome, barra, percentual usado e quando renova. */
+function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
+  const percentual = Math.min(100, Math.max(0, Math.round(janela.utilizacao * 100)));
+  const nome = nomeLegivelDaCota(janela.nome);
+  const vencida = janela.vencida === true;
+  const renovacao = vencida
+    ? TEXTO_DA_JANELA_RENOVADA
+    : janela.renovaEm === null
+      ? "sem horário de renovação"
+      : descreverRenovacao(janela.renovaEm, agora);
+  const alta = !vencida && janela.utilizacao >= COTA_ALTA;
+  return (
+    <div className="cfgapp-linha">
+      <div className="cfgapp-linha-texto" title={janela.nome}>
+        <b>{nome}</b>
+        <span
+          className={`cfgapp-barra ${alta ? "cfgapp-barra-alta" : ""}`}
+          role="meter"
+          aria-label={nome}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={vencida ? undefined : percentual}
+          aria-valuetext={vencida ? "uso desconhecido" : `${percentual}% usada`}
+        >
+          <i style={{ width: `${vencida ? 0 : percentual}%` }} />
+        </span>
+        <span>
+          {!vencida && `${percentual}% usada · `}
+          {janela.situacao === "rejected" && <em className="cfgapp-no-limite">no limite · </em>}
+          {renovacao}
+        </span>
+      </div>
     </div>
   );
 }
 
-const DICA_DA_AUTORRECUPERACAO = "Retoma sozinho quando o Claude trava ou a API falha.";
+function CartaoDaCota({ cota, agora }: { cota: JanelaDaCota[] | null; agora: Date }) {
+  if (cota === null || cota.length === 0) {
+    return (
+      <div className="cfgapp-cartao">
+        <p className="cfgapp-vazio">Uso indisponível. Este motor ainda não informou a cota.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="cfgapp-cartao" data-testid="cotas-da-conta">
+      {cota.map((janela) => (
+        <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
+      ))}
+    </div>
+  );
+}
 
 interface Props {
-  /** Os Ajustes do app desktop (pastas e Claude Code). */
-  ajustes: AjustesDoAplicativo;
+  /** As janelas das cotas por motor; nulo até o primeiro pedido. */
+  cota?: JanelaDaCota[] | null;
+  /** Hora de referência da renovação da cota (os testes fixam). */
+  agora?: Date;
   /** A leitura de memória do servidor; sem ela, vale `sistema`. */
   memoria?: LeituraDeMemoria | null;
-  /** O orquestradores, para a tabela de uso. */
+  /** Os orquestradores, para a tabela de uso. */
   orquestradores?: readonly OrquestradorDaTabela[];
-  /** Fallback: o status antigo, mostrado no topo quando não há leitura de memória. */
+  /** Quantos orquestradores estão abertos no canvas, para o rodapé da tabela; sem o número, só o limite. */
+  abertos?: number;
+  /** Fallback: o status antigo, mostrado no lugar do cartão quando não há leitura de memória. */
   sistema?: ReactNode;
 }
 
 /**
- * A aba Sistema: cartão de memória (anel, nível e barra empilhada), uso por
- * orquestrador e os processos (Autorrecuperação, limite de abertos e os Ajustes
- * do desktop).
+ * A aba Uso, de cima para baixo: a cota por motor, a memória do computador
+ * (anel, nível e barra empilhada) e o uso por orquestrador, com o limite de
+ * abertos no rodapé da tabela. Só leitura: os ajustes ficam nas outras abas.
  */
-export function AbaDoSistema({ ajustes, memoria = null, orquestradores, sistema }: Props) {
-  // A autorrecuperação vale para todos os orquestradores: fica no servidor, não no navegador.
-  const autorrecuperacao = useValorDaAutorrecuperacao();
-  const [lendo, setLendo] = useState(true);
-  const [gravando, setGravando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  // Uma gravação começada depois da leitura vence a resposta dela.
-  const gravacoes = useRef(0);
-  const idDosProcessos = useId();
-
-  // Relê a cada vez que a aba abre: outra janela pode ter mudado.
-  useEffect(() => {
-    let vivo = true;
-    const gravacoesAntes = gravacoes.current;
-    api
-      .lerPreferencias()
-      .then((lidas) => {
-        if (vivo && gravacoes.current === gravacoesAntes) {
-          definirAutorrecuperacao(lidas.autorrecuperacao);
-        }
-      })
-      .catch((falha: unknown) => {
-        if (vivo) {
-          setErro(mensagemDeErro(falha));
-        }
-      })
-      .finally(() => {
-        if (vivo) {
-          setLendo(false);
-        }
-      });
-    return () => {
-      vivo = false;
-    };
-  }, []);
-
-  const alternarAutorrecuperacao = () => {
-    if (autorrecuperacao === null || gravando) {
-      return;
-    }
-    const nova = !autorrecuperacao;
-    gravacoes.current += 1;
-    setErro(null);
-    setGravando(true);
-    definirAutorrecuperacao(nova);
-    api
-      .alterarPreferencias({ autorrecuperacao: nova })
-      .then((gravadas) => definirAutorrecuperacao(gravadas.autorrecuperacao ?? nova))
-      .catch((falha: unknown) => {
-        definirAutorrecuperacao(!nova);
-        setErro(mensagemDeErro(falha));
-      })
-      .finally(() => setGravando(false));
-  };
-
-  const situacao =
-    erro ?? (autorrecuperacao === null ? (lendo ? "Carregando…" : "Não deu para ler.") : DICA_DA_AUTORRECUPERACAO);
-
+export function AbaDoSistema({ cota = null, agora = new Date(), memoria = null, orquestradores, abertos, sistema }: Props) {
+  const grupos = useGruposDaCota(cota);
   return (
     <>
+      {grupos.length === 0 && <p className="cfgapp-vazio">Nenhum motor com conexão confirmada.</p>}
+      {grupos.map(({ motor, nome, janelas }) => (
+        <section key={motor} aria-label={nome}>
+          <h3 className="cfgapp-titulo">Cota do {nome}</h3>
+          <CartaoDaCota cota={janelas} agora={agora} />
+        </section>
+      ))}
+      <h3 className="cfgapp-titulo">Memória do computador</h3>
       {memoria !== null ? <CartaoDaMemoria memoria={memoria} /> : sistema}
       {orquestradores !== undefined && (
-        <>
-          <h3 className="cfgapp-titulo">Uso por orquestrador</h3>
-          <TabelaDeUso orquestradores={orquestradores} porOrquestrador={memoria?.porOrquestrador ?? {}} />
-        </>
+        <TabelaDeUso orquestradores={orquestradores} porOrquestrador={memoria?.porOrquestrador ?? {}} abertos={abertos} />
       )}
-      <h3 className="cfgapp-titulo" id={idDosProcessos}>
-        Processos
-      </h3>
-      <div className="cfgapp-cartao" role="group" aria-labelledby={idDosProcessos}>
-        <InterruptorDaConfiguracao
-          titulo="Autorrecuperação"
-          descricao={situacao}
-          comErro={erro !== null}
-          ligado={autorrecuperacao ?? false}
-          indisponivel={autorrecuperacao === null || gravando}
-          ocupado={lendo || gravando}
-          aoAlternar={alternarAutorrecuperacao}
-        />
-        <LinhaDaConfiguracao
-          titulo="Abertos ao mesmo tempo"
-          descricao="Acima disso, feche um orquestrador antes de abrir outro."
-        >
-          <span className="cfgapp-valor">Até {LIMITE_DE_ORQUESTRADORES_ABERTOS}</span>
-        </LinhaDaConfiguracao>
-        {ajustes.disponivel && (
-          <LinhaDaConfiguracao titulo="Pastas e Claude Code" descricao="Pasta dos projetos e o executável do Claude Code.">
-            <button type="button" className="btn btn-sm btn-outline" onClick={() => void ajustes.abrir()}>
-              Pastas e Claude Code…
-            </button>
-          </LinhaDaConfiguracao>
-        )}
-      </div>
     </>
   );
 }

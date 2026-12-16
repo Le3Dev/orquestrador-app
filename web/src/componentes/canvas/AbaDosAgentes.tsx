@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent as EventoDeTeclado,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -26,7 +27,6 @@ import {
   siglaDoMotor,
   temErros,
   textoDaVersao,
-  textoDoTeste,
   validarAgente,
 } from "../../shared/agentesAcp";
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
@@ -34,12 +34,15 @@ import type { AgenteAcp, DadosDoAgenteAcp, ModeloProntoDeAgente, SituacaoDoMotor
 import { type AcoesDosShells, useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
 import { motoresDoCatalogo, registrarMotor, registrarMotores } from "../../shared/catalogoDosMotores";
 import "../../theme/motores.css";
+import { Dica } from "../Dica";
+import { IconeAbrirFora } from "../Icones";
 import { SecaoContasDoClaude } from "./SecaoContasDoClaude";
 
 /*
- * A aba "Agentes de IA" das Configurações: um cartão por motor (os embutidos e os agentes ACP cadastrados), com o
- * estado, o que fazer, Entrar (abre um terminal no canvas e digita o login), Testar conexão e, nos cadastrados,
- * Editar e Remover (com Desfazer). Embaixo, o cadastro de um agente ACP: um modelo pronto ou um comando livre.
+ * A aba "Motores" das Configurações. Em cima, os motores instalados (as contas do Claude ficam dentro do cartão do
+ * Claude Code), com o estado em palavras, Entrar (abre um terminal no canvas e digita o login) e Testar conexão.
+ * Os que faltam instalar ficam num grupo recolhido, com Copiar comando e Verificar. Embaixo, "Outros motores": os
+ * agentes ACP cadastrados (Editar e Remover, com Desfazer) e o cadastro de um novo, por modelo pronto ou comando livre.
  */
 
 // ---------------- Dados ----------------
@@ -75,9 +78,9 @@ function falhaDosMotores(falha: unknown): string {
 
 function falhaDosAgentes(falha: unknown): string {
   if (falha instanceof ErroDaApi && falha.status === 404) {
-    return "Este servidor ainda não aceita agentes ACP. Atualize o app para cadastrar outros agentes.";
+    return "Este servidor não aceita outros motores. Atualize o app.";
   }
-  return `Não deu para ler os agentes cadastrados: ${mensagemDeErro(falha)}`;
+  return `Não deu para ler os outros motores: ${mensagemDeErro(falha)}`;
 }
 
 /** As duas listas da aba (`GET /api/motores` e `GET /api/agentes`), lidas ao abrir e de novo a pedido. */
@@ -204,6 +207,66 @@ interface Resultado {
   texto: string;
 }
 
+/** O comando de instalar dos embutidos, quando a mensagem do servidor não o traz entre parênteses. */
+const COMANDO_DE_INSTALAR: Readonly<Record<string, string>> = {
+  "claude-code": "npm install -g @anthropic-ai/claude-code",
+  codex: "npm install -g @openai/codex",
+  copilot: "npm install -g @github/copilot",
+  gemini: "npm install -g @google/gemini-cli",
+};
+
+/** O que copiar para instalar o motor: o do cadastro, o da mensagem do servidor ou o conhecido do embutido. */
+function comandoDeInstalar(situacao: SituacaoDoMotor | null, agente: AgenteAcp | null): string | null {
+  const doCadastro = agente?.comoInstalar?.trim() ?? "";
+  if (doCadastro !== "") {
+    return doCadastro;
+  }
+  const daMensagem = /\(((?:npm|pnpm|yarn|pipx|pip|brew|winget|cargo) [^)]+)\)/.exec(situacao?.mensagem ?? "")?.[1];
+  return daMensagem ?? (situacao === null ? null : (COMANDO_DE_INSTALAR[situacao.motor] ?? null));
+}
+
+async function copiarTexto(texto: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** O resultado do teste em poucas palavras: o selo já diz o estado. */
+function textoCurtoDoTeste(situacao: SituacaoDoMotor, rotulo: string): Resultado {
+  switch (lerSituacaoDoMotor(situacao, rotulo).nivel) {
+    case "pronto":
+      return { nivel: "ok", texto: "Funcionando." };
+    case "sem-login":
+      return { nivel: "aviso", texto: "Respondeu, mas falta entrar." };
+    case "instalado":
+      return { nivel: "aviso", texto: "Respondeu. Não deu para confirmar o login." };
+    case "nao-instalado":
+      return { nivel: "aviso", texto: "Não está instalado neste computador." };
+    default:
+      return { nivel: "aviso", texto: "Não respondeu. Veja se o login ainda vale." };
+  }
+}
+
+/** A seta dos grupos recolhidos: aponta para a direita e gira para baixo quando o grupo abre (só CSS). */
+function IconeDoGrupo() {
+  return (
+    <svg className="seta-do-grupo" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function IconeMais() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 interface PropsDoCartao {
   motor: string;
   rotulo: string;
@@ -220,6 +283,8 @@ interface PropsDoCartao {
   aoEditar: (agente: AgenteAcp) => void;
   /** `eraPadrao`: o agente era o motor padrão dos novos orquestradores (a preferência volta para Automático). */
   aoRemovido: (agente: AgenteAcp, eraPadrao: boolean) => Promise<void>;
+  /** O que vai dentro do cartão, embaixo das ações (as contas, no do Claude Code). */
+  children?: ReactNode;
 }
 
 /** Se o motor é o padrão dos novos orquestradores (`motorPadrao` das preferências); sem como saber, não é. */
@@ -244,6 +309,7 @@ function CartaoDoMotor({
   aoVerificar,
   aoEditar,
   aoRemovido,
+  children,
 }: PropsDoCartao) {
   const id = useId();
   const [testando, setTestando] = useState(false);
@@ -256,6 +322,9 @@ function CartaoDoMotor({
   const leitura = lerSituacaoDoMotor(situacao, rotulo, agente?.comoInstalar ?? null);
   const comandoDeLogin = (situacao?.comandoDeLogin ?? agente?.comoEntrar ?? "").trim();
   const podeEntrar = comandoDeLogin !== "" && (situacao === null || situacao.instalado);
+  // Sem nada instalado (ou sem verificação), "Testar conexão" não resolve: o cartão oferece Copiar comando e Verificar.
+  const semInstalar = leitura.nivel === "nao-instalado" || leitura.nivel === "desconhecido";
+  const comandoParaCopiar = leitura.nivel === "nao-instalado" ? comandoDeInstalar(situacao, agente) : null;
   const detalhes = [
     textoDaVersao(situacao?.versao ?? null),
     situacao?.caminho ?? (agente === null ? null : linhaDeComando(agente)),
@@ -266,22 +335,31 @@ function CartaoDoMotor({
       return;
     }
     setTestando(true);
-    setResultado({ nivel: "info", texto: `Testando o ${rotulo}…` });
+    setResultado({ nivel: "info", texto: semInstalar ? "Verificando…" : "Testando…" });
     try {
       const nova = await api.testarMotor(motor);
       aoVerificar(nova);
-      const pronto = lerSituacaoDoMotor(nova, rotulo).nivel === "pronto";
-      setResultado({ nivel: pronto ? "ok" : "aviso", texto: textoDoTeste(nova) });
+      setResultado(textoCurtoDoTeste(nova, rotulo));
     } catch (falha) {
       setResultado({
         nivel: "erro",
         texto:
           falha instanceof ErroDaApi && falha.status === 404
-            ? `O ${rotulo} não existe mais no servidor. Clique em Verificar de novo.`
+            ? "Não existe mais. Clique em Verificar de novo."
             : `Não deu para testar: ${mensagemDeErro(falha)}`,
       });
     } finally {
       setTestando(false);
+    }
+  };
+
+  const copiar = async () => {
+    if (comandoParaCopiar !== null) {
+      setResultado(
+        (await copiarTexto(comandoParaCopiar))
+          ? { nivel: "ok", texto: "Comando copiado." }
+          : { nivel: "aviso", texto: "Não deu para copiar. Selecione o comando e copie à mão." },
+      );
     }
   };
 
@@ -290,7 +368,7 @@ function CartaoDoMotor({
       return;
     }
     if (shells === null) {
-      setResultado({ nivel: "info", texto: `Rode ${comandoDeLogin} num terminal deste computador e depois teste a conexão.` });
+      setResultado({ nivel: "info", texto: `Rode ${comandoDeLogin} num terminal e depois teste.` });
       return;
     }
     setEntrando(true);
@@ -298,10 +376,7 @@ function CartaoDoMotor({
       // O terminal abre na pasta dos projetos: o login não depende de pasta.
       const { raiz } = await api.listarPastas();
       shells.abrirShell({ pasta: raiz }, { comandoInicial: comandoDeLogin });
-      setResultado({
-        nivel: "info",
-        texto: `Um terminal abriu no canvas rodando ${comandoDeLogin}. Termine o login por lá e clique em Testar conexão.`,
-      });
+      setResultado({ nivel: "info", texto: `Terminal aberto com ${comandoDeLogin}. Termine o login lá e teste.` });
     } catch (falha) {
       setResultado({ nivel: "erro", texto: `Não deu para abrir o terminal: ${mensagemDeErro(falha)}` });
     } finally {
@@ -318,10 +393,7 @@ function CartaoDoMotor({
     const eraPadrao = await ehOMotorPadrao(agente.id);
     if (eraPadrao && !confirmandoRemocao) {
       setConfirmandoRemocao(true);
-      setResultado({
-        nivel: "aviso",
-        texto: `${agente.nome} é o motor padrão dos novos orquestradores. Se remover, o padrão volta para Automático. Clique em Confirmar remoção para seguir.`,
-      });
+      setResultado({ nivel: "aviso", texto: "É o motor padrão. Removendo, o padrão volta para Automático." });
       setRemovendo(false);
       return;
     }
@@ -343,33 +415,49 @@ function CartaoDoMotor({
     await aoRemovido(agente, eraPadrao);
   };
 
+  const cancelarRemocao = () => {
+    setConfirmandoRemocao(false);
+    setResultado(null);
+  };
+
+  // Pronto, o selo já diz tudo: a frase de orientação só aparece quando há algo a fazer.
+  const orientacao = leitura.nivel === "pronto" ? null : (comandoParaCopiar ?? leitura.orientacao);
+
   return (
     <article
       className={`cartao-do-motor cartao-do-motor-${leitura.nivel}`}
       aria-labelledby={`${id}-nome`}
-      aria-describedby={`${id}-orientacao`}
+      aria-describedby={orientacao === null ? undefined : `${id}-orientacao`}
       aria-busy={testando}
       data-motor={motor}
       style={{ "--ordem": ordem } as CSSProperties}
     >
       <div className="cartao-do-motor-sigla" aria-hidden="true">
         {siglaDoMotor(rotulo)}
-        <i className="cartao-do-motor-led" />
       </div>
       <div className="cartao-do-motor-corpo">
         <div className="cartao-do-motor-topo">
           <h4 id={`${id}-nome`}>{rotulo}</h4>
           {tipo === "acp" && <span className="chip">ACP</span>}
-          <span className="selo-do-motor">{leitura.selo}</span>
+          <span className="selo-do-motor">
+            <i aria-hidden="true" />
+            {leitura.selo}
+          </span>
         </div>
         {detalhes.length > 0 && (
           <p className="cartao-do-motor-detalhe mono" title={detalhes.join(" · ")}>
             {detalhes.join(" · ")}
           </p>
         )}
-        <p id={`${id}-orientacao`} className="cartao-do-motor-orientacao">
-          {leitura.orientacao}
-        </p>
+        {orientacao !== null && (
+          <p
+            id={`${id}-orientacao`}
+            className={`cartao-do-motor-orientacao${comandoParaCopiar === null ? "" : " mono"}`}
+            title={orientacao}
+          >
+            {orientacao}
+          </p>
+        )}
         <div className="cartao-do-motor-acoes">
           {podeEntrar && (
             <button
@@ -384,29 +472,45 @@ function CartaoDoMotor({
               {entrando ? "Abrindo…" : "Entrar"}
             </button>
           )}
+          {comandoParaCopiar !== null && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              aria-label={`Copiar o comando de instalar o ${rotulo}`}
+              onClick={() => void copiar()}
+            >
+              Copiar comando
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            aria-label={`Testar a conexão do ${rotulo}`}
+            aria-label={semInstalar ? `Verificar o ${rotulo}` : `Testar a conexão do ${rotulo}`}
             title="Verifica de novo, sem gastar cota"
             disabled={testando}
             onClick={() => void testar()}
           >
-            {testando ? "Testando…" : "Testar conexão"}
+            {testando ? (semInstalar ? "Verificando…" : "Testando…") : semInstalar ? "Verificar" : "Testar conexão"}
           </button>
           {agente !== null && (
             <>
               <span className="cartao-do-motor-respiro" aria-hidden="true" />
-              <button
-                id={idDoEditar}
-                type="button"
-                className="btn btn-sm btn-ghost"
-                aria-label={`Editar ${rotulo}`}
-                aria-expanded={editando}
-                onClick={() => aoEditar(agente)}
-              >
-                Editar
-              </button>
+              {confirmandoRemocao ? (
+                <button type="button" className="btn btn-sm btn-ghost" disabled={removendo} onClick={cancelarRemocao}>
+                  Cancelar
+                </button>
+              ) : (
+                <button
+                  id={idDoEditar}
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  aria-label={`Editar ${rotulo}`}
+                  aria-expanded={editando}
+                  onClick={() => aoEditar(agente)}
+                >
+                  Editar
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
@@ -415,7 +519,7 @@ function CartaoDoMotor({
                 disabled={removendo}
                 onClick={() => void remover()}
               >
-                {removendo ? "Removendo…" : confirmandoRemocao ? "Confirmar remoção" : "Remover"}
+                {removendo ? "Removendo…" : "Remover"}
               </button>
             </>
           )}
@@ -428,7 +532,89 @@ function CartaoDoMotor({
         >
           {resultado?.texto}
         </p>
+        {children}
       </div>
+    </article>
+  );
+}
+
+/** Um motor embutido que falta instalar: uma linha no grupo "Para instalar", com Copiar comando e Verificar. */
+function LinhaParaInstalar({ situacao, aoVerificar }: { situacao: SituacaoDoMotor; aoVerificar: (situacao: SituacaoDoMotor) => void }) {
+  const id = useId();
+  const rotulo = situacao.rotulo || situacao.motor;
+  const comando = comandoDeInstalar(situacao, null);
+  const [verificando, setVerificando] = useState(false);
+  const [resultado, setResultado] = useState<Resultado | null>(null);
+
+  const copiar = async () => {
+    if (comando !== null) {
+      setResultado(
+        (await copiarTexto(comando))
+          ? { nivel: "ok", texto: "Comando copiado." }
+          : { nivel: "aviso", texto: "Não deu para copiar. Selecione o comando e copie à mão." },
+      );
+    }
+  };
+
+  const verificar = async () => {
+    if (verificando) {
+      return;
+    }
+    setVerificando(true);
+    setResultado({ nivel: "info", texto: "Verificando…" });
+    try {
+      const nova = await api.testarMotor(situacao.motor);
+      // Instalado, o motor sobe para os prontos e esta linha sai; senão, a linha diz que ainda falta.
+      setResultado(nova.instalado ? null : { nivel: "aviso", texto: "Ainda não está instalado." });
+      aoVerificar(nova);
+    } catch (falha) {
+      setResultado({ nivel: "erro", texto: `Não deu para verificar: ${mensagemDeErro(falha)}` });
+    } finally {
+      setVerificando(false);
+    }
+  };
+
+  const linha = comando ?? lerSituacaoDoMotor(situacao, rotulo).orientacao;
+  return (
+    <article className="linha-para-instalar" aria-labelledby={`${id}-nome`} aria-busy={verificando} data-motor={situacao.motor}>
+      <span className="cartao-do-motor-sigla" aria-hidden="true">
+        {siglaDoMotor(rotulo)}
+      </span>
+      <div className="linha-para-instalar-texto">
+        <b id={`${id}-nome`}>{rotulo}</b>
+        <span className={comando === null ? undefined : "mono"} title={linha}>
+          {linha}
+        </span>
+      </div>
+      <div className="linha-para-instalar-acoes">
+        {comando !== null && (
+          <button
+            type="button"
+            className="btn btn-sm btn-outline"
+            aria-label={`Copiar o comando de instalar o ${rotulo}`}
+            onClick={() => void copiar()}
+          >
+            Copiar comando
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-label={`Verificar o ${rotulo}`}
+          aria-busy={verificando}
+          disabled={verificando}
+          onClick={() => void verificar()}
+        >
+          {verificando ? "Verificando…" : "Verificar"}
+        </button>
+      </div>
+      <p
+        className={`cartao-do-motor-resultado${resultado === null ? "" : ` cartao-do-motor-resultado-${resultado.nivel}`}`}
+        role="status"
+        aria-live="polite"
+      >
+        {resultado?.texto}
+      </p>
     </article>
   );
 }
@@ -620,7 +806,7 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
     }
   };
 
-  const titulo = modo === "novo" ? "Adicionar agente ACP" : `Editar ${inicial.nome}`;
+  const titulo = modo === "novo" ? "Adicionar motor (ACP)" : `Editar ${inicial.nome}`;
 
   return (
     <form
@@ -692,8 +878,7 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
         <p className="hint nota-do-modelo-pronto">
           Preenchido com o modelo do {modelo.nome}; dá para ajustar.{" "}
           <a href={modelo.site} target="_blank" rel="noreferrer noopener" className="link-do-agente">
-            Site do {modelo.nome}
-            <span aria-hidden="true"> ↗</span>
+            Site do {modelo.nome} <IconeAbrirFora tamanho={12} className="link-do-agente-icone" />
             <span className="sr-only"> (abre fora do app)</span>
           </a>
         </p>
@@ -849,7 +1034,7 @@ export function AbaDosAgentes() {
     setEdicao(null);
     setFaixa({
       nivel: "ok",
-      texto: `${salvo.nome} ${editado === null ? "foi adicionado" : "foi salvo"}. Clique em Testar conexão para ver se ele responde.`,
+      texto: `${salvo.nome} ${editado === null ? "adicionado" : "salvo"}. Teste a conexão para ver se responde.`,
     });
     setFocar(idDoEditar(salvo.id));
     recarregar();
@@ -861,16 +1046,16 @@ export function AbaDosAgentes() {
     if (eraPadrao) {
       try {
         await api.alterarPreferencias({ motorPadrao: null });
-        doPadrao = " O motor padrão dos novos orquestradores voltou para Automático.";
+        doPadrao = " O padrão voltou para Automático.";
       } catch (falha) {
-        doPadrao = ` Não deu para voltar o motor padrão para Automático: ${mensagemDeErro(falha)}`;
+        doPadrao = ` Não deu para voltar o padrão para Automático: ${mensagemDeErro(falha)}`;
       }
     }
     tirarAgente(agente.id);
     if (edicao?.tipo === "editar" && edicao.agente.id === agente.id) {
       setEdicao(null);
     }
-    setFaixa({ nivel: "ok", texto: `${agente.nome} foi removido.${doPadrao}`, desfazer: agente, eraPadrao });
+    setFaixa({ nivel: "ok", texto: `${agente.nome} removido.${doPadrao}`, desfazer: agente, eraPadrao });
     setFocar(`${id}-desfazer`);
     recarregar();
   };
@@ -885,9 +1070,9 @@ export function AbaDosAgentes() {
       if (eraPadrao) {
         try {
           await api.alterarPreferencias({ motorPadrao: devolvido.id });
-          doPadrao = " Ele é de novo o motor padrão dos novos orquestradores.";
+          doPadrao = " É de novo o motor padrão.";
         } catch (falha) {
-          doPadrao = ` Não deu para torná-lo o motor padrão de novo: ${mensagemDeErro(falha)}`;
+          doPadrao = ` Não deu para voltar a ser o padrão: ${mensagemDeErro(falha)}`;
         }
       }
       setFaixa({ nivel: "ok", texto: `${devolvido.nome} voltou.${doPadrao}` });
@@ -905,7 +1090,11 @@ export function AbaDosAgentes() {
     }
   };
 
-  const cartao = (entrada: { motor: string; rotulo: string; tipo: TipoDeMotor; situacao: SituacaoDoMotor | null; agente: AgenteAcp | null }, ordem: number) => (
+  const cartao = (
+    entrada: { motor: string; rotulo: string; tipo: TipoDeMotor; situacao: SituacaoDoMotor | null; agente: AgenteAcp | null },
+    ordem: number,
+    dentro?: ReactNode,
+  ) => (
     <CartaoDoMotor
       motor={entrada.motor}
       rotulo={entrada.rotulo}
@@ -922,19 +1111,34 @@ export function AbaDosAgentes() {
         setEdicao({ tipo: "editar", agente });
       }}
       aoRemovido={aoRemovido}
-    />
+    >
+      {dentro}
+    </CartaoDoMotor>
+  );
+
+  const prontos = embutidos.filter((motor) => motor.instalado);
+  const paraInstalar = embutidos.filter((motor) => !motor.instalado);
+
+  const botaoDeAdicionar = (
+    <button
+      id={idDoAdicionar}
+      type="button"
+      className="btn btn-sm btn-outline botao-de-adicionar-agente"
+      onClick={() => {
+        setFaixa(null);
+        setEdicao({ tipo: "novo" });
+      }}
+    >
+      <IconeMais />
+      Adicionar motor (ACP)
+    </button>
   );
 
   return (
     <div className="agentes-de-ia">
-      <p className="agentes-de-ia-introducao">
-        Os motores que rodam seus Orquestradores e Subagentes. Entre uma vez em cada um neste computador; qualquer CLI
-        que fale ACP também pode virar um motor.
-      </p>
-
       <div className="agentes-de-ia-cabecalho">
-        <h3 className="cfgapp-titulo" id={`${id}-embutidos`}>
-          Embutidos
+        <h3 className="cfgapp-titulo" id={`${id}-prontos`}>
+          Prontos para usar
         </h3>
         {!dados.carregando && (
           <button
@@ -949,7 +1153,7 @@ export function AbaDosAgentes() {
         )}
       </div>
       {dados.carregando ? (
-        <EsqueletoDosCartoes quantidade={4} rotulo="Verificando os motores…" />
+        <EsqueletoDosCartoes quantidade={3} rotulo="Verificando os motores…" />
       ) : dados.motores === null ? (
         <div className="alert alert-error agentes-de-ia-falha" role="alert">
           <span>{dados.erroDosMotores ?? "Não deu para verificar os motores."}</span>
@@ -960,28 +1164,57 @@ export function AbaDosAgentes() {
       ) : (
         <>
           {dados.erroDosMotores !== null && (
-            <p className="alert alert-warning" role="alert">
-              {dados.erroDosMotores} Os cartões mostram a última verificação.
-            </p>
+            <div className="alert alert-warning agentes-de-ia-falha" role="alert" title={dados.erroDosMotores}>
+              <span>Não deu para verificar agora. Mostrando a última verificação.</span>
+              <button type="button" className="btn btn-sm btn-outline" onClick={recarregar} disabled={dados.atualizando}>
+                Tentar de novo
+              </button>
+            </div>
           )}
-          <ul className="lista-de-motores" aria-labelledby={`${id}-embutidos`}>
-            {embutidos.map((situacao, indice) => (
-              <li key={situacao.motor}>
-                {cartao(
-                  { motor: situacao.motor, rotulo: situacao.rotulo || situacao.motor, tipo: "embutido", situacao, agente: null },
-                  indice,
-                )}
-              </li>
-            ))}
-          </ul>
+          {prontos.length === 0 ? (
+            <p className="agentes-de-ia-vazio">Nenhum motor instalado ainda. Instale um dos de baixo.</p>
+          ) : (
+            <ul className="lista-de-motores" aria-labelledby={`${id}-prontos`}>
+              {prontos.map((situacao, indice) => (
+                <li key={situacao.motor}>
+                  {cartao(
+                    { motor: situacao.motor, rotulo: situacao.rotulo || situacao.motor, tipo: "embutido", situacao, agente: null },
+                    indice,
+                    situacao.motor === "claude-code" ? <SecaoContasDoClaude /> : undefined,
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {paraInstalar.length > 0 && (
+            <details className="grupo-para-instalar">
+              <summary>
+                <IconeDoGrupo />
+                <span id={`${id}-instalar`}>Para instalar</span>
+                <span className="chip">{paraInstalar.length}</span>
+              </summary>
+              <ul className="lista-para-instalar" aria-labelledby={`${id}-instalar`}>
+                {paraInstalar.map((situacao) => (
+                  <li key={situacao.motor}>
+                    <LinhaParaInstalar situacao={situacao} aoVerificar={trocarSituacao} />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </>
       )}
 
-      <h3 className="cfgapp-titulo" id={`${id}-agentes`}>
-        Agentes ACP
-      </h3>
+      <div className="agentes-de-ia-cabecalho">
+        <h3 className="cfgapp-titulo" id={`${id}-agentes`}>
+          Outros motores
+        </h3>
+        <Dica sobre="outros motores" titulo="Motores por ACP">
+          ACP é o protocolo que deixa outros programas de linha de comando, como Qwen Code e Goose, virarem motores.
+        </Dica>
+      </div>
       {dados.carregando ? (
-        <EsqueletoDosCartoes quantidade={1} rotulo="Lendo os agentes cadastrados…" />
+        <EsqueletoDosCartoes quantidade={1} rotulo="Lendo os outros motores…" />
       ) : (
         <>
           {dados.erroDosAgentes !== null && (
@@ -1013,10 +1246,8 @@ export function AbaDosAgentes() {
           )}
           {agentes.length === 0 && cadastroDisponivel && edicao?.tipo !== "novo" && (
             <div className="agentes-de-ia-vazio">
-              <p>
-                <b>Nenhum agente ACP ainda.</b> Qwen Code, OpenCode, Goose e outros CLIs que falam ACP viram motores como
-                os embutidos: escolha um modelo pronto ou informe o comando.
-              </p>
+              <span>Nenhum ainda.</span>
+              {botaoDeAdicionar}
             </div>
           )}
         </>
@@ -1054,23 +1285,8 @@ export function AbaDosAgentes() {
           aoCancelar={fecharFormulario}
         />
       ) : (
-        !dados.carregando &&
-        cadastroDisponivel && (
-          <button
-            id={idDoAdicionar}
-            type="button"
-            className={`btn btn-sm ${agentes.length === 0 ? "btn-cta" : "btn-outline"} botao-de-adicionar-agente`}
-            onClick={() => {
-              setFaixa(null);
-              setEdicao({ tipo: "novo" });
-            }}
-          >
-            <span aria-hidden="true">+</span> Adicionar agente ACP
-          </button>
-        )
+        !dados.carregando && cadastroDisponivel && agentes.length > 0 && botaoDeAdicionar
       )}
-
-      <SecaoContasDoClaude />
     </div>
   );
 }

@@ -5,13 +5,16 @@ import { DadosDaEtapa, MENSAGEM_DE_ETAPA_INVALIDA } from "../rotinas/EtapaDaRoti
 import { ErroDeRotina, MotivoDoErroDeRotina } from "../rotinas/ErroDeRotina";
 import { EventoDeRotina, PublicadorDeRotinas } from "../rotinas/EventoDeRotina";
 import { DadosDaExecucao, TAMANHO_MAXIMO_DO_MOTIVO } from "../rotinas/ExecucaoDaRotina";
-import { DadosDoGatilho, MENSAGEM_DE_GATILHO_INVALIDO } from "../rotinas/Gatilho";
+import { FONTES_DE_EVENTO, FonteDoEvento, TIPOS_DE_EVENTO_POR_FONTE } from "../rotinas/EventoExterno";
+import { DadosDoGatilho, MAXIMO_DE_CANAIS_VIGIADOS, MAXIMO_DE_REPOSITORIOS_VIGIADOS, MENSAGEM_DE_GATILHO_INVALIDO } from "../rotinas/Gatilho";
 import {
   AO_PERDER,
   DadosDaRotina,
+  LIMITE_DE_DISPAROS_POR_HORA,
   MENSAGEM_DE_AO_PERDER_INVALIDO,
   MENSAGEM_DE_ETAPAS_INVALIDAS,
   MENSAGEM_DE_NOME_INVALIDO,
+  MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO,
   Rotina,
 } from "../rotinas/Rotina";
 import { ServicoDeRotinas } from "../rotinas/ServicoDeRotinas";
@@ -51,9 +54,32 @@ export class CanalDasRotinas implements PublicadorDeRotinas {
   }
 }
 
+/** O que a tela precisa saber de cada fonte de eventos para oferecer o gatilho por evento. */
+export interface FonteDeEventosDisponivel {
+  fonte: FonteDoEvento;
+  /** A integração dessa fonte está conectada (sem ela a rotina por evento fica quieta). */
+  conectada: boolean;
+  /** Os tipos de evento que a fonte oferece. */
+  eventos: string[];
+  /** Quantos itens do filtro a fonte aceita: repositórios (`github`) ou canais (`slack`). */
+  maximoDeItensDoFiltro: number;
+}
+
+export interface FontesDeEventosDisponiveis {
+  fontes: FonteDeEventosDisponivel[];
+  /** De quanto em quanto tempo as fontes são consultadas. */
+  intervaloDeConsultaEmSegundos: number;
+  /** Teto de execuções disparadas por eventos, por rotina, por hora. */
+  limiteDeDisparosPorHora: number;
+}
+
 interface Dependencias {
   servico: ServicoDeRotinas;
   canal: CanalDasRotinas;
+  /** Diz se a integração de uma fonte está conectada. Sem ela, nenhuma fonte aparece como conectada. */
+  fonteConectada?: ((fonte: FonteDoEvento) => boolean) | undefined;
+  /** Padrão: 120. */
+  intervaloDeConsultaEmSegundos?: number | undefined;
 }
 
 /**
@@ -74,6 +100,7 @@ const campos = {
   etapas: z.array(objeto<DadosDaEtapa>(MENSAGEM_DE_ETAPA_INVALIDA), { error: MENSAGEM_DE_ETAPAS_INVALIDAS }),
   aoPerder: z.enum(AO_PERDER, { error: MENSAGEM_DE_AO_PERDER_INVALIDO }),
   ativa: z.boolean({ error: "Informe se a rotina está ativa (verdadeiro ou falso)." }),
+  planoNaPrimeiraEtapa: z.boolean({ error: MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO }),
 };
 
 const esquemaDaNovaRotina = z.object(
@@ -83,6 +110,7 @@ const esquemaDaNovaRotina = z.object(
     etapas: campos.etapas,
     aoPerder: campos.aoPerder.optional(),
     ativa: campos.ativa.optional(),
+    planoNaPrimeiraEtapa: campos.planoNaPrimeiraEtapa.optional(),
   },
   { error: MENSAGEM_DE_ROTINA_SEM_DADOS },
 );
@@ -94,6 +122,7 @@ const esquemaDasAlteracoes = z.object(
     etapas: campos.etapas.optional(),
     aoPerder: campos.aoPerder.optional(),
     ativa: campos.ativa.optional(),
+    planoNaPrimeiraEtapa: campos.planoNaPrimeiraEtapa.optional(),
   },
   { error: MENSAGEM_DE_ROTINA_SEM_DADOS },
 );
@@ -134,7 +163,7 @@ function formatarEvento(evento: EventoDeRotina): string {
  * Rotinas: fluxos agendados de pedidos a Orquestradores, aprovações e
  * esperas, e as execuções delas. Montadas em `/api`.
  */
-export function criarRotinasRoutes({ servico, canal }: Dependencias): Router {
+export function criarRotinasRoutes({ servico, canal, fonteConectada, intervaloDeConsultaEmSegundos = 120 }: Dependencias): Router {
   const rotas = Router();
 
   function resumir(rotina: Rotina): ResumoDaRotina {
@@ -182,6 +211,24 @@ export function criarRotinasRoutes({ servico, canal }: Dependencias): Router {
         clearInterval(batimento);
         cancelarAssinatura();
       });
+    }),
+  );
+
+  /** Que fontes de eventos existem e se estão conectadas. Registrada antes de `/rotinas/:id`. */
+  rotas.get(
+    "/rotinas/fontes-de-eventos",
+    rota((_requisicao, resposta) => {
+      const corpo: FontesDeEventosDisponiveis = {
+        fontes: FONTES_DE_EVENTO.map((fonte) => ({
+          fonte,
+          conectada: fonteConectada?.(fonte) ?? false,
+          eventos: [...TIPOS_DE_EVENTO_POR_FONTE[fonte]],
+          maximoDeItensDoFiltro: fonte === "github" ? MAXIMO_DE_REPOSITORIOS_VIGIADOS : MAXIMO_DE_CANAIS_VIGIADOS,
+        })),
+        intervaloDeConsultaEmSegundos,
+        limiteDeDisparosPorHora: LIMITE_DE_DISPAROS_POR_HORA,
+      };
+      resposta.json(corpo);
     }),
   );
 

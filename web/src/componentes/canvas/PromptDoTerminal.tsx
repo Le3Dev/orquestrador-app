@@ -20,7 +20,7 @@ import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { type AnexoPendente, arquivosColados, TIPOS_ACEITOS_NO_SELETOR } from "../../shared/anexos";
 import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
-import { IconeAnexo, IconeFechar } from "../Icones";
+import { IconeAnexo, IconeEnter, IconeFechar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import "../../theme/animacao-fila.css";
 
@@ -192,6 +192,12 @@ interface Props {
    * montagem. Padrão: vazio.
    */
   textoInicial?: string;
+  /**
+   * Chave do ditado (ex.: `orquestrador:<id>`): com ela, a gravação e a
+   * transcrição sobrevivem ao prompt ser montado de novo (tela cheia), e o
+   * texto chega ao campo novo.
+   */
+  chaveDoDitado?: string;
 }
 
 /**
@@ -230,6 +236,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   aoCancelar,
   pausado = false,
   textoInicial = "",
+  chaveDoDitado,
 }: Props) {
   const [texto, setTexto] = useState(textoInicial);
   const [enviando, setEnviando] = useState(false);
@@ -495,7 +502,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           melhoria={melhoria}
           desabilitado={texto.trim() === "" || desconectado || rodando || enviando}
         />
-        <BotaoDeDitado destino="a mensagem" aoTranscrever={receberDitado} />
+        <BotaoDeDitado destino="a mensagem" aoTranscrever={receberDitado} chave={chaveDoDitado} />
         <button
           type="button"
           className="botao-icone"
@@ -522,7 +529,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
             onClick={() => void enviar()}
             disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
           >
-            {enviando ? "…" : "enviar ⏎"}
+            {enviando ? "…" : <>enviar<IconeEnter /></>}
           </button>
         )}
       </div>

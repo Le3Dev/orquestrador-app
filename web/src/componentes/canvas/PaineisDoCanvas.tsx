@@ -1,3 +1,4 @@
+import { nomeDaCota } from "../../shared/hooks/useGruposDaCota";
 import {
   lazy,
   type MouseEvent as EventoDeMouseDoReact,
@@ -102,16 +103,16 @@ interface PropsDoErroDoCanvas {
   nivel?: "erro" | "aviso";
 }
 
-/** Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. */
+/**
+ * Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. Compacto: a largura
+ * acompanha o texto (até um máximo) e o X no canto dispensa.
+ */
 export function ErroDoCanvas({ erro, aoFechar, nivel = "erro" }: PropsDoErroDoCanvas) {
   return (
-    <div
-      className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} mt-2 flex max-w-md items-start gap-2`}
-      role="alert"
-    >
-      <span className="flex-1">{erro}</span>
-      <button type="button" className="botao-icone shrink-0" title="Fechar aviso" onClick={aoFechar}>
-        <IconeFechar tamanho={14} />
+    <div className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} aviso-do-canvas`} role="alert">
+      <span>{erro}</span>
+      <button type="button" className="botao-icone" title="Fechar aviso" aria-label="Fechar aviso" onClick={aoFechar}>
+        <IconeFechar tamanho={12} />
       </button>
     </div>
   );
@@ -245,10 +246,10 @@ function ResumoDoStatus({
   gatilho,
 }: Omit<PropsDoStatus, "trabalhando"> & { gatilho: GatilhoDoUso }) {
   const leituras: LeituraDoResumo[] = (cota ?? []).filter((janela) => janela.vencida !== true).map((janela) => ({
-    rotulo: rotuloCurtoDaCota(janela.nome),
+    rotulo: `${nomeDaCota(janela)} · ${rotuloCurtoDaCota(janela.nome)}`,
     uso: janela.utilizacao,
     alto: janela.utilizacao >= COTA_ALTA,
-    linha: `${janela.nome}: ${formatarPercentual(janela.utilizacao)}${janela.renovaEm ? ` (renova ${formatarMomento(janela.renovaEm)})` : ""}`,
+    linha: `${nomeDaCota(janela)} · ${janela.nome}: ${formatarPercentual(janela.utilizacao)}${janela.renovaEm ? ` (renova ${formatarMomento(janela.renovaEm)})` : ""}`,
   }));
   if (memoria !== null) {
     leituras.push({
@@ -323,12 +324,13 @@ function ConteudoDoStatus({ trabalhando, bixinhosAtivos, cota, memoria }: PropsD
       {cota !== null && cota.length > 0 ? (
         cota.map((janela) => (
           <button
-            key={janela.nome}
+            key={JSON.stringify([janela.motor, janela.nome])}
             {...propsDoGatilho(gatilho)}
             className="status-detalhe status-da-cota flex items-center gap-1.5 mono text-muted whitespace-nowrap"
-            aria-label={`Cota de ${janela.nome}: ${janela.vencida === true ? "renovou, uso desconhecido" : formatarPercentual(janela.utilizacao)}`}
+            aria-label={`${nomeDaCota(janela)} · Cota de ${janela.nome}: ${janela.vencida === true ? "renovou, uso desconhecido" : formatarPercentual(janela.utilizacao)}`}
             title={`${janela.renovaEm && janela.vencida !== true ? `Renova ${formatarMomento(janela.renovaEm)} · ` : ""}Clique para ver o uso`}
           >
+            {nomeDaCota(janela)}
             <span className="rotulo-completo">{janela.nome}</span>
             <span className="rotulo-curto">{rotuloCurtoDaCota(janela.nome)}</span>
             <span className={`medidor ${janela.utilizacao >= COTA_ALTA ? "medidor-alto" : ""}`}>
