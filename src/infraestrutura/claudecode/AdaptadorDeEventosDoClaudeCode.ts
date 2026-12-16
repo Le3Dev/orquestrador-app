@@ -205,11 +205,14 @@ const MOTIVOS_POR_SUBTIPO: Readonly<Record<string, string>> = {
 
 /** As janelas de cota da assinatura de um `rate_limit_event`; vazio se não vierem. */
 export function janelasDaCota(mensagem: Objeto): JanelaDaCota[] {
+  const lidaEm = new Date().toISOString();
   return Object.entries(objeto(objeto(mensagem, "rate_limit_info"), "unifiedWindows"))
-    .filter((entrada): entrada is [string, Objeto] => ehObjeto(entrada[1]))
+    .filter((entrada): entrada is [string, Objeto] => ehObjeto(entrada[1]) && Number.isFinite(entrada[1]["utilization"]))
     .map(([chave, janela]) => {
       const renovaEm = numero(janela, "resetsAt");
       return {
+        motor: "claude-code",
+        lidaEm,
         nome: NOMES_DAS_JANELAS[chave] ?? chave,
         utilizacao: numero(janela, "utilization"),
         renovaEm: renovaEm > 0 ? new Date(renovaEm * 1000).toISOString() : null,

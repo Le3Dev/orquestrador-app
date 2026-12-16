@@ -84,6 +84,7 @@ describe("AdaptadorDeEventosDoClaudeCode — turno com dois subagentes", () => {
   it("traduz o uso da cota da assinatura", () => {
     const [cota] = doTipo(eventos, "uso_da_cota");
 
+    expect(cota?.janelas[0]).toMatchObject({ motor: "claude-code", lidaEm: expect.any(String) });
     expect(cota?.janelas.map((janela) => janela.nome)).toEqual(["5 horas", "7 dias"]);
     expect(cota?.janelas[0]?.utilizacao).toBe(0.09);
     expect(cota?.janelas[0]?.renovaEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);

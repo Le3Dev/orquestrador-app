@@ -348,6 +348,13 @@ describe("IlhaDaDireita", () => {
     };
     const numeroDoAnel = (indicador: HTMLElement) => indicador.querySelector(".valor-do-anel")?.textContent;
 
+    it("separa janelas de mesmo nome por motor", () => {
+      const base = { nome: "7 dias", renovaEm: null, situacao: "allowed" as const };
+      render(<IlhaDaDireita {...propsSemCota} cota={[{ ...base, utilizacao: .2 }, { ...base, motor: "codex", utilizacao: .6 }]} />);
+      expect(screen.getByRole("button", { name: /Uso do Claude: semana 20%/ })).toBeVisible();
+      expect(screen.getByRole("button", { name: /Uso do Codex: semana 60%/ })).toBeVisible();
+    });
+
     it("sem leitura (cota nula ou vazia): número \"–\", só a trilha, sem texto de alerta e a frase diz isso", () => {
       const { unmount } = render(<IlhaDaDireita {...propsSemCota} cota={null} />);
       const indicador = screen.getByTestId("indicador-de-uso");
@@ -730,11 +737,18 @@ describe("NotificacoesDoCanvas", () => {
     expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
   });
 
+  it("dois motores com cota alta: um cartão por motor, e dispensar um mantém o do outro", () => {
+    montar(memoria(10), [...cotaAlta, ...cotaAlta.map((j) => ({ ...j, motor: "codex" }))]);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Cota do Codex");
+  });
+
   it("cota acima do limite de aviso: um cartão só, de atenção, com a frase da janela alta, Ver uso e o X", () => {
     const { aoVerSistema } = montar(memoria(10), cotaAlta);
 
     const aviso = screen.getByRole("status");
-    expect(aviso.querySelector(".rotulo-da-notificacao")).toHaveTextContent(/^Cota$/);
+    expect(aviso.querySelector(".rotulo-da-notificacao")).toHaveTextContent(/^Cota do Claude$/);
     expect(aviso.querySelector(".corpo-da-notificacao p")).toHaveTextContent(/^7 dias em 85%\.$/);
     expect(aviso).not.toHaveTextContent("Passou do limite");
     expect(within(aviso).queryByRole("listitem")).not.toBeInTheDocument();
@@ -743,7 +757,7 @@ describe("NotificacoesDoCanvas", () => {
     fireEvent.click(within(aviso).getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(aviso).getByRole("button", { name: "Dispensar aviso de cota" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
@@ -778,7 +792,7 @@ describe("NotificacoesDoCanvas", () => {
 
   it("a cota dispensada volta se cair abaixo do limite e passar de novo", () => {
     const { atualizar } = montar(memoria(10), cotaAlta);
-    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
 
     atualizar(memoria(10), [{ nome: "7 dias", utilizacao: 0.5, renovaEm: null, situacao: "allowed" }]);
     atualizar(memoria(10), cotaAlta);
@@ -788,7 +802,7 @@ describe("NotificacoesDoCanvas", () => {
 
   it("dispensada, a cota volta quando outra janela passa do limite, listando as duas", () => {
     const { atualizar } = montar(memoria(10), cotaAlta);
-    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
 
     atualizar(memoria(10), cotaAlta);
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();

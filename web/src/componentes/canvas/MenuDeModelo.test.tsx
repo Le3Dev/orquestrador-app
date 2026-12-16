@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 
-import type { EsforcoDeRaciocinio, ModeloClaude } from "../../shared/api/tipos";
+import type { EsforcoDeRaciocinio } from "../../shared/api/tipos";
 import { MenuDeModelo } from "./MenuDeModelo";
 
 interface Registro {
-  modelo: ModeloClaude;
+  modelo: string;
   esforco: EsforcoDeRaciocinio;
 }
 
@@ -21,6 +21,7 @@ function Controlado({
   const [valor, setValor] = useState<Registro>(inicial);
   return (
     <MenuDeModelo
+      motor="claude-code"
       rotulo="Modelo do orquestrador"
       modelo={valor.modelo}
       esforco={valor.esforco}

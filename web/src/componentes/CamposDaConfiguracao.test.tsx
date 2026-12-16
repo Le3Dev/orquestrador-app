@@ -65,6 +65,32 @@ function escolherEsforco(dono: Dono, nivel: string): void {
   fireEvent.keyDown(document, { key: "Escape" });
 }
 
+it.each([
+  ["codex", "GPT-6.3 Astra", "gpt-6.3-astra", 9],
+  ["copilot", "Claude Sonnet 5.5", "claude-sonnet-5.5", 10],
+  ["gemini", "Gemini 3.1 Pro Preview", "gemini-3.1-pro-preview", 4],
+] as const)("seleciona modelos do %s nas duas linhas sem digitar", (motor, nome, id, quantidade) => {
+  const { aoMudar } = renderizar({
+    motorDoOrquestrador: motor, modeloDoOrquestrador: "padrao",
+    motorDosSubagentes: motor, modeloDosSubagentes: "padrao",
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  });
+  for (const dono of ["do orquestrador", "dos subagentes"] as const) {
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(quantidade + 2);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: nome }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(menuDoModelo(dono)).toHaveTextContent(nome);
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName(nome);
+    fireEvent.keyDown(document, { key: "Escape" });
+  }
+  expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({
+    modeloDoOrquestrador: id, modeloDosSubagentes: id,
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  }));
+});
+
 const ECONOMICO: DadosDaPredefinicao = {
   nome: "economico",
   rotulo: "Modo econômico",
@@ -555,9 +581,7 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenLastCalledWith(
         expect.objectContaining({ motorDoOrquestrador: "agente-qwen", modeloDoOrquestrador: "padrao" }),
       );
-      // Não fala os modelos do Claude: no lugar do menu, o modelo do CLI e a dica do esforço.
-      expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
-      expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
+      expect(menuDoModelo("do orquestrador")).toHaveAccessibleName("Modelo do orquestrador: Padrão do CLI");
     });
 
     it("um motor salvo que o catálogo não conhece (agente removido) continua na lista, pelo id", () => {
@@ -598,19 +622,13 @@ describe("CamposDaConfiguracao", () => {
         ordemDeReserva: [],
       });
       expect(motorDe("do orquestrador")).toHaveValue("codex");
-      // Sem o menu do Claude: no lugar, o modelo do CLI e o esforço do Codex (sem máximo nem ultracode).
-      expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
-      expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
-      const esforco = screen.getByRole("combobox", { name: "Esforço do orquestrador" });
-      expect(esforco).toHaveValue("alto");
-      expect(within(esforco).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
-        "Esforço padrão do CLI",
-        "Esforço baixo",
-        "Esforço médio",
-        "Esforço alto",
-        "Esforço extra alto",
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("Padrão do CLI· esforço alto");
+      fireEvent.click(menuDoModelo("do orquestrador"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Esforço/ }));
+      expect(screen.getAllByRole("menuitemradio").map((opcao) => opcao.textContent?.replace("✓", ""))).toEqual([
+        "Padrão do CLI", "Baixo", "Médio", "Alto", "Extra alto",
       ]);
-      fireEvent.change(esforco, { target: { value: "baixo" } });
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Baixo" }));
       expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ motorDoOrquestrador: "codex", esforcoDoOrquestrador: "baixo" }));
       // O outro papel segue no Claude Code, com o menu dele.
       expect(menuDoModelo("dos subagentes")).toBeInTheDocument();
@@ -619,7 +637,7 @@ describe("CamposDaConfiguracao", () => {
     it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
       renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
 
-      expect(screen.getByRole("combobox", { name: "Esforço do orquestrador" })).toHaveValue("alto");
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço alto");
       expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
     });
 
@@ -640,7 +658,7 @@ describe("CamposDaConfiguracao", () => {
         modeloDosSubagentes: "padrao",
       });
       expect(menuDoModelo("do orquestrador")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /^Modelo dos subagentes:/ })).not.toBeInTheDocument();
+      expect(menuDoModelo("dos subagentes")).toHaveTextContent("Padrão do CLI");
 
       fireEvent.change(motorDe("dos subagentes"), { target: { value: "claude-code" } });
       expect(aoMudar).toHaveBeenLastCalledWith({
@@ -653,14 +671,8 @@ describe("CamposDaConfiguracao", () => {
 
     it("fora do Claude Code, o modelo é o padrão do CLI ou um id digitado", () => {
       const { aoMudar } = renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao" });
-      const modelo = () => screen.getByRole("combobox", { name: "Modelo do orquestrador" });
-      expect(within(modelo()).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
-        "Padrão do CLI",
-        "Outro modelo…",
-      ]);
-      expect(screen.queryByRole("textbox", { name: "Id do modelo do orquestrador" })).not.toBeInTheDocument();
-
-      fireEvent.change(modelo(), { target: { value: "outro" } });
+      fireEvent.click(menuDoModelo("do orquestrador"));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
       const campo = screen.getByRole("textbox", { name: "Id do modelo do orquestrador" });
       expect(campo).toHaveValue("");
       expect(campo).toHaveAttribute("aria-invalid", "true");
@@ -673,7 +685,8 @@ describe("CamposDaConfiguracao", () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt 5" } });
       expect(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" })).toHaveAttribute("aria-invalid", "true");
 
-      fireEvent.change(modelo(), { target: { value: "padrao" } });
+      fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Padrão do CLI" }));
       expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ modeloDoOrquestrador: "padrao" }));
       expect(screen.queryByRole("textbox", { name: "Id do modelo do orquestrador" })).not.toBeInTheDocument();
     });

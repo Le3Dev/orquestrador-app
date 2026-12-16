@@ -569,7 +569,7 @@ describe("ServicoDeChat", () => {
     await conclusao;
 
     expect(publicados.map((evento) => evento.tipo)).toContain("uso_da_cota");
-    expect(servico.estado().cota).toEqual(janelas);
+    expect(servico.estado().cota).toEqual([{ ...janelas[0], motor: "claude-code", lidaEm: expect.any(String) }]);
   });
 
   it("guarda as imagens no armazém do chat e passa os caminhos ao motor", async () => {

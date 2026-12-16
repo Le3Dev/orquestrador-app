@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HISTORICO_VAZIO } from "../../chat/HistoricoDoChat";
 import type { EventoDoMotorDeChat, PerguntaAoMotorDeChat, ResultadoDaResposta } from "../../chat/MotorDeChat";
 import { ChamadaCurtaDoCodex } from "./ChamadaCurtaDoCodex";
+import { consultarUsoDoCodex, consultarUsoDoCodexInstalado } from "./ConsultorDeUsoDoCodex";
 import { MotorDeChatCodex } from "./MotorDeChatCodex";
 
 const APP_SERVER_FALSO = path.join(__dirname, "fixtures", "appServerFalso.cjs");
@@ -40,6 +41,32 @@ describe("Codex no chat e nas chamadas curtas, com um app-server falso", { timeo
   });
 
   const dependencias = () => ({ executavel: process.execPath, argumentosIniciais: [APP_SERVER_FALSO], plataforma: "windows" as const });
+
+  it("pula a consulta de cota quando o Codex está deslogado", async () => {
+    const codex = { instalado: true, logado: false, caminho: process.execPath };
+    expect(await consultarUsoDoCodexInstalado(codex, dependencias(), new AbortController().signal))
+      .toEqual({ tipo: "indisponivel", limitado: false });
+    expect(lerLog()).toEqual([]);
+  });
+
+  it.each([true, null])("consulta só a cota com logado=%s, ignorando a janela sem percentual", async (logado) => {
+    const codex = { instalado: true, logado, caminho: process.execPath };
+    const resultado = await consultarUsoDoCodexInstalado(codex, dependencias(), new AbortController().signal);
+    expect(resultado).toEqual({
+      tipo: "janelas",
+      janelas: [{ motor: "codex", lidaEm: expect.stringMatching(/T.*Z$/), nome: "5 horas", utilizacao: 0.33, renovaEm: null, situacao: "allowed" }],
+    });
+    expect(lerLog().filter((linha) => linha.tipo === "recebido").map((linha) => linha.method))
+      .toEqual(["initialize", "initialized", "account/rateLimits/read"]);
+  });
+
+  it("não inicia o CLI após cancelamento e derruba consultas travadas", async () => {
+    const indisponivel = { tipo: "indisponivel", limitado: false };
+    expect(await consultarUsoDoCodex(dependencias(), AbortSignal.abort())).toEqual(indisponivel);
+    expect(lerLog()).toEqual([]);
+    const opcoes = { ...dependencias(), ambienteBase: { ...process.env, FALSO_TRAVAR_COTA: "1" } };
+    expect(await consultarUsoDoCodex(opcoes, new AbortController().signal, 500)).toEqual(indisponivel);
+  });
 
   function lerLog(): LinhaDoLog[] {
     return existsSync(arquivoDeLog)

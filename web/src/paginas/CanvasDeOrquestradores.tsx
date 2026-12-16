@@ -1,3 +1,6 @@
+import { mesclarCota } from "../shared/formatacao";
+import { MotoresDaCota, motoresComCota } from "../shared/hooks/useGruposDaCota";
+import { useMotores } from "../shared/hooks/useDadosDaConfiguracao";
 import {
   ControlButton,
   Controls,
@@ -427,21 +430,6 @@ function mesmoResumo(anterior: ResumoDoGrupo, novo: ResumoDoGrupo): ResumoDoGrup
 /** O mesmo array enquanto os ids e a ordem não mudam. */
 function mesmosIds(anteriores: string[], novos: string[]): string[] {
   return anteriores.length === novos.length && anteriores.every((id, indice) => id === novos[indice]) ? anteriores : novos;
-}
-
-/**
- * O valor que mudou por último entre dois (nulo não conta como leitura). Ao
- * começar, vale o primeiro não nulo.
- */
-function useMaisRecente<Valor>(a: Valor | null, b: Valor | null): Valor | null {
-  const [registro, setRegistro] = useState({ a, b, atual: b ?? a });
-  if (registro.a !== a || registro.b !== b) {
-    // Ajuste durante o render (padrão do React para estado derivado de props).
-    const atual = registro.b !== b && b !== null ? b : registro.a !== a && a !== null ? a : registro.atual;
-    setRegistro({ a, b, atual });
-    return atual;
-  }
-  return registro.atual;
 }
 
 /** Atraso para o React Flow medir um nó recém-criado antes de enquadrá-lo. */
@@ -1950,12 +1938,11 @@ function Canvas() {
       ),
     [conversas],
   );
-  const cotaDosTerminais = useMemo(
-    () => [...conversas.values()].find((conversa) => conversa.cota !== null)?.cota ?? null,
-    [conversas],
+  const leituras = useMemo(
+    () => mesclarCota(null, [...conversas.values()].flatMap((conversa) => conversa.cota ?? []).concat(chat.cota ?? [])),
+    [conversas, chat.cota],
   );
-  // Os medidores mostram a leitura mais recente, venha do chat ou dos terminais.
-  const cota = useCotaVigente(useMaisRecente(cotaDosTerminais, chat.cota));
+  const vigentes = useCotaVigente(leituras);
   const { aplicarPreferencias } = chatAoVivo;
   const atualizarOrquestradoresDoChat = useCallback(
     async (criado?: ResumoDoOrquestrador) => {
@@ -1993,11 +1980,20 @@ function Canvas() {
     anel?: "sistema" | "conta";
     pedido: number;
   } | null>(null);
+  const { motores, naoVerificou } = useMotores(configuracoes !== null);
+  const motoresDaCota = useMemo(
+    () => motores === null && !naoVerificou ? [] : motoresComCota(motores, vigentes),
+    [motores, naoVerificou, vigentes],
+  );
+  const cota = useMemo(
+    () => vigentes?.filter((j) => motoresDaCota.includes(j.motor ?? "claude-code")) ?? null,
+    [vigentes, motoresDaCota],
+  );
   const abrirConfiguracoes = useCallback((aba?: AbaDasConfiguracoes) => {
     setConfiguracoes((atual) => ({ aba, pedido: (atual?.pedido ?? 0) + 1 }));
   }, []);
   /**
-   * A engrenagem e os anéis de uso do Claude e de memória: abrem as Configurações (os anéis, na aba Uso);
+   * A engrenagem e os anéis de uso dos motores e de memória: abrem as Configurações (os anéis, na aba Uso);
    * um segundo clique no mesmo botão as fecha.
    */
   const alternarConfiguracoes = useCallback((anel?: "sistema" | "conta") => {
@@ -2483,6 +2479,7 @@ function Canvas() {
   );
 
   return (
+    <MotoresDaCota.Provider value={motoresDaCota}>
     <ProvedorDoCanvas valor={valor}>
       <ProvedorDasNotas valor={notas.valor}>
         <ProvedorDosArtefatos valor={valorDosArtefatos}>
@@ -2586,6 +2583,7 @@ function Canvas() {
         </ProvedorDosArtefatos>
       </ProvedorDasNotas>
     </ProvedorDoCanvas>
+    </MotoresDaCota.Provider>
   );
 }
 

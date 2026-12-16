@@ -47,9 +47,10 @@ export interface SituacaoDosMotores {
  * falhando, a tela segue: nenhum motor é desabilitado e aparece "não foi possível verificar os motores". A lista
  * também atualiza o catálogo (os nomes e os agentes cadastrados) da tela toda.
  */
-export function useMotores(): SituacaoDosMotores {
+export function useMotores(pausado = false): SituacaoDosMotores {
   const [situacao, setSituacao] = useState<SituacaoDosMotores>({ motores: null, naoVerificou: false });
   useEffect(() => {
+    if (pausado) return;
     let ativo = true;
     api
       .listarMotores()
@@ -69,7 +70,7 @@ export function useMotores(): SituacaoDosMotores {
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [pausado]);
   return situacao;
 }
 

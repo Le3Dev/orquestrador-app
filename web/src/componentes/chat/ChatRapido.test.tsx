@@ -1380,7 +1380,7 @@ describe("ChatRapido", () => {
       expect(screen.getByRole("textbox", { name: "Pergunta para o Claude" })).toHaveValue("abra o painel");
     });
 
-    it("depois do clique, com a permissão do microfone pendente, o botão não perde o foco e o Esc descarta a gravação", () => {
+    it("depois do clique, com a permissão do microfone pendente, o botão não perde o foco e o Esc conclui a gravação", () => {
       ditadoFalso.pedirPermissao = true;
       // Como o Chromium: um botão focado que passa a `disabled` deixa de ter o foco (o Esc iria para o corpo da página).
       const observador = new MutationObserver((registros) => {
@@ -1425,7 +1425,7 @@ describe("ChatRapido", () => {
       }
     });
 
-    it("gravando: o foco fica no microfone (o clique na barra não o tira dali) e o Esc descarta sem ocultar a conversa", () => {
+    it("gravando: o foco fica no microfone (o clique na barra não o tira dali) e o Esc conclui sem ocultar a conversa", () => {
       const { campo } = renderizar({
         ...OCIOSO,
         mensagens: [mensagem("u1", "usuario", { texto: "oi" }), mensagem("c1", "claude", { texto: "Olá!" })],

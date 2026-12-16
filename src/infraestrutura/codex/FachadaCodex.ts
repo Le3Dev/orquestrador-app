@@ -66,7 +66,7 @@ function lerThread(resposta: unknown): ThreadDoCodex {
  * e documenta para quem constrói clientes (https://developers.openai.com/codex/app-server):
  * JSON-RPC por stdio, uma mensagem por linha, sem o campo `"jsonrpc"`.
  *
- * O app usa quatro chamadas — `thread/start` ou `thread/resume`, `turn/start` e
+ * O app consulta a conta, usa `thread/start` ou `thread/resume`, `turn/start` e
  * `turn/interrupt` — e responde aos pedidos de aprovação do servidor. O formato
  * exato de cada mensagem vem do esquema gerado pelo próprio CLI
  * (`codex app-server generate-json-schema`), então muda junto com a versão
@@ -139,6 +139,11 @@ export class FachadaCodex {
     const conta = ehObjeto(resposta) ? resposta["account"] : null;
     const exigeLogin = ehObjeto(resposta) ? resposta["requiresOpenaiAuth"] !== false : true;
     return { logado: ehObjeto(conta) || !exigeLogin };
+  }
+
+  async lerLimites(): Promise<Objeto> {
+    const resposta = await this.processo.requisitar("account/rateLimits/read", {});
+    return ehObjeto(resposta) ? objeto(resposta, "rateLimits") : {};
   }
 
   async iniciarThread(parametros: ParametrosDaThread): Promise<ThreadDoCodex> {
