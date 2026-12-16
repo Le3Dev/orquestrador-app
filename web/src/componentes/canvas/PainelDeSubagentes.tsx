@@ -449,6 +449,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
               {subagentes.map((subagente) => {
                 const ativo = subagenteAtivo(subagente);
                 const nomeVisivel = subagente.nome === "" ? "sem-nome" : subagente.nome;
+                const rotuloDoChip = rotuloDoChipDoSubagente(subagente);
                 return (
                   <li key={subagente.chave} className="item-subagente-linha">
                     <button
@@ -459,7 +460,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                     >
                       <span className="flex items-center gap-1.5">
                         <span
-                          className={`mono item-subagente-apagavel truncate ${subagente.nome === "" ? "text-muted italic" : "text-primary"}`}
+                          className={`mono item-subagente-nome item-subagente-apagavel truncate ${subagente.nome === "" ? "text-muted italic" : "text-primary"}`}
                         >
                           {nomeVisivel}
                         </span>
@@ -467,7 +468,9 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                           <span className="ponto-de-status ponto-pendente" title={problemas.get(subagente.chave) ?? undefined} />
                         )}
                         {ativo ? (
-                          <span className="chip-de-modelo ml-auto">{rotuloDoChipDoSubagente(subagente)}</span>
+                          <span className="chip-de-modelo ml-auto" title={rotuloDoChip}>
+                            {rotuloDoChip}
+                          </span>
                         ) : (
                           <span className="chip-de-modelo chip-desativado ml-auto">Desativado</span>
                         )}

@@ -57,6 +57,24 @@ describe("PainelDeSubagentes", () => {
     expect(salvar()).toBeDisabled();
   });
 
+  it("oferece Fable entre os modelos do Claude e o chip mostra o modelo, com o texto todo no title", async () => {
+    await abrir([{ ...revisor, modelo: "fable" }, { ...testador, motor: "codex", modelo: "gpt-6.2-sol" }]);
+
+    const modelo = screen.getByRole("combobox", { name: "Modelo" });
+    expect(within(modelo).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
+      "Herdar do orquestrador",
+      "Fable",
+      "Opus",
+      "Sonnet",
+      "Haiku",
+    ]);
+    expect(modelo).toHaveValue("fable");
+    expect(within(item(/revisor/)).getByText("fable")).toHaveAttribute("title", "fable");
+    const chipLongo = within(item(/testador/)).getByText("Codex · GPT-6.2 Sol");
+    expect(chipLongo).toHaveClass("chip-de-modelo");
+    expect(chipLongo).toHaveAttribute("title", "Codex · GPT-6.2 Sol");
+  });
+
   it("o interruptor desliga o subagente: cartão apagado, selo Desativado, aviso de cancelamento e salva ativo false", async () => {
     const alterar = vi
       .spyOn(api, "alterarPreferencias")
@@ -216,11 +234,11 @@ describe("PainelDeSubagentes", () => {
       fireEvent.change(motor(), { target: { value: "herdar" } });
 
       expect(modelo()).toHaveValue("herdar");
-      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador", "Opus", "Sonnet", "Haiku"]);
+      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador", "Fable", "Opus", "Sonnet", "Haiku"]);
       expect(item(/revisor/)).toHaveTextContent("herda");
 
       fireEvent.change(motor(), { target: { value: "claude-code" } });
-      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador", "Opus", "Sonnet", "Haiku"]);
+      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador", "Fable", "Opus", "Sonnet", "Haiku"]);
       fireEvent.change(modelo(), { target: { value: "opus" } });
       expect(item(/revisor/)).toHaveTextContent("Claude · Opus");
     });

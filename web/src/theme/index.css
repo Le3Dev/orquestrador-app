@@ -4397,6 +4397,17 @@ html.modo-invisivel .barra-de-titulo * {
   line-height: 16px;
 }
 .item-subagente[aria-pressed="true"] .chip-de-modelo { background: var(--surface-2); }
+/* Na lista, o nome tem prioridade: o chip encolhe primeiro (com reticências e o texto todo no title) e o
+ * nome só corta depois de chegar ao mínimo dele. */
+.item-subagente .item-subagente-nome { flex: 0 1 auto; min-width: min(10ch, 100%); }
+.item-subagente .chip-de-modelo {
+  flex: 0 1000 auto;
+  min-width: 4.5em;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* O interruptor tem coluna própria, ao lado do cartão (botão dentro de botão não vale): nada passa
  * por baixo dele. O fundo de passar o mouse e o de escolhido ficam na linha inteira, interruptor junto. */
 .item-subagente-linha {

@@ -1,6 +1,6 @@
 import type { DadosDoSubagentePronto, ModeloDoSubagentePronto, Motor } from "./api/tipos";
 import { aceitaModelosClaude, descricaoDoMotor, nomeCurtoDoMotor } from "./catalogoDosMotores";
-import { nomeDoModeloDoMotor, PADRAO_DO_ID_DE_MODELO } from "./modelos";
+import { MODELOS_DO_CHAT, nomeDoModeloDoMotor, PADRAO_DO_ID_DE_MODELO } from "./modelos";
 
 /** O nome vira chave no Claude Code: minúsculas, hífen no lugar de espaço, sem acento. */
 export function nomeDeSubagente(texto: string): string {
@@ -19,7 +19,7 @@ export function subagenteAtivo(subagente: { ativo?: boolean }): boolean {
 
 /**
  * Que modelos o motor do subagente aceita: `claude` (sem motor próprio ou no Claude Code) aceita
- * herdar/opus/sonnet/haiku, como antes da opção; `cli` (Codex, Copilot, Gemini) aceita herdar, o padrão do CLI ou
+ * herdar e os modelos do seletor do chat (fable/opus/sonnet/haiku); `cli` (Codex, Copilot, Gemini) aceita herdar, o padrão do CLI ou
  * um id bem formado; `acp` (agente cadastrado) só herdar.
  */
 export type FamiliaDoMotorDoSubagente = "claude" | "cli" | "acp";
@@ -32,11 +32,10 @@ export function familiaDoMotorDoSubagente(motor: Motor | undefined): FamiliaDoMo
   return descricaoDoMotor(motor)?.tipo === "embutido" ? "cli" : "acp";
 }
 
-export const MODELOS_CLAUDE_DO_SUBAGENTE: readonly { valor: ModeloDoSubagentePronto; rotulo: string }[] = [
-  { valor: "opus", rotulo: "Opus" },
-  { valor: "sonnet", rotulo: "Sonnet" },
-  { valor: "haiku", rotulo: "Haiku" },
-];
+/** Os mesmos modelos do seletor do chat (Fable, Opus, Sonnet, Haiku), na mesma ordem. */
+export const MODELOS_CLAUDE_DO_SUBAGENTE: readonly { valor: ModeloDoSubagentePronto; rotulo: string }[] = MODELOS_DO_CHAT.map(
+  (item) => ({ valor: item.modelo, rotulo: item.nome }),
+);
 
 /** O que impede salvar por causa do modelo (em minúscula, para seguir "Para salvar,"), ou nulo. */
 export function problemaDoModeloDoSubagente(subagente: Pick<DadosDoSubagentePronto, "motor" | "modelo">): string | null {
@@ -64,6 +63,10 @@ export function rotuloDoChipDoSubagente(subagente: Pick<DadosDoSubagentePronto, 
   const { motor, modelo } = subagente;
   if (motor === undefined) {
     return modelo === "herdar" ? "herda" : modelo;
+  }
+  // Id ainda vazio ("Outro modelo…" recém-aberto) ou inválido: só o motor, sem "Codex ·" pela metade.
+  if (modelo.trim() === "" || problemaDoModeloDoSubagente(subagente) !== null) {
+    return nomeCurtoDoMotor(motor);
   }
   return `${nomeCurtoDoMotor(motor)} · ${modelo === "herdar" ? "herda" : nomeDoModeloDoMotor(motor, modelo)}`;
 }

@@ -57,5 +57,10 @@ describe("motor do subagente pronto", () => {
     expect(rotuloDoChipDoSubagente({ motor: "codex", modelo: "gpt-6.2-sol" })).toBe("Codex · GPT-6.2 Sol");
     expect(rotuloDoChipDoSubagente({ motor: "codex", modelo: "padrao" })).toBe("Codex · Padrão do CLI");
     expect(rotuloDoChipDoSubagente({ motor: "agente-qwen", modelo: "herdar" })).toBe("Qwen · herda");
+    expect(rotuloDoChipDoSubagente({ modelo: "fable" })).toBe("fable");
+    // Id vazio (digitando em "Outro modelo…") ou inválido: só o motor, nada de "Codex ·" pela metade.
+    expect(rotuloDoChipDoSubagente({ motor: "codex", modelo: "" })).toBe("Codex");
+    expect(rotuloDoChipDoSubagente({ motor: "codex", modelo: "  " })).toBe("Codex");
+    expect(rotuloDoChipDoSubagente({ motor: "codex", modelo: "gpt 6!" })).toBe("Codex");
   });
 });
