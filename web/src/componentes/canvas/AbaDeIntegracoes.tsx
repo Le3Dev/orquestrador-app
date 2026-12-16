@@ -220,6 +220,11 @@ export function AbaDeIntegracoes() {
     executar(item.id, async () => {
       avisar(item.id, null);
       const resposta = await apiDeIntegracoes.testar(item.id);
+      const conta = resposta.conta;
+      // O backend grava a conta consultada; reflete aqui sem recarregar a lista.
+      if (conta && montada.current) {
+        setLista((atual) => atual?.map((outro) => (outro.id === item.id ? { ...outro, conta } : outro)) ?? atual);
+      }
       avisar(item.id, resposta.conta ? `Conexão funcionando como ${resposta.conta}.` : "Conexão funcionando.");
     });
 
