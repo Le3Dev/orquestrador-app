@@ -174,6 +174,17 @@ describe("Skill do Claude Code", () => {
     expect(agentes.revisor?.tools.includes("Skill")).toBe(entra);
   });
 
+  it("só os prontos que rodam no Claude Code viram agentes nativos, com o modelo efetivo", () => {
+    const turno = pedido(false);
+    const noCodex = { ...PRONTO, nome: "no-codex", motor: "codex", modelo: "gpt-5.5" };
+    const noClaude = { ...PRONTO, nome: "no-claude", motor: "claude-code", modelo: "haiku" };
+    const agentes = definicaoDosAgentes({ ...turno, subagentesProntos: [PRONTO, noCodex, noClaude] });
+
+    expect(agentes["no-codex"]).toBeUndefined();
+    expect(agentes["no-claude"]?.model).toBe("haiku");
+    expect(agentes.revisor).toBeDefined();
+  });
+
   it("vem logo depois do Agent", () => {
     const argumentos = montarArgumentos(pedido(false, "edicao"), arquivos);
 
@@ -934,7 +945,10 @@ describe("modelos que o Claude Code recebe", () => {
     const turno = { ...pedido(false), configuracao };
 
     expect(definicaoDosAgentes(turno).executor?.model).toBe("sonnet");
-    expect(definicaoDosAgentes({ ...turno, subagentesProntos: [PRONTO] }).revisor?.model).toBe("sonnet");
+    // O pronto que herda roda no Codex (pela delegação do app); um no Claude Code herdando o modelo cai no padrão.
+    const agentes = definicaoDosAgentes({ ...turno, subagentesProntos: [PRONTO, { ...PRONTO, nome: "no-claude", motor: "claude-code" }] });
+    expect(agentes.revisor).toBeUndefined();
+    expect(agentes["no-claude"]?.model).toBe("sonnet");
     expect(valoresDe(montarArgumentos(turno, arquivos), "--model")).toEqual(["opus"]);
   });
 });

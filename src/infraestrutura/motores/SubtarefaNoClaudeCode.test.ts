@@ -132,6 +132,15 @@ describe("SubtarefaNoClaudeCode", () => {
       expect(depois(lista, "--permission-mode")).toEqual(["dontAsk"]);
     });
 
+    it("usa o modelo efetivo do subagente pronto: o dele, ou o padrão do Claude Code se os subagentes estão em outro motor", () => {
+      const pronto = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", motor: "claude-code", modelo: "opus", ativo: true };
+      const comCodex = pedido({ motorDosSubagentes: "codex", modeloDosSubagentes: "gpt-5.5" });
+
+      expect(depois(argumentosDaSubtarefa(comCodex, { especialidade: pronto }, arquivos, "uuid-novo"), "--model")).toEqual(["opus"]);
+      const herdando = argumentosDaSubtarefa(comCodex, { especialidade: { ...pronto, modelo: "herdar" } }, arquivos, "uuid-novo");
+      expect(depois(herdando, "--model")).toEqual(["sonnet"]);
+    });
+
     it("dá as ferramentas do nível do pedido, e só leitura (mais artefatos) no planejamento", () => {
       expect(depois(argumentos({ nivelDePermissao: "edicao_e_comandos" }), "--tools")).toEqual(expect.arrayContaining(["Edit", "Write", "PowerShell", "Bash"]));
       const leitura = depois(argumentos({ nivelDePermissao: "edicao_e_comandos" }, "planejamento"), "--tools");

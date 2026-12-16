@@ -321,9 +321,9 @@ describe("separarAcoesDoApp", () => {
 
       expect(texto).toBe("Dois subagentes:");
       expect(acoes).toEqual([
-        { tipo: "criar_subagente", nome: "revisor", descricao: "Revisa o diff", prompt: "Leia o diff.", modelo: "herdar" },
-        { tipo: "criar_subagente", nome: "testador", descricao: "Escreve testes", prompt: "Cubra os casos.", modelo: "herdar" },
-        { tipo: "criar_subagente", nome: "rapido", descricao: "Respostas curtas", prompt: "Seja breve.", modelo: "haiku" },
+        { tipo: "criar_subagente", nome: "revisor", descricao: "Revisa o diff", prompt: "Leia o diff.", motor: null, modelo: "herdar" },
+        { tipo: "criar_subagente", nome: "testador", descricao: "Escreve testes", prompt: "Cubra os casos.", motor: null, modelo: "herdar" },
+        { tipo: "criar_subagente", nome: "rapido", descricao: "Respostas curtas", prompt: "Seja breve.", motor: null, modelo: "haiku" },
       ]);
       expect(avisos).toEqual([]);
       expect(Object.isFrozen(acoes[0])).toBe(true);
@@ -339,17 +339,39 @@ describe("separarAcoesDoApp", () => {
       );
 
       expect(acoes).toEqual([
-        { tipo: "editar_subagente", nome: "diretor-de-video", descricao: null, prompt: "Roteiro em 3 atos.", modelo: null },
-        { tipo: "editar_subagente", nome: "revisor", descricao: null, prompt: null, modelo: "sonnet" },
+        { tipo: "editar_subagente", nome: "diretor-de-video", descricao: null, prompt: "Roteiro em 3 atos.", motor: null, modelo: null },
+        { tipo: "editar_subagente", nome: "revisor", descricao: null, prompt: null, motor: null, modelo: "sonnet" },
       ]);
       expect(avisos).toEqual([]);
+    });
+
+    it("aceitam o motor do subagente e um modelo válido para ele; inválido vira aviso com o motivo", () => {
+      const { acoes, avisos } = separarAcoesDoApp(
+        [
+          bloco('{"tipo":"criar_subagente","nome":"revisor","descricao":"d","prompt":"p","motor":"codex","modelo":"gpt-5.5"}'),
+          bloco('{"tipo":"editar_subagente","nome":"testador","motor":"gemini"}'),
+          bloco('{"tipo":"criar_subagente","nome":"rapido","descricao":"d","prompt":"p","modelo":"gpt"}'),
+          bloco('{"tipo":"editar_subagente","nome":"revisor","motor":"claude-code","modelo":"gpt-5.5"}'),
+          bloco('{"tipo":"editar_subagente","nome":"revisor","motor":"Codex!"}'),
+        ].join("\n"),
+        projetos,
+      );
+
+      expect(acoes).toEqual([
+        { tipo: "criar_subagente", nome: "revisor", descricao: "d", prompt: "p", motor: "codex", modelo: "gpt-5.5" },
+        { tipo: "editar_subagente", nome: "testador", descricao: null, prompt: null, motor: "gemini", modelo: null },
+      ]);
+      expect(avisos).toHaveLength(3);
+      expect(avisos[0]).toContain('Modelo do subagente "rapido" inválido');
+      expect(avisos[1]).toContain('Modelo do subagente "revisor" inválido no Claude Code');
+      expect(avisos[2]).toBe("O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.");
     });
 
     it("malformadas viram aviso de formato inválido, sem ação", () => {
       const resposta = [
         bloco('{"tipo":"criar_subagente","nome":"revisor","descricao":"","prompt":"x"}'),
         bloco('{"tipo":"criar_subagente","nome":"revisor","descricao":"d"}'),
-        bloco('{"tipo":"criar_subagente","nome":"revisor","descricao":"d","prompt":"p","modelo":"gpt"}'),
+        bloco('{"tipo":"criar_subagente","nome":"revisor","descricao":"d","prompt":"p","modelo":7}'),
         bloco('{"tipo":"editar_subagente","nome":"revisor"}'),
         bloco('{"tipo":"editar_subagente","nome":"revisor","descricao":"","prompt":"  "}'),
         bloco('{"tipo":"editar_subagente","nome":"","prompt":"p"}'),

@@ -3,6 +3,7 @@ import path from "node:path";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
+import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
@@ -204,7 +205,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
       papel: "subagente",
       pedido,
       contexto: contextoDePermissaoDoPedido(pedido),
-      modelo: pedido.configuracao.modeloDosSubagentes,
+      modelo: modeloDoSubagentePronto(execucao.especialidade, pedido.configuracao),
       esforco: pedido.configuracao.esforcoDosSubagentesNo("codex"),
       regras: regrasDoSubagente(pedido, execucao.especialidade, this.plataforma),
       texto: textoDaSubtarefa(execucao.subtarefa),

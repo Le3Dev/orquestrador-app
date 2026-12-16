@@ -3,9 +3,10 @@ import path from "node:path";
 import { z } from "zod";
 
 import { linhasDosDocumentosAnexados } from "../orquestracao/ArquivosAnexados";
-import { Motor, MOTOR_PADRAO, rotuloDoMotor } from "../orquestracao/Motor";
+import { ehMotor, Motor, MOTOR_PADRAO, rotuloDoMotor } from "../orquestracao/Motor";
 import {
   MAXIMO_DE_SUBAGENTES_PRONTOS,
+  MODELO_HERDADO,
   TAMANHO_MAXIMO_DA_DESCRICAO,
   TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE,
   TAMANHO_MAXIMO_DO_PROMPT,
@@ -18,7 +19,6 @@ import {
   criarRotina,
   criarSubagente,
   editarSubagente,
-  MODELOS_DO_SUBAGENTE_NO_CHAT,
   pausaDoOrquestrador,
   RotinaSugerida,
 } from "./AcaoDoApp";
@@ -57,7 +57,26 @@ const esquemaDeAbrirOrquestrador = z.object({
     }),
 });
 
-const esquemaDoModeloDoSubagente = z.enum(MODELOS_DO_SUBAGENTE_NO_CHAT).nullable().optional();
+/** Vazio, nulo ou ausente vale nulo; o modelo é conferido contra o motor em `criarSubagente`/`editarSubagente`. */
+const esquemaDoModeloDoSubagente = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((valor) => {
+    const limpo = (valor ?? "").trim();
+    return limpo === "" ? null : limpo;
+  });
+
+/** Vazio, nulo ou ausente: herda (ou, ao editar, fica como está). */
+const esquemaDoMotorDoSubagente = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((valor) => {
+    const limpo = (valor ?? "").trim();
+    return limpo === "" ? null : limpo;
+  })
+  .refine((valor): valor is Motor | null => valor === null || ehMotor(valor));
 
 /** Os limites de tamanho e de formato ficam com o servidor, que confere ao gravar. */
 const esquemaDeCriarSubagente = z.object({
@@ -65,6 +84,7 @@ const esquemaDeCriarSubagente = z.object({
   nome: z.string().trim().min(1),
   descricao: z.string().trim().min(1),
   prompt: z.string().trim().min(1),
+  motor: esquemaDoMotorDoSubagente,
   modelo: esquemaDoModeloDoSubagente,
 });
 
@@ -97,6 +117,7 @@ const esquemaDeEditarSubagente = z.object({
   nome: z.string().trim().min(1),
   descricao: campoATrocar,
   prompt: campoATrocar,
+  motor: esquemaDoMotorDoSubagente,
   modelo: esquemaDoModeloDoSubagente,
 });
 
@@ -137,6 +158,12 @@ const esquemaDaAcao = z.discriminatedUnion("tipo", [
 ]);
 
 const AVISO_DE_FORMATO_INVALIDO = "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.";
+
+/** O aviso de um subagente sugerido com motor ou modelo inválido: a mensagem da validação. */
+function avisoDoSubagente(erro: unknown): string {
+  const motivo = erro instanceof Error ? erro.message : String(erro);
+  return `O Claude sugeriu um subagente que não pode ser gravado; a ação foi ignorada. ${motivo}`;
+}
 
 /** Até quantos caracteres do pedido em andamento entram no bloco de contexto. */
 const TAMANHO_DO_PEDIDO_NO_CONTEXTO = 100;
@@ -363,11 +390,12 @@ function regrasDosSubagentes(): string[] {
     "```" + MARCA_DA_ACAO,
     '{"tipo":"criar_subagente","nome":"<minúsculas, números e hífen, começando por letra>","descricao":"<quando usar, numa linha>","prompt":"<a especialidade: o que ele faz e como>","modelo":"herdar"}',
     "```",
-    'Para editar, use o nome exato de um subagente da lista acima e inclua só os campos que mudam ("descricao", "prompt", "modelo"); os omitidos ficam como estão. Você não vê o prompt atual: para trocá-lo, mande o prompt novo inteiro.',
+    'Para editar, use o nome exato de um subagente da lista acima e inclua só os campos que mudam ("descricao", "prompt", "motor", "modelo"); os omitidos ficam como estão. Você não vê o prompt atual: para trocá-lo, mande o prompt novo inteiro.',
     "```" + MARCA_DA_ACAO,
     '{"tipo":"editar_subagente","nome":"<nome exato de um subagente da lista>","prompt":"<o prompt novo inteiro>"}',
     "```",
-    `Modelo: "herdar" (o dos subagentes do orquestrador), "opus", "sonnet" ou "haiku"; na dúvida, "herdar". Limites: nome até ${TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE} caracteres, descrição até ${TAMANHO_MAXIMO_DA_DESCRICAO}, prompt até ${TAMANHO_MAXIMO_DO_PROMPT}, no máximo ${MAXIMO_DE_SUBAGENTES_PRONTOS} subagentes. Para criar, use um nome que não está na lista (e que não seja executor, general-purpose, explore nem plan). Diga que o usuário confirma clicando no cartão.`,
+    'Motor (opcional): omita para herdar o dos subagentes do orquestrador; ou "claude-code", "codex", "copilot", "gemini" ou o id de um agente cadastrado. Ao trocar o motor, mande também o modelo.',
+    `Modelo: "herdar" (o dos subagentes do orquestrador, ou o padrão do motor do subagente); sem motor ou no Claude Code, "opus", "sonnet" ou "haiku"; em outro motor embutido, "padrao" ou o id de um modelo dele; num agente cadastrado, só "herdar". Na dúvida, "herdar". Limites: nome até ${TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE} caracteres, descrição até ${TAMANHO_MAXIMO_DA_DESCRICAO}, prompt até ${TAMANHO_MAXIMO_DO_PROMPT}, no máximo ${MAXIMO_DE_SUBAGENTES_PRONTOS} subagentes. Para criar, use um nome que não está na lista (e que não seja executor, general-purpose, explore nem plan). Diga que o usuário confirma clicando no cartão.`,
   ];
 }
 
@@ -567,8 +595,12 @@ export function separarAcoesDoApp(
       return "";
     }
     if (lida.data.tipo === "criar_subagente") {
-      const { nome, descricao, prompt, modelo } = lida.data;
-      acoes.push(criarSubagente(nome, descricao, prompt, modelo ?? "herdar"));
+      const { nome, descricao, prompt, motor, modelo } = lida.data;
+      try {
+        acoes.push(criarSubagente(nome, descricao, prompt, modelo ?? MODELO_HERDADO, motor));
+      } catch (erro) {
+        avisos.push(avisoDoSubagente(erro));
+      }
       return "";
     }
     if (lida.data.tipo === "criar_rotina") {
@@ -576,12 +608,16 @@ export function separarAcoesDoApp(
       return "";
     }
     if (lida.data.tipo === "editar_subagente") {
-      const { nome, descricao, prompt, modelo } = lida.data;
-      if (descricao === null && prompt === null && (modelo ?? null) === null) {
+      const { nome, descricao, prompt, motor, modelo } = lida.data;
+      if (descricao === null && prompt === null && motor === null && modelo === null) {
         avisos.push(AVISO_DE_FORMATO_INVALIDO);
         return "";
       }
-      acoes.push(editarSubagente(nome, { descricao, prompt, modelo: modelo ?? null }));
+      try {
+        acoes.push(editarSubagente(nome, { descricao, prompt, motor, modelo }));
+      } catch (erro) {
+        avisos.push(avisoDoSubagente(erro));
+      }
       return "";
     }
     if (lida.data.tipo === "pausar_orquestrador" || lida.data.tipo === "continuar_orquestrador") {

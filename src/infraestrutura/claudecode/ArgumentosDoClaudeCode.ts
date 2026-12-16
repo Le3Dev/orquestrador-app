@@ -8,7 +8,7 @@ import {
 import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
-import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import { modeloDoSubagentePronto, motorDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import {
   escolhaDoOrquestrador,
   ESFORCO_DO_EXPLORADOR,
@@ -497,8 +497,12 @@ export function definicaoDosAgentes(
     pedido.configuracao.esforcoDoOrquestrador,
   );
   const permiteCommitEPush = pedido.configuracao.permiteCommitEPush(pedido.modo);
+  // Só os prontos que rodam no Claude Code viram agentes nativos; os outros rodam pela delegação do app.
+  const prontosNoClaudeCode = pedido.subagentesProntos.filter(
+    (subagente) => motorDoSubagentePronto(subagente, pedido.configuracao) === "claude-code",
+  );
   const prontos = Object.fromEntries(
-    pedido.subagentesProntos.map((subagente): [string, DefinicaoDeAgente] => [
+    prontosNoClaudeCode.map((subagente): [string, DefinicaoDeAgente] => [
       subagente.nome,
       {
         description: subagente.descricao,
