@@ -7,6 +7,7 @@ import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
+import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
 import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, motivoDoSilencio, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
@@ -249,7 +250,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       papel: "subagente",
       pedido,
       contexto: contextoDePermissaoDoPedido(pedido),
-      modelo: pedido.configuracao.modeloDosSubagentes,
+      modelo: modeloDoSubagentePronto(execucao.especialidade, pedido.configuracao),
       esforco: pedido.configuracao.esforcoDosSubagentesNo(this.perfil.motor),
       texto: promptDaSubtarefa(pedido, execucao.subtarefa, execucao.especialidade, this.plataforma),
       imagens: [],

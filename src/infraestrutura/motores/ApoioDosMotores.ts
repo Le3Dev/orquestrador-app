@@ -18,7 +18,7 @@ export type FerramentasDoAppNoTurno = (pedido: PedidoDeTurno) => FerramentasDoTu
 
 /** Por padrão, só a delegação, e só quando o motor precisa dela (`precisaDeDelegacaoPeloApp`). */
 export const FERRAMENTAS_DO_APP_POR_PADRAO: FerramentasDoAppNoTurno = (pedido) => ({
-  [FERRAMENTA_DE_DELEGACAO]: precisaDeDelegacaoPeloApp(pedido.configuracao),
+  [FERRAMENTA_DE_DELEGACAO]: precisaDeDelegacaoPeloApp(pedido.configuracao, pedido.subagentesProntos),
 });
 
 /**

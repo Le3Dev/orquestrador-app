@@ -1,3 +1,7 @@
+import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
+import { Motor } from "../orquestracao/Motor";
+import { MODELO_HERDADO, ModeloDoSubagentePronto, subagentesProntosValidos } from "../orquestracao/SubagentesProntos";
+
 /**
  * Algo que o Claude propõe fazer no app a partir do chat. Objeto de valor.
  *
@@ -25,8 +29,10 @@
  *   resolve essas pelo nome exato e pela pasta, e recusa se houver mais de um.
  *
  * As duas de subagente não são conferidas aqui contra a biblioteca: a tela
- * relê a lista no clique e o servidor valida ao gravar.
+ * relê a lista no clique e o servidor valida ao gravar. O motor e o modelo
+ * sugeridos, porém, já são conferidos aqui (`criarSubagente`, `editarSubagente`).
  */
+
 export type AcaoDoApp =
   | AcaoDeAbrirOrquestrador
   | AcaoDeCriarRotina
@@ -52,9 +58,25 @@ export interface AcaoDeAbrirOrquestrador {
   readonly nome: string | null;
 }
 
-/** Os modelos que o chat pode sugerir: os mesmos que o painel Subagentes oferece. */
-export const MODELOS_DO_SUBAGENTE_NO_CHAT = ["herdar", "opus", "sonnet", "haiku"] as const;
-export type ModeloDoSubagenteNoChat = (typeof MODELOS_DO_SUBAGENTE_NO_CHAT)[number];
+/**
+ * Confere o motor e o modelo sugeridos com a mesma validação da biblioteca
+ * (`subagentesProntosValidos`): o modelo tem de servir ao motor (ou, sem
+ * motor, ser um apelido do Claude ou `herdar`). Inválidos lançam
+ * `ErroDeOrquestracao` com a mensagem para o usuário. O nome e os textos
+ * continuam com o servidor, que os confere ao gravar: aqui vale um nome
+ * provisório, trocado pelo sugerido na mensagem.
+ */
+function conferirMotorEModelo(nome: string, motor: Motor | null, modelo: ModeloDoSubagentePronto): void {
+  const provisorio = "subagente-sugerido";
+  try {
+    subagentesProntosValidos([
+      { nome: provisorio, descricao: "-", prompt: "-", ...(motor === null ? {} : { motor }), modelo },
+    ]);
+  } catch (erro) {
+    const mensagem = erro instanceof Error ? erro.message : String(erro);
+    throw new ErroDeOrquestracao("dados_invalidos", mensagem.replaceAll(`"${provisorio}"`, `"${nome}"`));
+  }
+}
 
 export interface AcaoDeCriarSubagente {
   readonly tipo: "criar_subagente";
@@ -63,8 +85,10 @@ export interface AcaoDeCriarSubagente {
   /** Quando usar, uma linha. */
   readonly descricao: string;
   readonly prompt: string;
-  /** `herdar` quando o Claude não indicou. */
-  readonly modelo: ModeloDoSubagenteNoChat;
+  /** O motor em que roda; nulo herda o dos subagentes do orquestrador. */
+  readonly motor: Motor | null;
+  /** `herdar` quando o Claude não indicou; senão um modelo válido para o motor. */
+  readonly modelo: ModeloDoSubagentePronto;
 }
 
 /**
@@ -97,7 +121,10 @@ export interface AcaoDeEditarSubagente {
   /** Os campos a trocar; nulo fica como está. Pelo menos um vem preenchido. */
   readonly descricao: string | null;
   readonly prompt: string | null;
-  readonly modelo: ModeloDoSubagenteNoChat | null;
+  /** O motor novo; com ele, o modelo (ou `herdar`, se nulo) é conferido para esse motor. */
+  readonly motor: Motor | null;
+  /** Sem motor, o servidor confere o modelo contra o motor atual ao gravar. */
+  readonly modelo: ModeloDoSubagentePronto | null;
 }
 
 export interface AcaoDePausaDoOrquestrador {
@@ -139,20 +166,33 @@ export function criarSubagente(
   nome: string,
   descricao: string,
   prompt: string,
-  modelo: ModeloDoSubagenteNoChat = "herdar",
+  modelo: ModeloDoSubagentePronto = MODELO_HERDADO,
+  motor: Motor | null = null,
 ): AcaoDeCriarSubagente {
-  return Object.freeze({ tipo: "criar_subagente", nome, descricao, prompt, modelo });
+  conferirMotorEModelo(nome, motor, modelo);
+  return Object.freeze({ tipo: "criar_subagente", nome, descricao, prompt, motor, modelo });
 }
 
 export function editarSubagente(
   nome: string,
-  campos: { descricao?: string | null; prompt?: string | null; modelo?: ModeloDoSubagenteNoChat | null },
+  campos: {
+    descricao?: string | null;
+    prompt?: string | null;
+    motor?: Motor | null;
+    modelo?: ModeloDoSubagentePronto | null;
+  },
 ): AcaoDeEditarSubagente {
+  const motor = campos.motor ?? null;
+  const modelo = campos.modelo ?? null;
+  if (motor !== null) {
+    conferirMotorEModelo(nome, motor, modelo ?? MODELO_HERDADO);
+  }
   return Object.freeze({
     tipo: "editar_subagente",
     nome,
     descricao: campos.descricao ?? null,
     prompt: campos.prompt ?? null,
-    modelo: campos.modelo ?? null,
+    motor,
+    modelo,
   });
 }

@@ -446,5 +446,31 @@ describe("MotorCodex com um app-server falso", () => {
 
       expect(decisaoDe("comando")).toBe("decline");
     });
+
+    it("roda o subagente pronto com o modelo dele, mesmo com os subagentes no Claude Code", async () => {
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "claude-code", motorDosSubagentes: "claude-code", modeloDosSubagentes: "opus" });
+      const especialidade = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", motor: "codex", modelo: "gpt-5.5", ativo: true };
+
+      await criarMotor().executarSubtarefa({
+        pedido: pedidoCom("Pedido.", { configuracao }),
+        subtarefa: { descricao: "Revisar", prompt: "Revise.", subagente: "revisor" },
+        especialidade,
+        subagenteId: "sub-3",
+        aoProgredir: () => undefined,
+        sinal: new AbortController().signal,
+      });
+      expect(recebidos("thread/start")[0]?.params).toMatchObject({ model: "gpt-5.5" });
+
+      // Herdando o modelo, num motor diferente do dos subagentes: o padrão do Codex (nada enviado), nunca o "opus".
+      await criarMotor().executarSubtarefa({
+        pedido: pedidoCom("Pedido.", { configuracao }),
+        subtarefa: { descricao: "Revisar", prompt: "Revise.", subagente: "revisor" },
+        especialidade: { ...especialidade, modelo: "herdar" },
+        subagenteId: "sub-4",
+        aoProgredir: () => undefined,
+        sinal: new AbortController().signal,
+      });
+      expect(recebidos("thread/start")[1]?.params).not.toHaveProperty("model");
+    });
   });
 });

@@ -619,7 +619,20 @@ describe("delegação pelo app (ferramenta delegar_subtarefas)", () => {
     ["copilot", "copilot", true],
     ["copilot", "codex", true],
   ] as const)("o Orquestrador no %s com subagentes no %s precisa da delegação pelo app: %s", (orquestrador, subagentes, esperado) => {
-    expect(precisaDeDelegacaoPeloApp(configuracao(orquestrador, subagentes))).toBe(esperado);
+    expect(precisaDeDelegacaoPeloApp(configuracao(orquestrador, subagentes), [])).toBe(esperado);
+  });
+
+  it("orquestrador e subagentes no Claude Code delegam pelo app quando um subagente pronto ativo roda no Codex", () => {
+    const claude = configuracao("claude-code", "claude-code");
+    const pronto = { nome: "cliente-validador", descricao: "Valida.", prompt: "p", modelo: "gpt-6.2-sol", ativo: true };
+
+    expect(precisaDeDelegacaoPeloApp(claude, [{ ...pronto, motor: "claude-code", modelo: "opus" }, { ...pronto, modelo: "herdar" }])).toBe(false);
+    expect(precisaDeDelegacaoPeloApp(claude, [{ ...pronto, motor: "codex" }])).toBe(true);
+    // Um pronto no Claude Code não tira a delegação de quem já a tem.
+    expect(precisaDeDelegacaoPeloApp(configuracao("claude-code", "codex"), [{ ...pronto, motor: "claude-code" }])).toBe(true);
+
+    const mensagem = mensagemParaOOrquestrador("oi", claude, [], "execucao", null, null, false, [{ ...pronto, motor: "codex" }]);
+    expect(mensagem).toContain('  - "cliente-validador" · Codex · gpt-6.2-sol: Valida.');
   });
 
   it("sem delegação pelo app, as instruções e o bloco são exatamente os do Claude Code (sem citar a ferramenta)", () => {

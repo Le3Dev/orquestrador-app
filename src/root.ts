@@ -464,9 +464,10 @@ async function iniciar(): Promise<void> {
   // Adaptador: o chat vê os subagentes prontos ligados, sem o prompt, lidos a cada pergunta.
   const subagentesDoChat: SubagentesDoChat = {
     listarSubagentesProntos: async () =>
-      subagentesProntosAtivos(preferencias.atuais().subagentesProntos).map(({ nome, descricao, modelo }) => ({
+      subagentesProntosAtivos(preferencias.atuais().subagentesProntos).map(({ nome, descricao, motor, modelo }) => ({
         nome,
         descricao,
+        motor: motor ?? null,
         modelo,
       })),
   };

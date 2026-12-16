@@ -1287,7 +1287,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       const previa = (await (
         await requisitar("POST", "/previa-do-prompt", { configuracao: orquestrador.configuracao.paraDados() })
       ).json()) as { mensagem: string };
-      expect(previa.mensagem).toContain('  - "revisor": Revisa código.');
+      expect(previa.mensagem).toMatch(/  - "revisor" · .+: Revisa código\./);
     });
 
     it("PATCH /preferencias desliga um subagente pronto: some da prévia e o desligamento é avisado uma vez", async () => {
@@ -1306,7 +1306,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       const previa = (await (
         await requisitar("POST", "/previa-do-prompt", { configuracao: { ...configuracaoBasica, subagentesProntos: ["revisor", "testador"] } })
       ).json()) as { mensagem: string };
-      expect(previa.mensagem).toContain('  - "testador": Faz testador.');
+      expect(previa.mensagem).toMatch(/  - "testador" · .+: Faz testador\./);
       expect(previa.mensagem).not.toContain('"revisor"');
 
       // Continuar desligado ou mudar outro campo não avisa de novo.
@@ -1346,9 +1346,9 @@ describe("rotas de orquestradores — modo de planejamento", () => {
           mensagem: string;
         }).mensagem;
       expect(await previa("nenhum")).not.toContain("Subagentes prontos");
-      expect(await previa(["testador"])).toContain('  - "testador": Faz testador.');
+      expect(await previa(["testador"])).toMatch(/  - "testador" · .+: Faz testador\./);
       expect(await previa(["testador"])).not.toContain('"revisor"');
-      expect(await previa(undefined)).toContain('  - "revisor": Faz revisor.');
+      expect(await previa(undefined)).toMatch(/  - "revisor" · .+: Faz revisor\./);
     });
 
     it.each<[unknown]>([["alguns"], [42], [[1]], [Array.from({ length: 31 }, (_, i) => `s${i}`)]])(
@@ -2620,6 +2620,39 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
 
     const automatico = await requisitar("PATCH", "/preferencias", { motorPadrao: null });
     expect(await automatico.json()).toMatchObject({ motorPadrao: null, instrucoesPadrao: "Curto." });
+  });
+
+  it("PATCH /preferencias aceita subagente pronto com motor próprio e recusa motor desconhecido ou mal formado", async () => {
+    const campos = { descricao: "Valida o cliente.", prompt: "Valide." };
+    const aceita = await requisitar("PATCH", "/preferencias", {
+      subagentesProntos: [
+        { ...campos, nome: "cliente-validador", motor: "codex", modelo: "gpt-6.2-sol" },
+        { ...campos, nome: "no-agente", motor: "qwen-code", modelo: "herdar" },
+        { ...campos, nome: "antigo", modelo: "haiku" },
+      ],
+    });
+    expect(aceita.status).toBe(200);
+    const prontos = ((await aceita.json()) as { subagentesProntos: Record<string, unknown>[] }).subagentesProntos;
+    expect(prontos.map(({ nome, motor, modelo }) => [nome, motor, modelo])).toEqual([
+      ["cliente-validador", "codex", "gpt-6.2-sol"],
+      ["no-agente", "qwen-code", "herdar"],
+      ["antigo", undefined, "haiku"],
+    ]);
+
+    for (const [subagente, erro] of [
+      [{ ...campos, nome: "x", motor: "grok" }, 'Motor desconhecido no subagente pronto "x": grok.'],
+      [{ ...campos, nome: "x", motor: "Não É Id" }, "Motor do subagente pronto inválido."],
+      [{ ...campos, nome: "x", motor: "qwen-code", modelo: "padrao" }, 'O subagente "x" roda no agente qwen-code, que usa o modelo configurado nele: o modelo deve ser "herdar".'],
+    ] as const) {
+      const recusada = await requisitar("PATCH", "/preferencias", { subagentesProntos: [subagente] });
+      expect(recusada.status).toBe(400);
+      expect(await recusada.json()).toEqual({ erro });
+    }
+    expect(preferencias.atuais().subagentesProntos.map((subagente) => subagente.nome)).toEqual([
+      "cliente-validador",
+      "no-agente",
+      "antigo",
+    ]);
   });
 
   it("o POST sem motor cria na preferência instalada, com os modelos do Claude trocados pelo padrão do CLI", async () => {

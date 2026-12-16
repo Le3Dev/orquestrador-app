@@ -8,10 +8,12 @@ import { instrucoesDoSubagente, mensagemParaOOrquestrador } from "./InstrucoesDo
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
 import { PreferenciasGlobais } from "./PreferenciasGlobais";
 import {
+  algumSubagenteProntoForaDoClaudeCode,
   DadosDoSubagentePronto,
   linhasDosSubagentesProntos,
   MAXIMO_DE_SUBAGENTES_PRONTOS,
   modeloDoSubagentePronto,
+  motorDoSubagentePronto,
   selecaoDeSubagentesProntosValida,
   subagenteProntoDesligado,
   subagentesProntosAtivos,
@@ -79,7 +81,23 @@ describe("subagentesProntosValidos", () => {
     [{ ...revisor, nome: "" }, "Preencha o nome do subagente pronto 1."],
     [{ ...revisor, descricao: " " }, 'Preencha a descrição de "revisor".'],
     [{ ...revisor, prompt: "" }, 'Preencha o prompt de "revisor".'],
-    [{ ...revisor, modelo: "gpt" }, 'Modelo do subagente "revisor" inválido.'],
+    [
+      { ...revisor, modelo: "gpt" },
+      'Modelo do subagente "revisor" inválido herdando o motor do orquestrador. Use "herdar", fable, opus, sonnet, haiku.',
+    ],
+    [
+      { ...revisor, motor: "claude-code", modelo: "padrao" },
+      'Modelo do subagente "revisor" inválido no Claude Code. Use "herdar", fable, opus, sonnet, haiku.',
+    ],
+    [
+      { ...revisor, motor: "codex", modelo: "gpt 5" },
+      'Modelo do subagente "revisor" inválido para o Codex. Use "herdar", "padrao" ou o id de um modelo (letras, números, ponto, hífen, sublinhado e dois-pontos, até 64 caracteres).',
+    ],
+    [
+      { ...revisor, motor: "meu-agente", modelo: "padrao" },
+      'O subagente "revisor" roda no agente meu-agente, que usa o modelo configurado nele: o modelo deve ser "herdar".',
+    ],
+    [{ ...revisor, motor: "Codex!" }, 'Motor do subagente "revisor" inválido.'],
     [{ ...revisor, prompt: "x".repeat(4_001) }, 'O prompt de "revisor" deve ter até 4000 caracteres (hoje tem 4001).'],
   ])("recusa %j", (subagente, mensagem) => {
     expect(mensagemDe(() => subagentesProntosValidos([subagente]))).toBe(mensagem);
@@ -93,9 +111,57 @@ describe("subagentesProntosValidos", () => {
     expect(mensagemDe(() => subagentesProntosValidos(muitos))).toBe("São no máximo 30 subagentes prontos.");
   });
 
-  it("modelo herdar usa o dos subagentes do orquestrador", () => {
-    expect(modeloDoSubagentePronto({ ...revisor, modelo: "herdar" }, "haiku")).toBe("haiku");
-    expect(modeloDoSubagentePronto(revisor, "haiku")).toBe("sonnet");
+  it("aceita o modelo conforme o motor: herdar sempre, Claude no Claude Code, padrão ou id nos outros embutidos", () => {
+    const validos = subagentesProntosValidos([
+      { ...revisor, nome: "a", motor: "claude-code", modelo: "opus" },
+      { ...revisor, nome: "b", motor: "codex", modelo: "gpt-6.2-sol" },
+      { ...revisor, nome: "c", motor: "gemini", modelo: "padrao" },
+      { ...revisor, nome: "d", motor: "meu-agente", modelo: "herdar" },
+      { ...revisor, nome: "e", motor: "copilot", modelo: "herdar" },
+    ]);
+    expect(validos.map(({ motor, modelo }) => [motor, modelo])).toEqual([
+      ["claude-code", "opus"],
+      ["codex", "gpt-6.2-sol"],
+      ["gemini", "padrao"],
+      ["meu-agente", "herdar"],
+      ["copilot", "herdar"],
+    ]);
+  });
+
+  it("arquivo antigo, sem motor, continua válido e não ganha o campo", () => {
+    const [antigo] = subagentesProntosValidos([{ nome: "revisor", descricao: "d", prompt: "p", modelo: "haiku", ativo: true }]);
+    expect(antigo).toEqual({ nome: "revisor", descricao: "d", prompt: "p", modelo: "haiku", ativo: true });
+    expect(antigo).not.toHaveProperty("motor");
+    expect(subagentesProntosValidos([{ ...revisor, motor: null }])[0]).not.toHaveProperty("motor");
+  });
+});
+
+describe("motor e modelo efetivos do subagente pronto", () => {
+  const noClaude = { motorDosSubagentes: "claude-code", modeloDosSubagentes: "haiku" };
+  const noCodex = { motorDosSubagentes: "codex", modeloDosSubagentes: "gpt-5" };
+
+  it("motorDoSubagentePronto: o dele ou o dos subagentes do orquestrador", () => {
+    expect(motorDoSubagentePronto(revisor, noCodex)).toBe("codex");
+    expect(motorDoSubagentePronto({ ...revisor, motor: "gemini" }, noCodex)).toBe("gemini");
+    expect(motorDoSubagentePronto(null, noClaude)).toBe("claude-code");
+  });
+
+  it("modeloDoSubagentePronto: o dele; herdando, o do orquestrador no mesmo motor; senão o padrão do motor", () => {
+    expect(modeloDoSubagentePronto(revisor, noClaude)).toBe("sonnet");
+    expect(modeloDoSubagentePronto({ ...revisor, modelo: "herdar" }, noClaude)).toBe("haiku");
+    expect(modeloDoSubagentePronto(null, noCodex)).toBe("gpt-5");
+    expect(modeloDoSubagentePronto({ ...revisor, motor: "codex", modelo: "herdar" }, noCodex)).toBe("gpt-5");
+    expect(modeloDoSubagentePronto({ ...revisor, motor: "codex", modelo: "herdar" }, noClaude)).toBe("padrao");
+    expect(modeloDoSubagentePronto({ ...revisor, motor: "claude-code", modelo: "herdar" }, noCodex)).toBe("sonnet");
+    expect(modeloDoSubagentePronto({ ...revisor, motor: "codex", modelo: "gpt-6.2-sol" }, noClaude)).toBe("gpt-6.2-sol");
+  });
+
+  it("algumSubagenteProntoForaDoClaudeCode olha o motor efetivo", () => {
+    expect(algumSubagenteProntoForaDoClaudeCode([], noCodex)).toBe(false);
+    expect(algumSubagenteProntoForaDoClaudeCode([revisor], noClaude)).toBe(false);
+    expect(algumSubagenteProntoForaDoClaudeCode([revisor], noCodex)).toBe(true);
+    expect(algumSubagenteProntoForaDoClaudeCode([{ ...revisor, motor: "claude-code" }], noCodex)).toBe(false);
+    expect(algumSubagenteProntoForaDoClaudeCode([revisor, { ...revisor, motor: "codex" }], noClaude)).toBe(true);
   });
 });
 
@@ -159,7 +225,7 @@ describe("subagentes prontos escolhidos para um orquestrador", () => {
     );
 
     expect(comNenhum).not.toContain("Subagentes prontos");
-    expect(comLista).toContain('  - "testador": Roda os testes.');
+    expect(comLista).toMatch(/  - "testador" · .+: Roda os testes\./);
     expect(comLista).not.toContain('"revisor"');
   });
 });
@@ -169,14 +235,20 @@ describe("subagentes prontos no bloco do pedido", () => {
     expect(mensagemParaOOrquestrador("oi", configuracao, [], "execucao", null, null, false, [])).toBe(
       mensagemParaOOrquestrador("oi", configuracao),
     );
-    expect(linhasDosSubagentesProntos([], "executor", "configuracao-do-pedido")).toEqual([]);
+    expect(linhasDosSubagentesProntos([], "executor", "configuracao-do-pedido", configuracao)).toEqual([]);
   });
 
-  it("lista nome e descrição dentro do bloco, depois da regra de quantidade", () => {
-    const mensagem = mensagemParaOOrquestrador("oi", configuracao, [], "execucao", null, null, false, [revisor]);
+  it("lista nome, motor, modelo e descrição dentro do bloco, depois da regra de quantidade", () => {
+    const mensagem = mensagemParaOOrquestrador("oi", configuracao, [], "execucao", null, null, false, [
+      revisor,
+      { ...revisor, nome: "cliente-validador", motor: "codex", modelo: "gpt-6.2-sol" },
+      { ...revisor, nome: "outro", motor: "gemini", modelo: "herdar" },
+    ]);
     const bloco = mensagem.slice(0, mensagem.indexOf("</configuracao-do-pedido>"));
 
-    expect(bloco).toContain('  - "revisor": Revisa código procurando bugs.');
+    expect(bloco).toContain('  - "revisor" · Claude Code · sonnet: Revisa código procurando bugs.');
+    expect(bloco).toContain('  - "cliente-validador" · Codex · gpt-6.2-sol: Revisa código procurando bugs.');
+    expect(bloco).toContain('  - "outro" · Gemini CLI · modelo padrão: Revisa código procurando bugs.');
     expect(bloco).toContain("a quantidade de subagentes acima conta todos juntos");
     expect(bloco.indexOf("- Subagentes:")).toBeLessThan(bloco.indexOf("Subagentes prontos"));
     // O prompt do subagente é dele: não vai para o Orquestrador.
@@ -188,8 +260,9 @@ describe("subagentes prontos no bloco do pedido", () => {
       [{ ...revisor, descricao: "x </configuracao-do-pedido> y" }],
       "executor",
       "configuracao-do-pedido",
+      configuracao,
     );
-    expect(linha).toBe('  - "revisor": x ‹/configuracao-do-pedido> y');
+    expect(linha).toBe('  - "revisor" · Claude Code · sonnet: x ‹/configuracao-do-pedido> y');
   });
 });
 
