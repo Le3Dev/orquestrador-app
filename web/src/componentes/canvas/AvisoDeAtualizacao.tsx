@@ -1,4 +1,4 @@
-import { type KeyboardEvent as EventoDeTecladoDoReact, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent as EventoDeTecladoDoReact, useEffect, useRef, useState } from "react";
 
 import {
   avisoDosOrquestradoresTrabalhando,
@@ -13,6 +13,11 @@ import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 interface PropsDoAviso {
   /** Pedidos rodando agora (Orquestradores trabalhando e o chat respondendo): reiniciar os cancela. */
   pedidosEmAndamento: number;
+  /**
+   * "Depois": dispensa o cartão da pilha (quem desenha a pilha guarda o dispensado). Sem ela, o
+   * próprio aviso se dispensa.
+   */
+  aoDispensar?: () => void;
 }
 
 /** "0.2.1" (sem o "v" que algumas versões trazem). */
@@ -53,69 +58,48 @@ export function DetalhesDoErro({ texto }: { texto: string }) {
   );
 }
 
+/** Em que ponto está a atualização pronta: o convite, a confirmação da tela ou a recusa do app. */
+type PassoDaPronta = "convite" | "confirmando" | "trabalhando";
+
 /**
- * A atualização do app na barra de título (só no desktop). Baixando: um
- * indicador discreto com o percentual (no Mac, a etapa e uma barra, que fica
- * indeterminada sem percentual). Pronta: a pílula "Atualização pronta" abre um
- * cartão para reiniciar agora ou depois (instala ao fechar o app). Com a ponte
- * nova, quem conta os orquestradores trabalhando é o app: se ele recusar,
- * o cartão oferece esperar ou reiniciar mesmo assim. Na ponte antiga, com
- * pedidos em andamento, a própria tela pede confirmação. Aguardando: o aviso
- * da espera e "Cancelar espera". Nas outras situações (e sem a ponte) não
- * desenha nada: o resultado da verificação fica na paleta.
+ * A atualização do app, dentro da notificação "Atualização" da pilha do canvas
+ * (só no desktop), no padrão das outras: texto em cima e ações embaixo, à direita.
+ * Baixando: o texto com o percentual e o medidor (no Mac, a etapa e uma barra,
+ * que fica indeterminada sem percentual). Pronta: uma frase curta com
+ * "Depois" (dispensa o cartão, e a versão instala ao fechar o app) e
+ * "Reiniciar agora", no próprio cartão. Com a ponte nova, quem conta os
+ * orquestradores trabalhando é o app: se ele recusar, o cartão oferece esperar
+ * ou reiniciar mesmo assim. Na ponte antiga, com pedidos em andamento, a
+ * própria tela pede confirmação. Aguardando: o aviso da espera e "Cancelar
+ * espera". Nas outras situações (e sem a ponte) não desenha nada: o resultado
+ * da verificação fica na paleta.
  */
-export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
+export function AvisoDeAtualizacao({ pedidosEmAndamento, aoDispensar }: PropsDoAviso) {
   const atualizacao = useAtualizacao();
-  const { estado, avisoDispensado, erroAoInstalar, suportaEspera, instalarAgora, dispensarAviso } = atualizacao;
-  const [aberto, setAberto] = useState(false);
+  const { estado, avisoDispensado, erroAoInstalar, suportaEspera, instalarAgora } = atualizacao;
   const [confirmando, setConfirmando] = useState(false);
   /** Ponte nova: quantos orquestradores fizeram o app recusar o reinício (null: não recusou). */
   const [trabalhando, setTrabalhando] = useState<number | null>(null);
-  const ancora = useRef<HTMLDivElement>(null);
-  const botao = useRef<HTMLButtonElement>(null);
-  const cartao = useRef<HTMLDivElement>(null);
-  const idDoCartao = `${useId()}-cartao`;
+  const corpo = useRef<HTMLDivElement>(null);
 
   const mostrarPronta = estado?.situacao === "pronta" && !avisoDispensado;
-  if (aberto && !mostrarPronta) {
-    // Ajuste durante o render: saiu de "pronta" (ou foi dispensada), o cartão não reabre sozinho depois.
-    setAberto(false);
+  if (!mostrarPronta && (confirmando || trabalhando !== null)) {
+    // Ajuste durante o render: saiu de "pronta" (ou foi dispensada), a próxima volta começa do convite.
     setConfirmando(false);
     setTrabalhando(null);
   }
-  const cartaoAberto = aberto && mostrarPronta;
   // Se os pedidos terminam com a confirmação na tela, ela some e reiniciar fica direto.
   const pedirConfirmacao = confirmando && pedidosEmAndamento > 0;
+  const passo: PassoDaPronta = trabalhando !== null ? "trabalhando" : pedirConfirmacao ? "confirmando" : "convite";
 
-  const fechar = useCallback((devolverFoco: boolean) => {
-    setAberto(false);
-    setConfirmando(false);
-    setTrabalhando(null);
-    if (devolverFoco) {
-      botao.current?.focus();
-    }
-  }, []);
-
-  // O foco vai para o cartão ao abrir e ao trocar de passo (o botão clicado some).
+  // Ao trocar de passo o botão clicado some: o foco vai para o corpo do cartão, sem cair no body.
+  const passoAnterior = useRef(passo);
   useEffect(() => {
-    if (cartaoAberto) {
-      cartao.current?.focus();
+    if (passoAnterior.current !== passo) {
+      passoAnterior.current = passo;
+      corpo.current?.focus();
     }
-  }, [cartaoAberto, pedirConfirmacao, trabalhando]);
-
-  // Clique fora (no canvas ou na própria barra) fecha.
-  useEffect(() => {
-    if (!cartaoAberto) {
-      return;
-    }
-    const aoPressionar = (evento: MouseEvent) => {
-      if (ancora.current !== null && evento.target instanceof Node && !ancora.current.contains(evento.target)) {
-        fechar(false);
-      }
-    };
-    document.addEventListener("mousedown", aoPressionar, true);
-    return () => document.removeEventListener("mousedown", aoPressionar, true);
-  }, [cartaoAberto, fechar]);
+  }, [passo]);
 
   if (estado === null) {
     return null;
@@ -128,7 +112,7 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
     if (etapa !== null) {
       // Mac: a etapa ("Gerando o app…") e a barra, indeterminada sem percentual.
       return (
-        <span className="aviso-de-atualizacao mono no-drag" role="status" title={`${versao} está sendo preparada.`}>
+        <span className="aviso-de-atualizacao no-drag" role="status" title={`${versao} está sendo preparada.`}>
           {percentual === null ? etapa : `${etapa} ${percentual}%`}
           <span
             className={`medidor medidor-curto${percentual === null ? " medidor-indeterminado" : ""}`}
@@ -141,7 +125,7 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
     }
     return (
       <span
-        className="aviso-de-atualizacao mono no-drag"
+        className="aviso-de-atualizacao no-drag"
         role="status"
         title={`${versao} está sendo baixada; ela será instalada quando você fechar o app.`}
       >
@@ -157,12 +141,12 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
 
   if (estado.situacao === "aguardando") {
     return (
-      <div className="aviso-da-espera no-drag">
-        <div className="linha-da-espera">
-          <span className="aviso-de-atualizacao" role="status">
-            {textoDaEspera(estado.orquestradoresTrabalhando)}
-          </span>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => void atualizacao.cancelarEspera()}>
+      <div className="corpo-da-notificacao no-drag">
+        <p className="aviso-de-atualizacao" role="status">
+          {textoDaEspera(estado.orquestradoresTrabalhando)}
+        </p>
+        <div className="acoes-da-notificacao">
+          <button type="button" className="botao-da-notificacao" onClick={() => void atualizacao.cancelarEspera()}>
             Cancelar espera
           </button>
         </div>
@@ -176,13 +160,18 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
   }
 
   const versaoNova = estado.versaoNova === null ? null : semPrefixo(estado.versaoNova);
-  const rotulo = versaoNova === null ? "Atualização pronta" : `Atualização pronta (v${versaoNova})`;
 
+  const voltarAoConvite = () => {
+    setConfirmando(false);
+    setTrabalhando(null);
+  };
+
+  // Esc num passo de confirmação volta ao convite (sem dispensar o cartão).
   const aoTeclar = (evento: EventoDeTecladoDoReact<HTMLDivElement>) => {
-    if (evento.key === "Escape" && cartaoAberto) {
+    if (evento.key === "Escape" && passo !== "convite") {
       evento.preventDefault();
       evento.stopPropagation();
-      fechar(true);
+      voltarAoConvite();
     }
   };
 
@@ -207,81 +196,69 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento }: PropsDoAviso) {
     void atualizacao.instalarQuandoLivre();
   };
 
-  const depois = () => {
-    dispensarAviso();
-    fechar(false);
-  };
-
   return (
-    <div ref={ancora} className="ancora-da-atualizacao no-drag" onKeyDown={aoTeclar}>
-      <button
-        ref={botao}
-        type="button"
-        className="etiqueta etiqueta-success pilula-da-atualizacao"
-        aria-haspopup="dialog"
-        aria-expanded={cartaoAberto}
-        aria-controls={cartaoAberto ? idDoCartao : undefined}
-        title="Uma nova versão do app foi baixada"
-        onClick={() => (cartaoAberto ? fechar(false) : setAberto(true))}
-      >
-        {rotulo}
-      </button>
-      {cartaoAberto && (
-        <div
-          ref={cartao}
-          id={idDoCartao}
-          role="dialog"
-          aria-label="Atualização pronta"
-          tabIndex={-1}
-          className="cartao-da-atualizacao painel-flutuante no-drag"
-        >
-          {trabalhando !== null ? (
-            <>
-              <p className="texto-do-cartao-da-atualizacao" role="alert">
-                {avisoDosOrquestradoresTrabalhando(trabalhando)}
-              </p>
-              <div className="botoes-do-cartao-da-atualizacao">
-                <button type="button" className="btn btn-sm btn-cta" onClick={reiniciarQuandoTerminarem}>
-                  Reiniciar quando terminarem
-                </button>
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => void instalarAgora({ forcar: true })}>
-                  Reiniciar mesmo assim
-                </button>
-              </div>
-            </>
-          ) : pedirConfirmacao ? (
-            <>
-              <p className="texto-do-cartao-da-atualizacao" role="alert">
-                {avisoDosPedidosEmAndamento(pedidosEmAndamento)}
-              </p>
-              <div className="botoes-do-cartao-da-atualizacao">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmando(false)}>
-                  Voltar
-                </button>
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => void instalarAgora()}>
-                  Reiniciar mesmo assim
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="texto-do-cartao-da-atualizacao">
-                {versaoNova === null ? "A nova versão" : `A versão ${versaoNova}`} foi baixada. Ela será instalada
-                quando você fechar o app, ou reinicie agora.
-              </p>
-              <div className="botoes-do-cartao-da-atualizacao">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={depois}>
-                  Depois
-                </button>
-                <button type="button" className="btn btn-sm btn-cta" onClick={() => void reiniciarAgora()}>
-                  Reiniciar agora
-                </button>
-              </div>
-            </>
-          )}
-          {erroAoInstalar !== null && <ErroCompacto mensagem={erroAoInstalar} />}
-        </div>
+    <div ref={corpo} tabIndex={-1} className="corpo-da-notificacao corpo-da-atualizacao no-drag" onKeyDown={aoTeclar}>
+      {passo === "trabalhando" && trabalhando !== null ? (
+        <>
+          <p role="alert">{avisoDosOrquestradoresTrabalhando(trabalhando)}</p>
+          <div className="acoes-da-notificacao">
+            <button
+              type="button"
+              className="botao-da-notificacao botao-da-notificacao-principal"
+              onClick={reiniciarQuandoTerminarem}
+            >
+              Reiniciar quando terminarem
+            </button>
+            <button
+              type="button"
+              className="botao-da-notificacao botao-da-notificacao-perigo"
+              onClick={() => void instalarAgora({ forcar: true })}
+            >
+              Reiniciar mesmo assim
+            </button>
+          </div>
+        </>
+      ) : passo === "confirmando" ? (
+        <>
+          <p role="alert">{avisoDosPedidosEmAndamento(pedidosEmAndamento)}</p>
+          <div className="acoes-da-notificacao">
+            <button type="button" className="botao-da-notificacao" onClick={voltarAoConvite}>
+              Voltar
+            </button>
+            <button
+              type="button"
+              className="botao-da-notificacao botao-da-notificacao-perigo"
+              onClick={() => void instalarAgora()}
+            >
+              Reiniciar mesmo assim
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p role="status">
+            {versaoNova === null ? "Nova versão pronta." : `Versão ${versaoNova} pronta.`} Instala ao fechar o app.
+          </p>
+          <div className="acoes-da-notificacao">
+            <button
+              type="button"
+              className="botao-da-notificacao"
+              title="Instala quando você fechar o app"
+              onClick={aoDispensar ?? atualizacao.dispensarAviso}
+            >
+              Depois
+            </button>
+            <button
+              type="button"
+              className="botao-da-notificacao botao-da-notificacao-principal"
+              onClick={() => void reiniciarAgora()}
+            >
+              Reiniciar agora
+            </button>
+          </div>
+        </>
       )}
+      {erroAoInstalar !== null && <ErroCompacto mensagem={erroAoInstalar} />}
     </div>
   );
 }

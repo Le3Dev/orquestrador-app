@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { apiDasRotinas, type NovaRotina } from "../../shared/api/rotinas";
 import type { AcaoDeCriarRotina } from "../../shared/api/tipos";
-import { IconeRelogio } from "../Icones";
+import { IconeMarcado, IconeRelogio } from "../Icones";
 import type { PropsDasAcoesDoChat } from "./CartaoDeAcao";
 import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
@@ -139,7 +139,7 @@ export function CartaoDeRotina({ acao, orquestradores, resolvida, ...posicao }: 
       </div>
       <div className="flex flex-col gap-1">
         <button type="button" className={`btn btn-sm ${etapa.tipo === "criada" ? "btn-outline" : "btn-cta"}`} disabled={encerrado} onClick={() => void criar()}>
-          {etapa.tipo === "criando" ? "criando…" : etapa.tipo === "criada" ? "criada ✓" : etapa.tipo === "descartada" ? "descartada" : etapa.tipo === "erro" ? "tentar de novo" : "criar"}
+          {etapa.tipo === "criando" ? "criando…" : etapa.tipo === "criada" ? <>criada<IconeMarcado /></> : etapa.tipo === "descartada" ? "descartada" : etapa.tipo === "erro" ? "tentar de novo" : "criar"}
         </button>
         {!encerrado && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => {

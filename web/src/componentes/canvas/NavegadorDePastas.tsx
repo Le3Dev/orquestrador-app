@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { NavegacaoDePastas } from "../../shared/api/tipos";
-import { IconeFechar, IconePasta, IconeSetaAcima } from "../Icones";
+import { IconeEnter, IconeFalha, IconeFechar, IconePasta, IconeSetaAcima } from "../Icones";
 
 interface Props {
   /** Pasta por onde começar a navegar; vazio parte da raiz dos projetos. */
@@ -183,14 +183,18 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
           </div>
           {erroDoCaminho !== null && (
             <p id={idDoErro} role="alert" className="mono texto-longo mt-1.5 text-[11.5px] text-error">
-              ✗ {erroDoCaminho}
+              <IconeFalha className="mr-1.5" />
+              {erroDoCaminho}
             </p>
           )}
         </div>
 
         <div className="custom-scrollbar min-h-32 flex-1 overflow-y-auto p-1.5">
           {carregando && <p className="mono px-2 py-2 text-caption text-muted">carregando pastas…</p>}
-          {erro !== null && <p className="mono texto-longo px-2 py-2 text-error">✗ {erro}</p>}
+          {erro !== null && <p className="mono texto-longo px-2 py-2 text-error">
+              <IconeFalha className="mr-1.5" />
+              {erro}
+            </p>}
           {!carregando && erro === null && navegacao !== null && navegacao.pastas.length === 0 && (
             <p className="mono px-2 py-2 text-caption text-muted">nenhuma subpasta aqui.</p>
           )}
@@ -223,7 +227,8 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
               disabled={navegacao === null && !alterado}
               onClick={() => void usarEstaPasta()}
             >
-              usar esta pasta ⏎
+              usar esta pasta
+              <IconeEnter />
             </button>
           </div>
         </div>

@@ -10,7 +10,7 @@
 export const LIMITE_DE_ORQUESTRADORES_ABERTOS = 20;
 
 /** O aviso mostrado quando alguém tenta abrir mais um terminal sem vaga. */
-export const AVISO_DO_LIMITE_DE_ORQUESTRADORES = `Limite de ${LIMITE_DE_ORQUESTRADORES_ABERTOS} orquestradores abertos. Feche um dos orquestradores (✕ na barra do terminal) antes de iniciar outro.`;
+export const AVISO_DO_LIMITE_DE_ORQUESTRADORES = `Limite de ${LIMITE_DE_ORQUESTRADORES_ABERTOS} orquestradores abertos. Feche um antes de abrir outro.`;
 
 /**
  * Se cabe abrir o terminal pedido. Um Orquestrador que já está aberto sempre

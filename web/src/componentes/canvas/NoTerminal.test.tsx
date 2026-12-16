@@ -427,7 +427,7 @@ describe("PainelDeConfiguracao", () => {
     fireEvent.click(opcao);
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("✗ Opção de commit e push inválida.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Opção de commit e push inválida.");
     expect(screen.queryByText(/com até 3 subagentes/)).not.toBeInTheDocument();
     expect(aoFechar).not.toHaveBeenCalled();
     expect(opcao).toBeChecked();
@@ -508,7 +508,7 @@ describe("PainelDeConfiguracao", () => {
       fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "✗ Não foi possível renomear: O nome deve ter até 60 caracteres.",
+        "Não foi possível renomear: O nome deve ter até 60 caracteres.",
       );
       expect(alterar).not.toHaveBeenCalled();
       expect(aoFechar).not.toHaveBeenCalled();
@@ -1057,7 +1057,7 @@ describe("NoTerminal · conversa nova", () => {
 
       fireEvent.paste(campo, { clipboardData: { files: [new File(["pdf"], "contrato.pdf", { type: "application/pdf" })] } });
       await screen.findByRole("button", { name: "Remover contrato.pdf" });
-      fireEvent.click(screen.getByRole("button", { name: "enviar ⏎" }));
+      fireEvent.click(screen.getByRole("button", { name: "enviar" }));
 
       // "cGRm" é o base64 de "pdf".
       await waitFor(() =>
@@ -1102,17 +1102,17 @@ describe("NoTerminal · conversa nova", () => {
       const imagens = Array.from({ length: 6 }, (_, i) => new File(["x"], `foto${i}.png`, { type: "image/png" }));
 
       fireEvent.paste(campo, { clipboardData: { files: imagens } });
-      expect(await screen.findByText("✗ Dá para anexar até 5 imagens por mensagem.")).toBeInTheDocument();
+      expect(await screen.findByText("Dá para anexar até 5 imagens por mensagem.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Remover foto4.png" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Remover foto5.png" })).not.toBeInTheDocument();
 
       fireEvent.paste(campo, { clipboardData: { files: [new File(["x"], "app.exe", { type: "" })], getData: () => "" } });
-      expect(await screen.findByText(/✗ "app.exe" tem um formato que não dá para anexar/)).toBeInTheDocument();
+      expect(await screen.findByText(/"app.exe" tem um formato que não dá para anexar/)).toBeInTheDocument();
 
       const grande = new File(["x"], "grande.pdf", { type: "application/pdf" });
       Object.defineProperty(grande, "size", { value: 32 * 1024 * 1024 + 1 });
       fireEvent.paste(campo, { clipboardData: { files: [grande] } });
-      expect(await screen.findByText('✗ "grande.pdf" passa de 32 MB, o limite por documento.')).toBeInTheDocument();
+      expect(await screen.findByText('"grande.pdf" passa de 32 MB, o limite por documento.')).toBeInTheDocument();
     });
 
     it("guarda o arquivo com miniatura blob: e libera a URL ao remover", async () => {
@@ -1188,7 +1188,7 @@ describe("NoTerminal · conversa nova", () => {
     fireEvent.change(campo, { target: { value: "/clear" } });
     fireEvent.keyDown(campo, { key: "Enter" });
 
-    expect(await screen.findByText(/✗ Cancele o pedido em andamento de "Painel de salas"/)).toBeInTheDocument();
+    expect(await screen.findByText(/Cancele o pedido em andamento de "Painel de salas"/)).toBeInTheDocument();
     expect(campo).toHaveValue("/clear");
   });
 
@@ -1217,7 +1217,7 @@ describe("NoTerminal · conversa nova", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Nova conversa" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("✗ Orquestrador não encontrado.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Orquestrador não encontrado.");
     expect(screen.getByRole("button", { name: "Nova conversa" })).toBeInTheDocument();
   });
 
@@ -1291,7 +1291,7 @@ describe("NoTerminal · renomear pelo nome na barra", () => {
     fireEvent.change(campoDoNome(), { target: { value: "Novo" } });
     fireEvent.keyDown(campoDoNome(), { key: "Enter" });
 
-    expect(await screen.findByText("✗ Não foi possível renomear: O nome deve ter até 60 caracteres.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível renomear: O nome deve ter até 60 caracteres.")).toBeInTheDocument();
     expect(nomeNaBarra("Painel de salas")).toBeInTheDocument();
   });
 
@@ -1365,7 +1365,7 @@ describe("NoTerminal · pausa do orquestrador", () => {
     const { container } = render(<Terminal canvas={canvasDoTerminal(conversaPausada("congelado"))} no={propsDoNo()} />);
 
     // Congelado há mais de 2 min: o chip leva o aviso da pausa longa.
-    const chip = screen.getByText("⏸ pausado há 3 min · ao continuar, o passo atual pode ser refeito");
+    const chip = screen.getByText("pausado há 3 min · ao continuar, o passo atual pode ser refeito");
     expect(chip).toHaveAttribute("title", expect.stringContaining("congelado há mais de 2 min") as string);
     expect(container.querySelector(".janela-terminal-pausada")).not.toBeNull();
     expect(container.querySelector(".janela-terminal-ativa")).toBeNull();
@@ -1374,7 +1374,7 @@ describe("NoTerminal · pausa do orquestrador", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(screen.getByText("⏸ pausado há 4 min · ao continuar, o passo atual pode ser refeito")).toBeInTheDocument();
+    expect(screen.getByText("pausado há 4 min · ao continuar, o passo atual pode ser refeito")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Continuar orquestrador" }));
     expect(continuar).toHaveBeenCalledWith("o1");
@@ -1385,7 +1385,7 @@ describe("NoTerminal · pausa do orquestrador", () => {
     const resumo: ResumoDoOrquestrador = { ...orquestrador(), situacao: "pausado", pausa: { desde: DESDE, modo: "retomada" } };
     render(<Terminal canvas={canvasDoTerminal(conversaOciosa(), resumo)} no={propsDoNo()} />);
 
-    expect(screen.getByText("⏸ pausado há 3 min")).toHaveAttribute(
+    expect(screen.getByText("pausado há 3 min")).toHaveAttribute(
       "title",
       expect.stringContaining("o Continuar segue pela conversa") as string,
     );
@@ -1504,7 +1504,7 @@ describe("NoTerminal · fila de pedidos", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
     await concluirPromessas();
 
-    expect(screen.getByText(/✗ A fila de "Painel de salas" está cheia/)).toBeInTheDocument();
+    expect(screen.getByText(/A fila de "Painel de salas" está cheia/)).toBeInTheDocument();
     expect(campo).toHaveValue("mais um");
   });
 

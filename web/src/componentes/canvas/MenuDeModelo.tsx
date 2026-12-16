@@ -7,6 +7,7 @@ import {
   aceitaModelosClaude, comoModeloClaude, MODELO_PADRAO_DO_CLI, MODELOS_DO_CHAT, modelosDoCli, nomeDoModeloDoMotor,
   PADRAO_DO_ID_DE_MODELO, ROTULO_DO_MODELO_PADRAO_DO_CLI, rotuloDoEsforco,
 } from "../../shared/modelos";
+import { IconeMarcado } from "../Icones";
 
 interface Props {
   id?: string;
@@ -253,7 +254,7 @@ export function MenuDeModelo(props: Props) {
                         <span className="menu-de-modelo-descricao">{item.descricao}</span>
                       </span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
-                        {escolhido ? "✓" : ""}
+                        {escolhido && <IconeMarcado tamanho={13} />}
                       </span>
                     </button>
                   );
@@ -266,7 +267,7 @@ export function MenuDeModelo(props: Props) {
                           fechar();
                         }}>
                         <span className="menu-de-modelo-titulo">{item.nome}</span>
-                        <span aria-hidden="true" className="menu-de-modelo-marca">{modelo === item.modelo && "✓"}</span>
+                        <span aria-hidden="true" className="menu-de-modelo-marca">{modelo === item.modelo && <IconeMarcado tamanho={13} />}</span>
                       </button>
                     ))}
                     <button type="button" role="menuitemradio" aria-checked={personalizado} aria-haspopup="dialog"
@@ -278,7 +279,7 @@ export function MenuDeModelo(props: Props) {
                         <span className="menu-de-modelo-titulo">Outro modelo…</span>
                         {personalizado && <span className="menu-de-modelo-descricao mono break-all">{modelo}</span>}
                       </span>
-                      <span aria-hidden="true" className="menu-de-modelo-marca">{personalizado && "✓"}</span>
+                      <span aria-hidden="true" className="menu-de-modelo-marca">{personalizado && <IconeMarcado tamanho={13} />}</span>
                     </button>
                   </>
                 )}
@@ -324,7 +325,7 @@ export function MenuDeModelo(props: Props) {
                     >
                       <span className="menu-de-modelo-titulo">{!claude && nivel === "padrao" ? "Padrão do CLI" : rotuloDoEsforco(nivel)}</span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
-                        {escolhido ? "✓" : ""}
+                        {escolhido && <IconeMarcado tamanho={13} />}
                       </span>
                     </button>
                   );

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ModoDaPausa } from "../../shared/api/tipos";
 import { formatarMomento } from "../../shared/formatacao";
 import { usePausaLonga } from "../../shared/hooks/usePausaLonga";
+import { IconePausar } from "../Icones";
 
 const MINUTO_MS = 60_000;
 
@@ -57,7 +58,8 @@ export function ChipDaPausa({ desde, modo }: { desde: string; modo: ModoDaPausa 
       data-modo-da-pausa={modo}
       data-pausa-longa={longa ? "" : undefined}
     >
-      ⏸ pausado {tempoDaPausa(desde, agora)}
+      <IconePausar className="mr-1.5" />
+      pausado {tempoDaPausa(desde, agora)}
       {longa && ` · ${AVISO_DA_PAUSA_LONGA}`}
     </span>
   );

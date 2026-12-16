@@ -618,7 +618,7 @@ function Canvas() {
 
   // A aba do navegador também avisa: o canvas pode estar atrás de outra janela.
   useEffect(() => {
-    document.title = servidor.conectado ? NOME_DO_PRODUTO : `⚠ Desconectado · ${NOME_DO_PRODUTO}`;
+    document.title = servidor.conectado ? NOME_DO_PRODUTO : `Desconectado · ${NOME_DO_PRODUTO}`;
   }, [servidor.conectado]);
   const porId = useMemo(
     () => new Map((orquestradores ?? []).map((orquestrador) => [orquestrador.id, orquestrador])),

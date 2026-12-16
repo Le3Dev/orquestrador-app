@@ -9,7 +9,7 @@ import type {
 } from "../../shared/api/tipos";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import { avisarSubagentesProntosMudaram } from "../../shared/subagentesProntos";
-import { IconePessoas } from "../Icones";
+import { IconeMarcado, IconePessoas } from "../Icones";
 import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
 
@@ -188,9 +188,12 @@ export function CartaoDeSubagente({ acao, resolvida, ...posicao }: Props) {
         {etapa.tipo === "executando"
           ? "salvando…"
           : etapa.tipo === "feito"
-            ? editar
-              ? "alterado ✓"
-              : "criado ✓"
+            ? (
+                <>
+                  {editar ? "alterado" : "criado"}
+                  <IconeMarcado />
+                </>
+              )
             : etapa.tipo === "erro"
               ? "tentar de novo"
               : editar

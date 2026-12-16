@@ -24,7 +24,7 @@ import {
   SEM_HISTORICO,
 } from "../../shared/previaNativa";
 import { Dica } from "../Dica";
-import { IconeAbrirFora, IconeNavegador, IconeRecarregar } from "../Icones";
+import { IconeAbrirFora, IconeAlerta, IconeNavegador, IconeRecarregar } from "../Icones";
 import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
@@ -552,7 +552,7 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
         }
         aria-label={outroDominio ? `Atenção: a página mudou para outro site, ${hostAtual}` : `Página aberta agora: ${hostAtual}`}
       >
-        {outroDominio && <span aria-hidden="true">⚠ </span>}
+        {outroDominio && <IconeAlerta tamanho={11} className="mr-1 inline-block align-[-1.5px]" />}
         {hostAtual}
       </span>
     ) : null;

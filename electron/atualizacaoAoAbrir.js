@@ -344,13 +344,22 @@ async function tentarInstalarAoAbrir({
 // ──────────────────────────────────────────────────────────────────────────
 // Aviso "Atualizando para a versão X…" (HTML inline, carregado por data URL).
 // ──────────────────────────────────────────────────────────────────────────
-// Tokens de cor do app; o hex só aparece aqui.
+// Tokens de cor do tema escuro do app (web/src/theme/index.css); o hex só
+// aparece aqui. O surface também é a cor de fundo da janela (main.js).
 const TOKENS_DO_AVISO = Object.freeze({
-  primary: "#3E3E3E",
-  surface: "#FFFFFF",
-  brand: "#E2241C",
-  border: "#E7E7E7",
+  surface: "#201c18",
+  "surface-3": "#362f29",
+  primary: "#faf9f5",
+  caption: "#e8e6dc",
+  brand: "#d97757",
+  ambar: "#f3dfa0",
 });
+
+// Ícone em traço (setas de atualizar), na cor do texto ao redor.
+const ICONE_DO_AVISO =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" /><path d="M4 3v5h5" />' +
+  '<path d="M4 13a8 8 0 0 0 14.6 4.5L20 16" /><path d="M20 21v-5h-5" /></svg>';
 
 function escaparHtml(texto) {
   return String(texto ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -374,32 +383,55 @@ function paginaDoAvisoDeAtualizacao({ versao, nomeDoApp = "" }) {
       body {
         background: var(--surface);
         color: var(--primary);
-        font-family: Arial, Helvetica, sans-serif;
+        font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
         font-size: 13px;
         display: flex;
         flex-direction: column;
-        align-items: center;
         justify-content: center;
-        gap: 12px;
-        border: 1px solid var(--border);
-        border-top: 3px solid var(--brand);
+        gap: 18px;
+        padding: 0 24px;
+        border: 1px solid color-mix(in srgb, var(--primary) 12%, transparent);
         -webkit-app-region: drag;
         user-select: none;
       }
-      h1 { margin: 0; font-size: 15px; font-weight: 700; }
-      .estado { display: flex; align-items: center; gap: 10px; }
-      .roda {
-        width: 16px; height: 16px; border-radius: 50%;
-        border: 2px solid var(--border); border-top-color: var(--brand);
-        animation: gira 0.9s linear infinite;
+      .cabecalho { display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .icone {
+        flex: none;
+        display: grid; place-items: center;
+        width: 36px; height: 36px; border-radius: 10px;
+        background: color-mix(in srgb, var(--brand) 14%, transparent);
+        border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent);
+        color: var(--brand);
       }
-      @keyframes gira { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { .roda { animation-duration: 2.5s; } }
+      .textos { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+      h1 {
+        margin: 0; font-size: 15px; font-weight: 600;
+        font-family: "Poppins", -apple-system, system-ui, "Segoe UI", sans-serif;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .estado { margin: 0; color: var(--caption); opacity: 0.82; }
+      .medidor {
+        position: relative; width: 100%; height: 4px; border-radius: 99px;
+        background: var(--surface-3); overflow: hidden;
+      }
+      .medidor > span {
+        display: block; width: 35%; height: 100%; border-radius: 99px;
+        background: linear-gradient(90deg, var(--brand), var(--ambar));
+        animation: varrer 1.4s ease-in-out infinite;
+      }
+      @keyframes varrer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+      @media (prefers-reduced-motion: reduce) { .medidor > span { animation-duration: 4s; } }
     </style>
   </head>
   <body>
-    <h1>${titulo}</h1>
-    <div class="estado" role="status"><span class="roda"></span><span>Atualizando para a versão ${escaparHtml(versao)}…</span></div>
+    <div class="cabecalho">
+      <span class="icone">${ICONE_DO_AVISO}</span>
+      <div class="textos">
+        <h1>${titulo}</h1>
+        <p class="estado" role="status">Atualizando para a versão ${escaparHtml(versao)}…</p>
+      </div>
+    </div>
+    <div class="medidor" aria-hidden="true"><span></span></div>
   </body>
 </html>
 `;

@@ -40,7 +40,7 @@ import {
 } from "../../shared/formatacao";
 import { useRelogio } from "../../shared/hooks/useRelogio";
 import { ChipDeAnexo } from "../ChipDeAnexo";
-import { IconeAlerta, IconeCoracao, IconeOrquestrador } from "../Icones";
+import { IconeAlerta, IconeCoracao, IconeOrquestrador, IconePausar } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
@@ -191,7 +191,9 @@ function LinhaDaPausa() {
   return (
     <div className="linha-do-terminal linha-sistema">
       <span />
-      <span className="linha-simbolo text-warning">⏸</span>
+      <span className="linha-simbolo text-warning">
+        <IconePausar />
+      </span>
       <span className="linha-texto col-span-2 text-warning">
         Orquestrador pausado · o Continuar segue de onde parou
       </span>

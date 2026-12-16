@@ -168,7 +168,7 @@ describe("PromptDoTerminal", () => {
       renderizar({ trabalhando: false, pausado: true });
 
       expect(screen.getByRole("button", { name: "cancelar" })).toBeEnabled();
-      expect(screen.getByRole("button", { name: "enviar ⏎" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "enviar" })).toBeDisabled();
     });
 
     it("pausado, o /clear não limpa: ainda há um pedido pela metade", () => {
@@ -462,7 +462,7 @@ describe("PromptDoTerminal", () => {
     it("só com anexos, o botão de enviar vale mesmo sem texto", async () => {
       const { aoEnviar } = renderizar({ anexos: [DOCUMENTO] });
 
-      fireEvent.click(screen.getByRole("button", { name: "enviar ⏎" }));
+      fireEvent.click(screen.getByRole("button", { name: "enviar" }));
 
       await waitFor(() => expect(aoEnviar).toHaveBeenCalledWith(""));
     });
@@ -603,7 +603,7 @@ describe("PromptDoTerminal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Melhorar o pedido" }));
 
       expect(campo).toHaveAttribute("readonly");
-      expect(screen.getByRole("button", { name: "enviar ⏎" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "enviar" })).toBeDisabled();
       fireEvent.keyDown(campo, { key: "Enter" });
       expect(aoEnviar).not.toHaveBeenCalled();
 

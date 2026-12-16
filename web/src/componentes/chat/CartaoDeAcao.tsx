@@ -6,7 +6,7 @@ import { AVISO_DO_LIMITE_DE_ORQUESTRADORES } from "../../shared/canvas/limiteDeT
 import { formatarDecorrido } from "../../shared/formatacao";
 import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR, semMotores } from "../../shared/modelos";
 import { nomeLivre } from "../../shared/nomeLivre";
-import { IconeOrquestrador } from "../Icones";
+import { IconeMarcado, IconeOrquestrador } from "../Icones";
 
 export interface PropsDasAcoesDoChat {
   /** Abre (ou foca) o terminal do Orquestrador no canvas. */
@@ -296,9 +296,12 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
               ? "criando…"
               : "abrindo…"
             : etapa.tipo === "feito"
-              ? etapa.enfileirado
-                ? "na fila ✓"
-                : "aberto ✓"
+              ? (
+                  <>
+                    {etapa.enfileirado ? "na fila" : "aberto"}
+                    <IconeMarcado />
+                  </>
+                )
               : etapa.tipo === "erro"
                 ? "tentar de novo"
                 : novo

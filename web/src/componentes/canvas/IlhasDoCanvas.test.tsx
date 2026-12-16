@@ -7,6 +7,7 @@ import {
   IlhaDaDireita,
   IlhaDeFerramentas,
   IlhaDoNome,
+  MAXIMO_DE_NOTIFICACOES_VISIVEIS,
   NotificacoesDoCanvas,
 } from "./IlhasDoCanvas";
 
@@ -648,7 +649,7 @@ describe("NotificacoesDoCanvas", () => {
         resultado.rerender(<NotificacoesDoCanvas memoria={nova} {...propriedades} cota={novaCota} />),
     };
   }
-  const entendi = () => screen.getByRole("button", { name: /^Entendi/ });
+  const dispensarMemoria = () => screen.getByRole("button", { name: "Dispensar aviso de memória" });
 
   it("memória normal e cota baixa: nada na tela", () => {
     montar(memoria(10), [{ nome: "5 horas", utilizacao: 0.3, renovaEm: null, situacao: "allowed" }]);
@@ -656,7 +657,7 @@ describe("NotificacoesDoCanvas", () => {
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
-  it("memória baixa: aviso com o texto de hoje, Ver uso e Entendi, num alerta que não é crítico", () => {
+  it("memória baixa: aviso com o texto de hoje, Ver uso e o X de dispensar, num alerta que não é crítico", () => {
     montar(memoria(1.2));
 
     const regiao = screen.getByRole("region", { name: "Notificações" });
@@ -665,7 +666,8 @@ describe("NotificacoesDoCanvas", () => {
       "Memória baixa: novos pedidos (sobretudo com Opus nos subagentes) podem deixar o computador lento.",
     );
     expect(within(aviso).getByRole("button", { name: "Ver uso" })).toBeInTheDocument();
-    expect(within(aviso).getByRole("button", { name: "Entendi: memória" })).toBeInTheDocument();
+    expect(within(aviso).getByRole("button", { name: "Dispensar aviso de memória" })).toBeInTheDocument();
+    expect(within(aviso).queryByRole("button", { name: /Entendi/ })).not.toBeInTheDocument();
     expect(aviso).toHaveClass("notificacao-baixa");
   });
 
@@ -694,21 +696,21 @@ describe("NotificacoesDoCanvas", () => {
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
   });
 
-  it("fica até o Entendi, que o fecha; o Ver uso não o fecha", () => {
+  it("fica até o X, que o dispensa; o Ver uso não o fecha", () => {
     const { aoVerSistema } = montar(memoria(0.4));
 
     fireEvent.click(screen.getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toBeInTheDocument();
 
-    fireEvent.click(entendi());
+    fireEvent.click(dispensarMemoria());
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("dispensado no nível baixo, volta se a memória ficar crítica", () => {
     const { atualizar } = montar(memoria(1.2));
-    fireEvent.click(entendi());
+    fireEvent.click(dispensarMemoria());
     expect(screen.queryByText(/Memória baixa/)).not.toBeInTheDocument();
 
     atualizar(memoria(0.4));
@@ -718,7 +720,7 @@ describe("NotificacoesDoCanvas", () => {
 
   it("dispensado no crítico, não reaparece ao melhorar só para baixa", () => {
     const { atualizar } = montar(memoria(0.4));
-    fireEvent.click(entendi());
+    fireEvent.click(dispensarMemoria());
 
     atualizar(memoria(1.2));
 
@@ -727,7 +729,7 @@ describe("NotificacoesDoCanvas", () => {
 
   it("depois de normalizar, volta a avisar se apertar de novo", () => {
     const { atualizar } = montar(memoria(0.4));
-    fireEvent.click(entendi());
+    fireEvent.click(dispensarMemoria());
 
     atualizar(memoria(8));
     atualizar(memoria(0.4));
@@ -735,25 +737,47 @@ describe("NotificacoesDoCanvas", () => {
     expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
   });
 
-  it("dispensar uma cota mantém o aviso do outro motor", () => {
-    montar(memoria(10), [...cotaAlta, ...cotaAlta.map(j => ({ ...j, motor: "codex" }))]);
-    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Codex");
+  it("dois motores com cota alta: um cartão por motor, e dispensar um mantém o do outro", () => {
+    montar(memoria(10), [...cotaAlta, ...cotaAlta.map((j) => ({ ...j, motor: "codex" }))]);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Cota do Codex");
   });
 
-  it("cota acima do limite de aviso: uma notificação só da janela alta, com Ver uso e Entendi", () => {
+  it("cota acima do limite de aviso: um cartão só, de atenção, com a frase da janela alta, Ver uso e o X", () => {
     const { aoVerSistema } = montar(memoria(10), cotaAlta);
 
     const aviso = screen.getByRole("status");
-    expect(aviso).toHaveTextContent("Cota (7 dias) em 85%.");
-    expect(aviso).toHaveTextContent("Passou do limite de aviso (80%).");
+    expect(aviso.querySelector(".rotulo-da-notificacao")).toHaveTextContent(/^Cota do Claude$/);
+    expect(aviso.querySelector(".corpo-da-notificacao p")).toHaveTextContent(/^7 dias em 85%\.$/);
+    expect(aviso).not.toHaveTextContent("Passou do limite");
+    expect(within(aviso).queryByRole("listitem")).not.toBeInTheDocument();
     expect(aviso).toHaveClass("notificacao-cota");
     expect(screen.queryByText(/5 horas/)).not.toBeInTheDocument();
     fireEvent.click(within(aviso).getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(aviso).getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
+  });
+
+  it("duas janelas altas: um cartão só, uma frase curta por janela com quando renova", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 14, 10, 0));
+    try {
+      montar(memoria(10), [
+        { nome: "5 horas", utilizacao: 0.92, renovaEm: new Date(2026, 11, 14, 14, 30).toISOString(), situacao: "allowed" },
+        { nome: "7 dias", utilizacao: 0.85, renovaEm: new Date(2026, 11, 18, 9, 0).toISOString(), situacao: "allowed" },
+      ]);
+
+      const avisos = screen.getAllByRole("status");
+      expect(avisos).toHaveLength(1);
+      expect(screen.getByRole("status").querySelector(".corpo-da-notificacao p")).toHaveTextContent(
+        /^5 horas em 92%, renova às 14:30\. 7 dias em 85%, renova 18\/12 às 09:00\.$/,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("memória e cota se empilham, a memória em cima", () => {
@@ -768,12 +792,23 @@ describe("NotificacoesDoCanvas", () => {
 
   it("a cota dispensada volta se cair abaixo do limite e passar de novo", () => {
     const { atualizar } = montar(memoria(10), cotaAlta);
-    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
 
     atualizar(memoria(10), [{ nome: "7 dias", utilizacao: 0.5, renovaEm: null, situacao: "allowed" }]);
     atualizar(memoria(10), cotaAlta);
 
-    expect(screen.getByText(/Cota \(7 dias\) em 85%/)).toBeInTheDocument();
+    expect(screen.getByText("7 dias em 85%.")).toBeInTheDocument();
+  });
+
+  it("dispensada, a cota volta quando outra janela passa do limite, listando as duas", () => {
+    const { atualizar } = montar(memoria(10), cotaAlta);
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
+
+    atualizar(memoria(10), cotaAlta);
+    expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
+
+    atualizar(memoria(10), cotaAlta.map((janela, indice) => (indice === 1 ? { ...janela, utilizacao: 0.9 } : janela)));
+    expect(screen.getByText("7 dias em 85%. 5 horas em 90%.")).toBeInTheDocument();
   });
 
   it("com a atualização pronta, o aviso entra na pilha e reiniciar com pedidos em andamento pede confirmação", async () => {
@@ -790,10 +825,31 @@ describe("NotificacoesDoCanvas", () => {
     montar(memoria(10), null, 2);
 
     const regiao = await screen.findByRole("region", { name: "Notificações" });
-    const pilula = await within(regiao).findByRole("button", { name: "Atualização pronta (v0.2.1)" });
-    fireEvent.click(pilula);
-    fireEvent.click(screen.getByRole("button", { name: "Reiniciar agora" }));
+    fireEvent.click(await within(regiao).findByRole("button", { name: "Reiniciar agora" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Há 2 pedidos em andamento");
+  });
+
+  it("atualização pronta: um cartão só com a frase, \"Depois\" dispensa no lugar do X", async () => {
+    const pronta = { situacao: "pronta", versaoAtual: "0.2.0", versaoNova: "0.2.1", progresso: null, mensagemDeErro: null };
+    janelaComPonte.electron = {
+      desktop: true,
+      atualizacao: {
+        obter: vi.fn().mockResolvedValue(pronta),
+        verificar: vi.fn().mockResolvedValue(pronta),
+        instalarAgora: vi.fn().mockResolvedValue(undefined),
+        aoMudar: vi.fn(() => () => undefined),
+      },
+    };
+    montar(memoria(10));
+
+    const regiao = await screen.findByRole("region", { name: "Notificações" });
+    expect(await within(regiao).findByText("Versão 0.2.1 pronta. Instala ao fechar o app.")).toBeInTheDocument();
+    expect(within(regiao).getByText("Atualização")).toHaveClass("rotulo-da-notificacao");
+    expect(within(regiao).queryByRole("button", { name: "Dispensar aviso de atualização" })).not.toBeInTheDocument();
+    expect(within(regiao).getAllByRole("button").map((botao) => botao.textContent)).toEqual(["Depois", "Reiniciar agora"]);
+
+    fireEvent.click(within(regiao).getByRole("button", { name: "Depois" }));
+    expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
   it("aguardando os orquestradores (Mac), o aviso da espera entra na pilha com \"Cancelar espera\"", async () => {
@@ -825,6 +881,53 @@ describe("NotificacoesDoCanvas", () => {
     fireEvent.click(within(regiao).getByRole("button", { name: "Cancelar espera" }));
     expect(cancelarEspera).toHaveBeenCalledTimes(1);
   });
+  it("mostra até 3 cartões; o resto abre e recolhe por \"Mais N avisos\"", async () => {
+    const baixando = { situacao: "baixando", versaoAtual: "0.2.0", versaoNova: "0.2.1", progresso: 40, mensagemDeErro: null };
+    janelaComPonte.electron = {
+      desktop: true,
+      atualizacao: {
+        obter: vi.fn().mockResolvedValue(baixando),
+        verificar: vi.fn().mockResolvedValue(baixando),
+        instalarAgora: vi.fn().mockResolvedValue(undefined),
+        aoMudar: vi.fn(() => () => undefined),
+      },
+    };
+    render(
+      <NotificacoesDoCanvas
+        memoria={memoria(0.4)}
+        cota={cotaAlta}
+        aoVerSistema={vi.fn()}
+        pedidosEmAndamento={0}
+        avisoDaLigacao={{ texto: "Essas duas janelas já estão ligadas.", vez: 1 }}
+        aoFecharAvisoDaLigacao={vi.fn()}
+      />,
+    );
+
+    const mais = await screen.findByRole("button", { name: "Mais 1 aviso" });
+    const regiao = screen.getByRole("region", { name: "Notificações" });
+    expect(MAXIMO_DE_NOTIFICACOES_VISIVEIS).toBe(3);
+    expect(mais).toHaveAttribute("aria-expanded", "false");
+    expect(mais).toHaveAttribute("aria-controls", regiao.id);
+    // A atualização (quarta) fica montada, mas escondida.
+    expect(await within(regiao).findByText(/Baixando atualização/)).not.toBeVisible();
+    expect(within(regiao).getByText(/Ligação não feita/)).toBeVisible();
+
+    fireEvent.click(mais);
+    expect(mais).toHaveAttribute("aria-expanded", "true");
+    expect(mais).toHaveTextContent("Mostrar menos");
+    expect(within(regiao).getByText(/Baixando atualização/)).toBeVisible();
+
+    fireEvent.click(mais);
+    expect(mais).toHaveAttribute("aria-expanded", "false");
+    expect(within(regiao).getByText(/Baixando atualização/)).not.toBeVisible();
+  });
+
+  it("com até 3 cartões, não há \"Mais avisos\"", () => {
+    montar(memoria(0.4), cotaAlta);
+
+    expect(screen.queryByRole("button", { name: /^Mais/ })).not.toBeInTheDocument();
+  });
+
   describe("aviso da ligação recusada", () => {
     const texto = "Janelas se ligam a um orquestrador, não entre si.";
     afterEach(() => {
@@ -854,7 +957,7 @@ describe("NotificacoesDoCanvas", () => {
       expect(aviso).toHaveClass("notificacao", "notificacao-aviso");
       expect(aviso).toHaveTextContent("Ligação não feita");
       expect(aviso).toHaveTextContent(texto);
-      expect(within(aviso).getByRole("button", { name: "Fechar aviso" })).toBeInTheDocument();
+      expect(within(aviso).getByRole("button", { name: "Dispensar aviso da ligação" })).toBeInTheDocument();
       expect(within(aviso).queryByRole("button", { name: "Ver uso" })).not.toBeInTheDocument();
     });
 
@@ -875,7 +978,7 @@ describe("NotificacoesDoCanvas", () => {
       vi.useFakeTimers();
       const aoFechar = montarAviso();
 
-      fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+      fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso da ligação" }));
       expect(screen.getByRole("status")).toHaveClass("notificacao-saindo");
       act(() => vi.advanceTimersByTime(200));
       expect(aoFechar).toHaveBeenCalledTimes(1);

@@ -21,7 +21,7 @@ import {
   linhasDoTexto,
   precarregarDestaque,
 } from "../../shared/destaqueDeSintaxe";
-import { IconePasta } from "../Icones";
+import { IconeFechar, IconePasta } from "../Icones";
 import "../../theme/visualizador-de-arquivos.css";
 
 interface PropsDoVisualizador {
@@ -416,7 +416,7 @@ export const VisualizadorDeArquivos = memo(function VisualizadorDeArquivos({
           <span className="flex-1" />
           <span className="text-support shrink-0">só leitura</span>
           <button type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
-            ✕
+            <IconeFechar tamanho={14} />
           </button>
         </div>
         <div className="flex min-h-0 flex-1">

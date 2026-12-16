@@ -37,7 +37,7 @@ import {
 } from "../../shared/modelos";
 import { comMotorInicial, configuracaoInicialNoMotor, mesmosMotores, motorPadraoEfetivo } from "../../shared/motorPadrao";
 import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
-import { IconeAlerta, IconeFechar } from "../Icones";
+import { IconeAlerta, IconeEnter, IconeFalha, IconeFechar } from "../Icones";
 import { PreviaDoPromptFinal } from "../PreviaDoPromptFinal";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
 import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
@@ -531,7 +531,8 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               {erro !== null ? (
                 <p className="mono texto-longo line-clamp-3 text-[11.5px] text-error" role="alert">
-                  ✗ {erro}
+                  <IconeFalha className="mr-1.5" />
+                  {erro}
                 </p>
               ) : motivoParaNaoComecar !== null ? (
                 <span className="flex items-center gap-2 text-[12.5px] text-warning">
@@ -558,7 +559,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
               <span className="truncate">
                 {criando ? "Começando…" : motivoParaNaoComecar === null ? `Começar em ${nome.trim()}` : "Começar"}
               </span>
-              <span aria-hidden="true">⏎</span>
+              <IconeEnter tamanho={13} />
             </button>
           </div>
         </div>

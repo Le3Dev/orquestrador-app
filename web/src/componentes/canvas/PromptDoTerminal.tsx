@@ -20,7 +20,7 @@ import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { type AnexoPendente, arquivosColados, TIPOS_ACEITOS_NO_SELETOR } from "../../shared/anexos";
 import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
-import { IconeAnexo, IconeFechar } from "../Icones";
+import { IconeAnexo, IconeEnter, IconeFechar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import "../../theme/animacao-fila.css";
 
@@ -529,7 +529,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
             onClick={() => void enviar()}
             disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
           >
-            {enviando ? "…" : "enviar ⏎"}
+            {enviando ? "…" : <>enviar<IconeEnter /></>}
           </button>
         )}
       </div>
