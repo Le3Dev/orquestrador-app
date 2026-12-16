@@ -909,8 +909,8 @@ export interface AcaoDeCriarRotina {
   rotina: RotinaSugeridaNoChat;
 }
 
-/** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes. */
-export type ModeloDoSubagenteNoChat = "herdar" | "opus" | "sonnet" | "haiku";
+/** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes (de qualquer motor). */
+export type ModeloDoSubagenteNoChat = ModeloDoSubagentePronto;
 
 /** Acrescentar um subagente pronto à biblioteca (o servidor valida ao gravar). */
 export interface AcaoDeCriarSubagente {
@@ -918,6 +918,8 @@ export interface AcaoDeCriarSubagente {
   nome: string;
   descricao: string;
   prompt: string;
+  /** O motor em que roda; nulo (ou ausente, nas mensagens antigas) herda o dos subagentes do orquestrador. */
+  motor?: Motor | null;
   modelo: ModeloDoSubagenteNoChat;
 }
 
@@ -927,6 +929,8 @@ export interface AcaoDeEditarSubagente {
   nome: string;
   descricao: string | null;
   prompt: string | null;
+  /** O motor novo; com ele, o modelo nulo vira `herdar`. Nulo (ou ausente) mantém o motor atual. */
+  motor?: Motor | null;
   modelo: ModeloDoSubagenteNoChat | null;
 }
 

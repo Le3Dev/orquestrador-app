@@ -5,10 +5,9 @@ import type {
   AcaoDeCriarSubagente,
   AcaoDeEditarSubagente,
   DadosDoSubagentePronto,
-  ModeloDoSubagentePronto,
 } from "../../shared/api/tipos";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
-import { avisarSubagentesProntosMudaram } from "../../shared/subagentesProntos";
+import { avisarSubagentesProntosMudaram, rotuloDoChipDoSubagente } from "../../shared/subagentesProntos";
 import { IconeMarcado, IconePessoas } from "../Icones";
 import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
@@ -19,9 +18,15 @@ interface Props extends PropsDeResolucaoDaAcao {
 
 type Etapa = { tipo: "pronto" } | { tipo: "executando" } | { tipo: "feito" } | { tipo: "erro"; mensagem: string };
 
-/** Como o painel Subagentes mostra o modelo no chip. */
-function rotuloDoModelo(modelo: ModeloDoSubagentePronto): string {
-  return modelo === "herdar" ? "herda" : modelo;
+type MotorEModelo = Pick<DadosDoSubagentePronto, "motor" | "modelo">;
+
+/** O motor e o modelo depois da edição: um motor novo leva o modelo (ou `herdar`); sem ele, mantém o motor. */
+function motorEModeloEditados(acao: AcaoDeEditarSubagente, atual: MotorEModelo): MotorEModelo {
+  const motor = acao.motor ?? null;
+  if (motor !== null) {
+    return { motor, modelo: acao.modelo ?? "herdar" };
+  }
+  return { ...(atual.motor === undefined ? {} : { motor: atual.motor }), modelo: acao.modelo ?? atual.modelo };
 }
 
 /** A lista com a ação aplicada, ou a mensagem de por que ela não vale contra a lista atual. */
@@ -35,7 +40,8 @@ function aplicar(
       return `Já existe um subagente pronto chamado "${acao.nome}". Peça ao chat para editar esse ou para usar outro nome.`;
     }
     const { nome, descricao, prompt, modelo } = acao;
-    return [...lista, { nome, descricao, prompt, modelo }];
+    const motor = acao.motor ?? null;
+    return [...lista, { nome, descricao, prompt, ...(motor === null ? {} : { motor }), modelo }];
   }
   if (existente === undefined) {
     return `Não existe um subagente pronto chamado "${acao.nome}". Confira o nome no botão Subagentes.`;
@@ -46,7 +52,7 @@ function aplicar(
           ...subagente,
           descricao: acao.descricao ?? subagente.descricao,
           prompt: acao.prompt ?? subagente.prompt,
-          modelo: acao.modelo ?? subagente.modelo,
+          ...motorEModeloEditados(acao, subagente),
         }
       : subagente,
   );
@@ -114,7 +120,17 @@ export function CartaoDeSubagente({ acao, resolvida, ...posicao }: Props) {
     }
   }
 
-  const modelo = acao.tipo === "criar_subagente" ? acao.modelo : (acao.modelo ?? antes?.modelo ?? null);
+  // O chip mostra o motor e o modelo como ficam, com o mesmo texto do painel Subagentes.
+  const motorNovo = acao.motor ?? null;
+  const depois: MotorEModelo | null =
+    acao.tipo === "criar_subagente"
+      ? { ...(motorNovo === null ? {} : { motor: motorNovo }), modelo: acao.modelo }
+      : antes !== null
+        ? motorEModeloEditados(acao, antes)
+        : motorNovo !== null || acao.modelo !== null
+          ? motorEModeloEditados(acao, { modelo: "herdar" })
+          : null;
+  const trocaMotorOuModelo = acao.tipo === "editar_subagente" && (motorNovo !== null || acao.modelo !== null);
 
   return (
     <div className="cartao-de-acao cartao-de-subagente-chega">
@@ -129,7 +145,7 @@ export function CartaoDeSubagente({ acao, resolvida, ...posicao }: Props) {
           <span className="mono truncate text-secondary" title={acao.nome}>
             {acao.nome}
           </span>
-          {modelo !== null && <span className="chip-de-modelo">{rotuloDoModelo(modelo)}</span>}
+          {depois !== null && <span className="chip-de-modelo">{rotuloDoChipDoSubagente(depois)}</span>}
         </span>
         {acao.tipo === "criar_subagente" ? (
           <>
@@ -152,10 +168,10 @@ export function CartaoDeSubagente({ acao, resolvida, ...posicao }: Props) {
                 {acao.descricao}
               </span>
             )}
-            {acao.modelo !== null && (
+            {trocaMotorOuModelo && depois !== null && (
               <span className="mono text-[11.5px] text-secondary">
-                modelo: {antes !== null && <>{rotuloDoModelo(antes.modelo)} → </>}
-                {rotuloDoModelo(acao.modelo)}
+                modelo: {antes !== null && <>{rotuloDoChipDoSubagente(antes)} → </>}
+                {rotuloDoChipDoSubagente(depois)}
               </span>
             )}
             {acao.prompt !== null && (
