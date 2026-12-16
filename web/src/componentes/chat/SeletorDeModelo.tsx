@@ -15,7 +15,7 @@ import {
   MODELO_PADRAO_DO_CLI,
   modeloDoChatNoMotor,
   MODELOS_DO_CHAT,
-  modelosDoMotor,
+  modelosDoCli,
   MOTOR_PADRAO,
   nomeComVersao,
   nomeCurtoDoMotor,
@@ -288,7 +288,7 @@ export function SeletorDeModelo({
                   {modelo === MODELO_PADRAO_DO_CLI && <IconeMarcado tamanho={13} />}
                 </span>
               </button>
-              {modelosDoMotor(motor).map((item) => {
+              {modelosDoCli(motor).map((item) => {
                 const marcado = item.modelo === modelo;
                 return (
                   <button
@@ -300,17 +300,14 @@ export function SeletorDeModelo({
                     disabled={escolhido === null}
                     onClick={() => void escolher({ modelo: item.modelo })}
                   >
-                    <span className="flex min-w-0 flex-col">
-                      <span className="font-titulo text-[12.5px] font-medium text-primary">{item.nome}</span>
-                      <span className="text-[11px] text-secondary">{item.descricao}</span>
-                    </span>
+                    <span className="font-titulo text-[12.5px] font-medium text-primary">{item.nome}</span>
                     <span aria-hidden="true" className="marca-do-item">
                       {marcado ? "✓" : ""}
                     </span>
                   </button>
                 );
               })}
-              {modelo !== MODELO_PADRAO_DO_CLI && !modelosDoMotor(motor).some((item) => item.modelo === modelo) && (
+              {modelo !== MODELO_PADRAO_DO_CLI && !modelosDoCli(motor).some((item) => item.modelo === modelo) && (
                 <button type="button" role="menuitemradio" aria-checked={true} className="item-do-menu" onClick={fechar}>
                   <span className="mono truncate text-[12.5px] text-primary">{modelo}</span>
                   <span aria-hidden="true" className="marca-do-item">
