@@ -317,7 +317,19 @@ function criarServicoDeLicenca({
   function resumo(payload) {
     if (!payload) return {};
     const dados = { plano: payload.plano || null, expiraEm: payload.expiraEm, pagaAte: payload.pagaAte ?? null };
-    if (payload.plano === "teste" && Number.isFinite(payload.pagaAte)) {
+    if (payload.plano === "mensal" || payload.plano === "anual") {
+      if (typeof payload.cancelamentoAgendado === "boolean") {
+        dados.cancelamentoAgendado = payload.cancelamentoAgendado;
+      }
+      // O teste Stripe é informativo. A validade offline segue expiraEm.
+      if (Number.isSafeInteger(payload.testeAte) && Number.isFinite(new Date(payload.testeAte).getTime())) {
+        const dias = diasRestantes(payload.testeAte);
+        if (dias > 0) {
+          dados.testeAte = payload.testeAte;
+          dados.diasRestantesDoTeste = dias;
+        }
+      }
+    } else if (payload.plano === "teste" && Number.isFinite(payload.pagaAte)) {
       dados.diasRestantesDoTeste = diasRestantes(payload.pagaAte);
     }
     return dados;

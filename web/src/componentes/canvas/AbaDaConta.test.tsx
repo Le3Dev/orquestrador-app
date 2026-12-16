@@ -38,6 +38,30 @@ describe("AbaDaConta", () => {
       expect(screen.getByTestId("codigo-de-ativacao")).toHaveTextContent("ORQ-••••-••••-AB12");
       expect(screen.queryByText("ORQ-1234-5678-AB12")).not.toBeInTheDocument();
       expect(screen.getByText(/válida até 25 de dezembro de 2026/)).toBeInTheDocument();
+      expect(screen.queryByText(/teste grátis|cobrança/i)).not.toBeInTheDocument();
+    });
+
+    const testeAte = new Date(2030, 3, 8, 14, 35).getTime();
+
+    it("mostra a primeira cobrança do teste anual em horário local e abre o portal", async () => {
+      const abrirLink = vi.fn().mockResolvedValue(true);
+      const ponte = ponteCom({ ...status, plano: "anual", testeAte, diasRestantesDoTeste: 1 });
+      render(<AbaDaConta ponteDaLicenca={{ ...ponte, abrirLink }} />);
+      expect(await screen.findByText("Teste grátis · 1 dia restante")).toBeInTheDocument();
+      expect(screen.getByText("anual")).toBeInTheDocument();
+      expect(screen.getByText(/Primeira cobrança automática/)).toHaveTextContent(/8 de abril de 2030.*14:35/);
+      expect(screen.getByText(/cancele antes desse horário/)).toBeInTheDocument();
+      expect(screen.queryByText(/válida até/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Gerenciar assinatura" }));
+      expect(abrirLink).toHaveBeenCalledWith("portal");
+    });
+
+    it("mostra o fim do acesso sem anunciar cobrança no teste mensal cancelado", async () => {
+      const ponte = ponteCom({ ...status, testeAte, diasRestantesDoTeste: 3, cancelamentoAgendado: true });
+      render(<AbaDaConta ponteDaLicenca={ponte} />);
+      expect(await screen.findByText("Teste grátis · 3 dias restantes")).toBeInTheDocument();
+      expect(screen.getByText(/Cancelamento agendado/)).toHaveTextContent(/Acesso até .*8 de abril de 2030.*14:35/);
+      expect(screen.queryByText(/cobrança|válida até/i)).not.toBeInTheDocument();
     });
 
     it("Revelar mostra o código completo e Ocultar volta a mascarar", async () => {
