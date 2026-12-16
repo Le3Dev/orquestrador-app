@@ -19,6 +19,7 @@ import {
   MODELO_PADRAO_DO_CLI,
   type PapelDoModelo,
   PADRAO_DO_ID_DE_MODELO,
+  modelosDoMotor,
   motorDoOrquestradorDe,
   motorDosSubagentesDe,
   ordemDeReservaDe,
@@ -145,7 +146,9 @@ function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
   const dono = papel === "orquestrador" ? "do orquestrador" : "dos subagentes";
   const modelo = papel === "orquestrador" ? valor.modeloDoOrquestrador : valor.modeloDosSubagentes;
   const campo = papel === "orquestrador" ? "modeloDoOrquestrador" : "modeloDosSubagentes";
-  const personalizado = modelo !== MODELO_PADRAO_DO_CLI;
+  const modelosDaLista = modelosDoMotor(papel === "orquestrador" ? motorDoOrquestradorDe(valor) : motorDosSubagentesDe(valor));
+  const daLista = modelosDaLista.some((item) => item.modelo === modelo);
+  const personalizado = modelo !== MODELO_PADRAO_DO_CLI && !daLista;
   const invalido = personalizado && !PADRAO_DO_ID_DE_MODELO.test(modelo);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -153,10 +156,17 @@ function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
         id={id}
         className="select select-compacto select-do-modelo-do-cli"
         aria-label={`Modelo ${dono}`}
-        value={personalizado ? "outro" : MODELO_PADRAO_DO_CLI}
-        onChange={(evento) => aoMudar({ ...valor, [campo]: evento.target.value === "outro" ? "" : MODELO_PADRAO_DO_CLI })}
+        value={personalizado ? "outro" : modelo}
+        onChange={(evento) =>
+          aoMudar({ ...valor, [campo]: evento.target.value === "outro" ? "" : evento.target.value })
+        }
       >
         <option value={MODELO_PADRAO_DO_CLI}>{ROTULO_DO_MODELO_PADRAO_DO_CLI}</option>
+        {modelosDaLista.map((item) => (
+          <option key={item.modelo} value={item.modelo} title={item.descricao}>
+            {item.nome}
+          </option>
+        ))}
         <option value="outro">Outro modelo…</option>
       </select>
       {personalizado && (

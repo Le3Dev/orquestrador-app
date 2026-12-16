@@ -7,12 +7,14 @@ import {
   ehMotor,
   modeloPadraoDoMotor,
   modeloServeAoMotor,
+  modelosDoMotor,
   motorDoOrquestradorDe,
   motorDosSubagentesDe,
   nomeCurtoDoMotor,
   nomeComVersao,
   nomeDoModeloDoMotor,
   ordemDeReservaDe,
+  PADRAO_DO_ID_DE_MODELO,
   problemaDoModeloDoMotor,
   rotuloDoEsforco,
   rotuloDoMotor,
@@ -103,6 +105,26 @@ describe("motores", () => {
     expect(nomeDoModeloDoMotor("claude-code", "opus", "claude-opus-5-6")).toBe("Opus 5.6");
     expect(nomeDoModeloDoMotor("codex", "padrao")).toBe("Padrão do CLI");
     expect(nomeDoModeloDoMotor("copilot", "gpt-5")).toBe("gpt-5");
+    expect(nomeDoModeloDoMotor("codex", "gpt-6.2-sol")).toBe("GPT-6.2 Sol");
+    expect(nomeDoModeloDoMotor("gemini", "gemini-2.5-pro")).toBe("Gemini 2.5 Pro");
+    expect(nomeDoModeloDoMotor("copilot", "claude-haiku-4.5")).toBe("Claude Haiku 4.5");
+    // O id de um motor não vira o nome em outro.
+    expect(nomeDoModeloDoMotor("gemini", "gpt-6.2-sol")).toBe("gpt-6.2-sol");
+  });
+
+  it("lista os modelos clicáveis dos CLIs embutidos, e nenhum no Claude Code nem nos agentes cadastrados", () => {
+    for (const motor of ["codex", "copilot", "gemini"]) {
+      const modelos = modelosDoMotor(motor);
+      expect(modelos.length).toBeGreaterThanOrEqual(3);
+      for (const item of modelos) {
+        expect(item.modelo).toMatch(PADRAO_DO_ID_DE_MODELO);
+        expect(item.modelo).not.toBe("padrao");
+        expect(item.nome).not.toBe("");
+      }
+      expect(new Set(modelos.map((item) => item.modelo)).size).toBe(modelos.length);
+    }
+    expect(modelosDoMotor("claude-code")).toEqual([]);
+    expect(modelosDoMotor("agente-qwen")).toEqual([]);
   });
 
   describe("trocar o motor de um papel", () => {

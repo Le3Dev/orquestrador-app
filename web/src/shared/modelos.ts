@@ -82,6 +82,43 @@ export const ROTULO_DO_MODELO_PADRAO_DO_CLI = "Padrão do CLI";
 /** Letras, números e `. _ : -`, de 1 a 64 caracteres: como o servidor confere o id de um modelo. */
 export const PADRAO_DO_ID_DE_MODELO = /^[A-Za-z0-9._:-]{1,64}$/;
 
+/** Um modelo de outro CLI embutido (Codex, Copilot, Gemini) como aparece no seletor: o id é o que o CLI aceita em `--model`. */
+export interface ModeloDoCliNoSeletor {
+  modelo: string;
+  nome: string;
+  descricao: string;
+}
+
+/**
+ * Os modelos que cada CLI embutido aceita em `--model`, conforme a documentação oficial de cada um (dez/2026).
+ * Ids fora da lista continuam valendo pelo campo "Outro modelo". O Claude Code usa `MODELOS_DO_CHAT`; agentes ACP
+ * cadastrados não têm lista (vale o modelo que eles têm configurado).
+ */
+export const MODELOS_DOS_MOTORES_CLI: Partial<Record<Motor, readonly ModeloDoCliNoSeletor[]>> = {
+  codex: [
+    { modelo: "gpt-6.3-astra", nome: "GPT-6.3 Astra", descricao: "Para o trabalho mais exigente de ponta a ponta" },
+    { modelo: "gpt-6.2-sol", nome: "GPT-6.2 Sol", descricao: "Para o código e as tarefas do dia a dia" },
+    { modelo: "gpt-6.1-terra", nome: "GPT-6.1 Terra", descricao: "Rápido e eficiente" },
+    { modelo: "gpt-6-luna", nome: "GPT-6 Luna", descricao: "O mais econômico, para tarefas focadas" },
+  ],
+  copilot: [
+    { modelo: "gpt-6-astra", nome: "GPT-6 Astra", descricao: "Raciocínio para trabalhos complexos" },
+    { modelo: "gpt-5.3-codex", nome: "GPT-5.3 Codex", descricao: "Especializado em código" },
+    { modelo: "claude-haiku-4.5", nome: "Claude Haiku 4.5", descricao: "Mais rápido para respostas rápidas" },
+  ],
+  gemini: [
+    { modelo: "gemini-3-pro-preview", nome: "Gemini 3 Pro", descricao: "Para raciocínio complexo (prévia)" },
+    { modelo: "gemini-3-flash-preview", nome: "Gemini 3 Flash", descricao: "Rápido para o dia a dia (prévia)" },
+    { modelo: "gemini-2.5-pro", nome: "Gemini 2.5 Pro", descricao: "Estável, para tarefas complexas" },
+    { modelo: "gemini-2.5-flash", nome: "Gemini 2.5 Flash", descricao: "Estável e rápido" },
+  ],
+};
+
+/** Os modelos clicáveis de um motor; vazio no Claude Code (usa `MODELOS_DO_CHAT`) e nos agentes cadastrados. */
+export function modelosDoMotor(motor: Motor): readonly ModeloDoCliNoSeletor[] {
+  return MODELOS_DOS_MOTORES_CLI[motor] ?? [];
+}
+
 export type PapelDoModelo = "orquestrador" | "subagentes";
 
 export function ehModeloClaude(modelo: string): modelo is ModeloClaude {
@@ -223,13 +260,17 @@ export function comPredefinicao(
 }
 
 /**
- * O modelo de um papel como a tela o mostra: "Opus 5.5" no Claude Code; "Padrão do CLI" ou o id nos outros motores.
+ * O modelo de um papel como a tela o mostra: "Opus 5.5" no Claude Code; nos outros motores, "Padrão do CLI", o nome
+ * do modelo quando ele está na lista do motor ("GPT-6.2 Sol") ou o id digitado.
  */
 export function nomeDoModeloDoMotor(motor: Motor, modelo: ModeloDoMotor, modeloUsado: string | null = null): string {
   if (aceitaModelosClaude(motor)) {
     return ehModeloClaude(modelo) ? nomeComVersao(modelo, modeloUsado) : modelo;
   }
-  return modelo === MODELO_PADRAO_DO_CLI ? ROTULO_DO_MODELO_PADRAO_DO_CLI : modelo;
+  if (modelo === MODELO_PADRAO_DO_CLI) {
+    return ROTULO_DO_MODELO_PADRAO_DO_CLI;
+  }
+  return modelosDoMotor(motor).find((item) => item.modelo === modelo)?.nome ?? modelo;
 }
 
 export function modeloNoSeletor(modelo: ModeloClaude): ModeloNoSeletor {

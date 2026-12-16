@@ -15,6 +15,7 @@ import {
   MODELO_PADRAO_DO_CLI,
   modeloDoChatNoMotor,
   MODELOS_DO_CHAT,
+  modelosDoMotor,
   MOTOR_PADRAO,
   nomeComVersao,
   nomeCurtoDoMotor,
@@ -286,7 +287,29 @@ export function SeletorDeModelo({
                   {modelo === MODELO_PADRAO_DO_CLI ? "✓" : ""}
                 </span>
               </button>
-              {modelo !== MODELO_PADRAO_DO_CLI && (
+              {modelosDoMotor(motor).map((item) => {
+                const marcado = item.modelo === modelo;
+                return (
+                  <button
+                    key={item.modelo}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={marcado}
+                    className="item-do-menu"
+                    disabled={escolhido === null}
+                    onClick={() => void escolher({ modelo: item.modelo })}
+                  >
+                    <span className="flex min-w-0 flex-col">
+                      <span className="font-titulo text-[12.5px] font-medium text-primary">{item.nome}</span>
+                      <span className="text-[11px] text-secondary">{item.descricao}</span>
+                    </span>
+                    <span aria-hidden="true" className="marca-do-item">
+                      {marcado ? "✓" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+              {modelo !== MODELO_PADRAO_DO_CLI && !modelosDoMotor(motor).some((item) => item.modelo === modelo) && (
                 <button type="button" role="menuitemradio" aria-checked={true} className="item-do-menu" onClick={fechar}>
                   <span className="mono truncate text-[12.5px] text-primary">{modelo}</span>
                   <span aria-hidden="true" className="marca-do-item">
@@ -310,7 +333,7 @@ export function SeletorDeModelo({
                   <input
                     id={idDoOutroModelo}
                     className="input campo-escuro campo-do-id-do-modelo"
-                    placeholder="id do modelo"
+                    placeholder="Outro modelo (id)"
                     value={outroModelo}
                     aria-invalid={outroModelo.trim() !== "" && !outroModeloValido}
                     onChange={(evento) => setOutroModelo(evento.target.value)}
