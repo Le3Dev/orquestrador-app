@@ -498,20 +498,21 @@ describe("mensagemParaOChat", () => {
     expect(avisos).toEqual([]);
   });
 
-  it("lista os subagentes prontos com nome, modelo e quando usar, sem o prompt", () => {
+  it("lista os subagentes prontos com nome, motor, modelo e quando usar, sem o prompt", () => {
     const mensagem = mensagemParaOChat("oi", {
       ...contexto,
       subagentesProntos: [
         { nome: "revisor", descricao: "Revisa o diff procurando bugs", modelo: "herdar" },
-        { nome: "diretor-de-video", descricao: "Roteiros de vídeo", modelo: "opus" },
+        { nome: "diretor-de-video", descricao: "Roteiros de vídeo", motor: "claude-code", modelo: "opus" },
+        { nome: "cliente-validador", descricao: "Valida o cliente", motor: "codex", modelo: "gpt-6.2-sol" },
       ],
     });
 
     expect(mensagem).toContain(
-      "Subagentes prontos (nome · modelo: quando usar):\n- revisor · herdar: Revisa o diff procurando bugs\n- diretor-de-video · opus: Roteiros de vídeo",
+      "Subagentes prontos (nome · motor · modelo: quando usar):\n- revisor · motor do orquestrador · herdar: Revisa o diff procurando bugs\n- diretor-de-video · Claude Code · opus: Roteiros de vídeo\n- cliente-validador · Codex · gpt-6.2-sol: Valida o cliente",
     );
     expect(mensagemParaOChat("oi", { ...contexto, subagentesProntos: [] })).toContain(
-      "Subagentes prontos (nome · modelo: quando usar):\n- (nenhum)",
+      "Subagentes prontos (nome · motor · modelo: quando usar):\n- (nenhum)",
     );
   });
 

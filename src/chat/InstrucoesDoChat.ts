@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { linhasDosDocumentosAnexados } from "../orquestracao/ArquivosAnexados";
-import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
+import { Motor, MOTOR_PADRAO, rotuloDoMotor } from "../orquestracao/Motor";
 import {
   MAXIMO_DE_SUBAGENTES_PRONTOS,
   TAMANHO_MAXIMO_DA_DESCRICAO,
@@ -423,7 +423,10 @@ export function mensagemParaOChat(
   const subagentes =
     contexto.subagentesProntos.length === 0
       ? ["- (nenhum)"]
-      : contexto.subagentesProntos.map((subagente) => `- ${subagente.nome} · ${subagente.modelo}: ${subagente.descricao}`);
+      : contexto.subagentesProntos.map(
+          (subagente) =>
+            `- ${subagente.nome} · ${subagente.motor === undefined || subagente.motor === null ? "motor do orquestrador" : rotuloDoMotor(subagente.motor)} · ${subagente.modelo}: ${subagente.descricao}`,
+        );
   const pergunta = texto.trim() === "" ? "Veja os anexos." : texto;
   // As imagens já vão junto com a mensagem; os documentos o Claude abre pelo caminho.
   const documentos = linhasDosDocumentosAnexados(
@@ -440,7 +443,7 @@ export function mensagemParaOChat(
     ...projetos,
     "Orquestradores existentes (nome → pasta (estado) · id):",
     ...orquestradores,
-    "Subagentes prontos (nome · modelo: quando usar):",
+    "Subagentes prontos (nome · motor · modelo: quando usar):",
     ...subagentes,
     "",
     ...regrasDePermissao(contexto),

@@ -304,7 +304,9 @@ describe("ServicoDeChat", () => {
     await aguardarMotor();
 
     const enviada = motor.perguntas[0]?.mensagem ?? "";
-    expect(enviada).toContain("Subagentes prontos (nome · modelo: quando usar):\n- revisor · herdar: Revisa o diff procurando bugs");
+    expect(enviada).toContain(
+      "Subagentes prontos (nome · motor · modelo: quando usar):\n- revisor · motor do orquestrador · herdar: Revisa o diff procurando bugs",
+    );
     expect(enviada).toContain('"tipo":"criar_subagente"');
 
     motor.concluir(
@@ -341,7 +343,7 @@ describe("ServicoDeChat", () => {
     const { conclusao } = await servico.perguntar({ texto: "oi" });
     await aguardarMotor();
 
-    expect(motor.perguntas[0]?.mensagem).toContain("Subagentes prontos (nome · modelo: quando usar):\n- (nenhum)");
+    expect(motor.perguntas[0]?.mensagem).toContain("Subagentes prontos (nome · motor · modelo: quando usar):\n- (nenhum)");
     motor.concluir(sucesso("olá"));
     await conclusao;
     expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_concluida", texto: "olá" });

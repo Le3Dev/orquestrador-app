@@ -36,7 +36,7 @@ export function mensagemDoTurno(pedido: PedidoDeTurno, plataforma: Plataforma): 
     pedido.itensLigados ?? [],
     pedido.previasAbertas ?? [],
     pedido.contextoDaTroca,
-    precisaDeDelegacaoPeloApp(pedido.configuracao),
+    precisaDeDelegacaoPeloApp(pedido.configuracao, pedido.subagentesProntos),
     pedido.vinculados ?? [],
     pedido.origemDaMensagem ?? null,
     integracoesLigadas(pedido.orquestradorId),
@@ -58,7 +58,7 @@ function comInstrucoesDoUsuario(regras: string, pedido: PedidoDeTurno): string {
  * sistema). Num motor fora do Claude Code, também as instruções do usuário.
  */
 export function regrasDoOrquestrador(pedido: PedidoDeTurno): string {
-  const regras = instrucoesDoOrquestrador(pedido.pastaDeTrabalho, precisaDeDelegacaoPeloApp(pedido.configuracao));
+  const regras = instrucoesDoOrquestrador(pedido.pastaDeTrabalho, precisaDeDelegacaoPeloApp(pedido.configuracao, pedido.subagentesProntos));
   return pedido.motor === "claude-code" ? regras : comInstrucoesDoUsuario(regras, pedido);
 }
 

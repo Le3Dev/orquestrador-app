@@ -510,7 +510,10 @@ export function definicaoDosAgentes(
           plataforma,
         ),
         tools: ferramentasDoSubagente(pedido, false, ferramentasDoApp),
-        model: modeloDoSubagentePronto(subagente, comoModeloClaude(pedido.configuracao.modeloDosSubagentes)),
+        model: comoModeloClaude(
+          modeloDoSubagentePronto(subagente, pedido.configuracao),
+          comoModeloClaude(pedido.configuracao.modeloDosSubagentes),
+        ),
         ...(esforco === null ? {} : { effort: esforco }),
       },
     ]),

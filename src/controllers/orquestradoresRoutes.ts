@@ -290,6 +290,8 @@ const esquemaDoSubagentePronto = z.object({
   descricao: z.string({ error: "A descrição do subagente pronto deve ser um texto." }),
   prompt: z.string({ error: "O prompt do subagente pronto deve ser um texto." }),
   modelo: z.string({ error: "Modelo do subagente pronto inválido." }).optional(),
+  // Ausente herda o motor dos subagentes do Orquestrador. Se o motor existe é conferido depois (`motorExiste`).
+  motor: esquemaDoMotor("do subagente pronto").optional(),
   // Ausente vale ligado (`subagentesProntosValidos`).
   ativo: z.boolean({ error: 'O campo "ativo" do subagente pronto deve ser verdadeiro ou falso.' }).optional(),
 });
@@ -708,6 +710,15 @@ export function criarOrquestradoresRoutes({
       if (typeof alteracoes.motorPadrao === "string" && !motorExiste(alteracoes.motorPadrao)) {
         throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${alteracoes.motorPadrao}.`);
       }
+      const semMotor = alteracoes.subagentesProntos?.find(
+        (subagente) => subagente.motor !== undefined && !motorExiste(subagente.motor),
+      );
+      if (semMotor !== undefined) {
+        throw new ErroDeOrquestracao(
+          "dados_invalidos",
+          `Motor desconhecido no subagente pronto "${semMotor.nome}": ${semMotor.motor}.`,
+        );
+      }
       const antes = preferencias.atuais();
       const novas = antes.com(alteracoes);
       await preferencias.salvar(novas);
@@ -747,7 +758,8 @@ export function criarOrquestradoresRoutes({
       });
       // Com subagentes no Codex ou no Copilot (ou o Orquestrador num deles), o Orquestrador delega pela
       // ferramenta do app: a prévia mostra o texto que ele receberia.
-      const delegacaoPeloApp = precisaDeDelegacaoPeloApp(configuracao);
+      const subagentesProntos = servico.subagentesProntosPara(configuracao);
+      const delegacaoPeloApp = precisaDeDelegacaoPeloApp(configuracao, subagentesProntos);
       resposta.json({
         instrucoesIniciais: instrucoesDoOrquestrador(pasta, delegacaoPeloApp),
         mensagem: mensagemParaOOrquestrador(
@@ -759,7 +771,7 @@ export function criarOrquestradoresRoutes({
           "<pasta de artefatos>",
           instrucoes,
           false,
-          servico.subagentesProntosPara(configuracao),
+          subagentesProntos,
           plataforma,
           [],
           [],
