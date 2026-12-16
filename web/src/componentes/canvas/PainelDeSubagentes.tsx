@@ -6,22 +6,28 @@ import {
   TAMANHO_MAXIMO_DA_DESCRICAO_DO_SUBAGENTE,
   TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE,
   type DadosDoSubagentePronto,
-  type ModeloDoSubagentePronto,
 } from "../../shared/api/tipos";
+import { rotuloDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
-import { nomeDeSubagente, subagenteAtivo } from "../../shared/subagentesProntos";
+import { MODELO_PADRAO_DO_CLI, modelosDoCli, ROTULO_DO_MODELO_PADRAO_DO_CLI } from "../../shared/modelos";
+import {
+  familiaDoMotorDoSubagente,
+  MODELOS_CLAUDE_DO_SUBAGENTE,
+  nomeDeSubagente,
+  problemaDoModeloDoSubagente,
+  rotuloDoChipDoSubagente,
+  subagenteAtivo,
+} from "../../shared/subagentesProntos";
 import { Dica } from "../Dica";
 import { IconeFechar, IconePessoas } from "../Icones";
 
 /** Como o servidor confere (`TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE`). */
 const TAMANHO_MAXIMO_DO_NOME = 40;
 
-const MODELOS: { valor: ModeloDoSubagentePronto; rotulo: string; curto: string }[] = [
-  { valor: "herdar", rotulo: "Herdar do orquestrador", curto: "herda" },
-  { valor: "opus", rotulo: "Opus", curto: "opus" },
-  { valor: "sonnet", rotulo: "Sonnet", curto: "sonnet" },
-  { valor: "haiku", rotulo: "Haiku", curto: "haiku" },
-];
+/** Vale para o motor e o modelo: sem motor próprio, o do orquestrador; sem modelo próprio, o dos subagentes dele. */
+const HERDAR = "herdar";
+/** Opção do select que abre o campo do id; nunca vai para o servidor. */
+const OUTRO_MODELO = "__outro__";
 
 /** Um subagente na edição, com uma chave estável para a lista e a seleção. */
 interface SubagenteEmEdicao extends DadosDoSubagentePronto {
@@ -30,8 +36,9 @@ interface SubagenteEmEdicao extends DadosDoSubagentePronto {
 
 /** Como vai para o servidor: sem a chave e com `ativo` sempre presente (os salvos antes da opção vêm sem ele). */
 function semChave(subagente: DadosDoSubagentePronto): DadosDoSubagentePronto {
-  const { nome, descricao, prompt, modelo } = subagente;
-  return { nome, descricao, prompt, modelo, ativo: subagenteAtivo(subagente) };
+  const { nome, descricao, prompt, motor, modelo } = subagente;
+  // Sem motor próprio, o campo nem vai (ausente = herdar), como nos salvos antes da opção.
+  return { nome, descricao, prompt, ...(motor === undefined ? {} : { motor }), modelo, ativo: subagenteAtivo(subagente) };
 }
 
 /** "a", "a e b", "a, b e c". */
@@ -53,6 +60,10 @@ function problemaDo(subagente: SubagenteEmEdicao, todos: readonly SubagenteEmEdi
   }
   if (todos.some((outro) => outro.chave !== subagente.chave && outro.nome === subagente.nome)) {
     return `troque o nome: já existe um "${subagente.nome}".`;
+  }
+  const problemaDoModelo = problemaDoModeloDoSubagente(subagente);
+  if (problemaDoModelo !== null) {
+    return problemaDoModelo;
   }
   if (subagente.descricao.trim() === "") {
     return "diga quando usar.";
@@ -80,6 +91,30 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
   const id = useId();
   const tamanhoDoPrompt = tamanhoDasInstrucoes(subagente.prompt);
   const passouDoPrompt = tamanhoDoPrompt > TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE;
+  const catalogo = useMotoresDoCatalogo();
+  const motores =
+    subagente.motor === undefined || catalogo.some((item) => item.motor === subagente.motor)
+      ? catalogo
+      : [...catalogo, { motor: subagente.motor, rotulo: rotuloDoMotor(subagente.motor), tipo: "acp" as const }];
+  const embutidos = motores.filter((item) => item.tipo !== "acp");
+  const agentes = motores.filter((item) => item.tipo === "acp");
+  const familia = familiaDoMotorDoSubagente(subagente.motor);
+  const problemaDoModelo = problemaDoModeloDoSubagente(subagente);
+  // Um id fora da lista do CLI (salvo antes ou digitado) abre direto no "Outro modelo…".
+  const conhecido =
+    subagente.modelo === HERDAR ||
+    subagente.modelo === MODELO_PADRAO_DO_CLI ||
+    (subagente.motor !== undefined && modelosDoCli(subagente.motor).some((item) => item.modelo === subagente.modelo));
+  const [outroModelo, setOutroModelo] = useState(familia === "cli" && !conhecido);
+  const valorDoModelo = familia === "cli" && (outroModelo || !conhecido) ? OUTRO_MODELO : subagente.modelo;
+  const campoDoOutroModelo = useRef<HTMLInputElement>(null);
+  const focarNoOutroModelo = useRef(false);
+  useEffect(() => {
+    if (outroModelo && focarNoOutroModelo.current) {
+      focarNoOutroModelo.current = false;
+      campoDoOutroModelo.current?.focus();
+    }
+  }, [outroModelo]);
   return (
     <div className="subagentes-editor custom-scrollbar">
       <div className="linha-de-campo">
@@ -102,23 +137,107 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
       </div>
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
-          <label htmlFor={`${id}-modelo`}>Modelo</label>
-          <Dica sobre="Modelo" titulo="Qual Claude ele usa.">
-            Herdar usa o mesmo modelo dos subagentes do orquestrador.
+          <label htmlFor={`${id}-motor`}>Motor</label>
+          <Dica sobre="Motor" titulo="Em qual agente ele roda.">
+            Herdar usa o motor dos subagentes do orquestrador. Com outro motor, ele precisa estar instalado e logado.
           </Dica>
         </span>
         <select
-          id={`${id}-modelo`}
+          id={`${id}-motor`}
           className="select campo-escuro select-do-subagente"
-          value={subagente.modelo}
-          onChange={(evento) => aoMudar({ modelo: evento.target.value as ModeloDoSubagentePronto })}
+          value={subagente.motor ?? HERDAR}
+          onChange={(evento) => {
+            const valor = evento.target.value;
+            setOutroModelo(false);
+            aoMudar({ motor: valor === HERDAR ? undefined : valor, modelo: HERDAR });
+          }}
         >
-          {MODELOS.map((modelo) => (
-            <option key={modelo.valor} value={modelo.valor}>
-              {modelo.rotulo}
-            </option>
-          ))}
+          <option value={HERDAR}>Herdar do orquestrador</option>
+          {agentes.length === 0 ? (
+            embutidos.map((motor) => (
+              <option key={motor.motor} value={motor.motor}>
+                {motor.rotulo}
+              </option>
+            ))
+          ) : (
+            <>
+              <optgroup label="Embutidos">
+                {embutidos.map((motor) => (
+                  <option key={motor.motor} value={motor.motor}>
+                    {motor.rotulo}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Agentes ACP">
+                {agentes.map((motor) => (
+                  <option key={motor.motor} value={motor.motor}>
+                    {motor.rotulo}
+                  </option>
+                ))}
+              </optgroup>
+            </>
+          )}
         </select>
+      </div>
+      <div className="linha-de-campo">
+        <span className="rotulo-de-campo">
+          <label htmlFor={`${id}-modelo`}>Modelo</label>
+          <Dica sobre="Modelo" titulo="Qual modelo ele usa.">
+            Herdar usa o mesmo modelo dos subagentes do orquestrador. As opções dependem do motor.
+          </Dica>
+        </span>
+        <div className="flex flex-col gap-1">
+          <select
+            id={`${id}-modelo`}
+            className="select campo-escuro select-do-subagente"
+            value={valorDoModelo}
+            disabled={familia === "acp"}
+            aria-describedby={familia === "acp" ? `${id}-modelo-acp` : undefined}
+            onChange={(evento) => {
+              const valor = evento.target.value;
+              focarNoOutroModelo.current = valor === OUTRO_MODELO;
+              setOutroModelo(valor === OUTRO_MODELO);
+              aoMudar({ modelo: valor === OUTRO_MODELO ? "" : valor });
+            }}
+          >
+            <option value={HERDAR}>Herdar do orquestrador</option>
+            {familia === "claude" &&
+              MODELOS_CLAUDE_DO_SUBAGENTE.map((modelo) => (
+                <option key={modelo.valor} value={modelo.valor}>
+                  {modelo.rotulo}
+                </option>
+              ))}
+            {familia === "cli" && subagente.motor !== undefined && (
+              <>
+                <option value={MODELO_PADRAO_DO_CLI}>{ROTULO_DO_MODELO_PADRAO_DO_CLI}</option>
+                {modelosDoCli(subagente.motor).map((modelo) => (
+                  <option key={modelo.modelo} value={modelo.modelo}>
+                    {modelo.nome}
+                  </option>
+                ))}
+                <option value={OUTRO_MODELO}>Outro modelo…</option>
+              </>
+            )}
+          </select>
+          {familia === "cli" && valorDoModelo === OUTRO_MODELO && (
+            <input
+              className="input campo-escuro mono"
+              aria-label="Id do modelo"
+              value={subagente.modelo}
+              placeholder="id do modelo, ex.: gpt-6.2-sol"
+              maxLength={64}
+              spellCheck={false}
+              ref={campoDoOutroModelo}
+              aria-invalid={problemaDoModelo !== null}
+              onChange={(evento) => aoMudar({ modelo: evento.target.value.trim() })}
+            />
+          )}
+          {familia === "acp" && (
+            <span id={`${id}-modelo-acp`} className="hint">
+              Vale o modelo configurado no agente.
+            </span>
+          )}
+        </div>
       </div>
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
@@ -328,7 +447,6 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
           <div className="subagentes-lista">
             <ul className="custom-scrollbar" aria-label="Lista de subagentes">
               {subagentes.map((subagente) => {
-                const modelo = MODELOS.find((opcao) => opcao.valor === subagente.modelo) ?? MODELOS[0];
                 const ativo = subagenteAtivo(subagente);
                 const nomeVisivel = subagente.nome === "" ? "sem-nome" : subagente.nome;
                 return (
@@ -349,7 +467,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                           <span className="ponto-de-status ponto-pendente" title={problemas.get(subagente.chave) ?? undefined} />
                         )}
                         {ativo ? (
-                          <span className="chip-de-modelo ml-auto">{modelo?.curto}</span>
+                          <span className="chip-de-modelo ml-auto">{rotuloDoChipDoSubagente(subagente)}</span>
                         ) : (
                           <span className="chip-de-modelo chip-desativado ml-auto">Desativado</span>
                         )}

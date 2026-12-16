@@ -188,8 +188,12 @@ export const TAMANHO_MAXIMO_DAS_INSTRUCOES = 4_000;
 /** De onde vêm as instruções personalizadas de um pedido: as do orquestrador ou o padrão global. */
 export type OrigemDasInstrucoes = "orquestrador" | "padrao";
 
-/** `herdar` usa o modelo dos subagentes do orquestrador que o lançar. */
-export type ModeloDoSubagentePronto = "herdar" | ModeloClaude;
+/**
+ * `herdar` usa o modelo dos subagentes do orquestrador que o lançar (sempre vale). Sem motor próprio ou no Claude
+ * Code: herdar/opus/sonnet/haiku; no Codex, Copilot e Gemini: herdar, "padrao" ou um id bem formado; num agente
+ * ACP: só herdar.
+ */
+export type ModeloDoSubagentePronto = string;
 
 /** Subagente com prompt pronto, que qualquer orquestrador pode decidir usar. */
 export interface DadosDoSubagentePronto {
@@ -199,6 +203,8 @@ export interface DadosDoSubagentePronto {
   descricao: string;
   /** A especialidade, somada às regras de todo subagente. */
   prompt: string;
+  /** O motor em que ele roda; ausente herda o motor dos subagentes do orquestrador. */
+  motor?: Motor;
   modelo: ModeloDoSubagentePronto;
   /**
    * Desligado na biblioteca: some dos orquestradores e do chat rápido, e o

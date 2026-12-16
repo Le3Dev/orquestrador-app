@@ -1,3 +1,7 @@
+import type { DadosDoSubagentePronto, ModeloDoSubagentePronto, Motor } from "./api/tipos";
+import { aceitaModelosClaude, descricaoDoMotor, nomeCurtoDoMotor } from "./catalogoDosMotores";
+import { nomeDoModeloDoMotor, PADRAO_DO_ID_DE_MODELO } from "./modelos";
+
 /** O nome vira chave no Claude Code: minúsculas, hífen no lugar de espaço, sem acento. */
 export function nomeDeSubagente(texto: string): string {
   return texto
@@ -11,6 +15,57 @@ export function nomeDeSubagente(texto: string): string {
 /** Ligado na biblioteca; sem o campo (salvo antes da opção), vale ligado. */
 export function subagenteAtivo(subagente: { ativo?: boolean }): boolean {
   return subagente.ativo !== false;
+}
+
+/**
+ * Que modelos o motor do subagente aceita: `claude` (sem motor próprio ou no Claude Code) aceita
+ * herdar/opus/sonnet/haiku, como antes da opção; `cli` (Codex, Copilot, Gemini) aceita herdar, o padrão do CLI ou
+ * um id bem formado; `acp` (agente cadastrado) só herdar.
+ */
+export type FamiliaDoMotorDoSubagente = "claude" | "cli" | "acp";
+
+export function familiaDoMotorDoSubagente(motor: Motor | undefined): FamiliaDoMotorDoSubagente {
+  if (motor === undefined || aceitaModelosClaude(motor)) {
+    return "claude";
+  }
+  // Fora do catálogo (ainda não carregado) só pode ser um agente cadastrado: os embutidos estão sempre nele.
+  return descricaoDoMotor(motor)?.tipo === "embutido" ? "cli" : "acp";
+}
+
+export const MODELOS_CLAUDE_DO_SUBAGENTE: readonly { valor: ModeloDoSubagentePronto; rotulo: string }[] = [
+  { valor: "opus", rotulo: "Opus" },
+  { valor: "sonnet", rotulo: "Sonnet" },
+  { valor: "haiku", rotulo: "Haiku" },
+];
+
+/** O que impede salvar por causa do modelo (em minúscula, para seguir "Para salvar,"), ou nulo. */
+export function problemaDoModeloDoSubagente(subagente: Pick<DadosDoSubagentePronto, "motor" | "modelo">): string | null {
+  const { modelo } = subagente;
+  if (modelo === "herdar") {
+    return null;
+  }
+  switch (familiaDoMotorDoSubagente(subagente.motor)) {
+    case "cli":
+      if (modelo.trim() === "") {
+        return "informe o id do modelo (ou escolha o padrão do CLI).";
+      }
+      return PADRAO_DO_ID_DE_MODELO.test(modelo)
+        ? null
+        : "use no id do modelo só letras, números, ponto, hífen, sublinhado e dois-pontos (até 64).";
+    case "acp":
+      return "deixe o modelo em herdar: o agente usa o modelo configurado nele.";
+    default:
+      return MODELOS_CLAUDE_DO_SUBAGENTE.some((item) => item.valor === modelo) ? null : "escolha um modelo da lista.";
+  }
+}
+
+/** O chip do cartão: "sonnet"/"herda" sem motor próprio; "Codex · GPT-6.2 Sol" ou "Codex · herda" com ele. */
+export function rotuloDoChipDoSubagente(subagente: Pick<DadosDoSubagentePronto, "motor" | "modelo">): string {
+  const { motor, modelo } = subagente;
+  if (motor === undefined) {
+    return modelo === "herdar" ? "herda" : modelo;
+  }
+  return `${nomeCurtoDoMotor(motor)} · ${modelo === "herdar" ? "herda" : nomeDoModeloDoMotor(motor, modelo)}`;
 }
 
 const ouvintesDaBiblioteca = new Set<() => void>();
