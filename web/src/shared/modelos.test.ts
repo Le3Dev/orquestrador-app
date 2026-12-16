@@ -103,6 +103,11 @@ describe("motores", () => {
     expect(nomeDoModeloDoMotor("claude-code", "opus", "claude-opus-5-6")).toBe("Opus 5.6");
     expect(nomeDoModeloDoMotor("codex", "padrao")).toBe("Padrão do CLI");
     expect(nomeDoModeloDoMotor("copilot", "gpt-5")).toBe("gpt-5");
+    expect(nomeDoModeloDoMotor("codex", "gpt-6.2-sol")).toBe("GPT-6.2 Sol");
+    expect(nomeDoModeloDoMotor("gemini", "gemini-2.5-pro")).toBe("Gemini 2.5 Pro");
+    expect(nomeDoModeloDoMotor("copilot", "claude-sonnet-5.5")).toBe("Claude Sonnet 5.5");
+    // O id de um motor não vira o nome em outro.
+    expect(nomeDoModeloDoMotor("gemini", "gpt-6.2-sol")).toBe("gpt-6.2-sol");
   });
 
   describe("trocar o motor de um papel", () => {

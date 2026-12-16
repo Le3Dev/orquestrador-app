@@ -249,17 +249,25 @@ describe("SeletorDeModelo", () => {
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     });
 
-    it("com um id escolhido, o botão mostra o id e voltar ao Automático chama o PATCH com null", () => {
+    it("com um modelo da lista, o botão mostra o nome dele e voltar ao Automático chama o PATCH com null", () => {
       const alterar = vi
         .spyOn(api, "alterarPreferenciasDoChat")
         .mockResolvedValue({ motor: null, modelo: "sonnet", esforco: "alto", permitirArtefatosOnline: false });
       renderizarNoMotor({ motor: "gemini", modelo: "gemini-2.5-pro", esforco: "alto", permitirArtefatosOnline: false });
 
-      expect(botao()).toHaveTextContent("Gemini · gemini-2.5-pro");
+      expect(botao()).toHaveTextContent("Gemini · Gemini 2.5 Pro");
       fireEvent.click(botao());
       fireEvent.click(screen.getByRole("menuitem", { name: /Motor/ }));
       fireEvent.click(screen.getByRole("menuitemradio", { name: /Automático/ }));
       expect(alterar).toHaveBeenCalledWith({ motor: null });
+    });
+
+    it("no Codex, lista os modelos dele com o escolhido marcado, sem repetir o id à parte", () => {
+      renderizarNoMotor({ motor: "codex", modelo: "gpt-6.2-sol", esforco: "alto", permitirArtefatosOnline: false });
+      fireEvent.click(botao());
+      expect(screen.getByRole("menuitemradio", { name: /GPT-6.2 Sol/ })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("menuitemradio", { name: /GPT-6.3 Astra/ })).toHaveAttribute("aria-checked", "false");
+      expect(screen.queryByRole("menuitemradio", { name: /^gpt-6.2-sol/ })).toBeNull();
     });
   });
 

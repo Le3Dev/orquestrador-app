@@ -15,6 +15,7 @@ import {
   MODELO_PADRAO_DO_CLI,
   modeloDoChatNoMotor,
   MODELOS_DO_CHAT,
+  modelosDoCli,
   MOTOR_PADRAO,
   nomeComVersao,
   nomeCurtoDoMotor,
@@ -287,7 +288,26 @@ export function SeletorDeModelo({
                   {modelo === MODELO_PADRAO_DO_CLI && <IconeMarcado tamanho={13} />}
                 </span>
               </button>
-              {modelo !== MODELO_PADRAO_DO_CLI && (
+              {modelosDoCli(motor).map((item) => {
+                const marcado = item.modelo === modelo;
+                return (
+                  <button
+                    key={item.modelo}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={marcado}
+                    className="item-do-menu"
+                    disabled={escolhido === null}
+                    onClick={() => void escolher({ modelo: item.modelo })}
+                  >
+                    <span className="font-titulo text-[12.5px] font-medium text-primary">{item.nome}</span>
+                    <span aria-hidden="true" className="marca-do-item">
+                      {marcado ? "✓" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+              {modelo !== MODELO_PADRAO_DO_CLI && !modelosDoCli(motor).some((item) => item.modelo === modelo) && (
                 <button type="button" role="menuitemradio" aria-checked={true} className="item-do-menu" onClick={fechar}>
                   <span className="mono truncate text-[12.5px] text-primary">{modelo}</span>
                   <span aria-hidden="true" className="marca-do-item">
@@ -311,7 +331,7 @@ export function SeletorDeModelo({
                   <input
                     id={idDoOutroModelo}
                     className="input campo-escuro campo-do-id-do-modelo"
-                    placeholder="id do modelo"
+                    placeholder="Outro modelo (id)"
                     value={outroModelo}
                     aria-invalid={outroModelo.trim() !== "" && !outroModeloValido}
                     onChange={(evento) => setOutroModelo(evento.target.value)}
