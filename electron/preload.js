@@ -78,6 +78,8 @@ contextBridge.exposeInMainWorld("electron", {
 
   // Idioma do sistema (ex.: "pt-BR"), de forma síncrona: o idioma inicial do app.
   idiomaDoSistema: () => ipcRenderer.sendSync("idioma:sistema"),
+  // Informa o idioma escolhido no app ("pt-BR" | "en" | "sistema") para os textos do Electron (menus, bandeja, diálogos).
+  definirIdioma: (idioma) => ipcRenderer.send("idioma:definir", idioma),
 
   configuracao: {
     // { pastaRaizDosProjetos, caminhoDoClaudeCode }

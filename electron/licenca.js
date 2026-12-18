@@ -52,38 +52,20 @@ const ENTRADA_POR_EMAIL = false;
 // religue se o serviço também tiver TESTE_GRATIS_ATIVO=true.
 const TESTE_GRATIS = config.testeGratis === true;
 
-const MENSAGENS = {
-  "sem-licenca": "Entre com seu e-mail e código de ativação. Ainda não é cliente? Assine para usar o app.",
-  "teste-desativado": "O teste grátis não está disponível. Assine para usar o app ou entre com seu código de ativação.",
-  "sem-configuracao": "App sem configuração de licença. Reinstale o aplicativo ou fale com o suporte.",
-  "email-invalido": "Informe um e-mail válido.",
-  "codigo-vazio": "Informe o código de ativação (ORQ-XXXX-XXXX-XXXX).",
-  "codigo-formato": "O código de ativação tem o formato ORQ-XXXX-XXXX-XXXX. Confira o código mostrado na tela de sucesso da compra.",
-  "entrada-por-email-desligada": "A entrada por código enviado ao e-mail não está disponível. Use o código de ativação.",
-  "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
-  "codigo-invalido": "E-mail ou código de ativação incorretos. Confira os dois e tente de novo.",
-  "codigo-expirado": "O código expirou. Peça um novo código.",
-  "use-codigo-de-ativacao": "Este e-mail já é de um cliente. Entre com o código de ativação mostrado na tela de sucesso da compra.",
-  "teste-ja-usado": "O teste grátis deste e-mail já foi usado. Assine para continuar.",
-  "teste-expirado": "Seu teste grátis terminou. Assine com o mesmo e-mail para continuar.",
-  "maquina-substituida": "Sua conta foi usada em outro computador. Entre de novo para usar aqui.",
-  "assinatura-inativa": "A assinatura desta conta não está ativa. Renove a assinatura para continuar usando o app.",
-  "sessao-invalida": "Sua sessão não é mais válida. Entre de novo.",
-  "limite-de-maquinas": "Este e-mail já está em uso em outro computador.",
-  "pedido-invalido": "Pedido inválido. Confira os dados e tente de novo.",
-  "offline": "Sem conexão com o servidor de licenças. Verifique a internet e tente de novo.",
-  "token-invalido": "A licença guardada neste computador é inválida. Entre de novo.",
-  "outra-maquina": "A licença guardada foi emitida para outro computador. Entre de novo neste.",
-  "token-expirado": "A licença expirou e não foi possível renová-la. Conecte-se à internet e tente de novo.",
-  "relogio-alterado": "O relógio do computador foi alterado. Acerte a data e a hora e abra o app de novo.",
-};
+const { t } = require("./textos");
 
-// A mensagem local (pt-BR, escrita para a tela) vale para todo motivo
+function mensagemLocal(motivo) {
+  const chave = `licenca.${motivo}`;
+  const texto = t(chave);
+  return texto === chave ? undefined : texto;
+}
+
+// A mensagem local (no idioma da tela) vale para todo motivo
 // conhecido; o texto do servidor só entra em `pedido-invalido` (detalhe do que
 // faltou) e em motivos que o app ainda não conhece.
 function mensagemDoMotivo(motivo, mensagemDoServidor) {
-  if (motivo === "pedido-invalido") return mensagemDoServidor || MENSAGENS[motivo];
-  return MENSAGENS[motivo] || mensagemDoServidor || "Não foi possível validar a licença.";
+  if (motivo === "pedido-invalido") return mensagemDoServidor || mensagemLocal(motivo);
+  return mensagemLocal(motivo) || mensagemDoServidor || t("licenca.falha");
 }
 
 // Código de ativação: ORQ-XXXX-XXXX-XXXX. Aceita colado em minúsculas, com ou
@@ -195,7 +177,7 @@ function criarServicoDeLicenca({
 
   function resultadoSemConfiguracao() {
     log("licenca", "App sem configuração de licença (urlDoServicoDeLicencas/chavePublicaDaLicenca vazias): bloqueado.");
-    return { ok: false, motivo: "sem-configuracao", online: false, mensagem: MENSAGENS["sem-configuracao"] };
+    return { ok: false, motivo: "sem-configuracao", online: false, mensagem: mensagemLocal("sem-configuracao") };
   }
 
   // id = sha256 do MachineGuid; sem ele (Mac/erro), sha256 de hostname::MAC.
@@ -357,7 +339,7 @@ function criarServicoDeLicenca({
     const conferido = conferirToken(json.token);
     if (!conferido.payload) {
       log("licenca", `Token recebido ao ${rotulo} foi rejeitado (${conferido.motivo}).`);
-      return { ok: false, motivo: conferido.motivo, mensagem: "O servidor devolveu uma licença inválida. Tente de novo ou fale com o suporte." };
+      return { ok: false, motivo: conferido.motivo, mensagem: t("licenca.invalida") };
     }
 
     gravarArquivo({
@@ -367,7 +349,7 @@ function criarServicoDeLicenca({
       token: json.token,
       ultimaHoraVista: agora(),
     });
-    return { ok: true, mensagem: "Pronto! Você entrou.", status: status() };
+    return { ok: true, mensagem: t("licenca.entrou"), status: status() };
   }
 
   function dadosDaMaquina() {
@@ -422,7 +404,7 @@ function criarServicoDeLicenca({
       return falha("offline");
     }
     if (resposta.status === 200 && resposta.json.ok === true) {
-      return { ok: true, mensagem: "Código enviado. Confira seu e-mail." };
+      return { ok: true, mensagem: t("licenca.enviado") };
     }
     const motivo = resposta.json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
     return falha(motivo, resposta.json.erro);
@@ -449,7 +431,7 @@ function criarServicoDeLicenca({
     if (!configurado()) return resultadoSemConfiguracao();
     const arquivo = lerArquivo();
     if (!arquivo || !arquivo.sessao) {
-      return { ok: false, motivo: "sem-licenca", online: false, mensagem: MENSAGENS["sem-licenca"] };
+      return { ok: false, motivo: "sem-licenca", online: false, mensagem: mensagemLocal("sem-licenca") };
     }
 
     let resposta = null;
@@ -471,7 +453,7 @@ function criarServicoDeLicenca({
       }
       log("licenca", `Token recebido na validação foi rejeitado (${conferido.motivo}).`);
       desconectarMantendoEmail(arquivo);
-      return { ok: false, motivo: conferido.motivo, online: true, mensagem: MENSAGENS[conferido.motivo] };
+      return { ok: false, motivo: conferido.motivo, online: true, mensagem: mensagemLocal(conferido.motivo) };
     }
 
     if (resposta && resposta.status === 403) {
@@ -497,15 +479,15 @@ function criarServicoDeLicenca({
 
   function validarOffline(arquivo) {
     if (!arquivo.token) {
-      return { ok: false, motivo: "sem-licenca", online: false, mensagem: MENSAGENS["sem-licenca"] };
+      return { ok: false, motivo: "sem-licenca", online: false, mensagem: mensagemLocal("sem-licenca") };
     }
     const conferido = conferirToken(arquivo.token);
     if (!conferido.payload) {
-      return { ok: false, motivo: conferido.motivo, online: false, mensagem: MENSAGENS[conferido.motivo] };
+      return { ok: false, motivo: conferido.motivo, online: false, mensagem: mensagemLocal(conferido.motivo) };
     }
     const agoraMs = agora();
     if (agoraMs < arquivo.ultimaHoraVista - TOLERANCIA_DO_RELOGIO_MS) {
-      return { ok: false, motivo: "relogio-alterado", online: false, mensagem: MENSAGENS["relogio-alterado"] };
+      return { ok: false, motivo: "relogio-alterado", online: false, mensagem: mensagemLocal("relogio-alterado") };
     }
     gravarArquivo({ ...arquivo, ultimaHoraVista: Math.max(arquivo.ultimaHoraVista, agoraMs) });
     const restante = conferido.payload.expiraEm - agoraMs;
@@ -515,7 +497,7 @@ function criarServicoDeLicenca({
       online: false,
       ...resumo(conferido.payload),
       ...(restante < AVISO_DE_VENCIMENTO_MS
-        ? { avisoOffline: "Sem conexão com o servidor de licenças. Conecte-se à internet em breve para renovar a licença." }
+        ? { avisoOffline: t("licenca.aviso") }
         : {}),
     };
   }
@@ -532,7 +514,7 @@ function criarServicoDeLicenca({
       }
     }
     apagarArquivo();
-    return { ok: true, mensagem: arquivo ? "Você saiu deste computador." : "Nenhuma conta conectada neste computador." };
+    return { ok: true, mensagem: arquivo ? t("licenca.saiu") : t("licenca.semConta") };
   }
 
   // ── status (sem rede) ──────────────────────────────────────────────────

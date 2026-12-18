@@ -135,6 +135,7 @@ const {
   urlDasAtualizacoesDoMac,
 } = require("./atualizacaoDoMac");
 const config = require("./config");
+const { definirIdioma, idiomaDoLocale, obterIdioma, t } = require("./textos");
 const licenca = require("./licenca");
 const {
   caminhoDoMotorNaTela,
@@ -535,12 +536,12 @@ function subirServidor() {
 
   const configuracao = lerConfiguracaoSegura();
   if (!configuracaoCompleta(configuracao)) {
-    throw new Error("A configuração local está incompleta: abra os Ajustes e informe a pasta dos projetos e o Claude Code.");
+    throw new Error(t("config.incompleta"));
   }
   const modulo = caminhoDoServidor();
   // fs.existsSync enxerga dentro do app.asar.
   if (!fs.existsSync(modulo)) {
-    throw new Error(`O servidor não foi encontrado em "${modulo}". Rode "npm run build" antes de abrir o app.`);
+    throw new Error(t("config.servidor", { modulo }));
   }
 
   fs.mkdirSync(pastaDeDados(), { recursive: true });
@@ -594,8 +595,8 @@ function aoCairOServidor(codigo) {
     );
     mostrarErro(
       janelaPrincipal,
-      "O servidor local caiu várias vezes seguidas.",
-      `Parei de religar depois de ${QUEDAS_PARA_DESISTIR} quedas em 2 minutos. Feche e abra o app de novo; se continuar, veja os erros no log.`,
+      t("main.servidorCaiu"),
+      t("main.servidorCaiuDetalhe", { quedas: QUEDAS_PARA_DESISTIR }),
     );
     return;
   }
@@ -707,11 +708,11 @@ function encerrarServidorAoFechar() {
 function esperarServidor(tentativas = 120, intervaloMs = 500) {
   return new Promise((resolver, rejeitar) => {
     let restam = tentativas;
-    let ultimoProblema = "sem resposta";
+    let ultimoProblema = t("main.semResposta");
 
     const tentar = () => {
       if (servidor.desistiu) {
-        rejeitar(new Error("O servidor caiu várias vezes seguidas e não foi religado."));
+        rejeitar(new Error(t("main.quedas")));
         return;
       }
       let concluida = false;
@@ -721,7 +722,7 @@ function esperarServidor(tentativas = 120, intervaloMs = 500) {
         ultimoProblema = problema;
         restam -= 1;
         if (restam <= 0) {
-          rejeitar(new Error(`O servidor não respondeu em ${urlDoServidor()} a tempo (último problema: ${ultimoProblema}).`));
+          rejeitar(new Error(t("config.tempo", { url: urlDoServidor(), ultimoProblema })));
           return;
         }
         setTimeout(tentar, intervaloMs);
@@ -745,7 +746,7 @@ function esperarServidor(tentativas = 120, intervaloMs = 500) {
         },
       );
       requisicao.on("error", (erro) => falhou(erro.code || erro.message));
-      requisicao.setTimeout(2_000, () => requisicao.destroy(new Error("tempo esgotado")));
+      requisicao.setTimeout(2_000, () => requisicao.destroy(new Error(t("main.tempoEsgotado"))));
     };
     tentar();
   });
@@ -777,12 +778,12 @@ function escaparHtml(texto) {
 async function mostrarErro(janela, titulo, detalhe) {
   if (!janela || janela.isDestroyed()) return;
   const html =
-    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>` +
+    `<!doctype html><html lang="${obterIdioma()}"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>` +
     `<style>:root{--bg:${COR_BARRA};--texto:${COR_SIMBOLOS}}` +
     `body{background:var(--bg);color:var(--texto);font-family:system-ui,"Segoe UI",sans-serif;padding:56px 40px;line-height:1.5}` +
     `code{font-family:ui-monospace,"Cascadia Mono",monospace;user-select:all;word-break:break-all}</style></head>` +
     `<body><h2>${escaparHtml(titulo)}</h2><p>${escaparHtml(detalhe)}</p>` +
-    `<p>Log do servidor: <code>${escaparHtml(arquivoDeLog())}</code></p></body></html>`;
+    `<p>${escaparHtml(t("main.logDoServidor"))} <code>${escaparHtml(arquivoDeLog())}</code></p></body></html>`;
   try {
     await janela.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
   } catch {
@@ -1116,7 +1117,7 @@ const telaDeCarregamento = criarTelaDeCarregamento({
     });
     janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
-    janela.loadFile(path.join(__dirname, "carregando.html"));
+    janela.loadFile(path.join(__dirname, "carregando.html"), { query: { idioma: obterIdioma() } });
     return janela;
   },
 });
@@ -1136,7 +1137,7 @@ function abrirJanelaAtivacao(mensagem = null) {
   mensagemDeBloqueioDaLicenca = mensagem;
   if (janelaAtivacao) return focar(janelaAtivacao);
   janelaAtivacao = criarJanela({ width: 520, height: 640, resizable: false });
-  janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"));
+  janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"), { query: { idioma: obterIdioma() } });
   janelaAtivacao.on("closed", () => {
     janelaAtivacao = null;
   });
@@ -1154,7 +1155,7 @@ function abrirJanelaDeConfiguracao(modo, aviso = null) {
     resizable: false,
     ...(comoAjustes ? { parent: janelaPrincipal, modal: true } : {}),
   });
-  janelaConfiguracao.loadFile(path.join(__dirname, "primeiraAbertura.html"));
+  janelaConfiguracao.loadFile(path.join(__dirname, "primeiraAbertura.html"), { query: { idioma: obterIdioma() } });
   janelaConfiguracao.on("closed", () => {
     janelaConfiguracao = null;
   });
@@ -1169,7 +1170,7 @@ async function carregarTela(janela) {
     if (!janela.isDestroyed()) await janela.loadURL(urlDaTela());
   } catch (erro) {
     registrarNoLog("app", `Não foi possível abrir a tela: ${erro.message || erro}`);
-    await mostrarErro(janela, "Não foi possível iniciar o servidor local.", String(erro.message || erro));
+    await mostrarErro(janela, t("main.servidorNaoIniciou"), String(erro.message || erro));
   }
 }
 
@@ -1277,7 +1278,7 @@ function avisarDoTesteGratis() {
     const dias = st.diasRestantesDoTeste ?? 0;
     const aviso = new Notification({
       title: config.nomeExibido,
-      body: `Teste grátis: faltam ${dias} ${dias === 1 ? "dia" : "dias"}. Clique para assinar.`,
+      body: t("main.testeGratis", { dias, unidade: t(dias === 1 ? "main.dia" : "main.dias") }),
     });
     aviso.on("click", () => {
       if (config.urlParaAssinar) abrirNoNavegador(config.urlParaAssinar);
@@ -1300,7 +1301,7 @@ async function seguirAposLicenca() {
   const erros = validarConfiguracao(configuracao, { ehPasta, ehArquivo });
   if (erros.length > 0) {
     registrarNoLog("app", `Configuração local inválida: ${erros.join(" ")}`);
-    abrirJanelaDeConfiguracao("ajustes", `${erros.join("\n")}\nCorrija e salve para abrir o app.`);
+    abrirJanelaDeConfiguracao("ajustes", t("config.corrija", { erros: erros.join("\n") }));
     return;
   }
   await abrirJanelaPrincipal();
@@ -1430,7 +1431,7 @@ ipcMain.handle("integracoes:login-popup", (evento, dados) => {
       parent: pai || undefined,
       modal: Boolean(pai),
       autoHideMenuBar: true,
-      title: "Conectar integração",
+      title: t("main.conectarIntegracao"),
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
@@ -1950,6 +1951,39 @@ function registrarEscutaDoModoInvisivel() {
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — configuração (usado pela tela principal).
 // ──────────────────────────────────────────────────────────────────────────
+function idiomaDoSistema() {
+  return idiomaDoLocale(app.getPreferredSystemLanguages?.()[0] ?? app.getLocale());
+}
+
+// A preferência precisa estar disponível antes da primeira janela, mesmo sem servidor.
+function idiomaInicial() {
+  try {
+    const salvo = fs.readFileSync(path.join(pastaDoUsuario(), "idioma.txt"), "utf8").trim();
+    if (salvo === "pt-BR" || salvo === "en") return salvo;
+  } catch (erro) {
+    if (erro.code !== "ENOENT") registrarNoLog("idioma", erro.message);
+  }
+  return idiomaDoSistema();
+}
+
+ipcMain.on("idioma:definir", (evento, idioma) => {
+  if (evento.sender !== janelaPrincipal?.webContents || evento.senderFrame !== evento.sender.mainFrame) return;
+  if (idioma !== "pt-BR" && idioma !== "en" && idioma !== "sistema") return;
+  const escolhido = idioma === "sistema" ? idiomaDoSistema() : idioma;
+  if (escolhido !== obterIdioma()) {
+    definirIdioma(escolhido);
+    Menu.setApplicationMenu(mac.menuDoApp(Menu, config.nomeExibido));
+    bandeja.atualizarIcone();
+  }
+  try {
+    const arquivo = path.join(pastaDoUsuario(), "idioma.txt");
+    if (idioma === "sistema") fs.rmSync(arquivo, { force: true });
+    else fs.writeFileSync(arquivo, idioma, "utf8");
+  } catch (erro) {
+    registrarNoLog("idioma", erro.message);
+  }
+});
+
 ipcMain.on("idioma:sistema", (evento) => {
   evento.returnValue = app.getPreferredSystemLanguages?.()[0] ?? app.getLocale();
 });
@@ -2018,7 +2052,7 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
 ipcMain.handle("primeira-abertura:escolher-pasta", async (e, atual) => {
   exigirJanelaDeConfiguracao(e);
   const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
-    title: "Pasta raiz dos projetos",
+    title: t("main.pastaRaiz"),
     properties: ["openDirectory"],
     defaultPath: typeof atual === "string" && ehPasta(atual) ? atual : undefined,
   });
@@ -2029,7 +2063,7 @@ function registrarEscolhaDeMotor(canal, titulo, nomeDoFiltro, extensoesDoWindows
   ipcMain.handle(canal, async (e, atual) => {
     exigirJanelaDeConfiguracao(e);
     const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
-      title: titulo,
+      title: t(titulo),
       // No Mac o ~/.local/bin, onde ficam os CLIs, é oculto.
       properties: mac.ehMac ? ["openFile", "showHiddenFiles"] : ["openFile"],
       defaultPath: typeof atual === "string" && ehArquivo(atual) ? atual : undefined,
@@ -2037,7 +2071,7 @@ function registrarEscolhaDeMotor(canal, titulo, nomeDoFiltro, extensoesDoWindows
         process.platform === "win32"
           ? [
               { name: nomeDoFiltro, extensions: extensoesDoWindows },
-              { name: "Todos os arquivos", extensions: ["*"] },
+              { name: t("main.todosOsArquivos"), extensions: ["*"] },
             ]
           : [],
     });
@@ -2047,18 +2081,18 @@ function registrarEscolhaDeMotor(canal, titulo, nomeDoFiltro, extensoesDoWindows
 
 registrarEscolhaDeMotor(
   "primeira-abertura:escolher-claude-code",
-  "Onde está o Claude Code (claude.exe)",
+  "main.ondeEstaClaude",
   "Claude Code",
   ["exe"],
 );
-registrarEscolhaDeMotor("primeira-abertura:escolher-codex", "Onde está o Codex", "Codex", ["exe", "cmd", "bat"]);
+registrarEscolhaDeMotor("primeira-abertura:escolher-codex", "main.ondeEstaCodex", "Codex", ["exe", "cmd", "bat"]);
 registrarEscolhaDeMotor(
   "primeira-abertura:escolher-copilot",
-  "Onde está o GitHub Copilot CLI",
+  "main.ondeEstaCopilot",
   "GitHub Copilot CLI",
   ["exe", "cmd", "bat"],
 );
-registrarEscolhaDeMotor("primeira-abertura:escolher-gemini", "Onde está o Gemini CLI", "Gemini CLI", [
+registrarEscolhaDeMotor("primeira-abertura:escolher-gemini", "main.ondeEstaGemini", "Gemini CLI", [
   "exe",
   "cmd",
   "bat",
@@ -2066,7 +2100,7 @@ registrarEscolhaDeMotor("primeira-abertura:escolher-gemini", "Onde está o Gemin
 
 ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
   exigirJanelaDeConfiguracao(e);
-  if (salvandoConfiguracao) return { ok: false, erros: ["Já estou salvando, aguarde."] };
+  if (salvandoConfiguracao) return { ok: false, erros: [t("config.aguarde")] };
   const entrada = dados && typeof dados === "object" ? dados : {};
   const erros = validarConfiguracao(entrada, { ehPasta, ehArquivo });
   if (erros.length > 0) return { ok: false, erros };
@@ -2125,7 +2159,7 @@ ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
         /* a página de erro da tela principal aparece no próximo carregamento */
       }
     }
-    return { ok: false, erros: [`Não foi possível salvar: ${erro.message || erro}`] };
+    return { ok: false, erros: [t("config.salvar", { erro: erro.message || erro })] };
   } finally {
     salvandoConfiguracao = false;
   }
@@ -2167,6 +2201,7 @@ if (!conseguiuLock) {
   });
 
   app.whenReady().then(async () => {
+    definirIdioma(idiomaInicial());
     // Mesmo appId do atalho do instalador: a barra de tarefas agrupa e mostra o ícone do app.
     if (process.platform === "win32") app.setAppUserModelId(config.appId);
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V
@@ -2229,7 +2264,7 @@ if (!conseguiuLock) {
       PORTA = await escolherPorta();
     } catch (erro) {
       telaDeCarregamento.fechar();
-      dialog.showErrorBox(config.nomeExibido, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
+      dialog.showErrorBox(config.nomeExibido, t("main.portaIndisponivel", { erro: erro.message || erro }));
       app.quit();
       return;
     }
@@ -2238,7 +2273,7 @@ if (!conseguiuLock) {
     } catch (erro) {
       registrarNoLog("app", `Falha ao abrir o app: ${erro.message || erro}`);
       telaDeCarregamento.fechar();
-      dialog.showErrorBox(config.nomeExibido, `Não foi possível abrir o app: ${erro.message || erro}`);
+      dialog.showErrorBox(config.nomeExibido, t("main.naoAbriu", { erro: erro.message || erro }));
       app.quit();
       return;
     }
