@@ -21,3 +21,7 @@ export function obterIdiomaDoApp(): IdiomaDoApp {
 export function definirIdiomaDoApp(idioma: IdiomaDoApp): void {
   atual = idioma;
 }
+
+export function textoDoApp(ptBR: string, en: string): string {
+  return obterIdiomaDoApp() === "en" ? en : ptBR;
+}

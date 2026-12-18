@@ -303,7 +303,7 @@ describe("montarArgumentos", () => {
       expect(prompt).toContain("dê push da branch logo em seguida");
       expect(prompt).toContain("feature/, fix/, hotfix/ ou refactor/");
       expect(prompt).toContain("nunca push forçado");
-      expect(prompt).toContain("Conventional Commits, em português");
+      expect(prompt).toContain("Conventional Commits.");
     });
 
     it("o executor não abre PR nem mergeia", () => {
