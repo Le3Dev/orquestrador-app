@@ -174,7 +174,11 @@ function comMotivo(comando: ComandoDoPrompt, motivo: string | null): ComandoDoPr
   return motivo === null ? comando : { ...comando, disponivel: false, motivo };
 }
 
-/** Skills usam a ferramenta `Skill`: só nos níveis com edição e fora do planejamento (como os turnos normais). */
+/**
+ * Skills e comandos de plugin (`plugin:nome`): só nos níveis com edição e fora
+ * do planejamento (como a ferramenta `Skill` nos turnos normais), porque o
+ * `allowed-tools` do frontmatter libera ferramentas por conta própria.
+ */
 export function motivoDaSkillIndisponivel(modo: ModoDoTurno, nivel: NivelDePermissao): string | null {
   if (modo === "planejamento") {
     return MOTIVO_SKILL_NO_PLANEJAMENTO;
@@ -258,14 +262,24 @@ export function listaDoClaude(entrada: EntradaDaListaDoClaude): ComandoDoPrompt[
           acao: "turno",
           disponivel: true,
         },
-        descoberto.tipo === "skill" ? motivoDaSkill : null,
+        // Os de plugin seguem as skills mesmo quando o `init` os lista só como comando (`pdf-viewer:open`).
+        descoberto.tipo === "skill" || descoberto.nome.includes(":") ? motivoDaSkill : null,
       ),
     );
   }
   return [...lista.values()];
 }
 
-/** A lista do Codex: os do app, o `/btw`, os traduzidos para o protocolo e as skills do `skills/list`. */
+/**
+ * Embutidos do Claude Code mais usados que o Codex não tem: aparecem na lista
+ * do Codex indisponíveis, para a pessoa entender por que não rodam.
+ */
+export const EMBUTIDOS_DO_CLAUDE_AUSENTES_NO_CODEX: readonly string[] = ["context", "usage", "cost"];
+
+/**
+ * A lista do Codex: os do app, o `/btw`, os traduzidos para o protocolo, as
+ * skills do `skills/list` e, por último, os embutidos do Claude que ele não tem.
+ */
 export function listaDoCodex(skills: readonly ComandoDescoberto[]): ComandoDoPrompt[] {
   const lista = new Map<string, ComandoDoPrompt>();
   for (const comando of [...COMANDOS_DO_APP, COMANDO_BTW, ...COMANDOS_DO_CODEX]) {
@@ -279,6 +293,19 @@ export function listaDoCodex(skills: readonly ComandoDescoberto[]): ComandoDoPro
         grupo: grupoPeloNome(skill.nome, "skill"),
         acao: "turno",
         disponivel: true,
+      });
+    }
+  }
+  // Uma skill do Codex com o mesmo nome vence: ela existe e roda.
+  for (const nome of EMBUTIDOS_DO_CLAUDE_AUSENTES_NO_CODEX) {
+    if (!lista.has(nome)) {
+      lista.set(nome, {
+        nome,
+        descricao: EMBUTIDOS_DO_CLAUDE[nome]?.descricao ?? "",
+        grupo: "motor",
+        acao: "turno",
+        disponivel: false,
+        motivo: MOTIVO_NAO_EXISTE_NO_CODEX,
       });
     }
   }

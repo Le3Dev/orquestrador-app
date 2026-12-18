@@ -119,6 +119,33 @@ describe("AdaptadorDeEventosDoClaudeCode — turno retomado com permissão negad
   });
 });
 
+describe("AdaptadorDeEventosDoClaudeCode — comando local sem chamada ao modelo", () => {
+  // `/context` retomado (2.1.322): `model_usage_since_last_result` vem vazio e o `modelUsage` traz a sessão inteira.
+  const resultadoDoComando = (extra: Record<string, unknown>) => ({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "## Context Usage\n\n**Tokens:** 21.1k / 200k",
+    duration_ms: 437,
+    total_cost_usd: 0.0012,
+    modelUsage: { "claude-haiku-5-5": { inputTokens: 2, outputTokens: 4, cacheReadInputTokens: 80000, cacheCreationInputTokens: 3600 } },
+    ...extra,
+  });
+
+  it("não herda o modelUsage dos turnos anteriores: o turno sai sem tokens", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir({ type: "system", subtype: "init", session_id: "s" });
+    adaptador.traduzir(resultadoDoComando({ model_usage_since_last_result: {} }));
+    expect(adaptador.resultado).toMatchObject({ sucesso: true, uso: { tokensDeEntrada: 0, tokensDeSaida: 0, duracaoMs: 437 } });
+  });
+
+  it("um CLI antigo, sem o campo, ainda usa o modelUsage", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir(resultadoDoComando({}));
+    expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 83602, tokensDeSaida: 4 } });
+  });
+});
+
 describe("AdaptadorDeEventosDoClaudeCode — subagente em segundo plano", () => {
   // Sequência observada no teste ponta a ponta: o Orquestrador lança o
   // Subagente em segundo plano, recebe um retorno vazio na hora e é retomado

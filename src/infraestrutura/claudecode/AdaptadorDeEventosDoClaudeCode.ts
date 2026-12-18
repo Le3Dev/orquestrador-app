@@ -742,13 +742,14 @@ export class AdaptadorDeEventosDoClaudeCode {
 
   /**
    * Usa o consumo desde o último resultado: `modelUsage` acumula a sessão
-   * inteira, e um turno retomado somaria os anteriores.
+   * inteira, e um turno retomado somaria os anteriores. Presente e vazio, o
+   * turno não chamou o modelo (um comando local como `/context`, testado no
+   * 2.1.322): zero, não o `modelUsage` dos turnos anteriores. Só um CLI antigo,
+   * sem o campo, cai no `modelUsage`.
    */
   private extrairUso(mensagem: Objeto): UsoDoTurno {
-    const doTurno = objeto(mensagem, "model_usage_since_last_result");
-    const porModelo = Object.values(Object.keys(doTurno).length > 0 ? doTurno : objeto(mensagem, "modelUsage")).filter(
-      ehObjeto,
-    );
+    const doTurno = mensagem["model_usage_since_last_result"];
+    const porModelo = Object.values(ehObjeto(doTurno) ? doTurno : objeto(mensagem, "modelUsage")).filter(ehObjeto);
 
     return {
       duracaoMs: numero(mensagem, "duration_ms"),

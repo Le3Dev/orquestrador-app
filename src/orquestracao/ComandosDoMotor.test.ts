@@ -85,6 +85,26 @@ describe("listaDoClaude", () => {
       motivo: MOTIVO_SKILL_SEM_EDICAO,
     });
   });
+
+  it("comando de plugin que o init não lista como skill segue a regra das skills", () => {
+    // `pdf-viewer:open` vem só em `slash_commands` (2.1.322), não em `skills`.
+    const leitura = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "leitura" });
+    expect(leitura.find((comando) => comando.nome === "pdf-viewer:open")).toMatchObject({
+      grupo: "plugin",
+      disponivel: false,
+      motivo: MOTIVO_SKILL_SEM_EDICAO,
+    });
+    expect(leitura.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: true });
+
+    const planejamento = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "planejamento", nivelDePermissao: "edicao" });
+    expect(planejamento.find((comando) => comando.nome === "pdf-viewer:open")).toMatchObject({
+      disponivel: false,
+      motivo: MOTIVO_SKILL_NO_PLANEJAMENTO,
+    });
+
+    const edicao = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" });
+    expect(edicao.find((comando) => comando.nome === "pdf-viewer:open")).toMatchObject({ disponivel: true });
+  });
 });
 
 describe("listaDoCodex", () => {
@@ -96,6 +116,25 @@ describe("listaDoCodex", () => {
     expect(lista.find((comando) => comando.nome === "review")).toMatchObject({ acao: "protocolo" });
     expect(lista.find((comando) => comando.nome === "goal")).toMatchObject({ acao: "protocolo" });
     expect(lista.find((comando) => comando.nome === "pdf")).toMatchObject({ grupo: "skill", acao: "turno", disponivel: true });
+  });
+
+  it("mostra os embutidos do Claude mais usados como indisponíveis, sem os outros", () => {
+    const lista = listaDoCodex([]);
+    for (const nome of ["context", "usage", "cost"]) {
+      expect(lista.find((comando) => comando.nome === nome)).toMatchObject({
+        grupo: "motor",
+        disponivel: false,
+        motivo: MOTIVO_NAO_EXISTE_NO_CODEX,
+      });
+    }
+    expect(lista.find((comando) => comando.nome === "context")?.descricao).not.toBe("");
+    expect(nomes(lista)).not.toContain("config");
+    expect(nomes(lista)).not.toContain("security-review");
+    // Uma skill do Codex com o mesmo nome vence.
+    expect(listaDoCodex([{ nome: "usage", descricao: "Minha skill", tipo: "skill" }]).find((comando) => comando.nome === "usage")).toMatchObject({
+      disponivel: true,
+      descricao: "Minha skill",
+    });
   });
 });
 
