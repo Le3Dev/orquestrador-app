@@ -93,9 +93,14 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
           pasta: pergunta.pastaDaSessao,
           ambiente: montarAmbienteDoChat(this.ambienteBase, pergunta.esforco, pergunta.permitirArtefatosOnline),
           // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem. Um comando de
-          // barra bloqueado (`/config`, `/clear`, `/model X`...) vai como texto comum, com um espaço na frente.
+          // barra bloqueado (`/config`, `/clear`, `/model X`; sem as alterações autorizadas, também skills,
+          // personalizados e o `/init`) vai como texto comum, com um espaço na frente.
           entrada: linhaDeEntrada(
-            mensagemComHistorico(textoSeguroParaOChatDoClaude(pergunta.mensagem), pergunta.historico, sessaoIniciada),
+            mensagemComHistorico(
+              textoSeguroParaOChatDoClaude(pergunta.mensagem, pergunta.alteracoesAutorizadas),
+              pergunta.historico,
+              sessaoIniciada,
+            ),
             imagens,
           ),
           dono: { orquestradorId: DONO_DOS_PROCESSOS_DO_CHAT, sessaoId: pergunta.sessaoId },

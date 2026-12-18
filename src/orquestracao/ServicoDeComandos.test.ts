@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { ArmazemDeAnexos } from "./ArmazemDeAnexos";
 import { EstadoDoBloco } from "./BlocoDeConfiguracaoIncremental";
-import { ComandoDoPrompt, listaDoClaude, listaDoCodex, MOTIVO_SEM_COMANDOS } from "./ComandosDoMotor";
+import { ComandoDoPrompt, listaDoClaude, listaDoCodex, MOTIVO_SEM_COMANDOS, MOTIVO_SKILL_NO_PLANEJAMENTO } from "./ComandosDoMotor";
 import { DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
 import { EventoDeOrquestracao, EventoDoMotor, EventoRegistrado } from "./EventoDeOrquestracao";
 import { MARCADOR_DE_PLANO } from "./InstrucoesDoOrquestrador";
@@ -152,7 +152,12 @@ describe("ServicoDeComandos", () => {
         this.consultas.push(consulta);
         return consulta.motor === "codex"
           ? listaDoCodex([])
-          : listaDoClaude({ init: null, descobertos: [], modo: consulta.modo, nivelDePermissao: consulta.nivelDePermissao });
+          : listaDoClaude({
+              init: null,
+              descobertos: [{ nome: "deploy", descricao: "Sobe para homolog", tipo: "comando" }],
+              modo: consulta.modo,
+              nivelDePermissao: consulta.nivelDePermissao,
+            });
       },
     };
     comandos = new ServicoDeComandos({
@@ -243,6 +248,16 @@ describe("ServicoDeComandos", () => {
       for (const [texto, codigo] of casos) {
         await expect(comandos.executar(orquestrador.id, texto)).rejects.toMatchObject({ codigo, status: 400 });
       }
+      expect(motor.pedidos).toHaveLength(0);
+    });
+
+    it("recusa com 400 e o motivo um comando personalizado no planejamento", async () => {
+      const orquestrador = await criar();
+      await expect(comandos.executar(orquestrador.id, "/deploy", "planejamento")).rejects.toMatchObject({
+        codigo: "comando_bloqueado",
+        status: 400,
+        motivo: MOTIVO_SKILL_NO_PLANEJAMENTO,
+      });
       expect(motor.pedidos).toHaveLength(0);
     });
 

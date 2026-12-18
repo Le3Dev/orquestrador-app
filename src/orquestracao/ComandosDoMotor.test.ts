@@ -72,18 +72,30 @@ describe("listaDoClaude", () => {
     expect(nomes(lista).filter((nome) => nome === "compact")).toHaveLength(1);
   });
 
-  it("marca skills e o /init indisponíveis no planejamento e no nível de leitura", () => {
+  it("marca skills, personalizados e o /init indisponíveis no planejamento e no nível de leitura", () => {
     const planejamento = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "planejamento", nivelDePermissao: "edicao" });
     expect(planejamento.find((comando) => comando.nome === "revisar-pr")).toMatchObject({ disponivel: false, motivo: MOTIVO_SKILL_NO_PLANEJAMENTO });
     expect(planejamento.find((comando) => comando.nome === "init")).toMatchObject({ disponivel: false, motivo: MOTIVO_GRAVA_ARQUIVOS });
-    // Comando personalizado não usa a ferramenta Skill.
-    expect(planejamento.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: true });
+    // O `allowed-tools` de um comando personalizado grava fora da regra da pasta, como o de uma skill.
+    expect(planejamento.find((comando) => comando.nome === "deploy")).toMatchObject({
+      grupo: "personalizado",
+      disponivel: false,
+      motivo: MOTIVO_SKILL_NO_PLANEJAMENTO,
+    });
 
     const leitura = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "leitura" });
     expect(leitura.find((comando) => comando.nome === "superpowers:brainstorming")).toMatchObject({
       disponivel: false,
       motivo: MOTIVO_SKILL_SEM_EDICAO,
     });
+    expect(leitura.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: false, motivo: MOTIVO_SKILL_SEM_EDICAO });
+
+    // Sem o init (lista lida do disco) vale a mesma regra.
+    const semInit = listaDoClaude({ init: null, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "leitura" });
+    expect(semInit.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: false, motivo: MOTIVO_SKILL_SEM_EDICAO });
+
+    const edicao = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" });
+    expect(edicao.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: true });
   });
 
   it("comando de plugin que o init não lista como skill segue a regra das skills", () => {
@@ -94,7 +106,6 @@ describe("listaDoClaude", () => {
       disponivel: false,
       motivo: MOTIVO_SKILL_SEM_EDICAO,
     });
-    expect(leitura.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: true });
 
     const planejamento = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "planejamento", nivelDePermissao: "edicao" });
     expect(planejamento.find((comando) => comando.nome === "pdf-viewer:open")).toMatchObject({
@@ -216,16 +227,28 @@ describe("classificarTexto", () => {
 describe("chat rápido do Claude", () => {
   it("bloqueia o que altera configuração, a sessão ou não existe no -p", () => {
     for (const texto of ["/config", "/login", "/clear", "/btw oi", "/model opus", "/effort high", "/permissions"]) {
-      expect(comandoBloqueadoNoChatDoClaude(texto)).toBe(true);
+      expect(comandoBloqueadoNoChatDoClaude(texto, true)).toBe(true);
+      expect(comandoBloqueadoNoChatDoClaude(texto, false)).toBe(true);
     }
-    for (const texto of ["/compact", "/context", "/model", "/superpowers:brainstorming", "texto /config"]) {
-      expect(comandoBloqueadoNoChatDoClaude(texto)).toBe(false);
+    for (const texto of ["/compact", "/context", "/model", "/superpowers:brainstorming", "/deploy", "/init", "texto /config"]) {
+      expect(comandoBloqueadoNoChatDoClaude(texto, true)).toBe(false);
+    }
+  });
+
+  it("sem as alterações autorizadas, bloqueia skills, personalizados, de plugin e o /init", () => {
+    for (const texto of ["/deploy", "/revisar-pr arg", "/superpowers:brainstorming", "/init", "/constructor"]) {
+      expect(comandoBloqueadoNoChatDoClaude(texto, false)).toBe(true);
+    }
+    for (const texto of ["/compact", "/context", "/model", "olá", "texto /deploy"]) {
+      expect(comandoBloqueadoNoChatDoClaude(texto, false)).toBe(false);
     }
   });
 
   it("escapa o bloqueado com um espaço na frente e deixa o resto como veio", () => {
-    expect(textoSeguroParaOChatDoClaude("/config theme=dark")).toBe(" /config theme=dark");
-    expect(textoSeguroParaOChatDoClaude("/compact")).toBe("/compact");
-    expect(textoSeguroParaOChatDoClaude("olá")).toBe("olá");
+    expect(textoSeguroParaOChatDoClaude("/config theme=dark", true)).toBe(" /config theme=dark");
+    expect(textoSeguroParaOChatDoClaude("/compact", true)).toBe("/compact");
+    expect(textoSeguroParaOChatDoClaude("olá", true)).toBe("olá");
+    expect(textoSeguroParaOChatDoClaude("/deploy", true)).toBe("/deploy");
+    expect(textoSeguroParaOChatDoClaude("/deploy", false)).toBe(" /deploy");
   });
 });

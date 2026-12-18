@@ -175,7 +175,7 @@ function comMotivo(comando: ComandoDoPrompt, motivo: string | null): ComandoDoPr
 }
 
 /**
- * Skills e comandos de plugin (`plugin:nome`): só nos níveis com edição e fora
+ * Skills, comandos personalizados (`.claude/commands`) e de plugin (`plugin:nome`): só nos níveis com edição e fora
  * do planejamento (como a ferramenta `Skill` nos turnos normais), porque o
  * `allowed-tools` do frontmatter libera ferramentas por conta própria.
  */
@@ -262,8 +262,9 @@ export function listaDoClaude(entrada: EntradaDaListaDoClaude): ComandoDoPrompt[
           acao: "turno",
           disponivel: true,
         },
-        // Os de plugin seguem as skills mesmo quando o `init` os lista só como comando (`pdf-viewer:open`).
-        descoberto.tipo === "skill" || descoberto.nome.includes(":") ? motivoDaSkill : null,
+        // Skills, personalizados e de plugin seguem a mesma regra: o `allowed-tools`
+        // do frontmatter de um comando personalizado também grava fora da regra da pasta.
+        motivoDaSkill,
       ),
     );
   }
@@ -372,9 +373,12 @@ export function classificarTexto(texto: string, comandos: readonly ComandoDoProm
  * Os comandos que nunca vão crus ao Claude Code no chat rápido: os
  * bloqueados, os que são do app no Orquestrador (`/clear` cru trocaria a
  * sessão por baixo do app; `/model X` e `/effort X` gravariam a configuração
- * do usuário) e o `/btw`, que o `-p` não tem.
+ * do usuário) e o `/btw`, que o `-p` não tem. Sem as alterações autorizadas
+ * (o equivalente ao nível de leitura), só os embutidos que não gravam
+ * arquivos vão crus: skills, personalizados e de plugin liberam ferramentas
+ * pelo `allowed-tools`, e o `/init` grava o CLAUDE.md.
  */
-export function comandoBloqueadoNoChatDoClaude(texto: string): boolean {
+export function comandoBloqueadoNoChatDoClaude(texto: string, alteracoesAutorizadas: boolean): boolean {
   const lido = lerComando(texto);
   if (lido === null) {
     return false;
@@ -382,7 +386,15 @@ export function comandoBloqueadoNoChatDoClaude(texto: string): boolean {
   if (lido.nome in BLOQUEADOS_DO_CLAUDE || lido.nome === "clear" || lido.nome === "btw") {
     return true;
   }
-  return (lido.nome === "model" || lido.nome === "effort") && lido.argumento !== "";
+  if (lido.nome === "model" || lido.nome === "effort") {
+    // Sem argumento, só mostra o valor atual.
+    return lido.argumento !== "";
+  }
+  if (alteracoesAutorizadas) {
+    return false;
+  }
+  const embutido = Object.hasOwn(EMBUTIDOS_DO_CLAUDE, lido.nome) ? EMBUTIDOS_DO_CLAUDE[lido.nome] : undefined;
+  return embutido === undefined || embutido.gravaArquivos === true;
 }
 
 /**
@@ -390,6 +402,6 @@ export function comandoBloqueadoNoChatDoClaude(texto: string): boolean {
  * texto comum com um espaço na frente (o Claude Code só trata como comando a
  * mensagem que começa com "/"; testado no 2.1.322). O resto, como veio.
  */
-export function textoSeguroParaOChatDoClaude(texto: string): string {
-  return comandoBloqueadoNoChatDoClaude(texto) ? ` ${texto}` : texto;
+export function textoSeguroParaOChatDoClaude(texto: string, alteracoesAutorizadas: boolean): string {
+  return comandoBloqueadoNoChatDoClaude(texto, alteracoesAutorizadas) ? ` ${texto}` : texto;
 }
