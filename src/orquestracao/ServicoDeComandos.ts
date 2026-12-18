@@ -41,6 +41,7 @@ export type CodigoDoErroDeComando =
   | "comando_do_btw"
   | "comando_bloqueado"
   | "comando_desconhecido"
+  | "argumento_obrigatorio"
   | "btw_indisponivel"
   | "btw_sem_conversa"
   | "btw_em_excesso";
@@ -125,6 +126,8 @@ export class ServicoDeComandos {
         throw new ErroDeComando("comando_bloqueado", 400, classificacao.motivo, `O /${classificacao.nome} não pode ser usado aqui.`);
       case "desconhecido":
         throw new ErroDeComando("comando_desconhecido", 400, classificacao.motivo, `Comando desconhecido: /${classificacao.nome}.`);
+      case "sem_argumento":
+        throw new ErroDeComando("argumento_obrigatorio", 400, classificacao.motivo, `O /${classificacao.nome} precisa de argumento.`);
       default:
         return this.dependencias.orquestracao.enviarComando(id, digitado, classificacao.comando, modo);
     }

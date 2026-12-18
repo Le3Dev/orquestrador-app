@@ -31,7 +31,10 @@ export interface ComandoDoPrompt {
   disponivel: boolean;
   /** Por que não está disponível, curto e em pt-BR. Só quando `disponivel` é falso. */
   motivo?: string;
+  /** O nome do argumento, em texto puro (sem colchetes nem "<>"): a tela desenha `<x>` ou `[x]`. */
   dicaDeArgumento?: string;
+  /** O comando não roda sem argumento; ausente, o argumento é opcional. */
+  argumentoObrigatorio?: boolean;
 }
 
 export interface ListaDeComandos {
@@ -63,9 +66,9 @@ export const MOTIVO_NAO_EXISTE_NO_CODEX = "Não existe no Codex";
 /** Os comandos do app: a tela os trata (limpar a conversa, trocar modelo, esforço, planejar). */
 export const COMANDOS_DO_APP: readonly ComandoDoPrompt[] = [
   { nome: "clear", descricao: "Começa uma conversa nova (arquiva a atual)", grupo: "app", acao: "app", disponivel: true },
-  { nome: "model", descricao: "Troca o modelo do Orquestrador", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "[modelo]" },
-  { nome: "effort", descricao: "Troca o esforço de raciocínio", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "[esforço]" },
-  { nome: "plan", descricao: "Manda o próximo pedido em modo de planejamento", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "[pedido]" },
+  { nome: "model", descricao: "Troca o modelo do Orquestrador", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "modelo" },
+  { nome: "effort", descricao: "Troca o esforço de raciocínio", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "esforço" },
+  { nome: "plan", descricao: "Manda o próximo pedido em modo de planejamento", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "pedido" },
 ];
 
 export const COMANDO_BTW: ComandoDoPrompt = {
@@ -74,7 +77,8 @@ export const COMANDO_BTW: ComandoDoPrompt = {
   grupo: "app",
   acao: "btw",
   disponivel: true,
-  dicaDeArgumento: "<pergunta>",
+  dicaDeArgumento: "pergunta",
+  argumentoObrigatorio: true,
 };
 
 interface ComandoEmbutido {
@@ -89,7 +93,7 @@ interface ComandoEmbutido {
  * vão crus ao motor num turno. `cost` é o apelido antigo de `usage`.
  */
 export const EMBUTIDOS_DO_CLAUDE: Readonly<Record<string, ComandoEmbutido>> = {
-  compact: { descricao: "Resume o histórico da conversa para liberar contexto", dicaDeArgumento: "[instruções de foco]" },
+  compact: { descricao: "Resume o histórico da conversa para liberar contexto", dicaDeArgumento: "instruções de foco" },
   context: { descricao: "Mostra quanto do contexto a conversa está usando" },
   usage: { descricao: "Mostra o uso do plano e os limites" },
   cost: { descricao: "Mostra o custo e o uso da sessão" },
@@ -123,7 +127,7 @@ export const COMANDOS_DO_CODEX: readonly ComandoDoPrompt[] = [
     grupo: "motor",
     acao: "protocolo",
     disponivel: true,
-    dicaDeArgumento: "[instruções]",
+    dicaDeArgumento: "instruções",
   },
   {
     nome: "goal",
@@ -131,7 +135,7 @@ export const COMANDOS_DO_CODEX: readonly ComandoDoPrompt[] = [
     grupo: "motor",
     acao: "protocolo",
     disponivel: true,
-    dicaDeArgumento: "[objetivo]",
+    dicaDeArgumento: "objetivo",
   },
 ];
 
@@ -288,6 +292,8 @@ export type ClassificacaoDoTexto =
   | { tipo: "app" | "btw"; nome: string; argumento: string }
   | { tipo: "turno" | "protocolo"; comando: ComandoDoTurno }
   | { tipo: "bloqueado"; nome: string; argumento: string; motivo: string }
+  /** Comando com argumento obrigatório, digitado sem ele. */
+  | { tipo: "sem_argumento"; nome: string; motivo: string }
   | { tipo: "desconhecido"; nome: string; motivo: string };
 
 const FORMATO_DO_COMANDO = /^\/([A-Za-z0-9][\w.:-]*)(?:\s+([\s\S]*))?$/;
@@ -325,6 +331,9 @@ export function classificarTexto(texto: string, comandos: readonly ComandoDoProm
   }
   if (!comando.disponivel) {
     return { tipo: "bloqueado", nome, argumento, motivo: comando.motivo ?? "Indisponível agora" };
+  }
+  if (comando.argumentoObrigatorio === true && argumento === "") {
+    return { tipo: "sem_argumento", nome, motivo: `O /${nome} precisa de um argumento (${comando.dicaDeArgumento ?? "texto"}).` };
   }
   if (comando.acao === "app" || comando.acao === "btw") {
     return { tipo: comando.acao, nome, argumento };

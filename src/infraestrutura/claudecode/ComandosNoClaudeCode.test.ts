@@ -107,6 +107,35 @@ describe("MotorClaudeCodeCli — comandos de barra", () => {
     expect(resposta).toMatchObject({ sucesso: true, resposta: RESPOSTA_DA_COMPACTACAO });
   });
 
+  it("o /compact depois de um /context não mostra de novo a tabela: só a confirmação", async () => {
+    // Roteiro do 2.1.322: depois da fronteira, o CLI reemite a saída do /context preservada (mesmo uuid).
+    const fachada = new FachadaRoteirizada([
+      INIT,
+      {
+        type: "system",
+        subtype: "compact_boundary",
+        compact_metadata: { preserved_messages: { uuids: ["u-context"], all_uuids: ["u-pergunta", "u-context"] } },
+      },
+      { type: "user", uuid: "u-resumo", isSynthetic: true, message: { role: "user", content: "This session is being continued..." } },
+      {
+        type: "assistant",
+        uuid: "u-context",
+        parent_tool_use_id: null,
+        message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "## Context Usage" }] },
+      },
+      { type: "user", uuid: "u-ok", isReplay: true, message: { role: "user", content: "<local-command-stdout>Compacted </local-command-stdout>" } },
+      resultado(""),
+    ]);
+    const turno = pedido("/compact", { comando: { nome: "compact", argumento: "", acao: "turno", grupo: "motor" } });
+    const observados: unknown[] = [];
+
+    const resposta = await new MotorClaudeCodeCli(fachada).executarTurno(turno, (evento) => observados.push(evento), new AbortController().signal);
+
+    expect(fachada.textoEnviado).toBe("/compact");
+    expect(JSON.stringify(observados)).not.toContain("Context Usage");
+    expect(resposta).toMatchObject({ sucesso: true, resposta: RESPOSTA_DA_COMPACTACAO });
+  });
+
   it("um pedido normal que começa com / (ex.: de um vinculado) vai embrulhado: nunca executa comando", async () => {
     const fachada = new FachadaRoteirizada([INIT, resultado("ok")]);
     const turno = pedido("/config theme=dark", {

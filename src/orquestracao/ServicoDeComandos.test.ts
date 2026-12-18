@@ -237,6 +237,7 @@ describe("ServicoDeComandos", () => {
         ["/btw oi", "comando_do_btw"],
         ["/config theme=dark", "comando_bloqueado"],
         ["/nao-existe", "comando_desconhecido"],
+        ["/btw", "argumento_obrigatorio"],
         ["texto comum", "nao_e_comando"],
       ];
       for (const [texto, codigo] of casos) {
@@ -262,6 +263,15 @@ describe("ServicoDeComandos", () => {
       await (await comandos.executar(orquestrador.id, "/compact")).conclusao;
       expect(orquestrador.ultimoTurno?.situacao).toBe("falhou");
       expect(orquestrador.retomadaPendente).toBeNull();
+    });
+
+    it.each([
+      ["claude-code", "turno"],
+      ["codex", "protocolo"],
+    ] as const)("sem argumento, o /compact vai (%s)", async (motorDoOrquestrador, acao) => {
+      const orquestrador = await criar(motorDoOrquestrador);
+      await (await comandos.executar(orquestrador.id, "/compact")).conclusao;
+      expect(motor.pedidos.at(-1)?.comando).toEqual({ nome: "compact", argumento: "", acao, grupo: "motor" });
     });
 
     it("no Codex, os do protocolo vão como protocolo", async () => {

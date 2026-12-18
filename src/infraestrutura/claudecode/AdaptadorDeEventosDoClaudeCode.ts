@@ -380,6 +380,13 @@ export class AdaptadorDeEventosDoClaudeCode {
   private readonly candidatos = new Set<string>();
   /** O que o processo já contou sobre uma falha antes do `result` (ou sem ele). */
   private pistas: PistasDaFalha = { forte: null, fraca: null };
+  /**
+   * Mensagens antigas que o Claude Code manteve depois de compactar o
+   * histórico (`compact_boundary`): ele as reemite no stdout com o mesmo
+   * `uuid`, e não são deste turno (no 2.1.322, o `/compact` reemitia a saída
+   * do `/context` anterior).
+   */
+  private readonly preservadasNaCompactacao = new Set<string>();
 
   /** Preenchido quando chega a mensagem final (`result`); nulo se o processo parou antes. */
   get resultado(): ResultadoDoTurno | null {
@@ -438,7 +445,11 @@ export class AdaptadorDeEventosDoClaudeCode {
     if (!ehObjeto(mensagem)) {
       return [];
     }
-    switch (texto(mensagem, "type")) {
+    const tipo = texto(mensagem, "type");
+    if ((tipo === "assistant" || tipo === "user") && this.preservadasNaCompactacao.has(texto(mensagem, "uuid"))) {
+      return [];
+    }
+    switch (tipo) {
       case "system":
         return this.traduzirSistema(mensagem);
       case "assistant":
@@ -464,6 +475,19 @@ export class AdaptadorDeEventosDoClaudeCode {
         const pista = pistaPeloTipoDeErro(texto(mensagem, "error"), typeof status === "number" ? status : null);
         if (pista !== null) {
           this.pistas = { ...this.pistas, fraca: pista };
+        }
+        return [];
+      }
+      case "compact_boundary": {
+        const metadados = objeto(mensagem, "compact_metadata");
+        const preservadas = objeto(metadados, "preserved_messages");
+        for (const campo of ["all_uuids", "uuids"]) {
+          const uuids = preservadas[campo];
+          for (const uuid of Array.isArray(uuids) ? uuids : []) {
+            if (typeof uuid === "string" && uuid !== "") {
+              this.preservadasNaCompactacao.add(uuid);
+            }
+          }
         }
         return [];
       }

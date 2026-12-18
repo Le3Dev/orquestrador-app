@@ -381,6 +381,43 @@ describe("AdaptadorDeEventosDoClaudeCode — lista de tarefas (TodoWrite)", () =
   });
 });
 
+describe("AdaptadorDeEventosDoClaudeCode: /compact depois de um /context", () => {
+  // Formato real do `stream-json` do `/compact` (Claude Code 2.1.322), encurtado: depois da
+  // fronteira, o CLI reemite as mensagens preservadas, com o mesmo uuid do turno do `/context`.
+  const FRONTEIRA = {
+    type: "system",
+    subtype: "compact_boundary",
+    compact_metadata: {
+      trigger: "manual",
+      preserved_messages: { anchor_uuid: "ancora", uuids: ["pergunta-antiga", "saida-do-context"], all_uuids: ["pergunta-antiga", "saida-do-context"] },
+    },
+  };
+  const SAIDA_DO_CONTEXT = {
+    type: "assistant",
+    uuid: "saida-do-context",
+    parent_tool_use_id: null,
+    local_command_source: "<local-command-stdout>## Context Usage</local-command-stdout>",
+    message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "## Context Usage\n\n| Category | Tokens |" }] },
+  };
+  const RESUMO = { type: "user", uuid: "ancora", isSynthetic: true, message: { role: "user", content: "This session is being continued..." } };
+  const CONFIRMACAO = { type: "user", uuid: "confirmacao", isReplay: true, message: { role: "user", content: "<local-command-stdout>Compacted </local-command-stdout>" } };
+  const RESULTADO = { type: "result", subtype: "success", is_error: false, result: "", usage: { input_tokens: 0, output_tokens: 0 } };
+
+  it("não reemite a saída do /context preservada na compactação, e a resposta fica vazia", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const eventos = [FRONTEIRA, RESUMO, SAIDA_DO_CONTEXT, CONFIRMACAO, RESULTADO].flatMap((linha) => adaptador.traduzir(linha));
+
+    expect(JSON.stringify(eventos)).not.toContain("Context Usage");
+    expect(adaptador.resultado).toMatchObject({ sucesso: true, resposta: "" });
+  });
+
+  it("sem a fronteira, a mesma mensagem é traduzida (o filtro vale só para as preservadas)", () => {
+    const eventos = new AdaptadorDeEventosDoClaudeCode().traduzir(SAIDA_DO_CONTEXT);
+
+    expect(JSON.stringify(eventos)).toContain("Context Usage");
+  });
+});
+
 describe("AdaptadorDeEventosDoClaudeCode: endereços locais", () => {
   const VITE = "\n  VITE v6.0.0  ready in 300 ms\n\n  ➜  Local:   http://localhost:\x1b[1m5173\x1b[22m/\n";
 

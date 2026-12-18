@@ -99,6 +99,26 @@ describe("listaDoCodex", () => {
   });
 });
 
+describe("dicas de argumento", () => {
+  it("são texto puro (a tela desenha <x> ou [x]) e só o /btw é obrigatório", () => {
+    const todos = [
+      ...listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" }),
+      ...listaDoCodex([{ nome: "pdf", descricao: "Lê PDFs", tipo: "skill" }]),
+    ];
+    for (const comando of todos) {
+      expect(comando.dicaDeArgumento ?? "").not.toMatch(/[<>[\]]/);
+    }
+    expect(new Set(todos.filter((comando) => comando.argumentoObrigatorio === true).map((comando) => comando.nome))).toEqual(new Set(["btw"]));
+    const doClaude = new Map(todos.map((comando) => [comando.nome, comando]));
+    expect(doClaude.get("btw")).toMatchObject({ dicaDeArgumento: "pergunta", argumentoObrigatorio: true });
+    expect(doClaude.get("model")).toMatchObject({ dicaDeArgumento: "modelo" });
+    expect(doClaude.get("goal")).toMatchObject({ dicaDeArgumento: "objetivo" });
+    expect(doClaude.get("goal")?.argumentoObrigatorio).toBeUndefined();
+    // Os do init do Claude não trazem dica.
+    expect(doClaude.get("superpowers:brainstorming")?.dicaDeArgumento).toBeUndefined();
+  });
+});
+
 describe("classificarTexto", () => {
   const doClaude = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" });
   const doCodex = listaDoCodex([]);
@@ -127,6 +147,22 @@ describe("classificarTexto", () => {
     expect(classificarTexto("/context", doCodex, "codex")).toMatchObject({ tipo: "bloqueado", motivo: MOTIVO_NAO_EXISTE_NO_CODEX });
     expect(classificarTexto("/nao-existe", doClaude, "claude-code")).toMatchObject({ tipo: "desconhecido", nome: "nao-existe" });
     expect(classificarTexto("/compact", [], "gemini")).toMatchObject({ tipo: "desconhecido", motivo: MOTIVO_SEM_COMANDOS });
+  });
+
+  it("argumento obrigatório só no /btw; os outros rodam sem argumento", () => {
+    expect(classificarTexto("/btw", doClaude, "claude-code")).toEqual({
+      tipo: "sem_argumento",
+      nome: "btw",
+      motivo: "O /btw precisa de um argumento (pergunta).",
+    });
+    expect(classificarTexto("/btw   ", doCodex, "codex")).toMatchObject({ tipo: "sem_argumento" });
+    expect(classificarTexto("/compact", doClaude, "claude-code")).toMatchObject({ tipo: "turno", comando: { nome: "compact", argumento: "" } });
+    for (const nome of ["compact", "review", "goal"]) {
+      expect(classificarTexto(`/${nome}`, doCodex, "codex")).toMatchObject({ tipo: "protocolo", comando: { nome, argumento: "" } });
+    }
+    for (const nome of ["model", "effort", "plan"]) {
+      expect(classificarTexto(`/${nome}`, doClaude, "claude-code")).toEqual({ tipo: "app", nome, argumento: "" });
+    }
   });
 
   it("skill indisponível no planejamento vira bloqueada", () => {
