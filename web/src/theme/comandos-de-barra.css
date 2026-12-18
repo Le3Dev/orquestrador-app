@@ -1,0 +1,138 @@
+/* Comandos de barra do prompt do Orquestrador: o menu de "/", o chip do turno de comando e a pergunta de lado (/btw). */
+
+/* ---- Menu de "/" acima do prompt (mesma pele do menu de modelo) ---- */
+.area-do-prompt { position: relative; }
+.menu-de-comandos {
+  position: absolute;
+  z-index: 20;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border-forte);
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  color: var(--primary);
+  font-family: var(--fonte-texto);
+  transform-origin: bottom left;
+  animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
+}
+.menu-de-comandos-grupo { display: flex; flex-direction: column; }
+.menu-de-comandos-grupo + .menu-de-comandos-grupo { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.menu-de-comandos-rotulo {
+  padding: 4px 10px 2px;
+  font: 500 10px var(--fonte-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.menu-de-comandos-item {
+  display: flex;
+  flex-shrink: 0;
+  min-height: 36px;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.menu-de-comandos-item:hover, .menu-de-comandos-item[aria-selected="true"] { background: var(--surface-3); }
+.menu-de-comandos-item[aria-selected="true"] { outline: 2px solid var(--active); outline-offset: -2px; }
+.menu-de-comandos-item[aria-disabled="true"] { cursor: default; opacity: .5; }
+.menu-de-comandos-nome { flex: none; font-size: 12px; color: var(--primary); }
+.menu-de-comandos-argumento { color: var(--muted); }
+.menu-de-comandos-descricao { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--secondary); }
+.menu-de-comandos-rodape { padding: 6px 10px 2px; color: var(--muted); }
+
+/* ---- O pedido de um turno que nasceu de um comando ---- */
+.chip-de-comando {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--border-forte);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-family: var(--fonte-mono);
+  font-size: 11.5px;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+/* ---- Pergunta de lado: superfície própria, borda inteira sutil, sem barra lateral ---- */
+.cartao-do-lado, .gaveta-do-lado {
+  --lado-fundo: color-mix(in srgb, var(--surface-2) 92%, var(--claude-claro));
+  --lado-borda: color-mix(in srgb, var(--claude-claro) 16%, transparent);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--lado-borda);
+  border-radius: 14px;
+  background: var(--lado-fundo);
+  color: var(--primary);
+  cursor: default;
+}
+
+/* A · no canvas: 40 px à direita da janela, alinhado ao rodapé dela; move junto com o nó. */
+.cartao-do-lado {
+  position: absolute;
+  z-index: 3;
+  left: calc(100% + 40px);
+  bottom: 0;
+  width: 300px;
+  max-height: min(100%, 460px);
+  min-height: 160px;
+  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .9);
+}
+.ligacao-do-lado { position: absolute; z-index: 2; left: 100%; bottom: 80px; overflow: visible; pointer-events: none; }
+
+/* B · em tela cheia: acima do prompt, cobrindo o fim da transcrição; rola por dentro. */
+.ancora-da-gaveta { position: relative; height: 0; }
+.gaveta-do-lado {
+  position: absolute;
+  z-index: 4;
+  left: 10px;
+  right: 10px;
+  bottom: 4px;
+  max-height: calc(100vh - 260px);
+  box-shadow: 0 -22px 40px -14px rgba(0, 0, 0, .9);
+}
+
+.lado-cabecalho { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 4px 2px 12px; }
+.lado-marca { flex: none; color: var(--caption); }
+.lado-titulo { flex: none; font: 600 12.5px var(--fonte-titulo); }
+.lado-nota, .lado-pergunta-curta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.lado-pergunta-curta { color: var(--secondary); }
+.lado-pronta { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--success); }
+.lado-botao { flex: none; width: 28px; height: 28px; }
+.lado-botao:focus-visible, .cartao-do-lado .btn:focus-visible, .gaveta-do-lado .btn:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+.lado-pergunta { margin: 0; padding: 0 12px 8px; color: var(--secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lado-corpo {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 4px;
+  border-top: 1px solid var(--border);
+  font: 12px/1.65 var(--fonte-mono);
+}
+.lado-carregando { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; color: var(--active); }
+.lado-girador {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: girar-lado .8s linear infinite;
+}
+@keyframes girar-lado { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lado-girador { animation: none; } }
+.lado-esqueleto { display: block; height: 9px; margin: 7px 0; border-radius: 5px; background: var(--surface-3); }
+.lado-esqueleto-curto { width: 60%; }
+.lado-erro { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--caption); }
+.lado-erro b { color: var(--primary); font-weight: 500; }
+.lado-erro-icone { flex: none; margin-top: 2px; color: var(--error); }
+.lado-rodape { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; padding: 6px 8px 8px 12px; }
+.lado-rodape .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; }

@@ -1,7 +1,7 @@
-import type { ModoDoTurno } from "./api/tipos";
+import type { ComandoDoPrompt, GrupoDoComando, ModoDoTurno } from "./api/tipos";
 
-/** Comandos que o prompt do terminal entende, como no Claude Code. */
-export type ComandoDoPrompt = "limpar";
+/** O comando que o Chat rápido entende sozinho (o prompt do Orquestrador usa a lista do servidor). */
+export type ComandoConhecido = "limpar";
 
 /** Começa uma conversa nova; a atual fica arquivada no servidor. */
 export const COMANDO_DE_LIMPAR = "/clear";
@@ -20,7 +20,7 @@ function normalizar(texto: string): string {
  * comando sozinho conta (com espaços e maiúsculas tolerados): "/clear algo" e
  * "texto /clear" seguem como pedidos.
  */
-export function comandoDoPrompt(texto: string): ComandoDoPrompt | null {
+export function comandoDoPrompt(texto: string): ComandoConhecido | null {
   return normalizar(texto) === COMANDO_DE_LIMPAR ? "limpar" : null;
 }
 
@@ -71,4 +71,176 @@ export function dicaDePedidoGrande(texto: string, modo: ModoDoTurno): string | n
   return modo === "execucao" && comandoDoPrompt(texto) === null && pedidoGrande(texto)
     ? "pedido grande? shift+tab para planejar antes"
     : null;
+}
+
+/* --------------------------------------------------------------------------
+   Menu de comandos de barra do prompt do Orquestrador.
+   -------------------------------------------------------------------------- */
+
+/** Os grupos do menu, nesta ordem; skills e personalizados dividem o mesmo grupo. */
+export const GRUPOS_DO_MENU: readonly { rotulo: string; grupos: readonly GrupoDoComando[] }[] = [
+  { rotulo: "Do app", grupos: ["app"] },
+  { rotulo: "Do motor", grupos: ["motor"] },
+  { rotulo: "Skills e personalizados", grupos: ["skill", "personalizado"] },
+  { rotulo: "Plugins", grupos: ["plugin"] },
+];
+
+function ordemDoGrupo(grupo: GrupoDoComando): number {
+  return GRUPOS_DO_MENU.findIndex((item) => item.grupos.includes(grupo));
+}
+
+/** O nome de um comando: começa com letra ou número e não tem barra (um caminho como "/Users/x" não é comando). */
+const COMANDO_DIGITADO = /^\/([A-Za-z0-9][\w:.-]*)(?:\s+([\s\S]*))?$/;
+const NOME_SENDO_DIGITADO = /^\/([\w:.-]*)$/;
+
+export interface ComandoDigitado {
+  nome: string;
+  /** O que vem depois do nome, aparado; vazio sem argumento. */
+  argumento: string;
+}
+
+/** O comando que o texto inteiro forma ("/nome argumento"); `null` quando não parece um comando. */
+export function lerComandoDigitado(texto: string): ComandoDigitado | null {
+  const encontrado = COMANDO_DIGITADO.exec(texto.trim());
+  if (encontrado === null) {
+    return null;
+  }
+  return { nome: encontrado[1] ?? "", argumento: (encontrado[2] ?? "").trim() };
+}
+
+/** O pedaço do nome enquanto só ele está no campo ("/", "/re"); `null` depois do espaço ou fora de um comando. */
+export function nomeSendoDigitado(texto: string): string | null {
+  const encontrado = NOME_SENDO_DIGITADO.exec(texto.trimStart());
+  return encontrado === null ? null : (encontrado[1] ?? "");
+}
+
+export function acharComando(comandos: readonly ComandoDoPrompt[], nome: string): ComandoDoPrompt | undefined {
+  const procurado = nome.toLowerCase();
+  return comandos.find((comando) => comando.nome.toLowerCase() === procurado);
+}
+
+/**
+ * Os comandos que combinam com o que foi digitado, na ordem dos grupos: primeiro os que começam com o texto,
+ * depois os que só o contêm.
+ */
+export function filtrarComandos(comandos: readonly ComandoDoPrompt[], parcial: string): ComandoDoPrompt[] {
+  const procurado = parcial.toLowerCase();
+  const peso = (comando: ComandoDoPrompt): number => {
+    const nome = comando.nome.toLowerCase();
+    if (nome.startsWith(procurado)) return 0;
+    return nome.includes(procurado) ? 1 : -1;
+  };
+  return comandos
+    .map((comando, indice) => ({ comando, indice, peso: peso(comando) }))
+    .filter((item) => item.peso >= 0)
+    .sort(
+      (a, b) =>
+        ordemDoGrupo(a.comando.grupo) - ordemDoGrupo(b.comando.grupo) || a.peso - b.peso || a.indice - b.indice,
+    )
+    .map((item) => item.comando);
+}
+
+/** O que a tela oferece por conta própria, mesmo antes (ou sem) a lista do servidor. */
+export interface OpcoesDosComandosDoApp {
+  /** Há um pedido rodando ou pela metade (pausado): o /clear fica indisponível. */
+  comPedido: boolean;
+  /** A janela sabe abrir o menu de modelo e esforço (/model e /effort). */
+  comModelo: boolean;
+  /** A janela sabe fazer a pergunta de lado (/btw). */
+  comBtw: boolean;
+}
+
+export const MOTIVO_DO_CLEAR_DURANTE_PEDIDO = "indisponível durante um pedido";
+
+export function comandosDoApp({ comPedido, comModelo, comBtw }: OpcoesDosComandosDoApp): ComandoDoPrompt[] {
+  const comandos: ComandoDoPrompt[] = [
+    {
+      nome: "clear",
+      descricao: "começar uma conversa nova",
+      grupo: "app",
+      acao: "app",
+      disponivel: !comPedido,
+      ...(comPedido ? { motivo: MOTIVO_DO_CLEAR_DURANTE_PEDIDO } : {}),
+    },
+    { nome: "plan", descricao: "ligar ou desligar o plan mode", grupo: "app", acao: "app", disponivel: true },
+  ];
+  if (comModelo) {
+    comandos.push(
+      { nome: "model", descricao: "escolher o modelo do orquestrador", grupo: "app", acao: "app", disponivel: true },
+      { nome: "effort", descricao: "escolher o esforço do orquestrador", grupo: "app", acao: "app", disponivel: true },
+    );
+  }
+  if (comBtw) {
+    comandos.push({
+      nome: "btw",
+      descricao: "pergunta de lado, não entra na conversa",
+      grupo: "app",
+      acao: "btw",
+      disponivel: true,
+      dicaDeArgumento: "pergunta",
+    });
+  }
+  return comandos;
+}
+
+/**
+ * A lista do servidor com os comandos do app: o do servidor vale (texto e disponibilidade), mas o que a tela sabe
+ * agora (ex.: o /clear durante um pedido) também conta. Sem a lista, só os do app.
+ */
+export function juntarComandos(
+  doApp: readonly ComandoDoPrompt[],
+  doServidor: readonly ComandoDoPrompt[] | null,
+): ComandoDoPrompt[] {
+  if (doServidor === null) {
+    return [...doApp];
+  }
+  const juntos = doServidor.map((comando) => {
+    const local = acharComando(doApp, comando.nome);
+    if (local === undefined || local.disponivel) {
+      return comando;
+    }
+    return { ...comando, disponivel: false, motivo: local.motivo };
+  });
+  for (const local of doApp) {
+    if (acharComando(juntos, local.nome) === undefined) {
+      juntos.push(local);
+    }
+  }
+  return juntos;
+}
+
+/** Comandos que pedem um texto depois do nome (a pergunta do /btw, por exemplo). */
+export function pedeArgumento(comando: ComandoDoPrompt): boolean {
+  return comando.acao === "btw" || comando.dicaDeArgumento !== undefined;
+}
+
+/** O campo depois do Tab (ou do Enter num comando que pede texto): o nome inteiro e, se pede texto, um espaço. */
+export function textoCompletado(comando: ComandoDoPrompt): string {
+  return `/${comando.nome}${pedeArgumento(comando) ? " " : ""}`;
+}
+
+export const DICA_DO_BTW = "pergunta de lado · não entra na conversa · enter pergunta";
+export const ATALHO_DE_TEXTO = "alt+enter envia como texto";
+
+/** A linha de dica do comando escolhido no menu (ou já digitado com o argumento). */
+export function dicaDoComando(comando: ComandoDoPrompt, comArgumento: boolean): string {
+  if (!comando.disponivel) {
+    return `/${comando.nome} · ${comando.motivo ?? "indisponível agora"}`;
+  }
+  if (comando.acao === "btw" && comArgumento) {
+    return DICA_DO_BTW;
+  }
+  const argumento = comando.dicaDeArgumento === undefined ? "" : ` <${comando.dicaDeArgumento}>`;
+  const atalho = pedeArgumento(comando) && !comArgumento ? "tab completa" : "enter";
+  return `/${comando.nome}${argumento} · ${comando.descricao} · ${atalho}`;
+}
+
+/** O aviso de um texto com cara de comando que não está na lista. */
+export function avisoDeComandoDesconhecido(nome: string): string {
+  return `/${nome} não é um comando deste motor · ${ATALHO_DE_TEXTO}`;
+}
+
+/** O id do item no menu de comandos, para o `aria-activedescendant` do campo. */
+export function idDoItemDeComando(idDoMenu: string, indice: number): string {
+  return `${idDoMenu}-item-${indice}`;
 }

@@ -40,7 +40,13 @@ import type {
   ResumoDoOrquestrador,
 } from "../../shared/api/tipos";
 import { useRotuloDoMotor } from "../../shared/catalogoDosMotores";
-import { comandoDoPrompt, completarComando, dicaDeComando } from "../../shared/comandosDoPrompt";
+import {
+  ATALHO_DE_TEXTO,
+  comandoDoPrompt,
+  completarComando,
+  dicaDeComando,
+  lerComandoDigitado,
+} from "../../shared/comandosDoPrompt";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { perguntaDaMensagemDaEscuta } from "../../shared/escuta/mensagemDaEscuta";
 import { montarPedidoDeResposta } from "../../shared/escuta/pedidoDeResposta";
@@ -845,7 +851,9 @@ export function ChatRapido({
   // A captura do modo invisível segue para o motor, mas nunca aparece entre os pendentes (só visual).
   const anexosVisiveis = anexos.filter((anexo) => !ehCapturaDeTela(anexo.nome));
   const temConteudo = texto.trim() !== "" || anexos.length > 0;
-  const dica = dicaDeComando(texto, respondendo);
+  // Aviso de um texto com cara de comando que o chat não conhece: vale enquanto o texto for o mesmo.
+  const [avisoDeComando, setAvisoDeComando] = useState<{ texto: string; para: string } | null>(null);
+  const dica = (avisoDeComando?.para === texto ? avisoDeComando.texto : null) ?? dicaDeComando(texto, respondendo);
   const ultima = chat.mensagens.at(-1);
   const pedidoDeAutorizacao = pedidoDeAutorizacaoAtual(chat);
   function ajustarAltura(): void {
@@ -1349,10 +1357,17 @@ export function ChatRapido({
     oculta,
   ]);
 
-  async function enviar(): Promise<void> {
+  /** Enter envia; `comoTexto` (Alt+Enter) manda até um texto com cara de comando como pergunta comum. */
+  async function enviar(comoTexto = false): Promise<void> {
     // "/clear" é um comando, não uma pergunta.
     if (comandoDoPrompt(texto) === "limpar") {
       await limparConversa();
+      return;
+    }
+    // Outro "/nome": o chat só conhece o /clear, então não manda ao motor sem o gesto explícito.
+    const comando = comoTexto ? null : lerComandoDigitado(texto);
+    if (comando !== null) {
+      setAvisoDeComando({ texto: `/${comando.nome} não é um comando do chat rápido · ${ATALHO_DE_TEXTO}`, para: texto });
       return;
     }
     if (!temConteudo || respondendo || enviando || desconectado || melhoria.melhorando) {
@@ -1453,7 +1468,7 @@ export function ChatRapido({
     }
     if (evento.key === "Enter" && !evento.shiftKey && !evento.nativeEvent.isComposing) {
       evento.preventDefault();
-      void enviar();
+      void enviar(evento.altKey);
       return;
     }
     if (evento.key === "Escape") {

@@ -759,6 +759,8 @@ type EventoDeTurno =
       motor?: Motor;
       // A conta do Claude (principal ou secundária) que atende o turno; ausente: o login padrão da máquina.
       contaDoClaude?: ContaDoClaude;
+      // O turno nasceu de um comando de barra (`POST /comando`): o nome dele, sem a barra. `texto` é o comando inteiro.
+      comando?: string;
     }
   // O pedido passou de uma conta do Claude para a outra (o motor é o mesmo). O turno `turnoId` falhou por limite de
   // uso em `de` e o app reenvia o mesmo pedido por `para` (um turno novo vem logo depois); ou um pedido novo já começa
@@ -848,6 +850,45 @@ export interface ComunicacaoDoVinculo {
 }
 
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };
+
+/* --------------------------------------------------------------------------
+   Comandos de barra do prompt do Orquestrador (`GET /orquestradores/:id/comandos`).
+   -------------------------------------------------------------------------- */
+
+/** De onde o comando vem: o menu os mostra nesta ordem, em grupos. */
+export type GrupoDoComando = "app" | "motor" | "skill" | "personalizado" | "plugin";
+
+/**
+ * O que o comando faz: `app` a tela resolve sozinha (limpar, modelo, esforço, plan mode); `turno` e `protocolo`
+ * vão ao servidor (`POST /comando`); `btw` é a pergunta de lado (`POST /btw`).
+ */
+export type AcaoDoComando = "app" | "turno" | "protocolo" | "btw";
+
+export interface ComandoDoPrompt {
+  /** Sem a barra. Ex.: "clear", "review". */
+  nome: string;
+  descricao: string;
+  grupo: GrupoDoComando;
+  acao: AcaoDoComando;
+  disponivel: boolean;
+  /** Por que está indisponível (só com `disponivel: false`). */
+  motivo?: string;
+  /** O que vai depois do nome. Ex.: "pergunta". */
+  dicaDeArgumento?: string;
+}
+
+export interface ListaDeComandos {
+  motor: Motor;
+  comandos: ComandoDoPrompt[];
+}
+
+/**
+ * A pergunta de lado (/btw): eventos passageiros do SSE, fora do histórico e da transcrição. `texto` vem acumulado.
+ */
+export type EventoDoBtw =
+  | { tipo: "btw_parcial"; btwId: string; texto: string }
+  | { tipo: "btw_concluido"; btwId: string; texto: string }
+  | { tipo: "btw_falhou"; btwId: string; motivo: string };
 
 /* --------------------------------------------------------------------------
    Chat rápido (`/api/chat`): perguntas avulsas a um motor (o Claude Code, o Codex, o

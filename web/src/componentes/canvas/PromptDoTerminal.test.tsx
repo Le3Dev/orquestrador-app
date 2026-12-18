@@ -238,7 +238,7 @@ describe("PromptDoTerminal", () => {
 
       expect(aoLimparConversa).not.toHaveBeenCalled();
       expect(aoEnviar).not.toHaveBeenCalled();
-      expect(screen.getByRole("status")).toHaveTextContent("/clear — indisponível durante um pedido · esc cancela");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · indisponível durante um pedido");
       expect(campo).toHaveValue("/clear");
     });
 
@@ -260,11 +260,16 @@ describe("PromptDoTerminal", () => {
       expect(screen.getByRole("img", { name: "tela.png" })).toBeInTheDocument();
     });
 
-    it("/clear com mais texto vai como pedido comum", async () => {
+    it("/clear com mais texto não envia nem limpa: avisa, e Alt+Enter manda como pedido comum", async () => {
       const { aoEnviar, aoLimparConversa, campo } = renderizar();
 
       digitarEEnviar(campo, "/clear algo");
 
+      expect(aoEnviar).not.toHaveBeenCalled();
+      expect(aoLimparConversa).not.toHaveBeenCalled();
+      expect(screen.getByRole("status")).toHaveTextContent("/clear não recebe texto depois · alt+enter envia como texto");
+
+      fireEvent.keyDown(campo, { key: "Enter", altKey: true });
       await waitFor(() => expect(aoEnviar).toHaveBeenCalledWith("/clear algo"));
       expect(aoLimparConversa).not.toHaveBeenCalled();
     });
@@ -273,15 +278,15 @@ describe("PromptDoTerminal", () => {
       const { campo } = renderizar();
 
       fireEvent.change(campo, { target: { value: "/cl" } });
-      expect(screen.getByRole("status")).toHaveTextContent("/clear — começar uma conversa nova · tab completa");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · começar uma conversa nova · enter");
 
       const seguiuPadrao = fireEvent.keyDown(campo, { key: "Tab" });
       expect(seguiuPadrao).toBe(false);
       expect(campo).toHaveValue("/clear");
-      expect(screen.getByRole("status")).toHaveTextContent("/clear — começar uma conversa nova · enter");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · começar uma conversa nova · enter");
 
       fireEvent.change(campo, { target: { value: "/x" } });
-      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("/x não é um comando deste motor · alt+enter envia como texto");
     });
   });
 

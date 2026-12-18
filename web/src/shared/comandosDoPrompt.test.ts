@@ -1,4 +1,16 @@
-import { comandoDoPrompt, completarComando, dicaDeComando, dicaDePedidoGrande, pedidoGrande } from "./comandosDoPrompt";
+import type { ComandoDoPrompt } from "./api/tipos";
+import {
+  comandoDoPrompt,
+  comandosDoApp,
+  completarComando,
+  dicaDeComando,
+  dicaDePedidoGrande,
+  filtrarComandos,
+  juntarComandos,
+  lerComandoDigitado,
+  nomeSendoDigitado,
+  pedidoGrande,
+} from "./comandosDoPrompt";
 
 describe("comandosDoPrompt", () => {
   it("/clear sozinho é o comando de limpar, tolerando espaços e maiúsculas", () => {
@@ -55,5 +67,38 @@ describe("comandosDoPrompt", () => {
     expect(dicaDePedidoGrande(grande, "execucao")).toBe("pedido grande? shift+tab para planejar antes");
     expect(dicaDePedidoGrande(grande, "planejamento")).toBeNull();
     expect(dicaDePedidoGrande("corrija o bug", "execucao")).toBeNull();
+  });
+});
+
+describe("comandos de barra", () => {
+  const comando = (nome: string, grupo: ComandoDoPrompt["grupo"]): ComandoDoPrompt => ({
+    nome,
+    descricao: nome,
+    grupo,
+    acao: "turno",
+    disponivel: true,
+  });
+
+  it("lê o comando inteiro, mas não um caminho nem um texto que só cita a barra", () => {
+    expect(lerComandoDigitado(" /Review  src/app.ts ")).toEqual({ nome: "Review", argumento: "src/app.ts" });
+    expect(lerComandoDigitado("/btw")).toEqual({ nome: "btw", argumento: "" });
+    expect(lerComandoDigitado("/Users/ana/x")).toBeNull();
+    expect(lerComandoDigitado("veja /clear")).toBeNull();
+    expect(nomeSendoDigitado("/re")).toBe("re");
+    expect(nomeSendoDigitado("/review agora")).toBeNull();
+  });
+
+  it("filtra na ordem dos grupos, com quem começa pelo texto antes de quem só o contém", () => {
+    const lista = [comando("deploy-review", "plugin"), comando("prereview", "motor"), comando("review", "skill"), comando("revisar", "motor")];
+
+    expect(filtrarComandos(lista, "rev").map((item) => item.nome)).toEqual(["revisar", "prereview", "review", "deploy-review"]);
+  });
+
+  it("a lista do servidor vale, mas o /clear segue indisponível durante um pedido", () => {
+    const doApp = comandosDoApp({ comPedido: true, comModelo: false, comBtw: false });
+    const juntos = juntarComandos(doApp, [{ ...comando("clear", "app"), acao: "app" }, comando("review", "motor")]);
+
+    expect(juntos.map((item) => item.nome)).toEqual(["clear", "review", "plan"]);
+    expect(juntos[0]).toMatchObject({ disponivel: false, motivo: "indisponível durante um pedido" });
   });
 });

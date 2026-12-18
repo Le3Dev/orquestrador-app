@@ -25,7 +25,8 @@ import {
   problemaDoAnexo,
   TEXTO_PADRAO_DOS_ANEXOS,
 } from "../../shared/anexos";
-import { api, argumentosDoContexto, mensagemDeErro } from "../../shared/api/cliente";
+import { aplicarEventoDoBtw, type EstadoDaPerguntaDeLado, ouvirBtw, ultimoEventoDoBtw } from "../../shared/api/btw";
+import { api, argumentosDoContexto, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import {
   type DadosDaConfiguracao,
   type DadosDoPedidoNaFila,
@@ -107,7 +108,9 @@ import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
 import { Rotulo } from "./LinhasDaConfiguracao";
-import { type ControleDoPrompt, PromptDoTerminal } from "./PromptDoTerminal";
+import { MenuDeModelo } from "./MenuDeModelo";
+import { PerguntaDeLado } from "./PerguntaDeLado";
+import { type ControleDoPrompt, PromptDoTerminal, type VistaDoModelo } from "./PromptDoTerminal";
 import { TranscricaoDoTerminal } from "./TranscricaoDoTerminal";
 
 /** Distância do fim (px) em que o terminal ainda acompanha as novidades sozinho. */
@@ -1237,6 +1240,12 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   // Modo do próximo pedido; "planejamento" é o Plan Mode (Shift+Tab no prompt).
   const [modo, setModo] = useState<ModoDoTurno>("execucao");
   const configuracao = useConfiguracaoEstavel(orquestrador.configuracao);
+  // /model e /effort: o menu de modelo aberto pelo prompt, e o que foi escolhido nele (salvo ao fechar).
+  const [vistaDoModelo, setVistaDoModelo] = useState<VistaDoModelo | null>(null);
+  const ajusteDoModelo = useRef<Partial<DadosDaConfiguracao>>({});
+  const [ajusteNaTela, setAjusteNaTela] = useState<Partial<DadosDaConfiguracao>>({});
+  // /btw: a pergunta de lado desta janela (cartão no canvas, gaveta em tela cheia).
+  const [perguntaDeLado, setPerguntaDeLado] = useState<EstadoDaPerguntaDeLado | null>(null);
   const rolagem = useRef<HTMLDivElement>(null);
   const campoDoPrompt = useRef<HTMLTextAreaElement>(null);
   const controleDoPrompt = useRef<ControleDoPrompt>(null);
@@ -1306,6 +1315,17 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     }
     return () => observador.disconnect();
   }, [orquestradorId, telaCheiaEm]);
+
+  const ultimoTurnoId = ultimoTurno?.id ?? null;
+  const ultimoTurnoAgora = useRef(ultimoTurnoId);
+  ultimoTurnoAgora.current = ultimoTurnoId;
+
+  // Em tela cheia, a gaveta da pergunta de lado some com o próximo pedido.
+  useEffect(() => {
+    if (telaCheiaEm !== null && perguntaDeLado !== null && ultimoTurnoId !== perguntaDeLado.turnoAoPerguntar) {
+      setPerguntaDeLado(null);
+    }
+  }, [telaCheiaEm, perguntaDeLado, ultimoTurnoId]);
 
   // Em tela cheia, já dá para escrever.
   useEffect(() => {
@@ -1547,6 +1567,114 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     },
     [orquestradorId],
   );
+
+  /** Um comando de barra do motor: o turno dele chega pelos eventos, como o de um envio. */
+  const enviarComando = useCallback(
+    async (texto: string): Promise<boolean> => {
+      setErro(null);
+      try {
+        await api.enviarComando(orquestradorId, texto);
+        acompanharOFim(orquestradorId);
+        setCancelamentoPedido(false);
+        return true;
+      } catch (falha) {
+        const motivo = falha instanceof ErroDaApi && falha.motivo !== undefined ? ` (${falha.motivo})` : "";
+        setErro(`${mensagemDeErro(falha)}${motivo}`);
+        return false;
+      }
+    },
+    [orquestradorId],
+  );
+
+  // A resposta da pergunta de lado chega pelos eventos `btw_*`, fora da conversa.
+  useEffect(
+    () =>
+      ouvirBtw((evento) => {
+        if (evento.orquestradorId === orquestradorId) {
+          setPerguntaDeLado((atual) => (atual === null ? atual : aplicarEventoDoBtw(atual, evento)));
+        }
+      }),
+    [orquestradorId],
+  );
+
+  /** /btw: a nova pergunta substitui a anterior; um evento que chegou antes da resposta do servidor já vale. */
+  const perguntarDeLado = useCallback(
+    async (pergunta: string): Promise<boolean> => {
+      setErro(null);
+      try {
+        const { btwId } = await api.perguntarDeLado(orquestradorId, pergunta);
+        const inicial: EstadoDaPerguntaDeLado = {
+          btwId,
+          pergunta,
+          situacao: "carregando",
+          texto: "",
+          motivo: null,
+          desde: Date.now(),
+          turnoAoPerguntar: ultimoTurnoAgora.current,
+        };
+        setPerguntaDeLado(aplicarEventoDoBtw(inicial, ultimoEventoDoBtw(btwId)));
+        return true;
+      } catch (falha) {
+        setErro(mensagemDeErro(falha));
+        return false;
+      }
+    },
+    [orquestradorId],
+  );
+
+  const fecharPerguntaDeLado = useCallback(() => {
+    setPerguntaDeLado(null);
+    campoDoPrompt.current?.focus({ preventScroll: true });
+  }, []);
+
+  /** "Levar para a conversa": a pergunta vai como um pedido comum (na fila, com um pedido rodando). */
+  async function levarPerguntaParaConversa(pergunta: string): Promise<void> {
+    setErro(null);
+    try {
+      if (trabalhando) {
+        await api.enfileirarPedido(orquestradorId, pergunta, modoAtual.current);
+      } else {
+        await api.enviarMensagem(orquestradorId, pergunta, [], modoAtual.current);
+        acompanharOFim(orquestradorId);
+        setCancelamentoPedido(false);
+      }
+      setPerguntaDeLado(null);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    }
+  }
+
+  /** /model e /effort: abre o menu de modelo junto do prompt. */
+  const abrirModelo = useCallback((vista: VistaDoModelo) => setVistaDoModelo(vista), []);
+
+  function escolherNoModelo(ajuste: Partial<DadosDaConfiguracao>): void {
+    ajusteDoModelo.current = { ...ajusteDoModelo.current, ...ajuste };
+    setAjusteNaTela(ajusteDoModelo.current);
+  }
+
+  /** O menu fechou: o que mudou vai ao servidor de uma vez (escolher à mão desliga o Automático, como na ⚙). */
+  async function fecharModelo(): Promise<void> {
+    const ajuste = ajusteDoModelo.current;
+    ajusteDoModelo.current = {};
+    setAjusteNaTela({});
+    setVistaDoModelo(null);
+    const mudou = Object.entries(ajuste).some(
+      ([campo, valor]) => configuracao[campo as keyof DadosDaConfiguracao] !== valor,
+    );
+    if (!mudou) {
+      return;
+    }
+    setErro(null);
+    try {
+      await api.alterarConfiguracao(orquestradorId, {
+        ...ajuste,
+        ...(orquestrador.configuracao.modelosAutomaticos === true ? { modelosAutomaticos: false } : {}),
+      });
+      await recarregar();
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    }
+  }
 
   /** O ajuste vai como um novo pedido de planejamento, escrito no prompt. */
   const ajustarPlano = useCallback((): void => {
@@ -1893,6 +2021,18 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           )}
         </div>
 
+        {emTelaCheia && perguntaDeLado !== null && (
+          <div className="ancora-da-gaveta">
+            <PerguntaDeLado
+              key={perguntaDeLado.btwId}
+              estado={perguntaDeLado}
+              forma="gaveta"
+              aoFechar={fecharPerguntaDeLado}
+              aoTentarDeNovo={() => void perguntarDeLado(perguntaDeLado.pergunta)}
+              aoLevarParaConversa={() => void levarPerguntaParaConversa(perguntaDeLado.pergunta)}
+            />
+          </div>
+        )}
         <FaixaDeServidores
           orquestradorId={orquestradorId}
           enderecos={conversa.enderecosLocais}
@@ -1926,7 +2066,26 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           aoContinuar={aoContinuar}
           textoInicial={textoDoPrompt}
           chaveDoDitado={`orquestrador:${orquestradorId}`}
+          orquestradorId={orquestradorId}
+          chaveDosComandos={`${configuracao.motorDoOrquestrador ?? ""}:${conversa.ultimoFimDeTurno?.sequencia ?? 0}`}
+          aoEnviarComando={enviarComando}
+          aoPerguntarDeLado={perguntarDeLado}
+          aoAbrirModelo={abrirModelo}
         />
+        {vistaDoModelo !== null && (
+          <MenuDeModelo
+            rotulo="Modelo do orquestrador"
+            motor={motorDoOrquestradorDe(configuracao)}
+            modelo={ajusteNaTela.modeloDoOrquestrador ?? configuracao.modeloDoOrquestrador}
+            esforco={ajusteNaTela.esforcoDoOrquestrador ?? configuracao.esforcoDoOrquestrador}
+            comUltracode
+            abertoPorFora={vistaDoModelo}
+            ancora={campoDoPrompt}
+            aoFecharPorFora={() => void fecharModelo()}
+            aoEscolherModelo={(modelo) => escolherNoModelo({ modeloDoOrquestrador: modelo })}
+            aoEscolherEsforco={(esforco) => escolherNoModelo({ esforcoDoOrquestrador: esforco })}
+          />
+        )}
       </div>
       {(trabalhando || pausado) && conectado && (
         // Pausado, a faixa fica parada e esmaecida: há um pedido pela metade, mas nada roda.
@@ -1936,7 +2095,23 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   );
 
   if (telaCheiaEm === null) {
-    return janela;
+    if (perguntaDeLado === null || escondido) {
+      return janela;
+    }
+    // No canvas, a pergunta de lado mora fora da janela, ao lado dela, e se move com o nó.
+    return (
+      <>
+        {janela}
+        <PerguntaDeLado
+          key={perguntaDeLado.btwId}
+          estado={perguntaDeLado}
+          forma="cartao"
+          aoFechar={fecharPerguntaDeLado}
+          aoTentarDeNovo={() => void perguntarDeLado(perguntaDeLado.pergunta)}
+          aoLevarParaConversa={() => void levarPerguntaParaConversa(perguntaDeLado.pergunta)}
+        />
+      </>
+    );
   }
   // Em tela cheia, o nó fica no canvas só como o lugar para onde a janela volta.
   return (

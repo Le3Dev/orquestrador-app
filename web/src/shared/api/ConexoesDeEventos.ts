@@ -1,3 +1,4 @@
+import { ehEventoDoBtw, lerEventoDoBtw, publicarBtw } from "./btw";
 import { api } from "./cliente";
 import { lerEventoDeConfirmacao, publicarConfirmacao } from "./integracoes";
 import type { EventoRegistrado, SinalDeVida } from "./tipos";
@@ -11,7 +12,7 @@ export interface FonteDeEventos {
   onerror: ((evento: Event) => unknown) | null;
   onmessage: ((evento: MessageEvent<string>) => unknown) | null;
   addEventListener(
-    tipo: "sinal" | "confirmacao-de-integracao" | "confirmacao-de-integracao-resolvida",
+    tipo: "sinal" | "btw" | "confirmacao-de-integracao" | "confirmacao-de-integracao-resolvida",
     ouvinte: (evento: MessageEvent<string>) => void,
   ): void;
   close(): void;
@@ -110,9 +111,16 @@ export class ConexoesDeEventos {
           orquestradorId: string;
           evento: EventoRegistrado;
         };
-        if (this.fonte === fonte && this.ids.has(orquestradorId)) {
-          this.ouvintes.aoReceber(orquestradorId, evento);
+        if (this.fonte !== fonte || !this.ids.has(orquestradorId)) {
+          return;
         }
+        // A pergunta de lado (/btw) é passageira: não entra no histórico nem mexe na sequência.
+        const passageiro: unknown = evento;
+        if (ehEventoDoBtw(passageiro)) {
+          publicarBtw({ ...passageiro, orquestradorId });
+          return;
+        }
+        this.ouvintes.aoReceber(orquestradorId, evento);
       } catch (erro) {
         console.error("Evento inválido recebido do servidor:", erro);
       }
@@ -125,6 +133,17 @@ export class ConexoesDeEventos {
         }
       } catch {
         // Um sinal malformado não importa: o próximo chega em instantes.
+      }
+    });
+    // A pergunta de lado também pode vir como evento nomeado.
+    fonte.addEventListener("btw", (mensagem) => {
+      try {
+        const evento = lerEventoDoBtw(JSON.parse(mensagem.data));
+        if (evento !== null && this.fonte === fonte && this.ids.has(evento.orquestradorId)) {
+          publicarBtw(evento);
+        }
+      } catch {
+        // Um evento malformado da pergunta de lado só deixa o cartão esperando; o X fecha.
       }
     });
     // Confirmações de escrita das integrações: passageiras, vão direto aos cartões do canvas.

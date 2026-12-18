@@ -14,6 +14,7 @@ import type {
   EsforcosHerdados,
   EstadoDoChat,
   ListagemDaPasta,
+  ListaDeComandos,
   ContaDoClaude,
   ListagemDeAgentes,
   ListagemDeContasDoClaude,
@@ -52,11 +53,20 @@ function extrairMensagem(corpo: unknown): string | null {
   return null;
 }
 
-/** O servidor respondeu com erro: a mensagem preparada para o usuário e o status HTTP. */
+/** O `motivo` que algumas rotas mandam junto do `erro` (ex.: um comando de barra recusado). */
+function extrairMotivo(corpo: unknown): string | undefined {
+  if (typeof corpo === "object" && corpo !== null && "motivo" in corpo && typeof corpo.motivo === "string") {
+    return corpo.motivo;
+  }
+  return undefined;
+}
+
+/** O servidor respondeu com erro: a mensagem preparada para o usuário, o status HTTP e, se veio, o motivo. */
 export class ErroDaApi extends Error {
   constructor(
     mensagem: string,
     readonly status: number,
+    readonly motivo?: string,
   ) {
     super(mensagem);
     this.name = "ErroDaApi";
@@ -80,7 +90,11 @@ export async function requisitar<Resposta>(caminho: string, opcoes: RequestInit 
 
   const corpo: unknown = resposta.status === 204 ? null : await resposta.json().catch(() => null);
   if (!resposta.ok) {
-    throw new ErroDaApi(extrairMensagem(corpo) ?? `O servidor respondeu com erro ${resposta.status}.`, resposta.status);
+    throw new ErroDaApi(
+      extrairMensagem(corpo) ?? `O servidor respondeu com erro ${resposta.status}.`,
+      resposta.status,
+      extrairMotivo(corpo),
+    );
   }
   return corpo as Resposta;
 }
@@ -330,6 +344,23 @@ export const api = {
   /** Começa uma conversa nova (/clear): a atual fica arquivada. Recusado (409) durante um pedido. */
   limparConversa: (id: string) =>
     requisitar<ResumoDoOrquestrador>(`/orquestradores/${encodeURIComponent(id)}/conversa/limpar`, { method: "POST" }),
+
+  /** Os comandos de barra do prompt deste Orquestrador, para o motor dele (o do app, o do motor, skills e plugins). */
+  listarComandos: (id: string) => requisitar<ListaDeComandos>(`/orquestradores/${encodeURIComponent(id)}/comandos`),
+
+  /** Roda um comando de barra do motor (`texto` inteiro, com a barra). 400 com o motivo; 409 com um pedido rodando. */
+  enviarComando: (id: string, texto: string) =>
+    requisitar<{ aceito: true }>(`/orquestradores/${encodeURIComponent(id)}/comando`, {
+      method: "POST",
+      body: JSON.stringify({ texto }),
+    }),
+
+  /** Pergunta de lado (/btw): a resposta chega pelos eventos `btw_*` e não entra na conversa. */
+  perguntarDeLado: (id: string, pergunta: string) =>
+    requisitar<{ btwId: string }>(`/orquestradores/${encodeURIComponent(id)}/btw`, {
+      method: "POST",
+      body: JSON.stringify({ pergunta }),
+    }),
 
   cancelar: (id: string) =>
     requisitar<{ cancelando: boolean }>(`/orquestradores/${encodeURIComponent(id)}/cancelar`, { method: "POST" }),
