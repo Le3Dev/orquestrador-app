@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  classificarTexto,
+  comandoBloqueadoNoChatDoClaude,
+  ComandosDoInit,
+  lerComando,
+  listaDoClaude,
+  listaDoCodex,
+  MOTIVO_GRAVA_ARQUIVOS,
+  MOTIVO_NAO_EXISTE_NO_CODEX,
+  MOTIVO_SEM_COMANDOS,
+  MOTIVO_SKILL_NO_PLANEJAMENTO,
+  MOTIVO_SKILL_SEM_EDICAO,
+  MOTIVO_SO_NO_TERMINAL,
+  textoSeguroParaOChatDoClaude,
+} from "./ComandosDoMotor";
+
+const INIT: ComandosDoInit = {
+  slashCommands: ["compact", "context", "config", "doctor", "advisor", "deploy", "revisar-pr", "superpowers:brainstorming", "pdf-viewer:open", "__remote-workflow"],
+  skills: ["revisar-pr", "superpowers:brainstorming"],
+  terminal: ["doctor"],
+};
+
+const DESCOBERTOS = [
+  { nome: "deploy", descricao: "Sobe para homolog", tipo: "comando" as const },
+  { nome: "revisar-pr", descricao: "Revisa o PR", tipo: "skill" as const },
+];
+
+function nomes(lista: readonly { nome: string }[]): string[] {
+  return lista.map((comando) => comando.nome);
+}
+
+describe("lerComando", () => {
+  it("separa o nome e o argumento aparado", () => {
+    expect(lerComando("/compact  foco no plano  ")).toEqual({ nome: "compact", argumento: "foco no plano" });
+    expect(lerComando("/superpowers:brainstorming")).toEqual({ nome: "superpowers:brainstorming", argumento: "" });
+  });
+
+  it("não trata como comando o texto comum, o espaço antes da barra nem um caminho", () => {
+    expect(lerComando("rode /compact")).toBeNull();
+    expect(lerComando(" /config")).toBeNull();
+    expect(lerComando("/usr/bin está no PATH?")).toBeNull();
+    expect(lerComando("/")).toBeNull();
+  });
+});
+
+describe("listaDoClaude", () => {
+  it("antes do primeiro turno: app, btw, embutidos (liberados e bloqueados) e o disco", () => {
+    const lista = listaDoClaude({ init: null, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" });
+
+    expect(nomes(lista).slice(0, 5)).toEqual(["clear", "model", "effort", "plan", "btw"]);
+    expect(lista.find((comando) => comando.nome === "clear")).toMatchObject({ grupo: "app", acao: "app", disponivel: true });
+    expect(lista.find((comando) => comando.nome === "btw")).toMatchObject({ acao: "btw", disponivel: true });
+    expect(lista.find((comando) => comando.nome === "compact")).toMatchObject({ grupo: "motor", acao: "turno", disponivel: true });
+    expect(lista.find((comando) => comando.nome === "config")).toMatchObject({ disponivel: false });
+    expect(lista.find((comando) => comando.nome === "deploy")).toMatchObject({ grupo: "personalizado", descricao: "Sobe para homolog" });
+    expect(lista.find((comando) => comando.nome === "revisar-pr")).toMatchObject({ grupo: "skill", disponivel: true });
+  });
+
+  it("com o init: só os do motor, com a descrição do disco; embutido desconhecido e interno ficam de fora", () => {
+    const lista = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" });
+
+    expect(nomes(lista)).not.toContain("advisor");
+    expect(nomes(lista)).not.toContain("__remote-workflow");
+    expect(lista.find((comando) => comando.nome === "doctor")).toMatchObject({ disponivel: false, motivo: MOTIVO_SO_NO_TERMINAL });
+    expect(lista.find((comando) => comando.nome === "superpowers:brainstorming")).toMatchObject({ grupo: "plugin", disponivel: true });
+    expect(lista.find((comando) => comando.nome === "pdf-viewer:open")).toMatchObject({ grupo: "plugin", acao: "turno" });
+    expect(lista.find((comando) => comando.nome === "revisar-pr")).toMatchObject({ grupo: "skill", descricao: "Revisa o PR" });
+    expect(lista.find((comando) => comando.nome === "deploy")).toMatchObject({ grupo: "personalizado" });
+    // Sem repetição: o compact do init é o embutido.
+    expect(nomes(lista).filter((nome) => nome === "compact")).toHaveLength(1);
+  });
+
+  it("marca skills e o /init indisponíveis no planejamento e no nível de leitura", () => {
+    const planejamento = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "planejamento", nivelDePermissao: "edicao" });
+    expect(planejamento.find((comando) => comando.nome === "revisar-pr")).toMatchObject({ disponivel: false, motivo: MOTIVO_SKILL_NO_PLANEJAMENTO });
+    expect(planejamento.find((comando) => comando.nome === "init")).toMatchObject({ disponivel: false, motivo: MOTIVO_GRAVA_ARQUIVOS });
+    // Comando personalizado não usa a ferramenta Skill.
+    expect(planejamento.find((comando) => comando.nome === "deploy")).toMatchObject({ disponivel: true });
+
+    const leitura = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "leitura" });
+    expect(leitura.find((comando) => comando.nome === "superpowers:brainstorming")).toMatchObject({
+      disponivel: false,
+      motivo: MOTIVO_SKILL_SEM_EDICAO,
+    });
+  });
+});
+
+describe("listaDoCodex", () => {
+  it("monta os do app, o btw, os do protocolo e as skills", () => {
+    const lista = listaDoCodex([{ nome: "pdf", descricao: "Lê PDFs", tipo: "skill" }]);
+
+    expect(lista.find((comando) => comando.nome === "new")).toMatchObject({ acao: "app" });
+    expect(lista.find((comando) => comando.nome === "compact")).toMatchObject({ acao: "protocolo" });
+    expect(lista.find((comando) => comando.nome === "review")).toMatchObject({ acao: "protocolo" });
+    expect(lista.find((comando) => comando.nome === "goal")).toMatchObject({ acao: "protocolo" });
+    expect(lista.find((comando) => comando.nome === "pdf")).toMatchObject({ grupo: "skill", acao: "turno", disponivel: true });
+  });
+});
+
+describe("classificarTexto", () => {
+  const doClaude = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "edicao" });
+  const doCodex = listaDoCodex([]);
+
+  it("texto comum não é comando", () => {
+    expect(classificarTexto("faça o deploy", doClaude, "claude-code")).toEqual({ tipo: "texto" });
+  });
+
+  it("app, btw, turno e protocolo", () => {
+    expect(classificarTexto("/clear", doClaude, "claude-code")).toEqual({ tipo: "app", nome: "clear", argumento: "" });
+    expect(classificarTexto("/model sonnet", doClaude, "claude-code")).toEqual({ tipo: "app", nome: "model", argumento: "sonnet" });
+    expect(classificarTexto("/btw o que é isso?", doClaude, "claude-code")).toEqual({ tipo: "btw", nome: "btw", argumento: "o que é isso?" });
+    expect(classificarTexto("/compact foco no plano", doClaude, "claude-code")).toEqual({
+      tipo: "turno",
+      comando: { nome: "compact", argumento: "foco no plano", acao: "turno", grupo: "motor" },
+    });
+    expect(classificarTexto("/review só o backend", doCodex, "codex")).toEqual({
+      tipo: "protocolo",
+      comando: { nome: "review", argumento: "só o backend", acao: "protocolo", grupo: "motor" },
+    });
+  });
+
+  it("bloqueados e desconhecidos", () => {
+    expect(classificarTexto("/config theme=dark", doClaude, "claude-code")).toMatchObject({ tipo: "bloqueado", nome: "config" });
+    expect(classificarTexto("/login", doClaude, "claude-code")).toMatchObject({ tipo: "bloqueado" });
+    expect(classificarTexto("/context", doCodex, "codex")).toMatchObject({ tipo: "bloqueado", motivo: MOTIVO_NAO_EXISTE_NO_CODEX });
+    expect(classificarTexto("/nao-existe", doClaude, "claude-code")).toMatchObject({ tipo: "desconhecido", nome: "nao-existe" });
+    expect(classificarTexto("/compact", [], "gemini")).toMatchObject({ tipo: "desconhecido", motivo: MOTIVO_SEM_COMANDOS });
+  });
+
+  it("skill indisponível no planejamento vira bloqueada", () => {
+    const planejamento = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "planejamento", nivelDePermissao: "edicao" });
+    expect(classificarTexto("/revisar-pr 12", planejamento, "claude-code")).toMatchObject({
+      tipo: "bloqueado",
+      motivo: MOTIVO_SKILL_NO_PLANEJAMENTO,
+    });
+  });
+});
+
+describe("chat rápido do Claude", () => {
+  it("bloqueia o que altera configuração, a sessão ou não existe no -p", () => {
+    for (const texto of ["/config", "/login", "/clear", "/btw oi", "/model opus", "/effort high", "/permissions"]) {
+      expect(comandoBloqueadoNoChatDoClaude(texto)).toBe(true);
+    }
+    for (const texto of ["/compact", "/context", "/model", "/superpowers:brainstorming", "texto /config"]) {
+      expect(comandoBloqueadoNoChatDoClaude(texto)).toBe(false);
+    }
+  });
+
+  it("escapa o bloqueado com um espaço na frente e deixa o resto como veio", () => {
+    expect(textoSeguroParaOChatDoClaude("/config theme=dark")).toBe(" /config theme=dark");
+    expect(textoSeguroParaOChatDoClaude("/compact")).toBe("/compact");
+    expect(textoSeguroParaOChatDoClaude("olá")).toBe("olá");
+  });
+});

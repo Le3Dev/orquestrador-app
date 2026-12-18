@@ -10,6 +10,7 @@ import type {
   PerguntaAoMotorDeChat,
   ResultadoDaResposta,
 } from "../../chat/MotorDeChat";
+import { textoSeguroParaOChatDoClaude } from "../../orquestracao/ComandosDoMotor";
 import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { AdaptadorDeEventosDoChat } from "./AdaptadorDeEventosDoChat";
 import { configuracoesDaSessaoDoChat, montarAmbienteDoChat, montarArgumentosDoChat } from "./ArgumentosDoChat";
@@ -91,8 +92,12 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
           argumentos: montarArgumentosDoChat({ ...pergunta, modelo: comoModeloClaude(pergunta.modelo), pastaDeArtefatos, sessaoIniciada }, arquivos),
           pasta: pergunta.pastaDaSessao,
           ambiente: montarAmbienteDoChat(this.ambienteBase, pergunta.esforco, pergunta.permitirArtefatosOnline),
-          // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem.
-          entrada: linhaDeEntrada(mensagemComHistorico(pergunta.mensagem, pergunta.historico, sessaoIniciada), imagens),
+          // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem. Um comando de
+          // barra bloqueado (`/config`, `/clear`, `/model X`...) vai como texto comum, com um espaço na frente.
+          entrada: linhaDeEntrada(
+            mensagemComHistorico(textoSeguroParaOChatDoClaude(pergunta.mensagem), pergunta.historico, sessaoIniciada),
+            imagens,
+          ),
           dono: { orquestradorId: DONO_DOS_PROCESSOS_DO_CHAT, sessaoId: pergunta.sessaoId },
         },
         (mensagem) => {

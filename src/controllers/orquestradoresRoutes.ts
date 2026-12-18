@@ -45,6 +45,7 @@ import { PREDEFINICOES } from "../orquestracao/PredefinicaoDeConfiguracao";
 import { LIMITE_DE_SUBAGENTES } from "../orquestracao/QuantidadeDeSubagentes";
 import { RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
+import { ServicoDeComandos } from "../orquestracao/ServicoDeComandos";
 import { EsforcoHerdadoDosPapeis, ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
 import { comMotorPadrao, ComMotores } from "../orquestracao/ServicoDoMotorPadrao";
 import { subagentesProntosRecemDesligados } from "../orquestracao/SubagentesProntos";
@@ -78,6 +79,8 @@ interface Dependencias {
    * os nomes recém-desligados: cancela na hora o que estiver rodando deles.
    */
   aoDesligarSubagentesProntos?: (nomes: readonly string[]) => void;
+  /** Os comandos de barra do prompt (`GET /orquestradores/:id/comandos`). Sem ele, a lista vem vazia. */
+  comandos?: Pick<ServicoDeComandos, "listar"> | undefined;
 }
 
 /**
@@ -583,6 +586,7 @@ export function criarOrquestradoresRoutes({
   motorExiste = ehMotorEmbutido,
   motorPadrao = async () => MOTOR_PADRAO,
   aoDesligarSubagentesProntos = () => undefined,
+  comandos,
 }: Dependencias): Router {
   const rotas = Router();
   const resumo = (orquestrador: Orquestrador) =>
@@ -933,6 +937,28 @@ export function criarOrquestradoresRoutes({
    * Conversa nova no mesmo orquestrador ("/clear"): arquiva o histórico e o
    * próximo pedido abre outra sessão do Claude Code. Sem corpo.
    */
+  /**
+   * Os comandos de barra do motor principal do Orquestrador: `{ motor,
+   * comandos, motivo? }`. `?modo=planejamento` marca as skills como
+   * indisponíveis (elas não rodam no planejamento). Motor sem comandos: lista
+   * vazia com o motivo.
+   */
+  rotas.get(
+    "/orquestradores/:id/comandos",
+    rota(async (requisicao, resposta) => {
+      const modo = requisicao.query.modo === "planejamento" ? "planejamento" : "execucao";
+      if (comandos === undefined) {
+        const orquestrador = repositorio.buscarPorId(requisicao.params.id);
+        if (orquestrador === null) {
+          throw new ErroDeOrquestracao("nao_encontrado", "Orquestrador não encontrado.");
+        }
+        resposta.json({ motor: orquestrador.configuracao.motorDoOrquestrador, comandos: [] });
+        return;
+      }
+      resposta.json(await comandos.listar(requisicao.params.id, modo));
+    }),
+  );
+
   rotas.post(
     "/orquestradores/:id/conversa/limpar",
     rota(async (requisicao, resposta) => {
