@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { PedidoDePermissao } from "../../shared/api/tipos";
 import { IconeDeIntegracao } from "./IconesDeIntegracao";
+import { t } from "../../i18n";
 
 interface Props {
   orquestradorId: string;
@@ -43,21 +44,21 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
     <div
       className={`cartao-de-pergunta ${pendente ? "cartao-de-pergunta-pendente" : "cartao-de-pergunta-respondida"}`}
       role="group"
-      aria-label={`Permissão para usar ${atual.nomeDaIntegracao}`}
+      aria-label={t("canvasNos.permissao.aria", { nome: atual.nomeDaIntegracao })}
     >
       <div className="cabecalho-do-cartao">
         <span className="icone-do-cartao" aria-hidden="true">
           <IconeDeIntegracao id={atual.integracao} />
         </span>
         <span className="rotulo-tecnico">
-          {nomeDoOrquestrador} quer usar {atual.nomeDaIntegracao}
-          {atual.estado === "permitida" ? " · permitida" : atual.estado === "recusada" ? " · recusada" : ""}
+          {t("canvasNos.permissao.querUsar", { orquestrador: nomeDoOrquestrador, nome: atual.nomeDaIntegracao })}
+          {atual.estado === "permitida" ? t("canvasNos.permissao.permitidaSufixo") : atual.estado === "recusada" ? t("canvasNos.permissao.recusadaSufixo") : ""}
         </span>
       </div>
       <p className="texto-longo">{atual.motivo}</p>
       {pendente ? (
         <>
-          <p className="texto-longo">O acesso vale até você desconectar a integração.</p>
+          <p className="texto-longo">{t("canvasNos.permissao.acessoVale")}</p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -66,7 +67,7 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
               aria-busy={enviando === "permitida"}
               onClick={() => void resolver("permitida")}
             >
-              Permitir
+              {t("canvasNos.permissao.permitir")}
             </button>
             <button
               type="button"
@@ -75,15 +76,15 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
               aria-busy={enviando === "recusada"}
               onClick={() => void resolver("recusada")}
             >
-              Recusar
+              {t("canvasNos.permissao.recusar")}
             </button>
           </div>
         </>
       ) : (
         <p className="texto-longo" role="status">
           {atual.estado === "permitida"
-            ? `Você permitiu. O acesso vale até desconectar ${atual.nomeDaIntegracao}.`
-            : "Você recusou o acesso."}
+            ? t("canvasNos.permissao.vocePermitiu", { nome: atual.nomeDaIntegracao })
+            : t("canvasNos.permissao.voceRecusou")}
         </p>
       )}
       {erro !== null && (

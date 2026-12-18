@@ -1,3 +1,4 @@
+import { localeAtual } from "../../i18n";
 import { formatarMomento } from "../../shared/formatacao";
 
 /** "14:32" para hoje; "08/11, 14:32" para outro dia. Sem data legível, nada. */
@@ -12,7 +13,7 @@ export function HoraDaMensagem({ criadaEm }: { criadaEm: string }) {
     return null;
   }
   return (
-    <time className="hora-da-mensagem" dateTime={criadaEm} title={new Date(criadaEm).toLocaleString("pt-BR")}>
+    <time className="hora-da-mensagem" dateTime={criadaEm} title={new Date(criadaEm).toLocaleString(localeAtual())}>
       {hora}
     </time>
   );

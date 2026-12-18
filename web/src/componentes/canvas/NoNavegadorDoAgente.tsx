@@ -19,11 +19,12 @@ import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 import "../../theme/navegador-do-agente.css";
+import { t } from "../../i18n";
 
 export const MENSAGEM_SEM_O_APP_DESKTOP =
-  "O navegador do agente só funciona no aplicativo desktop. Abra o Go subagents pelo aplicativo para ver e controlar o navegador.";
+  t("canvasNos.navegador.semDesktop");
 export const MENSAGEM_SEM_NAVEGADOR_ABERTO =
-  "O navegador ainda não foi aberto. O agente o abre sozinho quando precisar de um site.";
+  t("canvasNos.navegador.semNavegador");
 
 /** Espera depois de uma mudança na página (ou de a vista descer) até tirar a foto. */
 export const ESPERA_DA_FOTO_MS = 200;
@@ -464,7 +465,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
       }
     } catch (falha) {
       setErro(
-        `${pausado ? "Não foi possível devolver o navegador ao agente" : "Não foi possível assumir o navegador"}: ${mensagemDeErro(falha)}`,
+        t(pausado ? "canvasNos.navegador.devolverFalhou" : "canvasNos.navegador.assumirFalhou", { erro: mensagemDeErro(falha) }),
       );
     } finally {
       setTrocandoDeMao(false);
@@ -480,7 +481,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     try {
       await comando(orquestradorId);
     } catch (falha) {
-      setErro(`Não foi possível navegar: ${mensagemDeErro(falha)}`);
+      setErro(t("canvasNos.navegador.navegarFalhou", { erro: mensagemDeErro(falha) }));
     }
   }
 
@@ -492,9 +493,9 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
   const podeRecarregar = podeNavegar && url !== "" && api.recarregar !== undefined;
 
   const controlesDaJanela = {
-    objeto: "o navegador do agente",
+    objeto: t("canvasNos.objeto.navegadorDoAgente"),
     aoFechar: fechar,
-    dicaDoFechar: "Fechar o navegador no canvas (o agente continua podendo usá-lo)",
+    dicaDoFechar: t("canvasNos.navegador.fecharDica"),
     // Em tela cheia, sai dela antes de minimizar, como o terminal.
     aoMinimizar: () => {
       fecharAmpliada();
@@ -512,30 +513,30 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
       ) : !aberto ? (
         <p className="mensagem-da-previa">{MENSAGEM_SEM_NAVEGADOR_ABERTO}</p>
       ) : foto !== null ? (
-        <img className="foto-do-navegador" src={foto} alt={`Foto da página ${titulo === "" ? url : titulo}`} draggable={false} />
+        <img className="foto-do-navegador" src={foto} alt={t("canvasNos.navegador.fotoAlt", { pagina: titulo === "" ? url : titulo })} draggable={false} />
       ) : (
-        <p className="mensagem-da-previa">{estado.carregando ? "Carregando a página…" : "Sem página aberta."}</p>
+        <p className="mensagem-da-previa">{estado.carregando ? t("canvasNos.navegador.carregandoPagina") : t("canvasNos.navegador.semPagina")}</p>
       )}
     </div>
   );
 
   const faixa = minimizada ? null : pausado ? (
     <div className="faixa-do-navegador faixa-do-navegador-voce" role="status">
-      Você assumiu o controle · o agente está pausado
+      {t("canvasNos.navegador.vocePausou")}
     </div>
   ) : emUso ? (
     <div className="faixa-do-navegador faixa-do-navegador-agente" role="status">
       <span className="pulso-do-agente" aria-hidden="true" />
-      Agente no controle
-      {estado?.carregando === true && <span className="font-normal text-secondary">· carregando a página…</span>}
+      {t("canvasNos.navegador.agenteNoControle")}
+      {estado?.carregando === true && <span className="font-normal text-secondary">{t("canvasNos.navegador.carregandoSufixo")}</span>}
     </div>
   ) : (
     <div className="faixa-do-navegador" role="status">
       {api === null
-        ? "Indisponível fora do aplicativo desktop"
+        ? t("canvasNos.navegador.indisponivel")
         : aberto
-          ? `Agente em espera${estado.carregando ? " · carregando a página…" : ""}`
-          : "Aguardando o agente"}
+          ? estado.carregando ? t("canvasNos.navegador.agenteEmEsperaCarregando") : t("canvasNos.navegador.agenteEmEspera")
+          : t("canvasNos.navegador.aguardando")}
     </div>
   );
 
@@ -543,19 +544,23 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
     <div
       className={`janela-navegador ${emUso && !pausado ? "janela-navegador-em-uso" : ""} ${pausado ? "janela-navegador-pausada" : ""} ${minimizada ? "janela-navegador-minimizada" : ""}`}
       role="group"
-      aria-label={`Navegador do agente${nomeDoOrquestrador === undefined ? "" : ` de ${nomeDoOrquestrador}`}`}
+      aria-label={
+        nomeDoOrquestrador === undefined
+          ? t("canvasNos.navegador.grupoAria")
+          : t("canvasNos.navegador.grupoAriaDe", { nome: nomeDoOrquestrador })
+      }
     >
       <div className={`barra-do-navegador ${ALCA_DO_NAVEGADOR}`}>
         <ControlesDoNo lado="inicio" {...controlesDaJanela} />
         <IconeNavegador className="shrink-0 text-info" />
         <strong className="titulo-do-navegador truncate" title={titulo === "" ? undefined : titulo}>
-          {titulo === "" ? "Navegador do agente" : titulo}
+          {titulo === "" ? t("canvasNos.navegador.grupoAria") : titulo}
         </strong>
         <input
           readOnly
           className="endereco-do-navegador nodrag"
-          aria-label="Endereço da página"
-          placeholder="sem página aberta"
+          aria-label={t("canvasNos.navegador.enderecoAria")}
+          placeholder={t("canvasNos.navegador.semPaginaPlaceholder")}
           spellCheck={false}
           value={url}
         />
@@ -568,8 +573,8 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
         <button
           type="button"
           className="botao-icone nodrag"
-          title={pausado ? "Recarregar a página" : "Assuma o controle para recarregar a página"}
-          aria-label="Recarregar a página"
+          title={pausado ? t("canvasNos.navegador.recarregar") : t("canvasNos.navegador.recarregarAssuma")}
+          aria-label={t("canvasNos.navegador.recarregar")}
           disabled={!podeRecarregar}
           onClick={() => void comandar(api?.recarregar)}
         >
@@ -580,14 +585,14 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
           className={`btn btn-sm nodrag botao-de-assumir ${pausado ? "btn-cta" : "btn-outline"}`}
           title={
             pausado
-              ? "O agente volta a poder usar o navegador"
-              : "Pausa o agente e deixa o navegador com você: ele recusa os comandos até você devolver"
+              ? t("canvasNos.navegador.devolverTitle")
+              : t("canvasNos.navegador.assumirTitle")
           }
           disabled={!aberto || trocandoDeMao}
           aria-busy={trocandoDeMao}
           onClick={() => void trocarDeMao()}
         >
-          {pausado ? "Devolver ao agente" : "Assumir"}
+          {pausado ? t("canvasNos.navegador.devolver") : t("canvasNos.navegador.assumir")}
         </button>
         <ControlesDoNo lado="fim" {...controlesDaJanela} />
       </div>
@@ -597,7 +602,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
       {/* Aqui a vista nativa se encaixa (com o retângulo inteiro); a foto (ou a mensagem) fica por baixo dela. */}
       {corpoNaTelaCheia !== null ? (
         <div className="corpo-do-navegador" hidden={minimizada}>
-          <p className="mensagem-da-previa">Aberto em tela cheia.</p>
+          <p className="mensagem-da-previa">{t("canvasNos.navegador.telaCheia")}</p>
         </div>
       ) : (
         corpoDoNavegador
@@ -610,9 +615,9 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
           </span>
         ) : (
           <>
-            <span className="shrink-0">última ação</span>
+            <span className="shrink-0">{t("canvasNos.navegador.ultimaAcao")}</span>
             <span className="texto-da-acao" title={estado?.ultimaAcao ?? undefined}>
-              {estado?.ultimaAcao ?? "nenhuma ainda"}
+              {estado?.ultimaAcao ?? t("canvasNos.navegador.semAcao")}
             </span>
           </>
         )}
@@ -620,7 +625,7 @@ const JanelaDoNavegador = memo(function JanelaDoNavegador({ orquestradorId, arra
 
       {ampliada && (
         <JanelaEmTelaCheia
-          titulo={titulo === "" ? "Navegador do agente" : titulo}
+          titulo={titulo === "" ? t("canvasNos.navegador.grupoAria") : titulo}
           icone={<IconeNavegador className="shrink-0 text-info" />}
           aoFechar={fecharAmpliada}
           corpoRef={setCorpoDaTelaCheia}

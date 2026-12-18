@@ -7,6 +7,7 @@ import { motivosDeConfirmacao, precisaDeConfirmacao, resumoDoInventario } from "
 import { IconeHook, IconeLixeira } from "./IconesDoMarketplace";
 import { IconeInfo, IconeSetaDireita } from "./IconesDasIlhas";
 import { ItemDeSkill } from "./ItemDeSkill";
+import { t } from "../../i18n";
 
 interface Props {
   plugin: PluginInstalado;
@@ -91,10 +92,10 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
     <div className="mk-plugin-bloco">
       <div className={`mk-plugin ${confirmando ? "confirmando" : ""}`} data-ligado={plugin.ligado} data-nome={plugin.nome}>
         {confirmando ? (
-          <div className="mk-remover" role="alertdialog" aria-label={`Remover ${plugin.nome}`}>
+          <div className="mk-remover" role="alertdialog" aria-label={t("canvasNos.plugin.removerAria", { nome: plugin.nome })}>
             <div>
-              <b>Remover {plugin.nome}?</b>
-              <span className="t">Ele sai também do seu terminal. Dá para instalar de novo depois.</span>
+              <b>{t("canvasNos.plugin.removerPergunta", { nome: plugin.nome })}</b>
+              <span className="t">{t("canvasNos.plugin.removerAviso")}</span>
               {erro !== null && (
                 <span className="t mk-erro-inline" role="alert">
                   {erro}
@@ -109,7 +110,7 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
                 disabled={ocupado === "removendo"}
                 onClick={cancelarRemocao}
               >
-                Cancelar
+                {t("canvasNos.plugin.cancelar")}
               </button>
               <button
                 type="button"
@@ -118,7 +119,7 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
                 aria-busy={ocupado === "removendo"}
                 onClick={remover}
               >
-                {ocupado === "removendo" ? "Removendo…" : "Remover"}
+                {ocupado === "removendo" ? t("canvasNos.plugin.removendo") : t("canvasNos.plugin.remover")}
               </button>
             </div>
           </div>
@@ -132,24 +133,24 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
                   className="mk-nome mk-nome-botao"
                   aria-expanded={aberto}
                   aria-controls={aberto ? idDasSkills : undefined}
-                  title={aberto ? "Esconder as skills do plugin" : "Ver as skills do plugin"}
+                  title={aberto ? t("canvasNos.plugin.esconderSkills") : t("canvasNos.plugin.verSkills")}
                   onClick={() => setAberto((atual) => !atual)}
                 >
                   <span className="truncate">{plugin.nome}</span>
                   <IconeSetaDireita tamanho={13} className="mk-chev" />
                 </button>
                 {comHook && (
-                  <span className="mk-chip hook" title="Comando que roda sozinho em toda sessão">
+                  <span className="mk-chip hook" title={t("canvasNos.plugin.hookTitle")}>
                     <IconeHook tamanho={10} />
-                    {inventario.hooks} {inventario.hooks === 1 ? "hook" : "hooks"}
+                    {inventario.hooks} {inventario.hooks === 1 ? t("canvasNos.plugin.hook") : t("canvasNos.plugin.hooks")}
                   </span>
                 )}
                 {!inventario.verificado && (
-                  <span className="mk-chip nao-verificado" title="Não conseguimos ler tudo o que vem neste plugin">
-                    Não verificado
+                  <span className="mk-chip nao-verificado" title={t("canvasNos.plugin.naoVerificadoTitle")}>
+                    {t("canvasNos.plugin.naoVerificado")}
                   </span>
                 )}
-                {espera && <span className="mk-chip espera">Pede sua confirmação</span>}
+                {espera && <span className="mk-chip espera">{t("canvasNos.plugin.pedeConfirmacao")}</span>}
               </div>
               <div className="conta">
                 <span>{resumoDoInventario(inventario)}</span>
@@ -164,7 +165,7 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
             <div className="dir">
               {espera ? (
                 <button type="button" className="btn btn-sm btn-outline" onClick={() => aoPedirConfirmacao(plugin)}>
-                  Revisar e ligar
+                  {t("canvasNos.plugin.revisarELigar")}
                 </button>
               ) : (
                 <button
@@ -172,20 +173,20 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
                   className="interruptor"
                   role="switch"
                   aria-checked={plugin.ligado}
-                  aria-label={`${plugin.ligado ? "Desligar" : "Ligar"} ${plugin.nome}`}
+                  aria-label={t(plugin.ligado ? "canvasNos.plugin.desligarAria" : "canvasNos.plugin.ligarAria", { nome: plugin.nome })}
                   aria-disabled={ocupado !== null}
                   onClick={alternar}
                 >
                   <span className="interruptor-trilho" />
-                  <span>{plugin.ligado ? "Ligado" : "Desligado"}</span>
+                  <span>{plugin.ligado ? t("canvasNos.plugin.ligado") : t("canvasNos.plugin.desligadoRotulo")}</span>
                 </button>
               )}
               <button
                 ref={lixeira}
                 type="button"
                 className="botao-icone botao-icone-perigo rem"
-                aria-label={`Remover ${plugin.nome}`}
-                title="Remover"
+                aria-label={t("canvasNos.plugin.removerAria", { nome: plugin.nome })}
+                title={t("canvasNos.plugin.remover")}
                 onClick={() => setConfirmando(true)}
               >
                 <IconeLixeira tamanho={16} />
@@ -196,7 +197,7 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
       </div>
 
       {aberto && !confirmando && motivos.length > 0 && (
-        <ul className="mk-plugin-motivos" aria-label={`Por que ${plugin.nome} pede confirmação`}>
+        <ul className="mk-plugin-motivos" aria-label={t("canvasNos.plugin.porQueAria", { nome: plugin.nome })}>
           {motivos.map((motivo) => (
             <li key={motivo.chave} data-motivo={motivo.chave}>
               {motivo.chave === "hooks" ? <IconeHook tamanho={14} /> : <IconeInfo tamanho={14} />}
@@ -207,9 +208,9 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
       )}
 
       {aberto && !confirmando && (
-        <ul id={idDasSkills} className="mk-plugin-skills" aria-label={`Skills de ${plugin.nome}`}>
+        <ul id={idDasSkills} className="mk-plugin-skills" aria-label={t("canvasNos.plugin.skillsDeAria", { nome: plugin.nome })}>
           {inventario.skills.length === 0 ? (
-            <li className="mk-skill-vazio">Este plugin não traz skills.</li>
+            <li className="mk-skill-vazio">{t("canvasNos.plugin.semSkills")}</li>
           ) : (
             inventario.skills.map((skill) => (
               // Dentro do plugin a skill já vem sem prefixo; o nome completo é o que o Claude Code chama.
@@ -218,7 +219,7 @@ export function LinhaDoPluginInstalado({ plugin, aoAlterar, aoRemovido, aoPedirC
                 nome={skill.nome}
                 nomeCompleto={`${plugin.nome}:${skill.nome}`}
                 descricao={skill.descricao}
-                origem={`Do plugin ${plugin.nome}`}
+                origem={t("canvasNos.plugin.doPlugin", { nome: plugin.nome })}
                 termo={termo}
               />
             ))

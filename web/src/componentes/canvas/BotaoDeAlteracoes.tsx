@@ -12,6 +12,7 @@ import type { ResumoDoOrquestrador } from "../../shared/api/tipos";
 import { useSeletorDoCanvas } from "../../shared/canvas/contexto";
 import type { EstadoDaConversa } from "../../shared/estado/aplicarEvento";
 import { PainelDeAlteracoes } from "./PainelDeAlteracoes";
+import { t } from "../../i18n";
 
 /**
  * Se o Orquestrador está num pedido agora. A conversa (eventos ao vivo) manda,
@@ -55,10 +56,10 @@ function useAlteracoesDoWorktree(orquestradorId: string) {
 function tituloDoBotao(consulta: ConsultaDasAlteracoes): string {
   const { alteracoes, erro } = consulta;
   if (erro !== null) {
-    return `Alterações do worktree: ${erro} Clique para tentar de novo.`;
+    return t("canvasNos.alteracoes.erroTitle", { erro });
   }
   if (alteracoes === null) {
-    return "Alterações do worktree: lendo…";
+    return t("canvasNos.alteracoes.lendo");
   }
   if (alteracoes.situacao === "sem_git") {
     return TEXTO_SEM_GIT;
@@ -67,8 +68,8 @@ function tituloDoBotao(consulta: ConsultaDasAlteracoes): string {
   if (quantidade === 0) {
     return [TEXTO_SEM_ALTERACOES, textoDosCommitsNaBranch(alteracoes)].filter((texto) => texto !== null).join(" ");
   }
-  const arquivos = quantidade === 1 ? "1 arquivo alterado" : `${quantidade} arquivos alterados`;
-  return `Alterações do worktree: ${arquivos} na branch ${alteracoes.branch ?? "?"} (ver a lista e o diff)`;
+  const arquivos = quantidade === 1 ? t("canvasNos.alteracoes.umArquivo") : t("canvasNos.alteracoes.nArquivos", { n: quantidade });
+  return t("canvasNos.alteracoes.titulo", { arquivos, branch: alteracoes.branch ?? "?" });
 }
 
 /** Arquivo com linhas a mais e a menos: o ícone das alterações. */
@@ -137,7 +138,7 @@ export function BotaoDeAlteracoes({ orquestradorId }: { orquestradorId: string }
         ref={botao}
         type="button"
         className="botao-icone nodrag relative"
-        aria-label="Alterações do worktree"
+        aria-label={t("canvasNos.alteracoes.aria")}
         aria-haspopup="dialog"
         aria-expanded={aberto}
         title={tituloDoBotao(consulta)}

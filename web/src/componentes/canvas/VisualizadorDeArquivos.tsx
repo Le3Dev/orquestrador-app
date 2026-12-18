@@ -23,6 +23,7 @@ import {
 } from "../../shared/destaqueDeSintaxe";
 import { IconeFechar, IconePasta } from "../Icones";
 import "../../theme/visualizador-de-arquivos.css";
+import { formatarNumero, t } from "../../i18n";
 
 interface PropsDoVisualizador {
   orquestradorId: string;
@@ -43,10 +44,10 @@ type LeituraDoArquivo =
 
 /** Recusas do servidor que tentar de novo não resolve, com um título amigável. */
 const RECUSAS: Readonly<Record<number, string>> = {
-  403: "Arquivo bloqueado",
-  404: "Arquivo não encontrado",
-  413: "Arquivo grande demais",
-  415: "Arquivo binário",
+  403: t("canvasNos.arquivos.bloqueado"),
+  404: t("canvasNos.arquivos.naoEncontrado"),
+  413: t("canvasNos.arquivos.grandeDemais"),
+  415: t("canvasNos.arquivos.binario"),
 };
 
 function caminhoDe(pasta: string, nome: string): string {
@@ -57,7 +58,7 @@ function formatarTamanho(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`;
   }
-  return `${(bytes / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} KB`;
+  return `${formatarNumero(bytes / 1024, { maximumFractionDigits: 1 })} KB`;
 }
 
 /** O painel fica fora do nó no DOM, mas não na árvore do React: os eventos não podem subir até o terminal. */
@@ -88,7 +89,7 @@ function ItensDaPasta({ caminho, nivel, ...arvore }: PropsDaArvore & { caminho: 
   if (leitura.estado === "carregando") {
     return (
       <li role="status" className="aviso-da-arvore" style={recuo}>
-        lendo…
+        {t("chatETelas.visualizadorDeArquivos.reading")}
       </li>
     );
   }
@@ -97,7 +98,7 @@ function ItensDaPasta({ caminho, nivel, ...arvore }: PropsDaArvore & { caminho: 
       <li className="aviso-da-arvore text-error" style={recuo}>
         {leitura.mensagem}{" "}
         <button type="button" className="underline" onClick={() => arvore.aoRecarregarPasta(caminho)}>
-          tentar de novo
+          {t("canvasNos.arquivos.tentarDeNovo")}
         </button>
       </li>
     );
@@ -105,7 +106,7 @@ function ItensDaPasta({ caminho, nivel, ...arvore }: PropsDaArvore & { caminho: 
   if (leitura.entradas.length === 0) {
     return (
       <li className="aviso-da-arvore" style={recuo}>
-        pasta vazia
+        {t("canvasNos.arquivos.pastaVazia")}
       </li>
     );
   }
@@ -158,7 +159,7 @@ function ItensDaPasta({ caminho, nivel, ...arvore }: PropsDaArvore & { caminho: 
       })}
       {leitura.truncada && (
         <li className="aviso-da-arvore" style={recuo}>
-          pasta com itens demais: só os primeiros aparecem
+          {t("canvasNos.arquivos.itensDemais")}
         </li>
       )}
     </>
@@ -198,7 +199,7 @@ const CodigoDoArquivo = memo(function CodigoDoArquivo({ arquivo }: { arquivo: Co
     <div
       className="codigo-do-visualizador custom-scrollbar"
       tabIndex={0}
-      aria-label={`Conteúdo de ${arquivo.caminho}`}
+      aria-label={t("canvasNos.arquivos.conteudoAria", { caminho: arquivo.caminho })}
       data-destacado={destaque !== null}
     >
       <pre>
@@ -268,7 +269,10 @@ function ArquivoAberto({ orquestradorId, caminho }: { orquestradorId: string; ca
         </span>
         {leitura.estado === "pronta" && (
           <span className="text-support shrink-0">
-            {leitura.arquivo.linhas.toLocaleString("pt-BR")} {leitura.arquivo.linhas === 1 ? "linha" : "linhas"} ·{" "}
+            {leitura.arquivo.linhas === 1
+              ? t("canvasNos.arquivos.umaLinha")
+              : t("canvasNos.arquivos.linhas", { n: formatarNumero(leitura.arquivo.linhas) })}{" "}
+            ·{" "}
             {formatarTamanho(leitura.arquivo.tamanho)}
           </span>
         )}
@@ -276,7 +280,7 @@ function ArquivoAberto({ orquestradorId, caminho }: { orquestradorId: string; ca
 
       {leitura.estado === "carregando" && (
         <p role="status" className="text-support m-0 px-4 py-3">
-          Lendo o arquivo…
+          {t("canvasNos.arquivos.lendo")}
         </p>
       )}
 
@@ -292,7 +296,7 @@ function ArquivoAberto({ orquestradorId, caminho }: { orquestradorId: string; ca
             </span>
             {!leitura.definitivo && (
               <button type="button" className="btn btn-sm btn-outline" onClick={() => setTentativa((atual) => atual + 1)}>
-                tentar de novo
+                {t("canvasNos.arquivos.tentarDeNovo")}
               </button>
             )}
           </div>
@@ -410,17 +414,17 @@ export const VisualizadorDeArquivos = memo(function VisualizadorDeArquivos({
       >
         <div className="flex items-center gap-2.5 border-b border-border px-4 py-2.5">
           <h2 id={idDoTitulo} className="shrink-0">
-            Arquivos
+            {t("canvasNos.arquivos.titulo")}
           </h2>
           {nomeDoOrquestrador !== undefined && <span className="truncate text-secondary">{nomeDoOrquestrador}</span>}
           <span className="flex-1" />
-          <span className="text-support shrink-0">só leitura</span>
-          <button type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
+          <span className="text-support shrink-0">{t("canvasNos.arquivos.soLeitura")}</span>
+          <button type="button" className="botao-icone" title={t("canvasNos.arquivos.fecharTitle")} aria-label={t("canvasNos.arquivos.fechar")} onClick={aoFechar}>
             <IconeFechar tamanho={14} />
           </button>
         </div>
         <div className="flex min-h-0 flex-1">
-          <ul aria-label="Arquivos da pasta" className="arvore-de-arquivos custom-scrollbar">
+          <ul aria-label={t("canvasNos.arquivos.listaAria")} className="arvore-de-arquivos custom-scrollbar">
             <ItensDaPasta
               caminho=""
               nivel={0}
@@ -433,7 +437,7 @@ export const VisualizadorDeArquivos = memo(function VisualizadorDeArquivos({
             />
           </ul>
           {escolhido === null ? (
-            <p className="text-support m-0 flex-1 px-4 py-3">Escolha um arquivo para ver o conteúdo.</p>
+            <p className="text-support m-0 flex-1 px-4 py-3">{t("canvasNos.arquivos.escolha")}</p>
           ) : (
             <ArquivoAberto key={escolhido} orquestradorId={orquestradorId} caminho={escolhido} />
           )}

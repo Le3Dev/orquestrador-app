@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { t } from "../i18n";
 import { anuncioDoDitado } from "../shared/ditado/texto";
 import { useDitado } from "../shared/ditado/useDitado";
 import { IconeFechar, IconeMicrofone } from "./Icones";
@@ -65,12 +66,12 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }:
   const ocupado = fase === "pedindo-microfone" || fase === "transcrevendo";
 
   const titulo = gravando
-    ? "Gravando: clique (ou Esc) para transformar em texto"
+    ? t("chatETelas.ditado.tituloGravando")
     : baixando !== null
-      ? `Baixando o modelo de voz: ${baixando}% (só na primeira vez, uns 250 MB)`
+      ? t("chatETelas.ditado.tituloBaixando", { pct: baixando })
       : fase === "transcrevendo"
-        ? "Transformando a fala em texto…"
-        : `Ditar ${destino} por voz (roda no seu computador, o áudio não sai dele)`;
+        ? t("chatETelas.ditado.tituloTranscrevendo")
+        : t("chatETelas.ditado.tituloDitar", { destino });
 
   // O aviso de "texto adicionado" some sozinho.
   useEffect(() => {
@@ -111,7 +112,7 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }:
         type="button"
         className={`botao-icone ${gravando ? "botao-ditado-gravando" : ""}`}
         title={titulo}
-        aria-label={gravando ? "Parar e transformar em texto" : `Ditar ${destino} por voz`}
+        aria-label={gravando ? t("chatETelas.ditado.pararAria") : t("chatETelas.ditado.ditarAria", { destino })}
         aria-pressed={gravando}
         aria-busy={ocupado}
         aria-disabled={ocupado}
@@ -145,12 +146,12 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }:
               <>
                 {" "}
                 <button type="button" className="botao-link" onClick={transcreverDeNovo}>
-                  transcrever de novo
+                  {t("chatETelas.ditado.transcreverDeNovo")}
                 </button>
               </>
             )}
           </span>
-          <button type="button" className="botao-icone shrink-0" aria-label="Fechar aviso do ditado" onClick={fecharErro}>
+          <button type="button" className="botao-icone shrink-0" aria-label={t("chatETelas.ditado.fecharAviso")} onClick={fecharErro}>
             <IconeFechar tamanho={12} />
           </button>
         </span>

@@ -1,12 +1,13 @@
 import { useId } from "react";
 
 import type { DadosDaQuantidade } from "../../shared/api/tipos";
+import { t } from "../../i18n";
 
 const LIMITE_DE_SUBAGENTES = 10;
 
 const MODOS: readonly { modo: DadosDaQuantidade["modo"]; titulo: string; descricao: string }[] = [
-  { modo: "automatica", titulo: "Automática", descricao: "Ele decide, até o máximo" },
-  { modo: "fixa", titulo: "Fixa", descricao: "Sempre essa quantidade" },
+  { modo: "automatica", titulo: t("canvasNos.quantidade.automatica"), descricao: t("canvasNos.quantidade.automaticaDesc") },
+  { modo: "fixa", titulo: t("canvasNos.quantidade.fixa"), descricao: t("canvasNos.quantidade.fixaDesc") },
 ];
 
 interface Props {
@@ -29,7 +30,7 @@ export function QuantidadeDeSubagentes({ valor, aoMudar }: Props) {
 
   return (
     <div className="quantidade-de-subagentes">
-      <div className="quantidade-de-subagentes-modos" role="radiogroup" aria-label="Quantidade de subagentes">
+      <div className="quantidade-de-subagentes-modos" role="radiogroup" aria-label={t("canvasNos.quantidade.aria")}>
         {MODOS.map((opcao) => (
           <label key={opcao.modo} className="quantidade-de-subagentes-opcao">
             <input
@@ -46,12 +47,12 @@ export function QuantidadeDeSubagentes({ valor, aoMudar }: Props) {
       </div>
       <div className="quantidade-de-subagentes-passo">
         <label htmlFor={idDoNumero} className="quantidade-de-subagentes-rotulo">
-          {modo === "automatica" ? "Máximo" : "Quantidade"}
+          {modo === "automatica" ? t("chatETelas.quantidadeDeSubagentes.maximum") : t("canvasNos.quantidade.numero")}
         </label>
         <button
           type="button"
           className="btn btn-sm btn-outline"
-          aria-label="Diminuir"
+          aria-label={t("canvasNos.quantidade.diminuir")}
           disabled={limite <= 1}
           onClick={() => mudarLimite(limite - 1)}
         >
@@ -74,7 +75,7 @@ export function QuantidadeDeSubagentes({ valor, aoMudar }: Props) {
         <button
           type="button"
           className="btn btn-sm btn-outline"
-          aria-label="Aumentar"
+          aria-label={t("canvasNos.quantidade.aumentar")}
           disabled={limite >= LIMITE_DE_SUBAGENTES}
           onClick={() => mudarLimite(limite + 1)}
         >

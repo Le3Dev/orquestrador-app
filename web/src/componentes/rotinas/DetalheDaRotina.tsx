@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { t } from "../../i18n";
 import { mensagemDeErro } from "../../shared/api/cliente";
 import type { ResumoDaRotina } from "../../shared/api/rotinas";
 import { formatarMomento } from "../../shared/formatacao";
@@ -18,8 +19,8 @@ interface Props {
 }
 
 const TEXTO_DO_AO_PERDER = {
-  pular: "pula essa execução",
-  executar_ao_abrir: "executa assim que o app abrir",
+  pular: t("chatETelas.rotinas.det.pular"),
+  executar_ao_abrir: t("chatETelas.rotinas.det.executarAoAbrir"),
 } as const;
 
 /**
@@ -55,31 +56,31 @@ export function DetalheDaRotina({
   }
 
   return (
-    <div className="subagentes-editor custom-scrollbar gap-3" role="region" aria-label={`Rotina ${rotina.nome}`}>
+    <div className="subagentes-editor custom-scrollbar gap-3" role="region" aria-label={t("chatETelas.rotinas.det.regiao", { nome: rotina.nome })}>
       <div className="flex flex-wrap items-center gap-2 pt-2">
         <h3 className="font-titulo min-w-0 break-words text-[14px] font-medium text-primary">{rotina.nome}</h3>
-        <span className={`etiqueta ${rotina.ativa ? "etiqueta-success" : ""}`}>{rotina.ativa ? "Ativa" : "Desativada"}</span>
+        <span className={`etiqueta ${rotina.ativa ? "etiqueta-success" : ""}`}>{rotina.ativa ? t("chatETelas.rotinas.det.ativa") : t("chatETelas.rotinas.desativadaCurto")}</span>
       </div>
 
       <dl className="m-0 grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px]">
-        <dt className="text-muted">Quando</dt>
+        <dt className="text-muted">{t("chatETelas.rotinas.det.quando")}</dt>
         <dd className="m-0 text-primary">{descreverGatilho(rotina.gatilho)}</dd>
-        <dt className="text-muted">Próxima execução</dt>
+        <dt className="text-muted">{t("chatETelas.rotinas.det.proxima")}</dt>
         <dd className="m-0 text-primary">{descreverProximaExecucao(rotina)}</dd>
-        <dt className="text-muted">Última execução</dt>
-        <dd className="m-0 text-primary">{rotina.ultimaExecucaoEm === null ? "nunca rodou" : formatarMomento(rotina.ultimaExecucaoEm)}</dd>
+        <dt className="text-muted">{t("chatETelas.rotinas.det.ultima")}</dt>
+        <dd className="m-0 text-primary">{rotina.ultimaExecucaoEm === null ? t("chatETelas.rotinas.det.nuncaRodou") : formatarMomento(rotina.ultimaExecucaoEm)}</dd>
         {rotina.gatilho.tipo === "evento" ? (
           <>
-            <dt className="text-muted">1ª etapa</dt>
+            <dt className="text-muted">{t("chatETelas.rotinas.det.primeiraEtapa")}</dt>
             <dd className="m-0 text-primary">
-              {rotina.planoNaPrimeiraEtapa === false ? "executa direto" : "em Plan Mode (espera sua aprovação)"}
+              {rotina.planoNaPrimeiraEtapa === false ? t("chatETelas.rotinas.det.executaDireto") : t("chatETelas.rotinas.det.planMode")}
             </dd>
-            <dt className="text-muted">Atenção</dt>
-            <dd className="m-0 text-secondary">Eventos ocorridos com o app fechado não disparam. No máximo 10 disparos por hora.</dd>
+            <dt className="text-muted">{t("chatETelas.rotinas.det.atencao")}</dt>
+            <dd className="m-0 text-secondary">{t("chatETelas.rotinas.det.atencaoTexto")}</dd>
           </>
         ) : (
           <>
-            <dt className="text-muted">Se perder a hora</dt>
+            <dt className="text-muted">{t("chatETelas.rotinas.det.sePerder")}</dt>
             <dd className="m-0 text-primary">{TEXTO_DO_AO_PERDER[rotina.aoPerder]}</dd>
           </>
         )}
@@ -90,10 +91,10 @@ export function DetalheDaRotina({
           type="button"
           className="btn btn-sm btn-cta"
           disabled={ocupado || execucaoAtiva !== null}
-          title={execucaoAtiva !== null ? "Já há uma execução em curso." : "Roda agora, sem esperar a hora marcada"}
+          title={execucaoAtiva !== null ? t("chatETelas.rotinas.det.jaEmCurso") : t("chatETelas.rotinas.det.rodaAgora")}
           onClick={() => void fazer(() => aoExecutarAgora(rotina.id))}
         >
-          Executar agora
+          {t("chatETelas.rotinas.det.executarAgora")}
         </button>
         <button
           type="button"
@@ -101,22 +102,22 @@ export function DetalheDaRotina({
           disabled={ocupado}
           onClick={() => void fazer(() => aoAlterarAtiva(rotina.id, !rotina.ativa))}
         >
-          {rotina.ativa ? "Desativar" : "Ativar"}
+          {rotina.ativa ? t("chatETelas.rotinas.det.desativar") : t("chatETelas.rotinas.det.ativar")}
         </button>
         <button type="button" className="btn btn-sm btn-outline" disabled={ocupado} onClick={aoEditar}>
-          Editar
+          {t("chatETelas.rotinas.det.editar")}
         </button>
         <button type="button" className="btn btn-sm btn-danger ml-auto" disabled={ocupado} onClick={() => setConfirmandoApagar(true)}>
-          Apagar
+          {t("chatETelas.rotinas.det.apagar")}
         </button>
       </div>
 
       {confirmandoApagar && (
-        <div className="alert alert-warning flex flex-col gap-2" role="alertdialog" aria-label="Confirmar exclusão da rotina">
-          <span>Apagar a rotina “{rotina.nome}” e o histórico dela? Uma execução em curso será cancelada. Isso não pode ser desfeito.</span>
+        <div className="alert alert-warning flex flex-col gap-2" role="alertdialog" aria-label={t("chatETelas.rotinas.det.confirmarExclusao")}>
+          <span>{t("chatETelas.rotinas.det.apagarPergunta", { nome: rotina.nome })}</span>
           <span className="flex justify-end gap-2">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmandoApagar(false)}>
-              Manter
+              {t("chatETelas.rotinas.det.manter")}
             </button>
             <button
               type="button"
@@ -124,7 +125,7 @@ export function DetalheDaRotina({
               disabled={ocupado}
               onClick={() => void fazer(() => aoApagar(rotina.id))}
             >
-              Apagar de vez
+              {t("chatETelas.rotinas.det.apagarDeVez")}
             </button>
           </span>
         </div>
@@ -140,7 +141,9 @@ export function DetalheDaRotina({
         <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-input)] border border-border bg-surface-2 px-3 py-2">
           <EtiquetaDaSituacao situacao={execucaoAtiva.situacao} />
           <span className="text-[12.5px] text-primary">
-            {execucaoAtiva.etapaAtual === null ? "Encerrando…" : `Etapa ${execucaoAtiva.etapaAtual + 1} de ${execucaoAtiva.etapas.length}`}
+            {execucaoAtiva.etapaAtual === null
+              ? t("chatETelas.rotinas.det.encerrando")
+              : t("chatETelas.rotinas.det.etapaDe", { atual: execucaoAtiva.etapaAtual + 1, total: execucaoAtiva.etapas.length })}
           </span>
           <button
             type="button"
@@ -148,13 +151,13 @@ export function DetalheDaRotina({
             disabled={ocupado}
             onClick={() => void fazer(() => aoCancelarExecucao(execucaoAtiva.id))}
           >
-            Cancelar execução
+            {t("chatETelas.rotinas.det.cancelarExecucao")}
           </button>
         </div>
       )}
 
-      <section className="flex flex-col gap-1.5" aria-label="Etapas">
-        <h3 className="font-titulo text-[12.5px] font-medium text-primary">Etapas</h3>
+      <section className="flex flex-col gap-1.5" aria-label={t("chatETelas.rotinas.det.etapas")}>
+        <h3 className="font-titulo text-[12.5px] font-medium text-primary">{t("chatETelas.rotinas.det.etapas")}</h3>
         <ol className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-secondary">
           {rotina.etapas.map((etapa, indice) => (
             <li key={indice} className="flex gap-2">

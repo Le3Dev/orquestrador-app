@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 /**
  * O ícone que o bixinho mostra enquanto trabalha: o tipo da ferramenta que o
  * Subagente usou por último (ler, editar, rodar comando, pesquisar na web).
@@ -6,10 +7,10 @@ export type IconeDeFerramenta = "lupa" | "lapis" | "engrenagem" | "globo";
 
 /** O que o Subagente está fazendo, em palavras: a dica do ícone. */
 export const ROTULO_DO_ICONE: Readonly<Record<IconeDeFerramenta, string>> = {
-  lupa: "lendo",
-  lapis: "editando",
-  engrenagem: "rodando comando",
-  globo: "pesquisando na web",
+  lupa: t("chatETelas.estado.lendo"),
+  lapis: t("chatETelas.estado.editando"),
+  engrenagem: t("chatETelas.iconesDeFerramenta.runningCommand"),
+  globo: t("chatETelas.iconesDeFerramenta.searchingTheWeb"),
 };
 
 /**

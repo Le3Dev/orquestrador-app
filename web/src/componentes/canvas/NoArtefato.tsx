@@ -50,8 +50,9 @@ import { ControlesDoNo } from "./ControlesDoNo";
 import { DesenhoDaTelaCheia, ESPESSURA_DA_TELA_CHEIA } from "./DesenhoDaTelaCheia";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 import { QuadroAtivavel } from "./NoPrevia";
+import { formatarNumero, localeAtual, t } from "../../i18n";
 
-export const CONFIRMACAO_PARA_APAGAR_O_ARTEFATO = "Apagar este artefato? Isso não pode ser desfeito.";
+export const CONFIRMACAO_PARA_APAGAR_O_ARTEFATO = t("canvasNos.artefato.confirmarApagar");
 /**
  * A política de segurança injetada em toda página HTML: nada sai para a rede
  * (nem imagens, fontes ou scripts externos); só o que está no próprio arquivo
@@ -71,8 +72,8 @@ export const DURACAO_DO_DESTAQUE_MS = 4_000;
 
 const META_DA_POLITICA = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_DO_ARTEFATO}">`;
 const ROTULO_DO_FORMATO: Readonly<Record<FormatoDoArtefato, string>> = {
-  html: "Página HTML",
-  markdown: "Documento Markdown",
+  html: t("canvasNos.artefato.formatoHtml"),
+  markdown: t("canvasNos.artefato.formatoMarkdown"),
 };
 const TIPO_DO_ARQUIVO: Readonly<Record<FormatoDoArtefato, string>> = {
   html: "text/html;charset=utf-8",
@@ -121,7 +122,7 @@ function baixar(texto: string, nome: string, tipo: string): void {
   setTimeout(() => URL.revokeObjectURL(endereco), ESPERA_PARA_LIBERAR_O_DOWNLOAD_MS);
 }
 
-const dataDaVersao = new Intl.DateTimeFormat("pt-BR", {
+const dataDaVersao = new Intl.DateTimeFormat(localeAtual(), {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
@@ -141,9 +142,9 @@ function formatarTamanho(bytes: number): string {
   }
   const quilo = bytes / 1024;
   if (quilo < 1024) {
-    return `${quilo.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kB`;
+    return `${formatarNumero(quilo, { maximumFractionDigits: 1 })} kB`;
   }
-  return `${(quilo / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
+  return `${formatarNumero(quilo / 1024, { maximumFractionDigits: 1 })} MB`;
 }
 
 // ---------------- Ícones ----------------
@@ -185,7 +186,7 @@ function IconeDoFormato({ formato }: { formato: FormatoDoArtefato }) {
   );
 }
 
-const DICA_DE_FECHAR_O_ARTEFATO = "Fechar (o artefato continua salvo; reabra pela paleta, Ctrl+K)";
+const DICA_DE_FECHAR_O_ARTEFATO = t("canvasNos.artefato.fecharDica");
 
 // ---------------- Conteúdo de uma versão ----------------
 
@@ -354,7 +355,7 @@ const CorpoPronto = memo(function CorpoPronto({
           <iframe
             ref={ligarQuadro}
             onLoad={aoCarregarQuadro}
-            title={`Conteúdo do artefato: ${titulo}`}
+            title={t("canvasNos.artefato.conteudoTitle", { titulo })}
             className="corpo-do-artefato-html nodrag nowheel"
             style={estilo === undefined && naLargura === undefined ? undefined : { ...naLargura, ...estilo }}
             // Sem `allow-same-origin`: a página roda numa origem opaca, sem acesso ao app.
@@ -416,26 +417,26 @@ function CorpoDoArtefato({
 }) {
   switch (conteudo.situacao) {
     case "carregando":
-      return <p className="estado-do-artefato text-muted">carregando v{numero}…</p>;
+      return <p className="estado-do-artefato text-muted">{t("canvasNos.artefato.carregandoVersao", { numero })}</p>;
     case "erro":
       return (
         <div className="estado-do-artefato text-error" role="alert">
           <span>
             <IconeFalha className="mr-1.5" />
-            Não foi possível carregar a versão {numero}. {conteudo.mensagem}
+            {t("canvasNos.artefato.versaoFalhou", { numero })} {conteudo.mensagem}
           </span>
           <button type="button" className="botao-de-texto nodrag" onClick={aoTentarDeNovo}>
-            tentar de novo
+            {t("canvasNos.artefato.tentarDeNovo")}
           </button>
         </div>
       );
     case "inexistente":
       return (
         <div className="estado-do-artefato text-warning" role="alert">
-          <span>A versão {numero} não existe mais.</span>
+          <span>{t("canvasNos.artefato.versaoInexistente", { numero })}</span>
           {numero !== artefato.versaoAtual && (
             <button type="button" className="botao-de-texto nodrag" onClick={aoVerAtual}>
-              ver a versão atual (v{artefato.versaoAtual})
+              {t("canvasNos.artefato.verAtual", { numero: artefato.versaoAtual })}
             </button>
           )}
         </div>
@@ -474,9 +475,9 @@ function CampoDoTitulo({ titulo, aoConcluir }: { titulo: string; aoConcluir: (no
     <input
       ref={campo}
       className="campo-do-titulo-do-artefato nodrag"
-      aria-label="Título do artefato"
+      aria-label={t("canvasNos.artefato.tituloAria")}
       defaultValue={titulo}
-      placeholder="Sem título"
+      placeholder={t("canvasNos.artefato.semTitulo")}
       onKeyDown={(evento) => {
         if (evento.key === "Enter") {
           evento.currentTarget.blur();
@@ -538,14 +539,14 @@ function SeletorDeVersao({
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        aria-label={`Versão ${escolhida} de ${atual}: trocar de versão`}
-        title={antiga ? `Vendo a versão ${escolhida} (a atual é a ${atual})` : "Trocar de versão"}
+        aria-label={t("canvasNos.artefato.versaoAria", { escolhida, atual })}
+        title={antiga ? t("canvasNos.artefato.versaoAntigaTitle", { escolhida, atual }) : t("canvasNos.artefato.trocarVersao")}
         onClick={() => setAberto((anterior) => !anterior)}
       >
         v{escolhida} ▾
       </button>
       {aberto && (
-        <div id={idDoMenu} role="menu" aria-label="Versões do artefato" className="menu-de-versoes painel-flutuante custom-scrollbar nowheel">
+        <div id={idDoMenu} role="menu" aria-label={t("canvasNos.artefato.versoesAria")} className="menu-de-versoes painel-flutuante custom-scrollbar nowheel">
           {ordenadas.map((versao) => (
             <button
               key={versao.numero}
@@ -560,7 +561,7 @@ function SeletorDeVersao({
             >
               <span className="font-medium text-primary">
                 v{versao.numero}
-                {versao.numero === atual ? " · atual" : ""}
+                {versao.numero === atual ? t("canvasNos.artefato.atualSufixo") : ""}
               </span>
               <span className="mono text-muted">
                 {formatarDataDaVersao(versao.criadaEm)} · {formatarTamanho(versao.tamanho)}
@@ -632,7 +633,7 @@ const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId, minimizada
   const acoes = useAcoesDosArtefatos();
   // Sem conteúdo ainda, não há o que pôr em tela cheia: o controle aparece, desabilitado.
   const controlesSemConteudo = {
-    objeto: "o artefato",
+    objeto: t("canvasNos.objeto.artefato"),
     aoFechar: () => acoes.fechar(artefatoId),
     dicaDoFechar: DICA_DE_FECHAR_O_ARTEFATO,
     aoMinimizar: () => acoes.minimizarOuRestaurar(artefatoId),
@@ -646,18 +647,18 @@ const JanelaDoArtefato = memo(function JanelaDoArtefato({ artefatoId, minimizada
       erroAoCarregar !== null ? (
         <span>
           <IconeFalha className="mr-1.5" />
-          {`Não foi possível carregar o artefato. ${erroAoCarregar}`}
+          {t("canvasNos.artefato.carregarFalhou", { erro: erroAoCarregar })}
         </span>
       ) : carregada ? (
-        "Este artefato não existe mais."
+        t("canvasNos.artefato.naoExiste")
       ) : (
-        "carregando artefato…"
+        t("canvasNos.artefato.carregando")
       );
     return (
       <div className={`janela-artefato ${minimizada ? "janela-artefato-minimizada" : ""}`}>
         <div className={`barra-do-artefato ${ALCA_DO_ARTEFATO}`}>
           <ControlesDoNo lado="inicio" {...controlesSemConteudo} />
-          <span className="titulo-do-artefato text-muted">artefato</span>
+          <span className="titulo-do-artefato text-muted">{t("canvasNos.artefato.rotulo")}</span>
           <span className="flex-1" />
           <ControlesDoNo lado="fim" {...controlesSemConteudo} />
         </div>
@@ -801,7 +802,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
     try {
       await acoes.renomear(artefato.id, aparado);
     } catch (falha) {
-      setProblema(`Não foi possível renomear: ${mensagemDeErro(falha)}`);
+      setProblema(t("canvasNos.terminal.renomearFalhou", { erro: mensagemDeErro(falha) }));
     } finally {
       setTituloPendente(null);
     }
@@ -817,7 +818,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
       // Deu certo: o artefato sai da lista e o canvas tira esta janela.
       await acoes.apagar(artefato.id);
     } catch (falha) {
-      setProblema(`Não foi possível apagar o artefato: ${mensagemDeErro(falha)}`);
+      setProblema(t("canvasNos.artefato.apagarFalhou", { erro: mensagemDeErro(falha) }));
       setApagando(false);
     }
   }
@@ -829,12 +830,12 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
     try {
       baixar(conteudo.texto, nomeParaSalvar(artefato, escolhida), TIPO_DO_ARQUIVO[artefato.formato]);
     } catch (falha) {
-      setProblema(`Não foi possível salvar o arquivo: ${mensagemDeErro(falha)}`);
+      setProblema(t("canvasNos.artefato.salvarFalhou", { erro: mensagemDeErro(falha) }));
     }
   }
 
   const controlesDaJanela = {
-    objeto: "o artefato",
+    objeto: t("canvasNos.objeto.artefato"),
     aoFechar: () => acoes.fechar(artefato.id),
     dicaDoFechar: DICA_DE_FECHAR_O_ARTEFATO,
     // Em tela cheia, sai dela antes de minimizar, como o terminal.
@@ -851,12 +852,12 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
 
   const dicaDaCaneta =
     desenho.situacao === "carregando"
-      ? "Carregando o desenho da página…"
+      ? t("canvasNos.artefato.desenhoCarregando")
       : desenho.situacao === "erro"
-        ? "O desenho desta versão não carregou"
+        ? t("canvasNos.artefato.desenhoFalhou")
         : desenhando
-          ? "Desligar o desenho sobre a página (Esc)"
-          : "Desenhar sobre a página";
+          ? t("canvasNos.artefato.desenhoDesligar")
+          : t("canvasNos.artefato.desenhoLigar");
   // O desenho que não carregou ou não gravou: o aviso fica no pé (da janela ou da tela cheia).
   const avisoDoDesenho =
     desenho.problema !== null && pronto ? (
@@ -864,7 +865,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
         <span>{desenho.problema}</span>
         {desenho.situacao === "erro" && (
           <button type="button" className="botao-de-texto nodrag" onClick={desenho.tentarDeNovo}>
-            tentar de novo
+            {t("canvasNos.artefato.tentarDeNovo")}
           </button>
         )}
       </div>
@@ -894,13 +895,13 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
         {editandoTitulo ? (
           <CampoDoTitulo titulo={titulo} aoConcluir={(novo) => void concluirTitulo(novo)} />
         ) : (
-          <strong className="titulo-do-artefato" title={`${titulo} · clique duplo para renomear`} onDoubleClick={() => setEditandoTitulo(true)}>
-            {titulo || "Sem título"}
+          <strong className="titulo-do-artefato" title={t("canvasNos.artefato.tituloTitle", { titulo })} onDoubleClick={() => setEditandoTitulo(true)}>
+            {titulo || t("canvasNos.artefato.semTitulo")}
           </strong>
         )}
         {destaque !== null && (
           <span className="destaque-de-versao-nova" role="status">
-            v{destaque} nova
+            {t("canvasNos.artefato.versaoAtualDestaque", { n: destaque })}
           </span>
         )}
         <span className="flex-1" />
@@ -909,8 +910,8 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
         <button
           type="button"
           className="botao-icone nodrag"
-          title="Salvar como…"
-          aria-label="Salvar o artefato como arquivo"
+          title={t("canvasNos.artefato.salvarComo")}
+          aria-label={t("canvasNos.artefato.salvarComoAria")}
           disabled={!pronto}
           onClick={salvarComo}
         >
@@ -919,8 +920,8 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
         <button
           type="button"
           className="botao-icone botao-icone-perigo nodrag"
-          title="Apagar o artefato"
-          aria-label="Apagar o artefato"
+          title={t("canvasNos.artefato.apagar")}
+          aria-label={t("canvasNos.artefato.apagar")}
           disabled={apagando}
           onClick={() => void apagar()}
         >
@@ -932,7 +933,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
       {/* Em tela cheia, a página roda só no modal: duas cópias rodariam os scripts dela duas vezes.
           Minimizada, o corpo só fica escondido: restaurar não recarrega a página. */}
       <div className="corpo-do-artefato" hidden={minimizada}>
-        {ampliado ? <p className="estado-do-artefato text-muted">Aberto em tela cheia.</p> : corpo(true)}
+        {ampliado ? <p className="estado-do-artefato text-muted">{t("canvasNos.artefato.emTelaCheia")}</p> : corpo(true)}
       </div>
 
       {problema !== null && !minimizada && (
@@ -944,7 +945,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
 
       {ampliado && (
         <JanelaEmTelaCheia
-          titulo={artefato.titulo || "Sem título"}
+          titulo={artefato.titulo || t("canvasNos.artefato.semTitulo")}
           icone={<IconeDoFormato formato={artefato.formato} />}
           selo={<span className="chip">v{escolhida}</span>}
           navegacao={navegacao}
@@ -954,7 +955,7 @@ function ConteudoDaJanela({ artefato, minimizada }: { artefato: ResumoDoArtefato
               type="button"
               className="botao-icone"
               title={dicaDaCaneta}
-              aria-label="Desenhar sobre a página"
+              aria-label={t("canvasNos.artefato.desenhoLigar")}
               aria-pressed={desenhando}
               data-testid="botao-desenhar-na-tela-cheia"
               disabled={!desenhoPronto}

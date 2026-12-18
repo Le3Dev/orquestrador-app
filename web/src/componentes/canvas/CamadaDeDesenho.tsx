@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { Panel, type ReactFlowState, useReactFlow, useStoreApi } from "@xyflow/react";
 import {
   type KeyboardEvent as EventoDeTeclaDoReact,
@@ -820,8 +821,8 @@ export const CamadaDeDesenho = memo(function CamadaDeDesenho({ aberta, aoFechar,
             autoFocus
             ref={campoDoTexto}
             className={`campo-do-texto-solto traco-cor-${textoEmEdicao.cor}`}
-            aria-label="Texto solto"
-            placeholder="Digite; Enter quebra a linha, Esc termina"
+            aria-label={t("canvasNos.desenho.textoSolto")}
+            placeholder={t("canvasNos.desenho.dicaTexto")}
             maxLength={MAXIMO_DE_CARACTERES_NO_TEXTO}
             // Cresce com o conteúdo (o CSS usa field-sizing; rows e cols valem onde ele não existe) e não quebra linha sozinho.
             wrap="off"

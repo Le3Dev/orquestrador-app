@@ -1,3 +1,4 @@
+import { DICIONARIO_EN, DICIONARIO_PT } from "./dicionarios";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fixarIdiomaParaTestes, formatarNumero, idiomaDoSistema, obterIdioma, t, traduzir } from ".";
@@ -36,4 +37,13 @@ describe("idioma", () => {
     expect(t("canvasConfiguracoes.abas.aparencia")).toBe("Appearance");
     expect(formatarNumero(1234.5)).toBe("1,234.5");
   });
+});
+
+it("preserva as variáveis de interpolação em inglês", () => {
+  const variaveis = (texto: string) => [...new Set(texto.match(/\{\w+\}/g))].sort();
+  for (const [chave, texto] of Object.entries(DICIONARIO_PT)) {
+    const ingles = DICIONARIO_EN[chave];
+    if (!ingles) throw new Error("Tradução ausente para " + chave);
+    expect(variaveis(ingles), chave).toEqual(variaveis(texto));
+  }
 });

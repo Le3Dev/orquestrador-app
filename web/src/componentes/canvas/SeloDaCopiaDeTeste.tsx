@@ -1,4 +1,5 @@
 import "../../theme/selo-da-copia-de-teste.css";
+import { t } from "../../i18n";
 
 /**
  * O nome da branch quando o app é uma cópia de teste aberta do código
@@ -26,9 +27,9 @@ export function SeloDaCopiaDeTeste() {
     <span
       className="etiqueta etiqueta-warning selo-da-copia-de-teste"
       data-testid="selo-da-copia-de-teste"
-      title={`Este app é uma cópia de teste aberta do código, na branch ${copiaDeTeste}. Não é o app instalado.`}
+      title={t("canvasNos.copiaTeste.title", { branch: copiaDeTeste })}
     >
-      <span className="selo-da-copia-de-teste-texto">Cópia de teste: {copiaDeTeste}</span>
+      <span className="selo-da-copia-de-teste-texto">{t("canvasNos.copiaTeste.rotulo", { branch: copiaDeTeste })}</span>
     </span>
   );
 }

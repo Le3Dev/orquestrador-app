@@ -30,6 +30,7 @@ import {
   TEXTO_PADRAO_DOS_ANEXOS,
   TIPOS_ACEITOS_NO_SELETOR,
 } from "../../shared/anexos";
+import { t } from "../../i18n";
 import { ehAcaoDePausaDoOrquestrador } from "../../shared/api/acaoDePausa";
 import { type AnexoParaEnvio, api, mensagemDeErro } from "../../shared/api/cliente";
 import type {
@@ -268,12 +269,12 @@ function AlcaDaLargura({ largura, aoMudar, lado }: PropsDaAlca) {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Largura do chat"
+      aria-label={t("chatETelas.chat.largura")}
       aria-valuenow={aoVivo ?? largura}
       aria-valuemin={LARGURA_DO_CHAT_FIXO.minima}
       aria-valuemax={LARGURA_DO_CHAT_FIXO.maxima}
       tabIndex={0}
-      title="Arraste para mudar a largura do chat · dois cliques voltam ao padrão"
+      title={t("chatETelas.chat.larguraTitulo")}
       className={`alca-do-chat-lateral alca-do-chat-lateral-${lado} nodrag nopan nowheel ${aoVivo === null ? "" : "alca-arrastando"}`}
       onPointerDown={aoApertar}
       onPointerMove={aoMover}
@@ -430,12 +431,12 @@ function IconeOpacidade() {
 /** O controle deslizante da opacidade do chat inteiro (de 20% a 100%, de 10 em 10). */
 function ControleDeOpacidade({ valor, aoMudar }: { valor: number; aoMudar: (opacidade: number) => void }) {
   return (
-    <label className="controle-de-opacidade" title="Opacidade (Ctrl+Alt+ + / −)">
+    <label className="controle-de-opacidade" title={t("chatETelas.chat.opacidadeTitulo")}>
       <IconeOpacidade />
       <input
         type="range"
         className="controle-de-opacidade-faixa"
-        aria-label="Opacidade do chat"
+        aria-label={t("chatETelas.chat.opacidade")}
         aria-valuetext={`${Math.round(valor * 100)}%`}
         min={OPACIDADE_DO_CHAT.minima}
         max={OPACIDADE_DO_CHAT.maxima}
@@ -449,15 +450,15 @@ function ControleDeOpacidade({ valor, aoMudar }: { valor: number; aoMudar: (opac
 
 /** Verbos seguidos direto do alvo, sem dois-pontos ("lendo README.md…", "chamando o subagente coach…"). */
 const VERBOS_DE_ARQUIVO: ReadonlySet<string> = new Set([
-  "lendo",
-  "editando",
-  "escrevendo",
-  "chamando o subagente",
+  t("chatETelas.chat.verboLendo"),
+  t("chatETelas.chat.verboEditando"),
+  t("chatETelas.chat.verboEscrevendo"),
+  t("chatETelas.chat.verboSubagente"),
 ]);
 
 /** O que aparece quando a ferramenta chega sem detalhe e o verbo sozinho não faz sentido. */
 const ATIVIDADES_SEM_DETALHE: Readonly<Record<string, string>> = {
-  Agent: "chamando um subagente",
+  Agent: t("chatETelas.chat.verboUmSubagente"),
 };
 
 /**
@@ -466,17 +467,17 @@ const ATIVIDADES_SEM_DETALHE: Readonly<Record<string, string>> = {
  */
 function descreverAtividade({ ferramenta, detalhe }: AtividadeDaResposta): string {
   const verbos: Readonly<Record<string, string>> = {
-    WebSearch: "pesquisando na web",
-    WebFetch: "abrindo página",
-    Read: "lendo",
-    Grep: "procurando",
-    Glob: "listando arquivos",
-    Edit: "editando",
-    NotebookEdit: "editando",
-    Write: "escrevendo",
-    PowerShell: "rodando",
-    Bash: "rodando",
-    Agent: "chamando o subagente",
+    WebSearch: t("chatETelas.chat.verboPesquisando"),
+    WebFetch: t("chatETelas.chat.verboAbrindo"),
+    Read: t("chatETelas.chat.verboLendo"),
+    Grep: t("chatETelas.chat.verboProcurando"),
+    Glob: t("chatETelas.chat.verboListando"),
+    Edit: t("chatETelas.chat.verboEditando"),
+    NotebookEdit: t("chatETelas.chat.verboEditando"),
+    Write: t("chatETelas.chat.verboEscrevendo"),
+    PowerShell: t("chatETelas.chat.verboRodando"),
+    Bash: t("chatETelas.chat.verboRodando"),
+    Agent: t("chatETelas.chat.verboSubagente"),
   };
   const verbo = verbos[ferramenta];
   if (verbo === undefined) {
@@ -541,7 +542,7 @@ function ImagemAmpliada({ imagem, aoFechar }: { imagem: AnexoDaMensagemDoChat; a
         <img src={api.enderecoDoAnexoDoChat(imagem.arquivo)} alt={imagem.nome} />
         <figcaption>
           <span className="truncate">{imagem.nome}</span>
-          <button ref={fechar} type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
+          <button ref={fechar} type="button" className="botao-icone" title={t("chatETelas.chat.fecharEsc")} aria-label={t("comum.fechar")} onClick={aoFechar}>
             <IconeFechar tamanho={14} />
           </button>
         </figcaption>
@@ -584,8 +585,8 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
                   key={anexo.arquivo}
                   type="button"
                   className="miniatura-do-anexo"
-                  title={`${anexo.nome} · clique para ampliar`}
-                  aria-label={`Ampliar ${anexo.nome}`}
+                  title={t("chatETelas.chat.ampliarTitulo", { nome: anexo.nome })}
+                  aria-label={t("chatETelas.chat.ampliar", { nome: anexo.nome })}
                   onClick={() => setAmpliada(anexo)}
                 >
                   <img src={api.enderecoDoAnexoDoChat(anexo.arquivo)} alt={anexo.nome} />
@@ -604,8 +605,8 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
         )}
         {textoVisivel !== "" && <p className="texto-longo">{textoVisivel}</p>}
         {mensagem.origem === "escuta" && (
-          <span className="selo-da-escuta" title="Pergunta detectada pela escuta do áudio, no modo invisível">
-            escuta
+          <span className="selo-da-escuta" title={t("chatETelas.chat.escutaTitulo")}>
+            {t("chatETelas.chat.escuta")}
           </span>
         )}
         <HoraDaMensagem criadaEm={mensagem.criadaEm} />
@@ -628,7 +629,7 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
         </div>
       )}
       {respondendo && texto === "" && (
-        <p className="mono text-muted">{pausada ? "pausado" : <>pensando<span className="cursor" /></>}</p>
+        <p className="mono text-muted">{pausada ? t("chatETelas.pausa.pausado") : <>{t("chatETelas.chat.pensando")}<span className="cursor" /></>}</p>
       )}
       {respondendo && atividade !== null && atividade.mensagemId === mensagem.id && (
         <p className="mono truncate text-secondary" title={atividade.detalhe}>
@@ -642,10 +643,12 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
       ))}
       {mensagem.situacao === "falhou" && (
         <div className="alert alert-error" role="alert">
-          A resposta falhou{mensagem.motivoDaFalha === null ? "." : `: ${mensagem.motivoDaFalha}`}
+          {mensagem.motivoDaFalha === null
+            ? t("chatETelas.chat.respostaFalhou")
+            : t("chatETelas.chat.respostaFalhouMotivo", { motivo: mensagem.motivoDaFalha })}
         </div>
       )}
-      {mensagem.situacao === "cancelada" && <p className="mono text-muted">resposta cancelada</p>}
+      {mensagem.situacao === "cancelada" && <p className="mono text-muted">{t("chatETelas.chat.respostaCancelada")}</p>}
       {/* Um cartão por ação, pelo tipo; a posição na resposta é a chave (as de subagente não têm pasta). */}
       {mensagem.acoes.map((acao, indice) =>
         acao.tipo === "abrir_orquestrador" ? (
@@ -690,7 +693,7 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
           <span
             className="alca-da-resposta"
             draggable
-            title="Arraste para o canvas: a resposta vira uma nota onde for solta"
+            title={t("chatETelas.chat.arrastarTitulo")}
             onDragStart={(evento) => {
               evento.dataTransfer.setData(TIPO_DA_RESPOSTA_DO_CHAT, texto);
               evento.dataTransfer.setData("text/plain", texto);
@@ -698,7 +701,7 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
             }}
           >
             <IconeArrastar />
-            arrastar
+            {t("chatETelas.chat.arrastar")}
           </span>
         )}
       </footer>
@@ -729,7 +732,7 @@ function AvisoDePausaLonga({ desde }: { desde: string }) {
   }
   return (
     <p className="hint-warning px-3" role="status" data-testid="aviso-de-pausa-longa">
-      Pausada há mais de 2 min: ao continuar, a resposta pode recomeçar do zero.
+      {t("chatETelas.chat.pausaLonga")}
     </p>
   );
 }
@@ -910,7 +913,7 @@ export function ChatRapido({
     try {
       quadro = imagemDaCaptura(captura);
     } catch (falha) {
-      setErro(`Não foi possível guardar o quadro: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroGuardarQuadro", { mensagem: mensagemDeErro(falha) }));
       return;
     }
     const problema = problemaDoAnexo(
@@ -919,7 +922,7 @@ export function ChatRapido({
     );
     if (problema !== null) {
       liberarAnexos([quadro]);
-      setErro(`${problema} O quadro não foi guardado.`);
+      setErro(t("chatETelas.chat.quadroNaoGuardado", { problema }));
       return;
     }
     anexosAtuais.current = [...anexosAtuais.current, quadro];
@@ -947,7 +950,7 @@ export function ChatRapido({
       limparCampo();
       setOcultaEm(null);
     } catch (falha) {
-      setErro(`Não foi possível limpar a conversa: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroLimpar", { mensagem: mensagemDeErro(falha) }));
     } finally {
       setEnviando(false);
     }
@@ -977,19 +980,19 @@ export function ChatRapido({
           ).length;
           if (imagensAnexadas >= MAXIMO_DE_IMAGENS) {
             throw new Error(
-              `No modo invisível a tela ocupa uma das ${MAXIMO_DE_IMAGENS} imagens: remova uma imagem anexada.`,
+              t("chatETelas.chat.invisivelMaxImagens", { max: MAXIMO_DE_IMAGENS }),
             );
           }
           if (anexos.length >= MAXIMO_DE_ANEXOS) {
             throw new Error(
-              `No modo invisível a tela ocupa um dos ${MAXIMO_DE_ANEXOS} anexos: remova um arquivo anexado.`,
+              t("chatETelas.chat.invisivelMaxAnexos", { max: MAXIMO_DE_ANEXOS }),
             );
           }
           let captura: CapturaDeTela;
           try {
             captura = await capturarTela();
           } catch (falha) {
-            throw new Error(`Não foi possível capturar a tela: ${mensagemDeErro(falha)}. A pergunta não foi enviada.`);
+            throw new Error(t("chatETelas.chat.erroCapturar", { mensagem: mensagemDeErro(falha) }));
           }
           todosOsAnexos = [
             ...anexos,
@@ -1080,11 +1083,11 @@ export function ChatRapido({
   /** "Responder agora": o pedido (as falas recentes) vai como uma mensagem sua, pelo fluxo normal (no modo, com o print). */
   async function responderAgora(pedido: string): Promise<void> {
     if (respondendo || enviando) {
-      setAviso("Já há uma resposta em andamento.");
+      setAviso(t("chatETelas.chat.respostaEmAndamento"));
       return;
     }
     if (desconectado) {
-      setErro("Servidor desconectado: o pedido não foi enviado.");
+      setErro(t("chatETelas.chat.desconectadoPedido"));
       return;
     }
     setErro(null);
@@ -1099,7 +1102,7 @@ export function ChatRapido({
   function responderAgoraPeloAtalho(): void {
     const pedido = montarPedidoDeResposta(escuta.legenda.frases, escuta.legenda.emAndamento, Date.now());
     if (pedido === null) {
-      setAviso("Nada transcrito ainda.");
+      setAviso(t("chatETelas.chat.nadaTranscrito"));
       return;
     }
     void responderAgora(pedido);
@@ -1403,7 +1406,7 @@ export function ChatRapido({
     try {
       await api.autorizarAlteracoesDoChat(false);
     } catch (falha) {
-      setErro(`Não foi possível revogar a autorização: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroRevogar", { mensagem: mensagemDeErro(falha) }));
     } finally {
       setRevogando(false);
     }
@@ -1418,7 +1421,7 @@ export function ChatRapido({
     try {
       await api.cancelarRespostaDoChat();
     } catch (falha) {
-      setErro(`Não foi possível cancelar: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroCancelar", { mensagem: mensagemDeErro(falha) }));
       setPedidoDeCancelar(false);
     }
   }
@@ -1433,7 +1436,11 @@ export function ChatRapido({
     try {
       await (pausada ? api.continuarRespostaDoChat() : api.pausarRespostaDoChat());
     } catch (falha) {
-      setErro(`Não foi possível ${pausada ? "continuar" : "pausar"} a resposta: ${mensagemDeErro(falha)}`);
+      setErro(
+        t(pausada ? "chatETelas.chat.erroContinuarResposta" : "chatETelas.chat.erroPausarResposta", {
+          mensagem: mensagemDeErro(falha),
+        }),
+      );
     } finally {
       setAlternandoPausa(false);
     }
@@ -1507,20 +1514,20 @@ export function ChatRapido({
 
   // Textos curtos: o campo da barra é estreito e o placeholder fica numa linha só.
   const placeholder = desconectado
-    ? "Servidor desconectado"
+    ? t("chatETelas.chat.phDesconectado")
     : pausada
-      ? "Pausado… esc cancela"
+      ? t("chatETelas.chat.phPausado")
       : respondendo
-        ? "Respondendo… esc cancela"
-        : `Pergunte ao ${nomeDoMotor}`;
+        ? t("chatETelas.chat.phRespondendo")
+        : t("chatETelas.chat.phPergunte", { motor: nomeDoMotor });
   // O que o placeholder curto não diz: a dica no balão do campo.
   const dicaDoCampo = desconectado
-    ? "Servidor desconectado: dá para escrever, o envio volta quando ele voltar"
+    ? t("chatETelas.chat.dicaDesconectado")
     : pausada
-      ? "Resposta pausada: o botão de continuar retoma de onde parou, esc cancela"
+      ? t("chatETelas.chat.dicaPausado")
       : respondendo
-        ? "Respondendo: esc cancela, e já dá para escrever a próxima pergunta"
-        : "Enter envia, Shift+Enter quebra a linha, / para comandos";
+        ? t("chatETelas.chat.dicaRespondendo")
+        : t("chatETelas.chat.dicaPadrao");
 
   // Escuta/transcrição desativada temporariamente: o indicador (IndicadorDaEscuta) deixou de ser montado.
 
@@ -1528,8 +1535,8 @@ export function ChatRapido({
   const itensDoMenu: ItemDoMenuDeMaisAcoes[] = [
     {
       id: "melhorar",
-      rotulo: "Melhorar o pedido",
-      titulo: `Reescreve o texto do campo num pedido mais claro, com o ${nomeDasChamadasCurtas} (dá para desfazer)`,
+      rotulo: t("chatETelas.chat.melhorar"),
+      titulo: t("chatETelas.chat.melhorarTitulo", { motor: nomeDasChamadasCurtas }),
       desabilitado: texto.trim() === "" || desconectado || respondendo || enviando,
       aoEscolher: melhoria.melhorar,
     },
@@ -1537,8 +1544,8 @@ export function ChatRapido({
   if (!fixo && !movel && aoAlternarFixo !== undefined) {
     itensDoMenu.push({
       id: "fixar",
-      rotulo: `Fixar o chat à ${lado}`,
-      titulo: `Fixar o chat à ${lado}: uma coluna ao lado do canvas, sempre aberta`,
+      rotulo: t(lado === "esquerda" ? "chatETelas.chat.fixarEsquerda" : "chatETelas.chat.fixarDireita"),
+      titulo: t(lado === "esquerda" ? "chatETelas.chat.fixarEsquerdaTitulo" : "chatETelas.chat.fixarDireitaTitulo"),
       aoEscolher: () => aoAlternarFixo(true),
     });
   }
@@ -1571,7 +1578,7 @@ export function ChatRapido({
         raiz.current = elemento;
       }}
       className={`chat-rapido nodrag nowheel nopan ${fixo ? `chat-lateral chat-lateral-${lado}` : ""} ${classeDoMovel} ${respondendo ? "chat-rapido-respondendo" : ""}`}
-      aria-label={fixo ? "Chat rápido" : undefined}
+      aria-label={fixo ? t("chatETelas.chat.chatRapidoAria") : undefined}
       style={fixo ? { width: `${largura}px` } : estiloDoChat}
       data-testid="chat-rapido"
       {...mouseDaArea}
@@ -1620,8 +1627,8 @@ export function ChatRapido({
           <button
             type="button"
             className="alca-de-mover-o-chat"
-            aria-label="Mover o chat"
-            title="Arraste para mover o chat (Ctrl+Alt+setas movem 40 px)"
+            aria-label={t("chatETelas.chat.moverChat")}
+            title={t("chatETelas.chat.moverChatTitulo")}
             onPointerDown={(evento) => comecarGesto("mover", evento)}
             onPointerMove={andarNoGesto}
             onPointerUp={() => terminarGesto(true)}
@@ -1648,17 +1655,17 @@ export function ChatRapido({
             <button
               type="button"
               className="btn btn-sm btn-ghost"
-              aria-label="Voltar ao lugar padrão"
-              title="Voltar ao lugar padrão: centralizado no rodapé, com o tamanho de sempre"
+              aria-label={t("chatETelas.chat.voltarLugar")}
+              title={t("chatETelas.chat.voltarLugarTitulo")}
               onClick={voltarAoLugarPadrao}
             >
-              lugar padrão
+              {t("chatETelas.chat.lugarPadrao")}
             </button>
           )}
         </div>
       )}
       {gestoDoChat !== null && <div className="camada-de-gesto-do-chat" data-area-clicavel />}
-      {arrastando && <div className="soltar-imagens" data-area-clicavel>solte para anexar os arquivos à pergunta</div>}
+      {arrastando && <div className="soltar-imagens" data-area-clicavel>{t("chatETelas.chat.solteParaAnexar")}</div>}
       {fixo && aoMudarLargura !== undefined && <AlcaDaLargura largura={largura} aoMudar={aoMudarLargura} lado={lado} />}
 
       {/* Escuta/transcrição desativada temporariamente: o painel (PainelDaTranscricao) deixou de ser montado. */}
@@ -1674,18 +1681,18 @@ export function ChatRapido({
               : undefined
           }
           hidden={oculta}
-          aria-label={`Conversa com o ${nomeDoMotor}`}
+          aria-label={t("chatETelas.chat.conversaCom", { motor: nomeDoMotor })}
         >
           {!fixo && !movel && (
             <div
               role="separator"
               aria-orientation="horizontal"
-              aria-label="Altura da conversa"
+              aria-label={t("chatETelas.chat.alturaConversa")}
               aria-valuenow={alturaDaConversaAgora()}
               aria-valuemin={ALTURA_DA_CONVERSA_DO_CHAT.minima}
               aria-valuemax={Math.round(window.innerHeight * FRACAO_MAXIMA_DA_CONVERSA)}
               tabIndex={0}
-              title="Arraste para mudar a altura da conversa · dois cliques voltam ao padrão"
+              title={t("chatETelas.chat.alturaConversaTitulo")}
               className={`alca-da-altura-da-conversa nodrag nopan nowheel ${alturaAoVivo === null ? "" : "alca-arrastando"}`}
               onPointerDown={(evento) => {
                 if (evento.button !== 0) {
@@ -1730,28 +1737,28 @@ export function ChatRapido({
             />
           )}
           <header className="cabecalho-do-chat">
-            <span className="rotulo-tecnico">chat rápido</span>
+            <span className="rotulo-tecnico">{t("chatETelas.chat.chatRapido")}</span>
             {pausada ? (
-              <span className="etiqueta etiqueta-warning">pausado</span>
+              <span className="etiqueta etiqueta-warning">{t("chatETelas.pausa.pausado")}</span>
             ) : (
-              respondendo && <span className="etiqueta etiqueta-ativa etiqueta-pulso">respondendo…</span>
+              respondendo && <span className="etiqueta etiqueta-ativa etiqueta-pulso">{t("chatETelas.chat.respondendo")}</span>
             )}
             <span className="flex-1" />
             {!fixo && !movel && (
               <ControleDeOpacidade valor={opacidade} aoMudar={(valor) => mudarPreferencias({ opacidadeDoChat: valor })} />
             )}
             {fixo ? (
-              <span className="controles-do-chat" role="group" aria-label="Controles do chat">
+              <span className="controles-do-chat" role="group" aria-label={t("chatETelas.chat.controles")}>
                 <button
                   type="button"
                   className="botao-do-no"
-                  aria-label="Limpar conversa"
+                  aria-label={t("chatETelas.chat.limparConversa")}
                   title={
                     respondendo
-                      ? "Cancele a resposta antes de limpar."
+                      ? t("chatETelas.chat.cancelarAntesDeLimpar")
                       : chat.alteracoesAutorizadas
-                        ? "Limpar conversa: começa uma nova (/clear) e desfaz a autorização de alterações"
-                        : "Limpar conversa: começa uma nova (/clear)"
+                        ? t("chatETelas.chat.limparTituloAutorizado")
+                        : t("chatETelas.chat.limparTitulo")
                   }
                   disabled={respondendo || enviando || desconectado}
                   onClick={() => void limparConversa()}
@@ -1761,8 +1768,8 @@ export function ChatRapido({
                 <button
                   type="button"
                   className="botao-do-no"
-                  aria-label={`Mover o chat para a ${outroLado}`}
-                  title={`Mover o chat para a ${outroLado}`}
+                  aria-label={t(outroLado === "esquerda" ? "chatETelas.chat.moverEsquerda" : "chatETelas.chat.moverDireita")}
+                  title={t(outroLado === "esquerda" ? "chatETelas.chat.moverEsquerda" : "chatETelas.chat.moverDireita")}
                   onClick={() => mudarPreferencias({ ladoDoChatFixo: outroLado })}
                 >
                   <IconeMover />
@@ -1772,8 +1779,8 @@ export function ChatRapido({
                     <button
                       type="button"
                       className="botao-do-no"
-                      aria-label="Soltar embaixo"
-                      title="Soltar embaixo: o chat sai da coluna e passa a flutuar no centro de baixo do canvas, ainda aberto"
+                      aria-label={t("chatETelas.chat.soltarEmbaixo")}
+                      title={t("chatETelas.chat.soltarEmbaixoTitulo")}
                       onClick={() => aoAlternarFixo(false)}
                     >
                       <IconeSoltar />
@@ -1782,8 +1789,8 @@ export function ChatRapido({
                     <button
                       type="button"
                       className="botao-do-no"
-                      aria-label="Ocultar o chat"
-                      title="Ocultar o chat: ele sai da coluna e, ao mostrar de novo, volta embaixo"
+                      aria-label={t("chatETelas.chat.ocultarChat")}
+                      title={t("chatETelas.chat.ocultarChatTitulo")}
                       onClick={() => aoAlternarFixo(false, true)}
                     >
                       <IconeOcultar />
@@ -1800,16 +1807,16 @@ export function ChatRapido({
                   disabled={respondendo || enviando || desconectado}
                   title={
                     respondendo
-                      ? "Cancele a resposta antes de limpar."
+                      ? t("chatETelas.chat.cancelarAntesDeLimpar")
                       : chat.alteracoesAutorizadas
-                        ? "Começa uma conversa nova (/clear) e desfaz a autorização de alterações"
-                        : "Começa uma conversa nova (/clear)"
+                        ? t("chatETelas.chat.novaConversaAutorizado")
+                        : t("chatETelas.chat.novaConversa")
                   }
                 >
-                  limpar
+                  {t("chatETelas.chat.limpar")}
                 </button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={ocultar} title="Ocultar a conversa (esc)">
-                  ocultar
+                <button type="button" className="btn btn-sm btn-ghost" onClick={ocultar} title={t("chatETelas.chat.ocultarConversaTitulo")}>
+                  {t("chatETelas.chat.ocultar")}
                 </button>
               </>
             )}
@@ -1827,7 +1834,7 @@ export function ChatRapido({
           >
             {!temMensagens && (
               <p className="vazio-do-chat-lateral text-support">
-                Pergunte qualquer coisa ao {nomeDoMotor}: a conversa aparece aqui, ao lado do canvas.
+                {t("chatETelas.chat.vazioLateral", { motor: nomeDoMotor })}
               </p>
             )}
             {primeiraVisivel > 0 && (
@@ -1836,7 +1843,7 @@ export function ChatRapido({
                 className="btn btn-sm btn-outline"
                 onClick={() => setQuantasMensagens((atual) => atual + MENSAGENS_POR_PAGINA)}
               >
-                {`Mostrar ${Math.min(primeiraVisivel, MENSAGENS_POR_PAGINA)} anteriores`}
+                {t("chatETelas.chat.mostrarAnteriores", { n: Math.min(primeiraVisivel, MENSAGENS_POR_PAGINA) })}
               </button>
             )}
             {chat.mensagens.slice(primeiraVisivel).map((mensagem, posicao) => {
@@ -1890,7 +1897,7 @@ export function ChatRapido({
           }}
         >
           {novidadeOculta && <span className="ponto-de-status ponto-de-status-ativo" aria-hidden="true" />}
-          {novidadeOculta ? "resposta nova · mostrar conversa" : "mostrar conversa"} ({chat.mensagens.length})
+          {novidadeOculta ? t("chatETelas.chat.respostaNovaMostrar") : t("chatETelas.chat.mostrarConversa")} ({chat.mensagens.length})
         </button>
       )}
 
@@ -1898,7 +1905,7 @@ export function ChatRapido({
         <p className="hint-error texto-longo" role="alert" data-area-clicavel>
           {erroDoModo}{" "}
           <button type="button" className="btn btn-sm btn-ghost" onClick={descartarErroDoModo}>
-            fechar
+            {t("chatETelas.chat.fechar")}
           </button>
         </p>
       )}
@@ -1909,7 +1916,7 @@ export function ChatRapido({
         <p className="hint-error texto-longo erro-da-escuta" role="alert" data-testid="erro-da-escuta" data-area-clicavel>
           {escuta.erro}{" "}
           <button type="button" className="btn btn-sm btn-ghost" onClick={escuta.descartarErro}>
-            fechar
+            {t("chatETelas.chat.fechar")}
           </button>
         </p>
       )}
@@ -1950,7 +1957,7 @@ export function ChatRapido({
                     title={`${anexo.nome} · ${formatarBytes(anexo.tamanhoEmBytes)}`}
                   >
                     <img src={anexo.previa} alt={anexo.nome} />
-                    <button type="button" className="miniatura-remover" aria-label={`Remover ${anexo.nome}`} onClick={remover}>
+                    <button type="button" className="miniatura-remover" aria-label={t("chatETelas.chat.remover", { nome: anexo.nome })} onClick={remover}>
                       <IconeFechar tamanho={10} />
                     </button>
                   </figure>
@@ -1983,8 +1990,8 @@ export function ChatRapido({
             <button
               type="button"
               className="botao-icone botao-de-anexar"
-              aria-label="Anexar arquivos"
-              title="Anexar arquivos (também dá para colar com Ctrl+V ou arrastar para o chat)"
+              aria-label={t("chatETelas.chat.anexar")}
+              title={t("chatETelas.chat.anexarTitulo")}
               onClick={() => seletorDeArquivos.current?.click()}
             >
               <IconeAnexar />
@@ -2014,24 +2021,24 @@ export function ChatRapido({
               onPaste={aoColar}
               placeholder={placeholder}
               title={dicaDoCampo}
-              aria-label={`Pergunta para o ${nomeDoMotor}`}
+              aria-label={t("chatETelas.chat.perguntaPara", { motor: nomeDoMotor })}
             />
             {/* Melhorando, o "cancelar" fica à vista; o "melhorar" mora no menu ⋯. */}
             {melhoria.melhorando && <BotaoDeMelhorar melhoria={melhoria} desabilitado={false} nomeDoMotor={nomeDasChamadasCurtas} />}
-            <BotaoDeDitado destino="a mensagem" className="ditado-a-direita" aoTranscrever={receberDitado} />
+            <BotaoDeDitado destino={t("chatETelas.chat.destinoMensagem")} className="ditado-a-direita" aoTranscrever={receberDitado} />
             {chat.alteracoesAutorizadas && (
               <span
                 className="selo-de-autorizacao"
                 role="group"
-                aria-label="Alterações autorizadas"
-                title="Alterações autorizadas até o /clear: o chat edita arquivos e roda comandos sem perguntar"
+                aria-label={t("chatETelas.chat.autorizadas")}
+                title={t("chatETelas.chat.autorizadasTitulo")}
               >
                 <IconeEscudo />
                 <button
                   type="button"
                   className="revogar-autorizacao"
-                  aria-label="Revogar a autorização de alterações"
-                  title="Revogar: o chat volta a pedir autorização antes de editar ou rodar comandos"
+                  aria-label={t("chatETelas.chat.revogar")}
+                  title={t("chatETelas.chat.revogarTitulo")}
                   disabled={revogando || desconectado}
                   onClick={() => void revogarAutorizacao()}
                 >
@@ -2044,12 +2051,12 @@ export function ChatRapido({
               <button
                 type="button"
                 className="botao-entrar-modo-invisivel"
-                aria-label="Modo invisível"
+                aria-label={t("chatETelas.chat.modoInvisivel")}
                 aria-pressed={modoAtivo}
                 title={
                   modoAtivo
-                    ? "Tela sendo vista: clique para voltar ao modo normal (Ctrl+\\ oculta ou mostra o chat; Ctrl+Shift+I sai)"
-                    : `Modo invisível (fantasma): janela transparente, só o chat rápido; o ${nomeDoMotor} vê a tela a cada pergunta (Ctrl+\\ entra e alterna; Ctrl+Shift+I sai)`
+                    ? t("chatETelas.chat.modoInvisivelAtivo")
+                    : t("chatETelas.chat.modoInvisivelInativo", { motor: nomeDoMotor })
                 }
                 onClick={() => void (modoAtivo ? sairDoModo() : entrarNoModo())}
               >
@@ -2073,8 +2080,8 @@ export function ChatRapido({
               <button
                 type="button"
                 className="btn btn-sm btn-outline botao-de-pausa"
-                title={pausada ? "Continuar resposta" : "Pausar resposta"}
-                aria-label={pausada ? "Continuar resposta" : "Pausar resposta"}
+                title={pausada ? t("chatETelas.chat.continuarResposta") : t("chatETelas.chat.pausarResposta")}
+                aria-label={pausada ? t("chatETelas.chat.continuarResposta") : t("chatETelas.chat.pausarResposta")}
                 aria-busy={alternandoPausa}
                 onClick={() => void alternarPausa()}
                 disabled={alternandoPausa || cancelando || desconectado}
@@ -2089,7 +2096,7 @@ export function ChatRapido({
                 onClick={() => void cancelar()}
                 disabled={cancelando || desconectado}
               >
-                {cancelando ? "cancelando…" : "cancelar"}
+                {cancelando ? t("chatETelas.chat.cancelando") : t("chatETelas.chat.cancelar")}
               </button>
             ) : (
               <button
@@ -2098,7 +2105,7 @@ export function ChatRapido({
                 onClick={() => void enviar()}
                 disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
               >
-                {enviando ? "…" : <>enviar<IconeEnter /></>}
+                {enviando ? "…" : <>{t("chatETelas.pergunta.enviar")}<IconeEnter /></>}
               </button>
             )}
             {/* O menu ⋯, no fim da barra: as ações menos usadas (a coluna tem os controles no cabeçalho). */}
@@ -2120,7 +2127,7 @@ export function ChatRapido({
           )}
           {(erro ?? erroAoCarregar) !== null && (
             <p className="hint-error texto-longo px-3" role="alert">
-              {erro ?? `Não foi possível carregar o chat: ${erroAoCarregar}`}
+              {erro ?? t("chatETelas.chat.erroCarregar", { mensagem: erroAoCarregar ?? "" })}
             </p>
           )}
         </div>
@@ -2130,8 +2137,8 @@ export function ChatRapido({
           type="button"
           className="alca-de-redimensionar-do-chat"
           data-area-clicavel
-          aria-label="Redimensionar o chat"
-          title="Arraste para mudar o tamanho do chat"
+          aria-label={t("chatETelas.chat.redimensionar")}
+          title={t("chatETelas.chat.redimensionarTitulo")}
           onPointerDown={(evento) => comecarGesto("redimensionar", evento)}
           onPointerMove={andarNoGesto}
           onPointerUp={() => terminarGesto(true)}

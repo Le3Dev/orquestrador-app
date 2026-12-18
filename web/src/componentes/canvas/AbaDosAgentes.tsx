@@ -29,6 +29,7 @@ import {
   textoDaVersao,
   validarAgente,
 } from "../../shared/agentesAcp";
+import { localeAtual, t } from "../../i18n";
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import type { AgenteAcp, DadosDoAgenteAcp, ModeloProntoDeAgente, SituacaoDoMotor, TipoDeMotor } from "../../shared/api/tipos";
 import { type AcoesDosShells, useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
@@ -71,16 +72,16 @@ const DADOS_INICIAIS: DadosDaAba = {
 
 function falhaDosMotores(falha: unknown): string {
   if (falha instanceof ErroDaApi && falha.status === 404) {
-    return "Este servidor ainda não sabe verificar os motores. Atualize o app.";
+    return t("chatETelas.abaDosAgentes.thisServerCannotCheckEngines");
   }
-  return `Não deu para verificar os motores: ${mensagemDeErro(falha)}`;
+  return t("chatETelas.abaDosAgentes.couldNotCheckEngines", { 0: mensagemDeErro(falha) });
 }
 
 function falhaDosAgentes(falha: unknown): string {
   if (falha instanceof ErroDaApi && falha.status === 404) {
-    return "Este servidor não aceita outros motores. Atualize o app.";
+    return t("chatETelas.abaDosAgentes.thisServerDoesNotSupport");
   }
-  return `Não deu para ler os outros motores: ${mensagemDeErro(falha)}`;
+  return t("chatETelas.abaDosAgentes.couldNotLoadOtherEngines", { 0: mensagemDeErro(falha) });
 }
 
 /** As duas listas da aba (`GET /api/motores` e `GET /api/agentes`), lidas ao abrir e de novo a pedido. */
@@ -108,7 +109,7 @@ function useDadosDaAba() {
             ? null
             : motores.status === "rejected"
               ? falhaDosMotores(motores.reason)
-              : "O servidor mandou a lista dos motores num formato que a tela não entende.",
+              : t("canvasConfiguracoes.agentes.formatoMotores"),
         agentes: listagem === null ? anterior.agentes : Array.isArray(listagem.agentes) ? listagem.agentes : [],
         modelosProntos:
           listagem !== null && Array.isArray(listagem.modelosProntos) ? listagem.modelosProntos : anterior.modelosProntos,
@@ -117,7 +118,7 @@ function useDadosDaAba() {
             ? null
             : agentes.status === "rejected"
               ? falhaDosAgentes(agentes.reason)
-              : "O servidor mandou os agentes num formato que a tela não entende.",
+              : t("canvasConfiguracoes.agentes.formatoAgentes"),
         carregando: false,
         atualizando: false,
       }));
@@ -195,7 +196,7 @@ function entradasDosAgentes(
       entradas.push({ id: motor.motor, rotulo: motor.rotulo || motor.motor, agente: null, situacao: motor });
     }
   }
-  return entradas.sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR", { sensitivity: "base" }));
+  return entradas.sort((a, b) => a.rotulo.localeCompare(b.rotulo, localeAtual(), { sensitivity: "base" }));
 }
 
 // ---------------- Cartão do motor ----------------
@@ -238,15 +239,15 @@ async function copiarTexto(texto: string): Promise<boolean> {
 function textoCurtoDoTeste(situacao: SituacaoDoMotor, rotulo: string): Resultado {
   switch (lerSituacaoDoMotor(situacao, rotulo).nivel) {
     case "pronto":
-      return { nivel: "ok", texto: "Funcionando." };
+      return { nivel: "ok", texto: t("canvasConfiguracoes.agentes.funciona") };
     case "sem-login":
-      return { nivel: "aviso", texto: "Respondeu, mas falta entrar." };
+      return { nivel: "aviso", texto: t("canvasConfiguracoes.agentes.faltaEntrar") };
     case "instalado":
-      return { nivel: "aviso", texto: "Respondeu. Não deu para confirmar o login." };
+      return { nivel: "aviso", texto: t("chatETelas.abaDosAgentes.engineRespondedCouldNotConfirm") };
     case "nao-instalado":
-      return { nivel: "aviso", texto: "Não está instalado neste computador." };
+      return { nivel: "aviso", texto: t("chatETelas.abaDosAgentes.notInstalledOnThisComputer") };
     default:
-      return { nivel: "aviso", texto: "Não respondeu. Veja se o login ainda vale." };
+      return { nivel: "aviso", texto: t("chatETelas.abaDosAgentes.noResponseCheckWhetherYou") };
   }
 }
 
@@ -345,8 +346,8 @@ function CartaoDoMotor({
         nivel: "erro",
         texto:
           falha instanceof ErroDaApi && falha.status === 404
-            ? "Não existe mais. Clique em Verificar de novo."
-            : `Não deu para testar: ${mensagemDeErro(falha)}`,
+            ? t("canvasConfiguracoes.agentes.naoExisteMais")
+            : t("canvasConfiguracoes.agentes.naoTestou", { motivo: mensagemDeErro(falha) }),
       });
     } finally {
       setTestando(false);
@@ -357,8 +358,8 @@ function CartaoDoMotor({
     if (comandoParaCopiar !== null) {
       setResultado(
         (await copiarTexto(comandoParaCopiar))
-          ? { nivel: "ok", texto: "Comando copiado." }
-          : { nivel: "aviso", texto: "Não deu para copiar. Selecione o comando e copie à mão." },
+          ? { nivel: "ok", texto: t("canvasConfiguracoes.agentes.copiado") }
+          : { nivel: "aviso", texto: t("canvasConfiguracoes.agentes.naoCopiou") },
       );
     }
   };
@@ -368,7 +369,7 @@ function CartaoDoMotor({
       return;
     }
     if (shells === null) {
-      setResultado({ nivel: "info", texto: `Rode ${comandoDeLogin} num terminal e depois teste.` });
+      setResultado({ nivel: "info", texto: t("canvasConfiguracoes.agentes.rode", { comando: comandoDeLogin }) });
       return;
     }
     setEntrando(true);
@@ -376,9 +377,9 @@ function CartaoDoMotor({
       // O terminal abre na pasta dos projetos: o login não depende de pasta.
       const { raiz } = await api.listarPastas();
       shells.abrirShell({ pasta: raiz }, { comandoInicial: comandoDeLogin });
-      setResultado({ nivel: "info", texto: `Terminal aberto com ${comandoDeLogin}. Termine o login lá e teste.` });
+      setResultado({ nivel: "info", texto: t("canvasConfiguracoes.agentes.terminalAberto", { comando: comandoDeLogin }) });
     } catch (falha) {
-      setResultado({ nivel: "erro", texto: `Não deu para abrir o terminal: ${mensagemDeErro(falha)}` });
+      setResultado({ nivel: "erro", texto: t("canvasConfiguracoes.agentes.naoAbriuTerminal", { motivo: mensagemDeErro(falha) }) });
     } finally {
       setEntrando(false);
     }
@@ -393,7 +394,7 @@ function CartaoDoMotor({
     const eraPadrao = await ehOMotorPadrao(agente.id);
     if (eraPadrao && !confirmandoRemocao) {
       setConfirmandoRemocao(true);
-      setResultado({ nivel: "aviso", texto: "É o motor padrão. Removendo, o padrão volta para Automático." });
+      setResultado({ nivel: "aviso", texto: t("canvasConfiguracoes.agentes.eOPadrao") });
       setRemovendo(false);
       return;
     }
@@ -405,7 +406,7 @@ function CartaoDoMotor({
         setResultado(
           falha instanceof ErroDaApi && falha.status === 409
             ? { nivel: "aviso", texto: mensagemDeErro(falha) }
-            : { nivel: "erro", texto: `Não deu para remover: ${mensagemDeErro(falha)}` },
+            : { nivel: "erro", texto: t("canvasConfiguracoes.agentes.naoRemoveu", { motivo: mensagemDeErro(falha) }) },
         );
         setConfirmandoRemocao(false);
         setRemovendo(false);
@@ -463,63 +464,63 @@ function CartaoDoMotor({
             <button
               type="button"
               className={`btn btn-sm ${leitura.nivel === "sem-login" ? "btn-cta" : "btn-outline"}`}
-              aria-label={`Entrar no ${rotulo}`}
-              title={`Abre um terminal no canvas e roda ${comandoDeLogin}`}
+              aria-label={t("canvasConfiguracoes.agentes.entrarAria", { motor: rotulo })}
+              title={t("canvasConfiguracoes.agentes.entrarDica", { comando: comandoDeLogin })}
               aria-busy={entrando}
               disabled={entrando}
               onClick={() => void entrar()}
             >
-              {entrando ? "Abrindo…" : "Entrar"}
+              {entrando ? "Abrindo…" : t("canvasConfiguracoes.agentes.entrar")}
             </button>
           )}
           {comandoParaCopiar !== null && (
             <button
               type="button"
               className="btn btn-sm btn-outline"
-              aria-label={`Copiar o comando de instalar o ${rotulo}`}
+              aria-label={t("canvasConfiguracoes.agentes.copiarInstalarAria", { motor: rotulo })}
               onClick={() => void copiar()}
             >
-              Copiar comando
+              {t("canvasConfiguracoes.agentes.copiarComando")}
             </button>
           )}
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            aria-label={semInstalar ? `Verificar o ${rotulo}` : `Testar a conexão do ${rotulo}`}
-            title="Verifica de novo, sem gastar cota"
+            aria-label={semInstalar ? t("canvasConfiguracoes.agentes.verificarAria", { motor: rotulo }) : t("canvasConfiguracoes.agentes.testarAria", { motor: rotulo })}
+            title={t("canvasConfiguracoes.agentes.verificaSemCota")}
             disabled={testando}
             onClick={() => void testar()}
           >
-            {testando ? (semInstalar ? "Verificando…" : "Testando…") : semInstalar ? "Verificar" : "Testar conexão"}
+            {testando ? (semInstalar ? t("canvasConfiguracoes.agentes.verificando") : t("canvasConfiguracoes.agentes.testando")) : semInstalar ? t("canvasConfiguracoes.agentes.verificar") : t("canvasConfiguracoes.agentes.testarConexao")}
           </button>
           {agente !== null && (
             <>
               <span className="cartao-do-motor-respiro" aria-hidden="true" />
               {confirmandoRemocao ? (
                 <button type="button" className="btn btn-sm btn-ghost" disabled={removendo} onClick={cancelarRemocao}>
-                  Cancelar
+                  {t("canvasConfiguracoes.integracoes.cancelar")}
                 </button>
               ) : (
                 <button
                   id={idDoEditar}
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  aria-label={`Editar ${rotulo}`}
+                  aria-label={t("canvasConfiguracoes.agentes.editarAria", { motor: rotulo })}
                   aria-expanded={editando}
                   onClick={() => aoEditar(agente)}
                 >
-                  Editar
+                  {t("canvasConfiguracoes.agentes.editar")}
                 </button>
               )}
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
-                aria-label={confirmandoRemocao ? `Confirmar a remoção de ${rotulo}` : `Remover ${rotulo}`}
+                aria-label={confirmandoRemocao ? t("canvasConfiguracoes.agentes.confirmarRemocaoAria", { motor: rotulo }) : t("canvasConfiguracoes.agentes.removerAria", { motor: rotulo })}
                 aria-busy={removendo}
                 disabled={removendo}
                 onClick={() => void remover()}
               >
-                {removendo ? "Removendo…" : "Remover"}
+                {removendo ? "Removendo…" : t("canvasConfiguracoes.agentes.remover")}
               </button>
             </>
           )}
@@ -550,8 +551,8 @@ function LinhaParaInstalar({ situacao, aoVerificar }: { situacao: SituacaoDoMoto
     if (comando !== null) {
       setResultado(
         (await copiarTexto(comando))
-          ? { nivel: "ok", texto: "Comando copiado." }
-          : { nivel: "aviso", texto: "Não deu para copiar. Selecione o comando e copie à mão." },
+          ? { nivel: "ok", texto: t("canvasConfiguracoes.agentes.copiado") }
+          : { nivel: "aviso", texto: t("canvasConfiguracoes.agentes.naoCopiou") },
       );
     }
   };
@@ -565,10 +566,10 @@ function LinhaParaInstalar({ situacao, aoVerificar }: { situacao: SituacaoDoMoto
     try {
       const nova = await api.testarMotor(situacao.motor);
       // Instalado, o motor sobe para os prontos e esta linha sai; senão, a linha diz que ainda falta.
-      setResultado(nova.instalado ? null : { nivel: "aviso", texto: "Ainda não está instalado." });
+      setResultado(nova.instalado ? null : { nivel: "aviso", texto: t("canvasConfiguracoes.agentes.naoInstalado") });
       aoVerificar(nova);
     } catch (falha) {
-      setResultado({ nivel: "erro", texto: `Não deu para verificar: ${mensagemDeErro(falha)}` });
+      setResultado({ nivel: "erro", texto: t("canvasConfiguracoes.agentes.naoVerificou", { motivo: mensagemDeErro(falha) }) });
     } finally {
       setVerificando(false);
     }
@@ -591,21 +592,21 @@ function LinhaParaInstalar({ situacao, aoVerificar }: { situacao: SituacaoDoMoto
           <button
             type="button"
             className="btn btn-sm btn-outline"
-            aria-label={`Copiar o comando de instalar o ${rotulo}`}
+            aria-label={t("canvasConfiguracoes.agentes.copiarInstalarAria", { motor: rotulo })}
             onClick={() => void copiar()}
           >
-            Copiar comando
+            {t("canvasConfiguracoes.agentes.copiarComando")}
           </button>
         )}
         <button
           type="button"
           className="btn btn-sm btn-ghost"
-          aria-label={`Verificar o ${rotulo}`}
+          aria-label={t("canvasConfiguracoes.agentes.verificarAria", { motor: rotulo })}
           aria-busy={verificando}
           disabled={verificando}
           onClick={() => void verificar()}
         >
-          {verificando ? "Verificando…" : "Verificar"}
+          {verificando ? "Verificando…" : t("canvasConfiguracoes.agentes.verificar")}
         </button>
       </div>
       <p
@@ -680,7 +681,7 @@ function CampoDoFormulario({
     <div className={`field${largo ? " campo-largo" : ""}`}>
       <label className="label" htmlFor={id}>
         {rotulo}
-        {obrigatorio && <span className="campo-obrigatorio"> (obrigatório)</span>}
+        {obrigatorio && <span className="campo-obrigatorio"> {t("canvasConfiguracoes.agentes.obrigatorio")}</span>}
       </label>
       <input
         ref={registrar}
@@ -806,7 +807,7 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
     }
   };
 
-  const titulo = modo === "novo" ? "Adicionar motor (ACP)" : `Editar ${inicial.nome}`;
+  const titulo = modo === "novo" ? t("canvasConfiguracoes.agentes.adicionarMotor") : t("canvasConfiguracoes.agentes.editarAria", { motor: inicial.nome });
 
   return (
     <form
@@ -821,12 +822,12 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
 
       {modo === "novo" && modelosProntos.length > 0 && (
         <fieldset className="origem-do-agente">
-          <legend className="sr-only">De onde o agente vem</legend>
+          <legend className="sr-only">{t("canvasConfiguracoes.agentes.deOndeVem")}</legend>
           <div className="segmentado">
             {(
               [
-                { origem: "modelo", rotulo: "Modelo pronto", dica: "Preenche tudo por você" },
-                { origem: "livre", rotulo: "Comando livre", dica: "Qualquer CLI que fale ACP" },
+                { origem: "modelo", rotulo: t("canvasConfiguracoes.agentes.modeloPronto"), dica: t("canvasConfiguracoes.agentes.preencheTudo") },
+                { origem: "livre", rotulo: t("canvasConfiguracoes.agentes.comandoLivre"), dica: t("canvasConfiguracoes.agentes.qualquerCli") },
               ] as const
             ).map((opcao) => (
               <label key={opcao.origem}>
@@ -847,7 +848,7 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
 
       {escolhendoModelo && (
         <fieldset className="modelos-prontos-do-agente" aria-describedby={faltaModelo && enviou ? `${id}-falta-modelo` : undefined}>
-          <legend className="label">Escolha o agente</legend>
+          <legend className="label">{t("canvasConfiguracoes.agentes.escolhaAgente")}</legend>
           <div className="modelos-prontos">
             {modelosProntos.map((item) => (
               <label key={item.chave} className="modelo-pronto">
@@ -868,7 +869,7 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
           </div>
           {faltaModelo && enviou && (
             <span id={`${id}-falta-modelo`} className="hint-error">
-              Escolha um dos agentes ou passe para Comando livre.
+              {t("canvasConfiguracoes.agentes.escolhaOuLivre")}
             </span>
           )}
         </fieldset>
@@ -876,10 +877,10 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
 
       {modelo !== null && escolhendoModelo && (
         <p className="hint nota-do-modelo-pronto">
-          Preenchido com o modelo do {modelo.nome}; dá para ajustar.{" "}
+          {t("canvasConfiguracoes.agentes.preenchidoComModelo", { nome: modelo.nome })}{" "}
           <a href={modelo.site} target="_blank" rel="noreferrer noopener" className="link-do-agente">
-            Site do {modelo.nome} <IconeAbrirFora tamanho={12} className="link-do-agente-icone" />
-            <span className="sr-only"> (abre fora do app)</span>
+            {t("canvasConfiguracoes.agentes.siteDo", { nome: modelo.nome })} <IconeAbrirFora tamanho={12} className="link-do-agente-icone" />
+            <span className="sr-only"> {t("canvasConfiguracoes.agentes.externo")}</span>
           </a>
         </p>
       )}
@@ -889,12 +890,12 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
           <CampoDoFormulario
             id={`${id}-nome`}
             campo="nome"
-            rotulo="Nome"
+            rotulo={t("canvasConfiguracoes.agentes.nome")}
             valor={rascunho.nome}
             obrigatorio
             maxLength={LIMITE_DO_NOME_DO_AGENTE + 20}
-            placeholder="Ex.: Qwen Code"
-            ajuda="Como ele aparece na escolha do motor."
+            placeholder={t("canvasConfiguracoes.agentes.exQwenCode")}
+            ajuda={t("canvasConfiguracoes.agentes.ajudaNome")}
             erro={erroVisivel("nome")}
             registrar={registrar("nome")}
             aoMudar={mudar}
@@ -903,12 +904,12 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
           <CampoDoFormulario
             id={`${id}-comando`}
             campo="comando"
-            rotulo="Comando"
+            rotulo={t("canvasConfiguracoes.agentes.comando")}
             valor={rascunho.comando}
             obrigatorio
             mono
-            placeholder="Ex.: qwen"
-            ajuda="O programa, como você o roda no terminal."
+            placeholder={t("canvasConfiguracoes.agentes.exComando")}
+            ajuda={t("canvasConfiguracoes.agentes.ajudaPrograma")}
             erro={erroVisivel("comando")}
             registrar={registrar("comando")}
             aoMudar={mudar}
@@ -917,12 +918,12 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
           <CampoDoFormulario
             id={`${id}-argumentos`}
             campo="argumentos"
-            rotulo="Argumentos"
+            rotulo={t("canvasConfiguracoes.agentes.argumentos")}
             valor={rascunho.argumentos}
             largo
             mono
-            placeholder="Ex.: --experimental-acp"
-            ajuda="Separados por espaço; use aspas para um argumento com espaços."
+            placeholder={t("canvasConfiguracoes.agentes.exArgumentos")}
+            ajuda={t("canvasConfiguracoes.agentes.ajudaArgumentos")}
             erro={erroVisivel("argumentos")}
             registrar={registrar("argumentos")}
             aoMudar={mudar}
@@ -931,21 +932,21 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
           <CampoDoFormulario
             id={`${id}-instalar`}
             campo="comoInstalar"
-            rotulo="Como instalar"
+            rotulo={t("canvasConfiguracoes.agentes.instalar")}
             valor={rascunho.comoInstalar}
             mono
-            placeholder="Ex.: npm install -g @qwen-code/qwen-code"
-            ajuda="Aparece no cartão enquanto ele não estiver instalado."
+            placeholder={t("canvasConfiguracoes.agentes.exInstalar")}
+            ajuda={t("canvasConfiguracoes.agentes.ajudaInstalar")}
             aoMudar={mudar}
           />
           <CampoDoFormulario
             id={`${id}-entrar`}
             campo="comoEntrar"
-            rotulo="Como entrar"
+            rotulo={t("canvasConfiguracoes.agentes.login")}
             valor={rascunho.comoEntrar}
             mono
-            placeholder="Ex.: qwen"
-            ajuda="O que o Entrar digita no terminal. Vazio: sem login pelo terminal."
+            placeholder={t("canvasConfiguracoes.agentes.exComando")}
+            ajuda={t("canvasConfiguracoes.agentes.ajudaLogin")}
             erro={erroVisivel("comoEntrar")}
             registrar={registrar("comoEntrar")}
             aoMudar={mudar}
@@ -964,10 +965,10 @@ function FormularioDoAgente({ modo, inicial, modelosProntos, nomesEmUso, aoSalva
 
       <div className="formulario-do-agente-acoes">
         <button type="button" className="btn btn-sm btn-ghost" disabled={salvando} onClick={aoCancelar}>
-          Cancelar
+          {t("canvasConfiguracoes.integracoes.cancelar")}
         </button>
         <button type="submit" className="btn btn-sm btn-cta" disabled={salvando} aria-busy={salvando}>
-          {salvando ? "Salvando…" : modo === "novo" ? "Adicionar agente" : "Salvar alterações"}
+          {salvando ? t("canvasConfiguracoes.padroes.salvando") : modo === "novo" ? t("canvasConfiguracoes.agentes.adicionarAgente") : t("canvasConfiguracoes.agentes.salvarAlteracoes")}
         </button>
       </div>
     </form>
@@ -1034,7 +1035,7 @@ export function AbaDosAgentes() {
     setEdicao(null);
     setFaixa({
       nivel: "ok",
-      texto: `${salvo.nome} ${editado === null ? "adicionado" : "salvo"}. Teste a conexão para ver se responde.`,
+      texto: t(editado === null ? "canvasConfiguracoes.agentes.adicionadoTeste" : "canvasConfiguracoes.agentes.salvoTeste", { nome: salvo.nome }),
     });
     setFocar(idDoEditar(salvo.id));
     recarregar();
@@ -1046,16 +1047,16 @@ export function AbaDosAgentes() {
     if (eraPadrao) {
       try {
         await api.alterarPreferencias({ motorPadrao: null });
-        doPadrao = " O padrão voltou para Automático.";
+        doPadrao = t("canvasConfiguracoes.agentes.padraoVoltouAuto");
       } catch (falha) {
-        doPadrao = ` Não deu para voltar o padrão para Automático: ${mensagemDeErro(falha)}`;
+        doPadrao = t("canvasConfiguracoes.agentes.naoVoltouAuto", { motivo: mensagemDeErro(falha) });
       }
     }
     tirarAgente(agente.id);
     if (edicao?.tipo === "editar" && edicao.agente.id === agente.id) {
       setEdicao(null);
     }
-    setFaixa({ nivel: "ok", texto: `${agente.nome} removido.${doPadrao}`, desfazer: agente, eraPadrao });
+    setFaixa({ nivel: "ok", texto: `${t("canvasConfiguracoes.agentes.removido", { nome: agente.nome })}${doPadrao}`, desfazer: agente, eraPadrao });
     setFocar(`${id}-desfazer`);
     recarregar();
   };
@@ -1070,18 +1071,18 @@ export function AbaDosAgentes() {
       if (eraPadrao) {
         try {
           await api.alterarPreferencias({ motorPadrao: devolvido.id });
-          doPadrao = " É de novo o motor padrão.";
+          doPadrao = t("canvasConfiguracoes.agentes.deNovoPadrao");
         } catch (falha) {
-          doPadrao = ` Não deu para voltar a ser o padrão: ${mensagemDeErro(falha)}`;
+          doPadrao = t("canvasConfiguracoes.agentes.naoVoltouPadrao", { motivo: mensagemDeErro(falha) });
         }
       }
-      setFaixa({ nivel: "ok", texto: `${devolvido.nome} voltou.${doPadrao}` });
+      setFaixa({ nivel: "ok", texto: `${t("canvasConfiguracoes.agentes.voltou", { nome: devolvido.nome })}${doPadrao}` });
       setFocar(idDoEditar(devolvido.id));
       recarregar();
     } catch (falha) {
       setFaixa({
         nivel: "erro",
-        texto: `Não deu para trazer ${agente.nome} de volta: ${mensagemDeErro(falha)}`,
+        texto: t("canvasConfiguracoes.agentes.naoTrouxe", { nome: agente.nome, motivo: mensagemDeErro(falha) }),
         desfazer: agente,
         eraPadrao,
       });
@@ -1130,7 +1131,7 @@ export function AbaDosAgentes() {
       }}
     >
       <IconeMais />
-      Adicionar motor (ACP)
+      {t("canvasConfiguracoes.agentes.adicionarMotor")}
     </button>
   );
 
@@ -1138,7 +1139,7 @@ export function AbaDosAgentes() {
     <div className="agentes-de-ia">
       <div className="agentes-de-ia-cabecalho">
         <h3 className="cfgapp-titulo" id={`${id}-prontos`}>
-          Prontos para usar
+          {t("canvasConfiguracoes.agentes.prontosParaUsar")}
         </h3>
         {!dados.carregando && (
           <button
@@ -1148,31 +1149,31 @@ export function AbaDosAgentes() {
             disabled={dados.atualizando}
             onClick={recarregar}
           >
-            {dados.atualizando ? "Verificando…" : "Verificar de novo"}
+            {dados.atualizando ? "Verificando…" : t("canvasConfiguracoes.agentes.rever")}
           </button>
         )}
       </div>
       {dados.carregando ? (
-        <EsqueletoDosCartoes quantidade={3} rotulo="Verificando os motores…" />
+        <EsqueletoDosCartoes quantidade={3} rotulo={t("chatETelas.abaDosAgentes.checkingEngines")} />
       ) : dados.motores === null ? (
         <div className="alert alert-error agentes-de-ia-falha" role="alert">
-          <span>{dados.erroDosMotores ?? "Não deu para verificar os motores."}</span>
+          <span>{dados.erroDosMotores ?? t("canvasConfiguracoes.agentes.naoVerificouMotores")}</span>
           <button type="button" className="btn btn-sm btn-outline" onClick={recarregar} disabled={dados.atualizando}>
-            Tentar de novo
+            {t("canvasConfiguracoes.app.tentarDeNovo")}
           </button>
         </div>
       ) : (
         <>
           {dados.erroDosMotores !== null && (
             <div className="alert alert-warning agentes-de-ia-falha" role="alert" title={dados.erroDosMotores}>
-              <span>Não deu para verificar agora. Mostrando a última verificação.</span>
+              <span>{t("canvasConfiguracoes.agentes.naoVerificouAgora")}</span>
               <button type="button" className="btn btn-sm btn-outline" onClick={recarregar} disabled={dados.atualizando}>
-                Tentar de novo
+                {t("canvasConfiguracoes.app.tentarDeNovo")}
               </button>
             </div>
           )}
           {prontos.length === 0 ? (
-            <p className="agentes-de-ia-vazio">Nenhum motor instalado ainda. Instale um dos de baixo.</p>
+            <p className="agentes-de-ia-vazio">{t("canvasConfiguracoes.agentes.nenhumInstalado")}</p>
           ) : (
             <ul className="lista-de-motores" aria-labelledby={`${id}-prontos`}>
               {prontos.map((situacao, indice) => (
@@ -1190,7 +1191,7 @@ export function AbaDosAgentes() {
             <details className="grupo-para-instalar">
               <summary>
                 <IconeDoGrupo />
-                <span id={`${id}-instalar`}>Para instalar</span>
+                <span id={`${id}-instalar`}>{t("canvasConfiguracoes.agentes.paraInstalar")}</span>
                 <span className="chip">{paraInstalar.length}</span>
               </summary>
               <ul className="lista-para-instalar" aria-labelledby={`${id}-instalar`}>
@@ -1207,21 +1208,21 @@ export function AbaDosAgentes() {
 
       <div className="agentes-de-ia-cabecalho">
         <h3 className="cfgapp-titulo" id={`${id}-agentes`}>
-          Outros motores
+          {t("canvasConfiguracoes.agentes.outrosMotores")}
         </h3>
-        <Dica sobre="outros motores" titulo="Motores por ACP">
-          ACP é o protocolo que deixa outros programas de linha de comando, como Qwen Code e Goose, virarem motores.
+        <Dica sobre={t("canvasConfiguracoes.agentes.outrosMotores")} titulo={t("canvasConfiguracoes.agentes.motoresPorAcp")}>
+          {t("canvasConfiguracoes.agentes.acpExplicacao")}
         </Dica>
       </div>
       {dados.carregando ? (
-        <EsqueletoDosCartoes quantidade={1} rotulo="Lendo os outros motores…" />
+        <EsqueletoDosCartoes quantidade={1} rotulo={t("chatETelas.abaDosAgentes.loadingOtherEngines")} />
       ) : (
         <>
           {dados.erroDosAgentes !== null && (
             <div className="alert alert-error agentes-de-ia-falha" role="alert">
               <span>{dados.erroDosAgentes}</span>
               <button type="button" className="btn btn-sm btn-outline" onClick={recarregar} disabled={dados.atualizando}>
-                Tentar de novo
+                {t("canvasConfiguracoes.app.tentarDeNovo")}
               </button>
             </div>
           )}
@@ -1246,7 +1247,7 @@ export function AbaDosAgentes() {
           )}
           {agentes.length === 0 && cadastroDisponivel && edicao?.tipo !== "novo" && (
             <div className="agentes-de-ia-vazio">
-              <span>Nenhum ainda.</span>
+              <span>{t("canvasConfiguracoes.agentes.nenhumAinda")}</span>
               {botaoDeAdicionar}
             </div>
           )}
@@ -1269,7 +1270,7 @@ export function AbaDosAgentes() {
                 }
               }}
             >
-              {desfazendo ? "Desfazendo…" : "Desfazer"}
+              {desfazendo ? "Desfazendo…" : t("canvasConfiguracoes.agentes.desfazer")}
             </button>
           )}
         </div>

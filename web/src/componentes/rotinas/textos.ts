@@ -1,3 +1,4 @@
+import { localeAtual, t, type ChaveDeTexto } from "../../i18n";
 import type {
   DadosDaEtapa,
   DadosDaRotina,
@@ -11,32 +12,41 @@ import type {
 
 /** Na ordem do calendário do Brasil: a semana começa na segunda. */
 const DIAS_NA_ORDEM_DA_SEMANA = [1, 2, 3, 4, 5, 6, 0] as const;
-const NOMES_DOS_DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"] as const;
-/** "Toda segunda", "Todo sábado". */
-const ARTIGO_DO_DIA = ["Todo", "Toda", "Toda", "Toda", "Toda", "Toda", "Todo"] as const;
 
-const dataCompletaEHora = new Intl.DateTimeFormat("pt-BR", {
+function nomeDoDia(dia: number): string {
+  return t(`chatETelas.rotina.dia${dia}` as ChaveDeTexto);
+}
+
+/** "Toda segunda", "Todo sábado". */
+function artigoDoDia(dia: number): string {
+  return t(`chatETelas.rotina.artigoDia${dia}` as ChaveDeTexto);
+}
+
+const dataCompletaEHora = new Intl.DateTimeFormat(localeAtual(), {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
 });
-const diaEMes = new Intl.DateTimeFormat("pt-BR", {
+const diaEMes = new Intl.DateTimeFormat(localeAtual(), {
   day: "2-digit",
   month: "2-digit",
 });
-const horaEMinuto = new Intl.DateTimeFormat("pt-BR", {
+const horaEMinuto = new Intl.DateTimeFormat(localeAtual(), {
   hour: "2-digit",
   minute: "2-digit",
 });
 
 /** "Segunda, quarta e sexta". */
 function listarDias(dias: readonly number[]): string {
-  const nomes = DIAS_NA_ORDEM_DA_SEMANA.filter((dia) => dias.includes(dia)).map((dia) => NOMES_DOS_DIAS[dia] ?? "");
+  const nomes = DIAS_NA_ORDEM_DA_SEMANA.filter((dia) => dias.includes(dia)).map((dia) => nomeDoDia(dia));
   const [primeiro = "", ...resto] = nomes;
   const ultimo = resto.pop();
-  const texto = ultimo === undefined ? primeiro : `${[primeiro, ...resto].join(", ")} e ${ultimo}`;
+  const texto =
+    ultimo === undefined
+      ? primeiro
+      : t("chatETelas.rotina.listaDeDias", { primeiros: [primeiro, ...resto].join(", "), ultimo });
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
@@ -44,47 +54,56 @@ function listarDias(dias: readonly number[]): string {
 export function descreverMinutos(minutos: number): string {
   if (minutos >= 1_440 && minutos % 1_440 === 0) {
     const dias = minutos / 1_440;
-    return dias === 1 ? "1 dia" : `${dias} dias`;
+    return dias === 1 ? t("chatETelas.rotina.umDia") : t("chatETelas.rotina.nDias", { n: dias });
   }
   if (minutos >= 60 && minutos % 60 === 0) {
     const horas = minutos / 60;
-    return horas === 1 ? "1 hora" : `${horas} horas`;
+    return horas === 1 ? t("chatETelas.rotina.umaHora") : t("chatETelas.rotina.nHoras", { n: horas });
   }
   if (minutos > 60) {
-    return `${Math.floor(minutos / 60)} h ${minutos % 60} min`;
+    return t("chatETelas.rotina.horasEMinutos", { h: Math.floor(minutos / 60), min: minutos % 60 });
   }
-  return minutos === 1 ? "1 minuto" : `${minutos} minutos`;
+  return minutos === 1 ? t("chatETelas.rotina.umMinuto") : t("chatETelas.rotina.nMinutos", { n: minutos });
 }
 
 /** "Toda segunda às 09:00", "Segunda, quarta e sexta às 09:00", "A cada 30 minutos". */
 export function descreverGatilho(gatilho: DadosDoGatilho): string {
   switch (gatilho.tipo) {
     case "diario":
-      return `Todo dia às ${gatilho.hora}`;
+      return t("chatETelas.rotina.todoDiaAs", { hora: gatilho.hora });
     case "semanal": {
       const dias = [...new Set(gatilho.dias)];
       if (dias.length === 7) {
-        return `Todo dia às ${gatilho.hora}`;
+        return t("chatETelas.rotina.todoDiaAs", { hora: gatilho.hora });
       }
       if (dias.length === 1) {
         const dia = dias[0] ?? 0;
-        return `${ARTIGO_DO_DIA[dia] ?? "Todo"} ${NOMES_DOS_DIAS[dia] ?? ""} às ${gatilho.hora}`;
+        return t("chatETelas.rotina.diaUnicoAs", { artigo: artigoDoDia(dia), dia: nomeDoDia(dia), hora: gatilho.hora });
       }
       if (dias.length === 5 && [1, 2, 3, 4, 5].every((dia) => dias.includes(dia))) {
-        return `De segunda a sexta às ${gatilho.hora}`;
+        return t("chatETelas.rotina.segundaASextaAs", { hora: gatilho.hora });
       }
-      return `${listarDias(dias)} às ${gatilho.hora}`;
+      return t("chatETelas.rotina.diasAs", { dias: listarDias(dias), hora: gatilho.hora });
     }
     case "intervalo":
-      return `A cada ${descreverMinutos(gatilho.minutos)}`;
+      return t("chatETelas.rotina.aCada", { tempo: descreverMinutos(gatilho.minutos) });
     case "uma_vez": {
       const momento = new Date(gatilho.em);
-      return Number.isNaN(momento.getTime()) ? "Uma vez" : `Uma vez, em ${dataCompletaEHora.format(momento).replace(", ", " às ")}`;
+      return Number.isNaN(momento.getTime())
+        ? t("chatETelas.rotina.umaVez")
+        : t("chatETelas.rotina.umaVezEm", {
+            data: dataCompletaEHora.format(momento).replace(", ", ` ${t("chatETelas.rotina.as")} `),
+          });
     }
     case "evento": {
       const lugares = (gatilho.fonte === "github" ? gatilho.filtro.repositorios : gatilho.filtro.canais) ?? [];
-      const onde = gatilho.fonte === "github" ? lugares.join(", ") : `${lugares.length} ${lugares.length === 1 ? "canal" : "canais"}`;
-      const palavra = gatilho.filtro.palavraChave ? ` com “${gatilho.filtro.palavraChave}”` : "";
+      const onde =
+        gatilho.fonte === "github"
+          ? lugares.join(", ")
+          : `${lugares.length} ${lugares.length === 1 ? t("chatETelas.rotina.canal") : t("chatETelas.rotina.canais")}`;
+      const palavra = gatilho.filtro.palavraChave
+        ? t("chatETelas.rotina.comPalavra", { palavra: gatilho.filtro.palavraChave })
+        : "";
       return `${ROTULOS_DOS_EVENTOS[gatilho.evento] ?? gatilho.evento}${onde === "" ? "" : ` (${onde})`}${palavra}`;
     }
   }
@@ -92,18 +111,18 @@ export function descreverGatilho(gatilho: DadosDoGatilho): string {
 
 /** O evento em frase, já com a fonte. */
 export const ROTULOS_DOS_EVENTOS: Readonly<Record<string, string>> = {
-  pr_aberto: "Quando um PR for aberto no GitHub",
-  issue_nova: "Quando surgir uma issue nova no GitHub",
-  ci_quebrado: "Quando o CI quebrar no GitHub",
-  mensagem: "Quando chegar uma mensagem no Slack",
+  pr_aberto: t("chatETelas.rotina.eventoPr"),
+  issue_nova: t("chatETelas.rotina.eventoIssue"),
+  ci_quebrado: t("chatETelas.rotina.eventoCi"),
+  mensagem: t("chatETelas.rotina.eventoMensagem"),
 };
 
 /** O evento em poucas palavras, para o seletor. */
 export const ROTULOS_CURTOS_DOS_EVENTOS: Readonly<Record<string, string>> = {
-  pr_aberto: "PR aberto",
-  issue_nova: "Issue nova",
-  ci_quebrado: "CI quebrado",
-  mensagem: "Mensagem em canal",
+  pr_aberto: t("chatETelas.rotina.eventoPrCurto"),
+  issue_nova: t("chatETelas.rotina.eventoIssueCurto"),
+  ci_quebrado: t("chatETelas.rotina.eventoCiCurto"),
+  mensagem: t("chatETelas.rotina.eventoMensagemCurto"),
 };
 
 /** "hoje às 09:00", "amanhã às 09:00" ou "05/12 às 09:00". */
@@ -116,12 +135,12 @@ export function descreverMomento(iso: string, agora: Date = new Date()): string 
   const amanha = new Date(agora);
   amanha.setDate(amanha.getDate() + 1);
   if (momento.toDateString() === agora.toDateString()) {
-    return `hoje às ${hora}`;
+    return t("chatETelas.rotina.hojeAs", { hora });
   }
   if (momento.toDateString() === amanha.toDateString()) {
-    return `amanhã às ${hora}`;
+    return t("chatETelas.rotina.amanhaAs", { hora });
   }
-  return `${diaEMes.format(momento)} às ${hora}`;
+  return t("chatETelas.rotina.dataAs", { data: diaEMes.format(momento), hora });
 }
 
 /** Quando a rotina roda de novo; desativada ou sem mais ocorrências, diz isso. */
@@ -132,12 +151,14 @@ export function descreverProximaExecucao(
   agora: Date = new Date(),
 ): string {
   if (!rotina.ativa) {
-    return "Desativada: não roda sozinha";
+    return t("chatETelas.rotina.desativada");
   }
   if (rotina.proximaExecucaoEm === null && rotina.gatilho?.tipo === "evento") {
-    return "Aguardando evento";
+    return t("chatETelas.rotina.aguardandoEvento");
   }
-  return rotina.proximaExecucaoEm === null ? "Sem próxima execução" : descreverMomento(rotina.proximaExecucaoEm, agora);
+  return rotina.proximaExecucaoEm === null
+    ? t("chatETelas.rotina.semProxima")
+    : descreverMomento(rotina.proximaExecucaoEm, agora);
 }
 
 export interface RotuloDaSituacao {
@@ -148,32 +169,32 @@ export interface RotuloDaSituacao {
 
 export const ROTULOS_DAS_SITUACOES: Readonly<Record<SituacaoDaExecucao, RotuloDaSituacao>> = {
   em_andamento: {
-    texto: "Em andamento",
+    texto: t("chatETelas.rotina.sitEmAndamento"),
     classe: "etiqueta-ativa etiqueta-pulso",
   },
   aguardando_aprovacao: {
-    texto: "Aguardando aprovação",
+    texto: t("chatETelas.rotina.sitAguardando"),
     classe: "etiqueta-warning etiqueta-pulso",
   },
-  concluida: { texto: "Concluída", classe: "etiqueta-success" },
-  falhou: { texto: "Falhou", classe: "etiqueta-error" },
-  cancelada: { texto: "Cancelada", classe: "" },
-  recusada: { texto: "Recusada", classe: "etiqueta-warning" },
-  interrompida: { texto: "Interrompida", classe: "etiqueta-warning" },
-  pulada: { texto: "Pulada", classe: "" },
+  concluida: { texto: t("chatETelas.rotina.sitConcluida"), classe: "etiqueta-success" },
+  falhou: { texto: t("chatETelas.rotina.sitFalhou"), classe: "etiqueta-error" },
+  cancelada: { texto: t("chatETelas.rotina.sitCancelada"), classe: "" },
+  recusada: { texto: t("chatETelas.rotina.sitRecusada"), classe: "etiqueta-warning" },
+  interrompida: { texto: t("chatETelas.rotina.sitInterrompida"), classe: "etiqueta-warning" },
+  pulada: { texto: t("chatETelas.rotina.sitPulada"), classe: "" },
 };
 
 export const ROTULOS_DAS_ORIGENS: Readonly<Record<OrigemDaExecucao, string>> = {
-  agendada: "agendada",
-  manual: "manual",
-  perdida: "recuperada ao abrir",
-  evento: "por evento",
+  agendada: t("chatETelas.rotina.origemAgendada"),
+  manual: t("chatETelas.rotina.origemManual"),
+  perdida: t("chatETelas.rotina.origemPerdida"),
+  evento: t("chatETelas.rotina.origemEvento"),
 };
 
 export const ROTULOS_DOS_TIPOS_DE_ETAPA: Readonly<Record<TipoDeEtapa, string>> = {
-  pedido: "Pedido",
-  aprovacao: "Aprovação",
-  espera: "Espera",
+  pedido: t("chatETelas.rotina.etapaPedido"),
+  aprovacao: t("chatETelas.rotina.etapaAprovacao"),
+  espera: t("chatETelas.rotina.etapaEspera"),
 };
 
 /** O começo do texto, em uma linha, com reticências se foi cortado. */
@@ -186,13 +207,13 @@ export function resumirTexto(texto: string, limite: number): string {
 export function descreverEtapa(etapa: DadosDaEtapa, nomeDoOrquestrador: (id: string) => string | null): string {
   switch (etapa.tipo) {
     case "pedido": {
-      const nome = nomeDoOrquestrador(etapa.orquestradorId) ?? "orquestrador removido";
-      const modo = etapa.modo === "planejamento" ? "planejar" : "executar";
-      return `Pedido (${modo}) para ${nome}: ${resumirTexto(etapa.texto, 90)}`;
+      const nome = nomeDoOrquestrador(etapa.orquestradorId) ?? t("chatETelas.rotina.orquestradorRemovido");
+      const modo = etapa.modo === "planejamento" ? t("chatETelas.rotina.planejar") : t("chatETelas.rotina.executar");
+      return t("chatETelas.rotina.descricaoPedido", { modo, nome, texto: resumirTexto(etapa.texto, 90) });
     }
     case "aprovacao":
-      return `Pedir aprovação: ${resumirTexto(etapa.mensagem, 90)}`;
+      return t("chatETelas.rotina.descricaoAprovacao", { mensagem: resumirTexto(etapa.mensagem, 90) });
     case "espera":
-      return `Esperar ${descreverMinutos(etapa.minutos)}`;
+      return t("chatETelas.rotina.descricaoEspera", { tempo: descreverMinutos(etapa.minutos) });
   }
 }

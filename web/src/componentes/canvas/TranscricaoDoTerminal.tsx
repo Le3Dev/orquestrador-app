@@ -50,6 +50,7 @@ import { FichasDaSintese } from "./FichasDaSintese";
 import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
 import { IconeConcluido, IconeErro, IconeFala, IconeNascimento, IconeSistema } from "./iconesDoTerminal";
 import { ProgressoDasTarefas } from "./ProgressoDasTarefas";
+import { t } from "../../i18n";
 
 const SIMBOLOS: Readonly<Record<TipoDeLinhaDoLog, ReactNode>> = {
   sistema: <IconeSistema />,
@@ -109,8 +110,8 @@ const LinhaDoTerminal = memo(function LinhaDoTerminal({ linha, papel }: { linha:
 function AvisoDeSuspeita({ aviso, semRetomada = false }: { aviso: string; semRetomada?: boolean }) {
   const autorrecuperacao = useAutorrecuperacao();
   const orientacao = autorrecuperacao && !semRetomada
-    ? "O app retoma sozinho se travar."
-    : "Se continuar assim, cancele (esc) e reenvie.";
+    ? t("canvasNos.transcricao.retomaSozinho")
+    : t("canvasNos.transcricao.cancelarReenviar");
   return <>{`${aviso} ${orientacao}`}</>;
 }
 
@@ -126,18 +127,20 @@ function TextoDoSinal({ vida, motor }: { vida: EstadoDeVida; motor: string }) {
   if (vida.diagnostico?.situacao === "suspeito") {
     return (
       <AvisoDeSuspeita
-        aviso={`sem notícias do ${motor} há ${formatarDuracao(vida.ultimoSinalHaMs)}: ${vida.diagnostico.resumo}.`}
+        aviso={t("canvasNos.transcricao.semNoticiasDiagnostico", { motor, tempo: formatarDuracao(vida.ultimoSinalHaMs), resumo: vida.diagnostico.resumo })}
         semRetomada={vida.diagnostico.semRetomadaAutomatica === true}
       />
     );
   }
   if (vida.preocupante) {
     // Sem diagnóstico do servidor: só o tempo de silêncio, com a mesma orientação.
-    return <AvisoDeSuspeita aviso={`sem notícias do ${motor} há ${formatarDuracao(vida.ultimoSinalHaMs)} — pode ter travado.`} />;
+    return <AvisoDeSuspeita aviso={t("canvasNos.transcricao.semNoticias", { motor, tempo: formatarDuracao(vida.ultimoSinalHaMs) })} />;
   }
   return (
     <>
-      {`${vida.tokensPensando === null ? "" : `pensando · ~${formatarTokens(vida.tokensPensando)} tokens de raciocínio · `}último sinal há ${formatarDuracao(vida.ultimoSinalHaMs)}`}
+      {vida.tokensPensando === null
+        ? t("canvasNos.transcricao.ultimoSinal", { tempo: formatarDuracao(vida.ultimoSinalHaMs) })
+        : t("canvasNos.transcricao.ultimoSinalPensando", { tokens: formatarTokens(vida.tokensPensando), tempo: formatarDuracao(vida.ultimoSinalHaMs) })}
     </>
   );
 }
@@ -195,7 +198,7 @@ function LinhaDaPausa() {
         <IconePausar />
       </span>
       <span className="linha-texto col-span-2 text-warning">
-        Orquestrador pausado · o Continuar segue de onde parou
+        {t("canvasNos.transcricao.pausado")}
       </span>
     </div>
   );
@@ -224,7 +227,7 @@ function CartaoDeRetomada({
   const [cancelando, setCancelando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const restanteMs = recuperacao.retomaEm === null ? 0 : Date.parse(recuperacao.retomaEm) - agora.getTime();
-  const tentativa = `(tentativa ${recuperacao.tentativa} de ${recuperacao.de})`;
+  const tentativa = t("canvasNos.transcricao.tentativa", { tentativa: recuperacao.tentativa, de: recuperacao.de });
 
   const cancelar = async () => {
     setErro(null);
@@ -239,14 +242,14 @@ function CartaoDeRetomada({
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="cartao-de-retomada" role="status" aria-label="Retomada automática">
+      <div className="cartao-de-retomada" role="status" aria-label={t("canvasNos.transcricao.retomadaAria")}>
         <span className="cartao-de-retomada-texto">
           {restanteMs > 0 ? (
             <>
-              Retomando em <span className="cartao-de-retomada-contagem">{formatarContagem(restanteMs)}</span>
+              {t("canvasNos.transcricao.retomandoEm")} <span className="cartao-de-retomada-contagem">{formatarContagem(restanteMs)}</span>
             </>
           ) : (
-            "Retomando agora"
+            t("canvasNos.transcricao.retomandoAgora")
           )}{" "}
           {tentativa} · {recuperacao.resumo}
         </span>
@@ -255,9 +258,9 @@ function CartaoDeRetomada({
           className="btn btn-sm btn-outline"
           onClick={() => void cancelar()}
           disabled={cancelando || desconectado}
-          title={`Não retomar sozinho (${CAUSAS_LEGIVEIS[recuperacao.causa]})`}
+          title={t("canvasNos.transcricao.naoRetomarTitle", { causa: CAUSAS_LEGIVEIS[recuperacao.causa] })}
         >
-          {cancelando ? "cancelando…" : "cancelar retomada"}
+          {cancelando ? t("canvasNos.transcricao.cancelando") : t("canvasNos.transcricao.cancelarRetomada")}
         </button>
       </div>
       {erro !== null && <p className="hint-error">{erro}</p>}
@@ -273,7 +276,7 @@ function AvisoDeTrocaDeMotor({ troca }: { troca: TrocaDeMotorNaTela }) {
   // Os nomes vêm do catálogo: o de um agente cadastrado pode chegar depois do evento.
   useMotoresDoCatalogo();
   return (
-    <div className="aviso-de-troca-de-motor" role="status" aria-label="Troca de motor">
+    <div className="aviso-de-troca-de-motor" role="status" aria-label={t("canvasNos.transcricao.trocaMotorAria")}>
       <IconeAlerta tamanho={13} />
       <span className="min-w-0 texto-longo">{textoDaTrocaDeMotor(troca)}</span>
     </div>
@@ -286,12 +289,12 @@ function AvisoDeTrocaDeMotor({ troca }: { troca: TrocaDeMotorNaTela }) {
  */
 function AvisoDeTrocaDeConta({ troca }: { troca: TrocaDeContaNaTela }) {
   return (
-    <div className="aviso-de-troca-de-motor" role="status" aria-label="Troca de conta do Claude">
+    <div className="aviso-de-troca-de-motor" role="status" aria-label={t("canvasNos.transcricao.trocaContaAria")}>
       <IconeAlerta tamanho={13} />
       <span className="min-w-0 texto-longo">{textoDaTrocaDeConta(troca)}</span>
       {troca.causa === "limite_de_uso" && (
         <button type="button" className="btn btn-sm btn-ghost shrink-0" onClick={pedirTelaDasContasDoClaude}>
-          Contas do Claude
+          {t("canvasNos.transcricao.contasClaude")}
         </button>
       )}
     </div>
@@ -301,16 +304,14 @@ function AvisoDeTrocaDeConta({ troca }: { troca: TrocaDeContaNaTela }) {
 /** O app esgotou as tentativas: o diagnóstico e o que o usuário pode fazer. */
 function CartaoDeDesistencia({ recuperacao }: { recuperacao: RecuperacaoNaTela }) {
   return (
-    <div className="cartao-de-desistencia" role="group" aria-label="Retomada automática sem sucesso">
+    <div className="cartao-de-desistencia" role="group" aria-label={t("canvasNos.transcricao.retomadaFalhouAria")}>
       <span className="cartao-de-desistencia-titulo">
         <IconeAlerta tamanho={12} />
-        Não consegui retomar sozinho ({CAUSAS_LEGIVEIS[recuperacao.causa]}, {recuperacao.tentativa} de {recuperacao.de}{" "}
-        tentativas)
+        {t("canvasNos.transcricao.desistiu", { causa: CAUSAS_LEGIVEIS[recuperacao.causa], tentativa: recuperacao.tentativa, de: recuperacao.de })}
       </span>
       <p className="cartao-de-desistencia-diagnostico">{recuperacao.resumo}</p>
       <p className="cartao-de-desistencia-orientacao">
-        Você decide o próximo passo: reenvie o pedido (se puder, em partes menores) ou confira o log acima para ver onde
-        ele parou.
+        {t("canvasNos.transcricao.desistiuOrientacao")}
       </p>
     </div>
   );
@@ -398,10 +399,10 @@ const Turno = memo(function Turno({
         <>
           <div className="prompt-registrado prompt-de-retomada">
             <span className="text-active">↻</span>
-            <span>{`retomada automática (tentativa ${retomada.tentativa})`}</span>
+            <span>{t("canvasNos.transcricao.retomadaAutomatica", { tentativa: retomada.tentativa })}</span>
           </div>
           <details className="mensagem-de-retomada">
-            <summary>mensagem enviada ao Claude</summary>
+            <summary>{t("canvasNos.transcricao.mensagemRetomada")}</summary>
             <p className="texto-longo">{turno.texto}</p>
           </details>
         </>
@@ -415,7 +416,7 @@ const Turno = memo(function Turno({
                 href={api.enderecoDoAnexo(orquestradorId, anexo.arquivo)}
                 target="_blank"
                 rel="noreferrer"
-                title={`${anexo.nome} — abrir em tamanho real`}
+                title={t("canvasNos.transcricao.anexoTitle", { nome: anexo.nome })}
               >
                 <img src={api.enderecoDoAnexo(orquestradorId, anexo.arquivo)} alt={anexo.nome} loading="lazy" />
               </a>
@@ -437,7 +438,7 @@ const Turno = memo(function Turno({
           <span
             className="chip selo-do-motor-do-turno"
             data-testid="selo-do-motor"
-            title={`Este pedido rodou no ${rotuloDoMotorDoTurno}`}
+            title={t("canvasNos.transcricao.motorDoPedidoTitle", { motor: rotuloDoMotorDoTurno })}
           >
             {rotuloDoMotorDoTurno}
           </span>
@@ -449,9 +450,9 @@ const Turno = memo(function Turno({
           <span
             className="chip selo-da-conta-do-turno"
             data-testid="selo-da-conta"
-            title={`Este pedido foi atendido pela conta ${turno.contaDoClaude === "principal" ? "principal" : "secundária"} do Claude`}
+            title={t(turno.contaDoClaude === "principal" ? "canvasNos.transcricao.contaPrincipalTitle" : "canvasNos.transcricao.contaSecundariaTitle")}
           >
-            Conta {turno.contaDoClaude === "principal" ? "principal" : "secundária"}
+            {t(turno.contaDoClaude === "principal" ? "canvasNos.transcricao.contaPrincipal" : "canvasNos.transcricao.contaSecundaria")}
           </span>
         </div>
       )}
@@ -488,7 +489,7 @@ const Turno = memo(function Turno({
             <span className="linha-simbolo">
               <IconeAlerta tamanho={12} className="inline-block align-[-1px]" />
             </span>
-            <span className="linha-texto col-span-2">sem conexão com o servidor — aguardando ele voltar</span>
+            <span className="linha-texto col-span-2">{t("canvasNos.transcricao.semConexao")}</span>
           </div>
         ) : pausado ? (
           <LinhaDaPausa />
@@ -613,8 +614,8 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
   const primeiroVisivel = Math.max(0, turnos.length - quantosTurnos);
   const trabalhando = turnos.some((turno) => turno.situacao === "em_andamento");
   const avisos = [
-    avisosDaConversaNova.worktreeComAlteracoes ? "a worktree tem alterações da conversa anterior" : null,
-    avisosDaConversaNova.planoDescartado ? "o plano pendente foi descartado" : null,
+    avisosDaConversaNova.worktreeComAlteracoes ? t("canvasNos.transcricao.avisoWorktree") : null,
+    avisosDaConversaNova.planoDescartado ? t("canvasNos.transcricao.avisoPlano") : null,
   ].filter((aviso) => aviso !== null);
   return (
     <div className="flex flex-col gap-5">
@@ -624,30 +625,30 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           <span className="font-titulo text-[13px] font-semibold text-primary">{nome}</span>
         </div>
         <p>
-          <span className="text-muted">pasta </span>
+          <span className="text-muted">{t("canvasNos.transcricao.pasta")} </span>
           {pastaDeTrabalho}
         </p>
         <p>
-          <span className="text-muted">config </span>
+          <span className="text-muted">{t("canvasNos.transcricao.config")} </span>
           {descreverConfiguracao(configuracao).toLowerCase()}
           {predefinicao === "economico" && (
-            <span className="chip ml-1.5" title="A configuração atual é a do modo econômico.">
-              econômico
+            <span className="chip ml-1.5" title={t("canvasNos.transcricao.economicoTitle")}>
+              {t("canvasNos.transcricao.economico")}
             </span>
           )}
         </p>
         <p className="text-muted">
           {turnos.length === 0
-            ? "digite um pedido e pressione enter — o orquestrador divide o trabalho e instancia os agentes."
-            : `${turnos.length} ${turnos.length === 1 ? "pedido" : "pedidos"} nesta conversa · /clear começa uma nova`}
+            ? t("canvasNos.transcricao.vazio")
+            : t(turnos.length === 1 ? "canvasNos.transcricao.umPedido" : "canvasNos.transcricao.nPedidos", { n: turnos.length })}
         </p>
       </div>
       {conversaIniciadaEm !== null && (
         <div className="flex flex-col gap-0.5">
-          <p className="mono hint text-center">{`— conversa nova iniciada às ${formatarMomento(conversaIniciadaEm)} —`}</p>
+          <p className="mono hint text-center">{t("canvasNos.transcricao.conversaNova", { hora: formatarMomento(conversaIniciadaEm) })}</p>
           {/* A conversa nova parte da worktree como ela está: sem o aviso, ninguém saberia de onde vieram as alterações. */}
           {avisos.length > 0 && (
-            <p className="mono hint-warning text-center" role="note" aria-label="Avisos da conversa nova">
+            <p className="mono hint-warning text-center" role="note" aria-label={t("canvasNos.transcricao.avisosAria")}>
               {avisos.join(" · ")}
             </p>
           )}
@@ -656,7 +657,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
       {turnos.length > 0 && (
         <label className="interruptor-do-log-tecnico">
           <input type="checkbox" checked={logTecnico} onChange={(e) => definirLogTecnico(e.target.checked)} />
-          Mostrar log técnico
+          {t("canvasNos.transcricao.logTecnico")}
         </label>
       )}
       {primeiroVisivel > 0 && (
@@ -665,7 +666,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           className="btn btn-sm btn-outline self-center"
           onClick={() => setQuantosTurnos((atual) => atual + TURNOS_POR_PAGINA)}
         >
-          {`Mostrar ${Math.min(primeiroVisivel, TURNOS_POR_PAGINA)} anteriores`}
+          {t("canvasNos.transcricao.mostrarAnteriores", { n: Math.min(primeiroVisivel, TURNOS_POR_PAGINA) })}
         </button>
       )}
       {turnos.slice(primeiroVisivel).map((turno, posicao) => {

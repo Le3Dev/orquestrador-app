@@ -18,6 +18,7 @@ import {
   type ItemDaPaleta,
   montarItensDaPaleta,
 } from "../../shared/paletaDeComandos";
+import { t } from "../../i18n";
 
 /** O que o canvas pode pedir à paleta (o "Buscar ou executar…" da barra de título; no navegador, o "Buscar"). */
 export interface ControleDaPaleta {
@@ -198,7 +199,7 @@ function Paleta({ lerFonte, aoExecutar, controle }: PropsDaPaleta) {
         ref={caixa}
         role="dialog"
         aria-modal="true"
-        aria-label="Paleta de comandos"
+        aria-label={t("canvasNos.paleta.aria")}
         className="painel-flutuante surgir surgir-do-topo flex w-full max-w-[560px] flex-col overflow-hidden"
       >
         <div className="border-b border-border p-2.5">
@@ -206,12 +207,12 @@ function Paleta({ lerFonte, aoExecutar, controle }: PropsDaPaleta) {
             className="input"
             type="text"
             role="combobox"
-            aria-label="Buscar ações, orquestradores, notas, artefatos e pedidos"
+            aria-label={t("canvasNos.paleta.buscarAria")}
             aria-expanded="true"
             aria-controls={idDaLista}
             aria-autocomplete="list"
             aria-activedescendant={idSelecionado}
-            placeholder="Buscar ações, orquestradores, notas, artefatos e pedidos…"
+            placeholder={t("canvasNos.paleta.buscarPlaceholder")}
             autoComplete="off"
             spellCheck={false}
             autoFocus
@@ -223,7 +224,7 @@ function Paleta({ lerFonte, aoExecutar, controle }: PropsDaPaleta) {
             onKeyDown={aoTeclarNoCampo}
           />
         </div>
-        <div id={idDaLista} role="listbox" aria-label="Resultados" className="custom-scrollbar max-h-[55vh] overflow-y-auto p-1.5">
+        <div id={idDaLista} role="listbox" aria-label={t("canvasNos.paleta.resultados")} className="custom-scrollbar max-h-[55vh] overflow-y-auto p-1.5">
           {grupos.map((grupo) => {
             const idDoRotulo = `${idBase}-grupo-${grupo.tipo}`;
             return (
@@ -275,13 +276,13 @@ function Paleta({ lerFonte, aoExecutar, controle }: PropsDaPaleta) {
         </div>
         {ordem.length === 0 && (
           <p className="text-support px-4 pb-3" role="status">
-            Nada encontrado.
+            {t("canvasNos.paleta.nada")}
           </p>
         )}
         <div className="mono flex gap-3 border-t border-border px-3 py-1.5 text-muted" aria-hidden="true">
-          <span>↑↓ navegar</span>
-          <span>enter abrir</span>
-          <span>esc fechar</span>
+          <span>{t("canvasNos.paleta.navegar")}</span>
+          <span>{t("canvasNos.paleta.abrir")}</span>
+          <span>{t("canvasNos.paleta.fechar")}</span>
         </div>
       </div>
     </div>

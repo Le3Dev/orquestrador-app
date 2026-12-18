@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import type { PonteDaLicenca, StatusDaLicencaParaOApp } from "../../shared/ponteDaLicenca";
@@ -29,6 +30,19 @@ describe("AbaDaConta", () => {
     beforeEach(() => {
       escrever.mockClear();
       Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
+    });
+
+    it("em inglês, formata a validade e permite revelar e ocultar o código", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        render(<AbaDaConta ponteDaLicenca={ponteCom(status)} />);
+        expect(await screen.findByText(/valid until December 25, 2026/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+        fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+        expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument();
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
     });
 
     it("mostra e-mail, plano e validade em pt-BR, com o código mascarado", async () => {

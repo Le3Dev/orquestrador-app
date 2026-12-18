@@ -1,3 +1,5 @@
+import { t } from "../../i18n";
+
 /** Menos que isto (0,3 s) é clique sem fala: nem vale transcrever. */
 export const AMOSTRAS_MINIMAS = 4_800;
 
@@ -28,7 +30,7 @@ export function juntarDitado(
 }
 
 /** Aviso quando o microfone fica sem som por alguns segundos. */
-export const TEXTO_DO_SILENCIO = "Não estou ouvindo nada, confira o microfone";
+export const TEXTO_DO_SILENCIO = t("chatETelas.ditado.silencio");
 
 /** O que o leitor de tela anuncia a cada mudança de fase do ditado (região educada, sempre presente). */
 export function anuncioDoDitado(
@@ -36,12 +38,12 @@ export function anuncioDoDitado(
   baixando: number | null,
   inserido: boolean,
 ): string {
-  if (fase === "pedindo-microfone") return "Permita o acesso ao microfone.";
-  if (fase === "gravando") return "Gravando. Enter ou Esc conclui.";
+  if (fase === "pedindo-microfone") return t("chatETelas.ditado.anuncioPermita");
+  if (fase === "gravando") return t("chatETelas.ditado.anuncioGravando");
   if (fase === "transcrevendo") {
-    return baixando !== null ? "Baixando o modelo de voz, só na primeira vez." : "Transcrevendo o áudio.";
+    return baixando !== null ? t("chatETelas.ditado.anuncioBaixando") : t("chatETelas.ditado.anuncioTranscrevendo");
   }
-  return inserido ? "Texto adicionado ao campo." : "";
+  return inserido ? t("chatETelas.ditado.anuncioInserido") : "";
 }
 
 /** Segundos de gravação como "mm:ss" (ex.: 65 vira "01:05"). */
@@ -55,21 +57,21 @@ export function formatarCronometro(segundos: number): string {
 export function mensagemDoErroDeDitado(erro: unknown): string {
   const nome = erro instanceof DOMException ? erro.name : "";
   if (nome === "NotAllowedError" || nome === "SecurityError") {
-    return "O acesso ao microfone foi negado. No Mac, libere em Ajustes do Sistema › Privacidade e Segurança › Microfone (ative este app) e tente de novo.";
+    return t("chatETelas.ditado.erroNegado");
   }
   if (nome === "NotFoundError" || nome === "OverconstrainedError") {
-    return "Nenhum microfone encontrado.";
+    return t("chatETelas.ditado.erroNaoEncontrado");
   }
   if (nome === "NotReadableError") {
-    return "O microfone está ocupado por outro programa.";
+    return t("chatETelas.ditado.erroOcupado");
   }
   if (nome === "NotSupportedError" || nome === "AbortError") {
-    return "O ditado falhou: este navegador não deu acesso ao microfone.";
+    return t("chatETelas.ditado.erroNavegador");
   }
   const mensagem = erro instanceof Error ? erro.message : String(erro);
   if (/fetch|network|Failed to load|download/i.test(mensagem)) {
-    return "Não foi possível baixar o modelo de voz. Confira a internet e tente de novo.";
+    return t("chatETelas.ditado.erroBaixar");
   }
   // O resto vem do navegador ou do Whisper, em inglês: não vale mostrar cru.
-  return "O ditado falhou. Tente de novo ou digite o texto.";
+  return t("chatETelas.ditado.erroGenerico");
 }
