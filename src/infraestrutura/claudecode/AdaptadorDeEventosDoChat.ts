@@ -127,11 +127,14 @@ function motivoDaFalha(mensagem: Objeto, resposta: string): string {
  * Consumo por modelo (ID → uso) de um `result`. Prefere
  * `model_usage_since_last_result`, o consumo desde o `result` anterior da
  * sessão: o `modelUsage` acumula a sessão inteira, inclusive as perguntas
- * anteriores retomadas com `--resume`.
+ * anteriores retomadas com `--resume`. Presente e vazio, o ciclo não chamou o
+ * modelo (um comando local como `/context`, testado no 2.1.322): zero, não o
+ * `modelUsage` das perguntas anteriores. Só um CLI antigo, sem o campo, cai no
+ * `modelUsage`.
  */
 function usoPorModelo(mensagem: Objeto): { porModelo: Objeto; ehDelta: boolean } {
-  const delta = objeto(mensagem, "model_usage_since_last_result");
-  if (Object.keys(delta).length > 0) {
+  const delta = mensagem["model_usage_since_last_result"];
+  if (ehObjeto(delta)) {
     return { porModelo: delta, ehDelta: true };
   }
   return { porModelo: objeto(mensagem, "modelUsage"), ehDelta: false };
