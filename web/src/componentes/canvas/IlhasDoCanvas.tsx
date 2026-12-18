@@ -5,7 +5,14 @@ import { memo, type ReactNode, useCallback, useEffect, useId, useRef, useState }
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
-import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
+import {
+  AVISO_DE_MEMORIA_INICIAL,
+  avisoDaMemoriaVisivel,
+  dispensarAvisoDeMemoria,
+  nivelDaMemoria,
+  type NivelDaMemoria,
+  registrarLeituraDeMemoria,
+} from "../../shared/memoria";
 import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
 import urlDoLogotipo from "../../assets/marca/logotipo-escuro.svg?url";
 import urlDoMascote from "../../assets/marca/mascote.svg?url";
@@ -615,15 +622,16 @@ export function NotificacoesDoCanvas({
     };
   }, []);
   const idDaPilha = `${useId()}-pilha`;
-  const nivel = memoria === null ? "normal" : nivelDaMemoria(memoria);
-  const [memoriaDispensada, setMemoriaDispensada] = useState<NivelDaMemoria | null>(null);
+  const [avisoDeMemoria, setAvisoDeMemoria] = useState(AVISO_DE_MEMORIA_INICIAL);
   const [cotasDispensadas, setCotasDispensadas] = useState<ReadonlySet<string>>(new Set());
   const [expandida, setExpandida] = useState(false);
   const { estado, avisoDispensado, dispensarAviso } = useAtualizacao();
 
-  // Ajustes durante o render (padrão do React para estado derivado): normalizou, o aviso pode voltar.
-  if (nivel === "normal" && memoriaDispensada !== null) {
-    setMemoriaDispensada(null);
+  // Ajustes durante o render (padrão do React para estado derivado): cada leitura nova passa pela
+  // histerese do aviso; sem leitura (servidor fora), o aviso fica como estava.
+  const avisoComALeitura = memoria === null ? avisoDeMemoria : registrarLeituraDeMemoria(avisoDeMemoria, memoria);
+  if (avisoComALeitura !== avisoDeMemoria) {
+    setAvisoDeMemoria(avisoComALeitura);
   }
   const cotasAltas = (cota ?? []).filter((janela) => nivelDaJanela(janela) !== "normal");
   const aindaAltas = [...cotasDispensadas].filter((nome) => cotasAltas.some((janela) => chaveDaCota(janela) === nome));
@@ -631,8 +639,7 @@ export function NotificacoesDoCanvas({
     setCotasDispensadas(new Set(aindaAltas));
   }
 
-  const avisoDaMemoria =
-    nivel === "normal" || memoriaDispensada === "critica" || memoriaDispensada === nivel ? null : nivel;
+  const avisoDaMemoria = avisoDaMemoriaVisivel(avisoComALeitura);
   // Um cartão por motor com janela alta ainda não dispensada; ele volta com todas as altas daquele motor.
   const motoresDaCota = [...new Set(cotasAltas.map(nomeDaCota))]
     .map((nome) => ({ nome, janelas: cotasAltas.filter((janela) => nomeDaCota(janela) === nome) }))
@@ -658,7 +665,7 @@ export function NotificacoesDoCanvas({
           tom={avisoDaMemoria}
           rotulo={avisoDaMemoria === "critica" ? "Memória crítica" : "Memória baixa"}
           aoVerSistema={aoVerSistema}
-          aoDispensar={() => setMemoriaDispensada(avisoDaMemoria)}
+          aoDispensar={() => setAvisoDeMemoria(dispensarAvisoDeMemoria)}
           rotuloDoDispensar="Dispensar aviso de memória"
         >
           <p>{AVISO_DA_MEMORIA[avisoDaMemoria]}</p>
