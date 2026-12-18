@@ -406,13 +406,30 @@ function atividadeDoOrquestrador(ferramenta: string, detalhe: string): string {
   return alvo === "" ? verbo : `${verbo} ${alvo}`;
 }
 
+/** O marcador do plano como o Orquestrador pode escrevê-lo (entre crases, com espaço antes da barra). */
+const MARCADOR_DO_PLANO = /`?[ \t]*<plano-para-aprovacao[ \t]*\/>[ \t]*`?/g;
+
+/** Sem o marcador do plano e com os espaços colapsados: base para comparar fala e resposta. */
+function normalizadoParaComparar(texto: string): string {
+  return texto.replace(MARCADOR_DO_PLANO, " ").replace(/\s+/g, " ").trim();
+}
+
 /**
  * A resposta final também chega como último texto do orquestrador; sem tirá-la das falas ela apareceria duas vezes.
  * Os Subagentes que nasceram depois da fala tirada passam para a fala anterior (o `passo` acompanha o índice).
+ * O servidor publica a resposta sem o marcador do plano e sem os blocos do fim (perguntas, prévias, vínculo);
+ * por isso a última fala também sai quando, normalizada, contém a resposta normalizada.
  */
 function semFalaDaResposta(turno: TurnoNaTela, resposta: string): TurnoNaTela {
   const alvo = resposta.trim();
-  const tiradas = turno.textosDoOrquestrador.flatMap((texto, indice) => (texto.trim() === alvo ? [indice] : []));
+  const alvoNormalizado = normalizadoParaComparar(resposta);
+  const ultima = turno.textosDoOrquestrador.length - 1;
+  const tiradas = turno.textosDoOrquestrador.flatMap((texto, indice) =>
+    texto.trim() === alvo ||
+    (indice === ultima && alvoNormalizado !== "" && normalizadoParaComparar(texto).includes(alvoNormalizado))
+      ? [indice]
+      : [],
+  );
   if (tiradas.length === 0) {
     return turno;
   }
