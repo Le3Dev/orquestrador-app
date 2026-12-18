@@ -4,12 +4,16 @@ import {
   comandosDoApp,
   completarComando,
   dicaDeComando,
+  dicaDoComando,
+  formatarDicaDeArgumento,
   dicaDePedidoGrande,
   filtrarComandos,
   juntarComandos,
   lerComandoDigitado,
   nomeSendoDigitado,
+  pedeArgumento,
   pedidoGrande,
+  textoCompletado,
 } from "./comandosDoPrompt";
 
 describe("comandosDoPrompt", () => {
@@ -100,5 +104,30 @@ describe("comandos de barra", () => {
 
     expect(juntos.map((item) => item.nome)).toEqual(["clear", "review", "plan"]);
     expect(juntos[0]).toMatchObject({ disponivel: false, motivo: "indisponível durante um pedido" });
+  });
+
+  it("só o argumento obrigatório pede texto; o opcional ainda ganha o espaço no Tab", () => {
+    const btw = comandosDoApp({ comPedido: false, comModelo: true, comBtw: true }).find((item) => item.nome === "btw");
+    const compact = { ...comando("compact", "motor"), dicaDeArgumento: "instruções" };
+
+    expect(btw).toMatchObject({ argumentoObrigatorio: true });
+    expect(comandosDoApp({ comPedido: false, comModelo: true, comBtw: true }).filter(pedeArgumento).map((item) => item.nome)).toEqual(["btw"]);
+    expect(pedeArgumento(compact)).toBe(false);
+    expect(textoCompletado(compact)).toBe("/compact ");
+    expect(textoCompletado(comando("review", "motor"))).toBe("/review");
+  });
+
+  it("a dica do argumento: <x> obrigatório, [x] opcional, sem sinal dobrado", () => {
+    const modelo = { ...comando("model", "app"), dicaDeArgumento: "modelo" };
+    const pergunta = { ...comando("btw", "app"), acao: "btw" as const, dicaDeArgumento: "pergunta", argumentoObrigatorio: true };
+
+    expect(formatarDicaDeArgumento(modelo)).toBe("[modelo]");
+    expect(formatarDicaDeArgumento(pergunta)).toBe("<pergunta>");
+    expect(formatarDicaDeArgumento({ ...modelo, dicaDeArgumento: "[modelo]" })).toBe("[modelo]");
+    expect(formatarDicaDeArgumento({ ...pergunta, dicaDeArgumento: "<pergunta>" })).toBe("<pergunta>");
+    expect(formatarDicaDeArgumento(comando("review", "motor"))).toBeNull();
+    expect(dicaDoComando(modelo, false)).toBe("/model [modelo] · model · enter");
+    expect(dicaDoComando(pergunta, false)).toBe("/btw <pergunta> · btw · tab completa");
+    expect(dicaDoComando(modelo, false, false)).toBe("/model [modelo] · model · tab completa");
   });
 });

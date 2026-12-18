@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import type { ComandoDoPrompt } from "../../shared/api/tipos";
-import { GRUPOS_DO_MENU, idDoItemDeComando } from "../../shared/comandosDoPrompt";
+import { formatarDicaDeArgumento, GRUPOS_DO_MENU, idDoItemDeComando } from "../../shared/comandosDoPrompt";
 
 interface Props {
   id: string;
@@ -56,7 +56,7 @@ export function MenuDeComandos({ id, comandos, ativo, carregando, aoEscolher, ao
               <span className="menu-de-comandos-nome mono">
                 /{comando.nome}
                 {comando.dicaDeArgumento !== undefined && (
-                  <span className="menu-de-comandos-argumento"> {`<${comando.dicaDeArgumento}>`}</span>
+                  <span className="menu-de-comandos-argumento"> {formatarDicaDeArgumento(comando)}</span>
                 )}
               </span>
               <span className="menu-de-comandos-descricao">

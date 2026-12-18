@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 
 import type { EstadoDaPerguntaDeLado } from "../../shared/api/btw";
 import { useRelogio } from "../../shared/hooks/useRelogio";
@@ -23,6 +23,8 @@ interface Props {
 export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLevarParaConversa }: Props) {
   const [recolhida, setRecolhida] = useState(false);
   const [copiada, setCopiada] = useState(false);
+  // Um id por cartão: com dois cartões na tela, o `url(#...)` não cai no gradiente do outro.
+  const idDaCor = `ligacao-do-lado-cor-${useId().replace(/:/g, "")}`;
   const carregando = estado.situacao === "carregando";
   const agora = useRelogio(carregando);
   const segundos = Math.max(0, Math.round((agora.getTime() - estado.desde) / 1000));
@@ -158,12 +160,14 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
     <>
       <svg className="ligacao-do-lado" aria-hidden="true" width="40" height="4" viewBox="0 0 40 4" preserveAspectRatio="none">
         <defs>
-          <linearGradient id="ligacao-do-lado-cor" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" stopColor="var(--lig-a)" />
-            <stop offset="1" stopColor="var(--lig-b)" />
+          {/* Em userSpaceOnUse: a linha é reta (altura zero) e o padrão objectBoundingBox anularia o gradiente. */}
+          <linearGradient id={idDaCor} gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="40" y2="2">
+            {/* A cor pelo style: var() num atributo de apresentação não vale. */}
+            <stop offset="0" style={{ stopColor: "var(--lig-a)" }} />
+            <stop offset="1" style={{ stopColor: "var(--lig-b)" }} />
           </linearGradient>
         </defs>
-        <line x1="0" y1="2" x2="40" y2="2" stroke="url(#ligacao-do-lado-cor)" strokeWidth="1.5" strokeDasharray="2 4" strokeLinecap="round" />
+        <line x1="0" y1="2" x2="40" y2="2" stroke={`url(#${idDaCor})`} strokeWidth="1.5" strokeDasharray="2 4" strokeLinecap="round" />
       </svg>
       <section className="cartao-do-lado nodrag nowheel" aria-label="Pergunta de lado" onKeyDown={aoTeclar}>
         {cabecalho}

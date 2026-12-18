@@ -178,6 +178,7 @@ export function comandosDoApp({ comPedido, comModelo, comBtw }: OpcoesDosComando
       acao: "btw",
       disponivel: true,
       dicaDeArgumento: "pergunta",
+      argumentoObrigatorio: true,
     });
   }
   return comandos;
@@ -209,29 +210,48 @@ export function juntarComandos(
   return juntos;
 }
 
-/** Comandos que pedem um texto depois do nome (a pergunta do /btw, por exemplo). */
+/** Comandos que não rodam sem um texto depois do nome (a pergunta do /btw, por exemplo). */
 export function pedeArgumento(comando: ComandoDoPrompt): boolean {
-  return comando.acao === "btw" || comando.dicaDeArgumento !== undefined;
+  return comando.acao === "btw" || comando.argumentoObrigatorio === true;
 }
 
-/** O campo depois do Tab (ou do Enter num comando que pede texto): o nome inteiro e, se pede texto, um espaço. */
+/** Comandos que recebem um texto depois do nome, obrigatório ou opcional (as instruções do /compact). */
+export function aceitaArgumento(comando: ComandoDoPrompt): boolean {
+  return pedeArgumento(comando) || comando.dicaDeArgumento !== undefined;
+}
+
+/** O campo depois do Tab (ou do Enter num comando que pede texto): o nome inteiro e, se recebe texto, um espaço. */
 export function textoCompletado(comando: ComandoDoPrompt): string {
-  return `/${comando.nome}${pedeArgumento(comando) ? " " : ""}`;
+  return `/${comando.nome}${aceitaArgumento(comando) ? " " : ""}`;
+}
+
+/** A dica do argumento como se escreve: `<pergunta>` quando obrigatório, `[modelo]` quando opcional. */
+export function formatarDicaDeArgumento(comando: ComandoDoPrompt): string | null {
+  if (comando.dicaDeArgumento === undefined) {
+    return null;
+  }
+  // O texto vem puro; se ainda vier com sinais, eles saem para não dobrar ("<[modelo]>").
+  const dica = comando.dicaDeArgumento.trim().replace(/^[<[]+|[>\]]+$/g, "");
+  return pedeArgumento(comando) ? `<${dica}>` : `[${dica}]`;
 }
 
 export const DICA_DO_BTW = "pergunta de lado · não entra na conversa · enter pergunta";
 export const ATALHO_DE_TEXTO = "alt+enter envia como texto";
 
-/** A linha de dica do comando escolhido no menu (ou já digitado com o argumento). */
-export function dicaDoComando(comando: ComandoDoPrompt, comArgumento: boolean): string {
+/**
+ * A linha de dica do comando escolhido no menu (ou já digitado com o argumento). `nomeExato` falso: o nome no campo
+ * não é o do item em destaque, então o Enter só completa.
+ */
+export function dicaDoComando(comando: ComandoDoPrompt, comArgumento: boolean, nomeExato = true): string {
   if (!comando.disponivel) {
     return `/${comando.nome} · ${comando.motivo ?? "indisponível agora"}`;
   }
   if (comando.acao === "btw" && comArgumento) {
     return DICA_DO_BTW;
   }
-  const argumento = comando.dicaDeArgumento === undefined ? "" : ` <${comando.dicaDeArgumento}>`;
-  const atalho = pedeArgumento(comando) && !comArgumento ? "tab completa" : "enter";
+  const dica = formatarDicaDeArgumento(comando);
+  const argumento = dica === null ? "" : ` ${dica}`;
+  const atalho = (pedeArgumento(comando) && !comArgumento) || !nomeExato ? "tab completa" : "enter";
   return `/${comando.nome}${argumento} · ${comando.descricao} · ${atalho}`;
 }
 

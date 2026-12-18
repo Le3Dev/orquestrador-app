@@ -277,8 +277,9 @@ describe("PromptDoTerminal", () => {
     it("mostra a dica enquanto o texto é o começo do comando e o Tab completa", () => {
       const { campo } = renderizar();
 
+      // Nome incompleto: o Enter só completaria, então a dica oferece o Tab.
       fireEvent.change(campo, { target: { value: "/cl" } });
-      expect(screen.getByRole("status")).toHaveTextContent("/clear · começar uma conversa nova · enter");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · começar uma conversa nova · tab completa");
 
       const seguiuPadrao = fireEvent.keyDown(campo, { key: "Tab" });
       expect(seguiuPadrao).toBe(false);

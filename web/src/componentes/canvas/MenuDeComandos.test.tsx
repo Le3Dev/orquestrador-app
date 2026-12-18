@@ -19,6 +19,7 @@ const DO_SERVIDOR: ComandoDoPrompt[] = [
     acao: "btw",
     disponivel: true,
     dicaDeArgumento: "pergunta",
+    argumentoObrigatorio: true,
   },
   { nome: "review", descricao: "revisar as alterações", grupo: "motor", acao: "turno", disponivel: true },
   {
@@ -110,11 +111,11 @@ describe("Menu de comandos de barra", () => {
     await waitFor(() => expect(nomes()).toEqual(["/review", "/relatorio"]));
     digitar(campo, "/rel");
     expect(nomes()).toEqual(["/relatorio"]);
-    expect(screen.getByRole("status")).toHaveTextContent("/relatorio <tema> · gera o relatório · tab completa");
+    expect(screen.getByRole("status")).toHaveTextContent("/relatorio [tema] · gera o relatório · tab completa");
     expect(api.listarComandos).toHaveBeenCalledTimes(1);
   });
 
-  it("setas movem o destaque, Enter roda o destacado e Esc fecha só o menu", async () => {
+  it("setas movem o destaque, Enter completa o destacado, roda o nome exato e Esc fecha só o menu", async () => {
     const { campo, aoEnviarComando, aoCancelar } = renderizar({ trabalhando: true });
     digitar(campo, "/re");
     await waitFor(() => expect(nomes()).toEqual(["/review", "/relatorio"]));
@@ -131,6 +132,9 @@ describe("Menu de comandos de barra", () => {
     expect(aoCancelar).not.toHaveBeenCalled();
 
     digitar(campo, "/rev");
+    fireEvent.keyDown(campo, { key: "Enter" });
+    expect(campo).toHaveValue("/review");
+    expect(aoEnviarComando).not.toHaveBeenCalled();
     fireEvent.keyDown(campo, { key: "Enter" });
     await waitFor(() => expect(aoEnviarComando).toHaveBeenCalledWith("/review"));
     await waitFor(() => expect(campo).toHaveValue(""));
@@ -248,5 +252,96 @@ describe("Menu de comandos de barra", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
     expect(aoEnviarComando).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent("não foi possível carregar os comandos do motor");
+  });
+
+  describe("argumento opcional e nome exato", () => {
+    /** Como o Codex manda: /compact com instruções opcionais, /model com dica opcional e uma skill de nome parecido. */
+    const DO_CODEX: ComandoDoPrompt[] = [
+      ...DO_SERVIDOR.filter((comando) => !["model", "compact"].includes(comando.nome)),
+      { nome: "model", descricao: "escolher o modelo", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "modelo" },
+      {
+        nome: "compact",
+        descricao: "resumir a conversa",
+        grupo: "motor",
+        acao: "protocolo",
+        disponivel: true,
+        dicaDeArgumento: "instruções",
+      },
+      { nome: "context7-mcp", descricao: "documentação de bibliotecas", grupo: "skill", acao: "turno", disponivel: true },
+    ];
+
+    beforeEach(() => {
+      vi.spyOn(api, "listarComandos").mockResolvedValue(lista(DO_CODEX));
+    });
+
+    it("/compact sozinho envia no primeiro Enter; com instruções, vai inteiro", async () => {
+      const { campo, aoEnviarComando } = renderizar();
+      digitar(campo, "/compact");
+      await screen.findByRole("option", { name: /compact/ });
+
+      fireEvent.keyDown(campo, { key: "Enter" });
+      await waitFor(() => expect(aoEnviarComando).toHaveBeenCalledWith("/compact"));
+
+      digitar(campo, "/compact foco nos testes");
+      fireEvent.keyDown(campo, { key: "Enter" });
+      await waitFor(() => expect(aoEnviarComando).toHaveBeenLastCalledWith("/compact foco nos testes"));
+    });
+
+    it("/compact já completado com espaço também envia no Enter", async () => {
+      const { campo, aoEnviarComando } = renderizar();
+      digitar(campo, "/comp");
+      await screen.findByRole("option", { name: /compact/ });
+      fireEvent.keyDown(campo, { key: "Tab" });
+      expect(campo).toHaveValue("/compact ");
+
+      fireEvent.keyDown(campo, { key: "Enter" });
+      await waitFor(() => expect(aoEnviarComando).toHaveBeenCalledWith("/compact"));
+    });
+
+    it("/model sem argumento abre o menu de modelo, e a dica mostra [modelo]", async () => {
+      const { campo, aoAbrirModelo } = renderizar();
+      digitar(campo, "/model");
+      const item = await screen.findByRole("option", { name: /model/ });
+      await waitFor(() => expect(item).toHaveTextContent("/model [modelo]"));
+      expect(item).not.toHaveTextContent("<");
+
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(aoAbrirModelo).toHaveBeenCalledWith("raiz");
+      expect(campo).toHaveValue("");
+    });
+
+    it("/btw sem pergunta completa com espaço, mostra <pergunta> e não envia", async () => {
+      const { campo, aoPerguntarDeLado } = renderizar();
+      digitar(campo, "/btw");
+      await screen.findByRole("option", { name: /btw/ });
+      expect(screen.getByRole("status")).toHaveTextContent("/btw <pergunta> · pergunta de lado · tab completa");
+
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(campo).toHaveValue("/btw ");
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(campo).toHaveValue("/btw ");
+      expect(aoPerguntarDeLado).not.toHaveBeenCalled();
+    });
+
+    it("/context com o /context7-mcp em destaque: o Enter completa e não roda a skill", async () => {
+      const { campo, aoEnviarComando, aoEnviar } = renderizar();
+      digitar(campo, "/context");
+      await waitFor(() => expect(nomes()).toEqual(["/context7-mcp"]));
+      expect(screen.getByRole("status")).toHaveTextContent("/context7-mcp · documentação de bibliotecas · tab completa");
+
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(campo).toHaveValue("/context7-mcp");
+      expect(aoEnviarComando).not.toHaveBeenCalled();
+      expect(aoEnviar).not.toHaveBeenCalled();
+    });
+
+    it("o clique no item continua escolhendo, mesmo com o nome incompleto", async () => {
+      const { campo, aoEnviarComando } = renderizar();
+      digitar(campo, "/context");
+
+      fireEvent.click(await screen.findByRole("option", { name: /context7-mcp/ }));
+
+      await waitFor(() => expect(aoEnviarComando).toHaveBeenCalledWith("/context7-mcp"));
+    });
   });
 });

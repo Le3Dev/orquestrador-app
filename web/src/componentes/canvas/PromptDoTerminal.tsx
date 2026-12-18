@@ -20,6 +20,7 @@ import {
   type ModoDoTurno,
 } from "../../shared/api/tipos";
 import {
+  aceitaArgumento,
   acharComando,
   ATALHO_DE_TEXTO,
   avisoDeComandoDesconhecido,
@@ -320,6 +321,8 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     Math.max(filtrados.length - 1, 0),
   );
   const destacado = menuAberto ? filtrados[ativo] : undefined;
+  // O nome no campo é o do item em destaque: só aí o Enter roda; senão, ele só completa (como o Tab).
+  const destacadoExato = destacado !== undefined && parcial !== null && destacado.nome.toLowerCase() === parcial.toLowerCase();
   const digitado = lerComandoDigitado(texto);
   const comandoDigitado = digitado === null ? undefined : acharComando(comandos, digitado.nome);
   // "/btw pergunta": o botão vira "perguntar", mesmo com um pedido rodando (não vai para a fila).
@@ -328,7 +331,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   const dica =
     avisoAtual ??
     (destacado !== undefined
-      ? dicaDoComando(destacado, false)
+      ? dicaDoComando(destacado, false, destacadoExato)
       : comandoDigitado !== undefined && digitado !== null
         ? dicaDoComando(comandoDigitado, digitado.argumento !== "")
         : digitado !== null && !servidor.carregando && parcial !== null && menuDispensadoEm !== texto
@@ -492,7 +495,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     setAviso({ texto: `/${comando.nome} não roda nesta janela`, para: texto });
   }
 
-  /** O item do menu: indisponível só avisa; com texto a pedir, completa; senão, roda (o Tab só completa). */
+  /** O item do menu: indisponível só avisa; com texto obrigatório, completa; senão, roda (o Tab só completa). */
   function escolher(comando: ComandoDoPrompt, soCompletar = false): void {
     if (!comando.disponivel) {
       setAviso({ texto: dicaDoComando(comando, false), para: texto });
@@ -524,7 +527,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       setTexto(textoCompletado(comando));
       return;
     }
-    if (comando.acao === "app" && !pedeArgumento(comando) && argumento !== "") {
+    if (comando.acao === "app" && !aceitaArgumento(comando) && argumento !== "") {
       setAviso({ texto: `/${comando.nome} não recebe texto depois · ${ATALHO_DE_TEXTO}`, para: texto });
       return;
     }
@@ -579,7 +582,8 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     const escolhido = filtrados[ativo];
     if (escolhido !== undefined && ((evento.key === "Enter" && !evento.shiftKey && !evento.altKey) || evento.key === "Tab")) {
       evento.preventDefault();
-      escolher(escolhido, evento.key === "Tab");
+      // "/context" com o "/context7-mcp" em destaque: o Enter completa, não roda a skill de outro nome.
+      escolher(escolhido, evento.key === "Tab" || !destacadoExato);
       return true;
     }
     return false;
@@ -595,8 +599,8 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     if (aoTeclarNoMenu(evento)) {
       return;
     }
-    // Tab completa o comando já escolhido pelo nome inteiro ("/btw" vira "/btw ").
-    if (evento.key === "Tab" && comandoDigitado !== undefined && digitado?.argumento === "" && pedeArgumento(comandoDigitado)) {
+    // Tab completa o comando já escolhido pelo nome inteiro ("/btw" vira "/btw ", "/compact" vira "/compact ").
+    if (evento.key === "Tab" && comandoDigitado !== undefined && digitado?.argumento === "" && aceitaArgumento(comandoDigitado)) {
       evento.preventDefault();
       setTexto(textoCompletado(comandoDigitado));
       return;

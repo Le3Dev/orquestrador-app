@@ -873,8 +873,10 @@ export interface ComandoDoPrompt {
   disponivel: boolean;
   /** Por que está indisponível (só com `disponivel: false`). */
   motivo?: string;
-  /** O que vai depois do nome. Ex.: "pergunta". */
+  /** O que vai depois do nome, em texto puro (sem colchetes nem sinais de menor e maior). Ex.: "pergunta". */
   dicaDeArgumento?: string;
+  /** Sem o argumento o comando não roda (a pergunta do /btw). Ausente: o argumento é opcional. */
+  argumentoObrigatorio?: boolean;
 }
 
 export interface ListaDeComandos {
