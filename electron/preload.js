@@ -76,6 +76,9 @@ contextBridge.exposeInMainWorld("electron", {
     abrirLink: (qual) => ipcRenderer.invoke("licenca:abrir-link", qual),
   },
 
+  // Idioma do sistema (ex.: "pt-BR"), de forma síncrona: o idioma inicial do app.
+  idiomaDoSistema: () => ipcRenderer.sendSync("idioma:sistema"),
+
   configuracao: {
     // { pastaRaizDosProjetos, caminhoDoClaudeCode }
     obter: () => ipcRenderer.invoke("configuracao:obter"),

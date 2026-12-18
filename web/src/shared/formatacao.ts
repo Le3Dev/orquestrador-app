@@ -1,3 +1,4 @@
+import { localeAtual } from "../i18n";
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, JanelaDaCota,ModeloClaude, ModeloDoMotor, Motor, NivelDePermissao } from "./api/tipos";
 import { esforcoQueValeNoMotor } from "./esforcoDosMotores";
 import {
@@ -189,7 +190,7 @@ export function formatarDuracao(milissegundos: number): string {
   return `${minutos}min ${String(segundos % 60).padStart(2, "0")}s`;
 }
 
-const numeroCompacto = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const numeroCompacto = new Intl.NumberFormat(localeAtual(), { notation: "compact", maximumFractionDigits: 1 });
 
 export function formatarTokens(tokens: number): string {
   return numeroCompacto.format(tokens);
@@ -201,7 +202,7 @@ export function formatarBytes(bytes: number): string {
   if (mega < 1024) {
     return `${Math.round(mega)} MB`;
   }
-  return `${(mega / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB`;
+  return `${(mega / 1024).toLocaleString(localeAtual(), { maximumFractionDigits: 1 })} GB`;
 }
 
 export function formatarPercentual(fracao: number): string {
@@ -214,14 +215,14 @@ export function rotuloCurtoDaCota(nome: string): string {
   return numero === undefined || letra === undefined ? nome : `${numero}${letra.toLowerCase()}`;
 }
 
-const horario = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const horarioComSegundos = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const horario = new Intl.DateTimeFormat(localeAtual(), { hour: "2-digit", minute: "2-digit" });
+const horarioComSegundos = new Intl.DateTimeFormat(localeAtual(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Ex.: "16:31:27" — para o terminal de eventos. */
 export function formatarHora(iso: string): string {
   return horarioComSegundos.format(new Date(iso));
 }
-const dataEHora = new Intl.DateTimeFormat("pt-BR", {
+const dataEHora = new Intl.DateTimeFormat(localeAtual(), {
   day: "2-digit",
   month: "2-digit",
   hour: "2-digit",

@@ -16,6 +16,7 @@ import {
   usePreferenciasDaTela,
 } from "../../shared/hooks/usePreferenciasDaTela";
 import { tocarSomDaPergunta, tocarSomDoErro, tocarSomDoTermino } from "../../shared/canvas/somDaPergunta";
+import { definirIdioma, type Idioma, obterEscolhaDoIdioma, t } from "../../i18n";
 import "../../theme/configuracoes-do-app.css";
 import { Dica } from "../Dica";
 import { IconeFechar } from "../Icones";
@@ -39,12 +40,12 @@ export type AbaDasConfiguracoes = "orquestradores" | "motores" | "uso" | "conexo
 export type IdAntigoDaAba = "padroes" | "agentes" | "sistema" | "integracoes" | "atualizacao";
 
 const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
-  { aba: "orquestradores", rotulo: "Orquestradores" },
-  { aba: "motores", rotulo: "Motores" },
-  { aba: "uso", rotulo: "Uso" },
-  { aba: "conexoes", rotulo: "Conexões" },
-  { aba: "aparencia", rotulo: "Aparência" },
-  { aba: "conta", rotulo: "Conta" },
+  { aba: "orquestradores", rotulo: t("canvasConfiguracoes.abas.orquestradores") },
+  { aba: "motores", rotulo: t("canvasConfiguracoes.abas.motores") },
+  { aba: "uso", rotulo: t("canvasConfiguracoes.abas.uso") },
+  { aba: "conexoes", rotulo: t("canvasConfiguracoes.abas.conexoes") },
+  { aba: "aparencia", rotulo: t("canvasConfiguracoes.abas.aparencia") },
+  { aba: "conta", rotulo: t("canvasConfiguracoes.abas.conta") },
 ];
 
 const ABA_DO_ID_ANTIGO: Record<IdAntigoDaAba, AbaDasConfiguracoes> = {
@@ -516,6 +517,12 @@ function LinhaDoSom({ titulo, ligado, aoAlternar, tocar }: PropsDaLinhaDoSom) {
   );
 }
 
+const OPCOES_DE_IDIOMA: readonly OpcaoDoSegmentado<Idioma | "automatico">[] = [
+  { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico") },
+  { valor: "pt-BR", rotulo: t("canvasConfiguracoes.idioma.pt") },
+  { valor: "en", rotulo: t("canvasConfiguracoes.idioma.en") },
+];
+
 function AbaDeAparencia() {
   const { preferencias, mudarPreferencias } = usePreferenciasDaTela();
   const posicao: PosicaoDoChat = preferencias.chatFixoNaEsquerda ? preferencias.ladoDoChatFixo : "embaixo";
@@ -530,6 +537,13 @@ function AbaDeAparencia() {
     <>
       <h3 className="cfgapp-titulo">Tela</h3>
       <div className="cfgapp-cartao">
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.idioma.titulo")}
+          descricao={t("canvasConfiguracoes.idioma.descricao")}
+          opcoes={OPCOES_DE_IDIOMA}
+          valor={obterEscolhaDoIdioma() ?? "automatico"}
+          aoEscolher={(escolha) => void definirIdioma(escolha === "automatico" ? null : escolha)}
+        />
         <SegmentadoDaConfiguracao
           titulo="Posição do chat"
           opcoes={POSICOES_DO_CHAT}

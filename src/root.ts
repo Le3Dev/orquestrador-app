@@ -117,6 +117,7 @@ import { LeitorDeSkills } from "./skills/LeitorDeSkills";
 import { ServicoDeTerminais } from "./terminais/ServicoDeTerminais";
 import { ServicoDeVinculos } from "./vinculos/ServicoDeVinculos";
 import { criarIntegracoesRoutes } from "./controllers/integracoesRoutes";
+import { criarIdiomaRoutes } from "./controllers/idiomaRoutes";
 import {
   abrirNoNavegadorDoSistema,
   CofreDeTokens,
@@ -699,6 +700,7 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", criarVinculosRoutes({ servico: vinculos }));
     rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes, confirmacoes: integracoes.confirmacoes }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
+    rotas.use("/api", criarIdiomaRoutes());
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));
     // Faixa de servidores: confere se os endereços locais citados pelos agentes ainda respondem.

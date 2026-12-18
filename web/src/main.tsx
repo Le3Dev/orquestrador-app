@@ -14,6 +14,7 @@ import "@xyflow/react/dist/style.css";
 
 import { CanvasDeOrquestradores } from "./paginas/CanvasDeOrquestradores";
 import { carregarCatalogoDosMotores } from "./shared/catalogoDosMotores";
+import { informarIdiomaAoBackend } from "./i18n";
 // Depois do CSS do React Flow, para o tema sobrescrever as cores dele.
 import "./theme/index.css";
 
@@ -25,6 +26,8 @@ if (raiz === null) {
 
 // Os nomes dos motores (inclusive dos agentes ACP cadastrados) chegam logo, antes do histórico dos terminais.
 void carregarCatalogoDosMotores();
+// O backend precisa saber o idioma para montar as instruções dos agentes.
+void informarIdiomaAoBackend();
 
 createRoot(raiz).render(
   <StrictMode>

@@ -1,3 +1,4 @@
+import { localeAtual } from "../../i18n";
 import type { Edge, Node, NodeChange } from "@xyflow/react";
 
 import type { ResumoDoArtefato } from "../api/artefatos";
@@ -1765,7 +1766,7 @@ export function textoDaNotaLigada(texto: string): string {
   if (texto.length <= TAMANHO_MAXIMO_DA_NOTA_LIGADA) {
     return texto;
   }
-  const aviso = `\n[… nota cortada aqui: ela tem ${texto.length.toLocaleString("pt-BR")} caracteres]`;
+  const aviso = `\n[… nota cortada aqui: ela tem ${texto.length.toLocaleString(localeAtual())} caracteres]`;
   return texto.slice(0, TAMANHO_MAXIMO_DA_NOTA_LIGADA - aviso.length) + aviso;
 }
 

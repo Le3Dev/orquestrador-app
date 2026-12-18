@@ -1950,6 +1950,10 @@ function registrarEscutaDoModoInvisivel() {
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — configuração (usado pela tela principal).
 // ──────────────────────────────────────────────────────────────────────────
+ipcMain.on("idioma:sistema", (evento) => {
+  evento.returnValue = app.getPreferredSystemLanguages?.()[0] ?? app.getLocale();
+});
+
 ipcMain.handle("configuracao:obter", () => {
   const atual = lerConfiguracaoSegura();
   return {
