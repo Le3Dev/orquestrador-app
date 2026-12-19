@@ -74,6 +74,7 @@ const MENSAGENS = {
   "offline": "Sem conexão com o servidor de licenças. Verifique a internet e tente de novo.",
   "token-invalido": "A licença guardada neste computador é inválida. Entre de novo.",
   "outra-maquina": "A licença guardada foi emitida para outro computador. Entre de novo neste.",
+  "pagamento-pendente": "Aguardando a confirmação do pagamento. Tente novamente em instantes.",
   "token-expirado": "A licença expirou e não foi possível renová-la. Conecte-se à internet e tente de novo.",
   "relogio-alterado": "O relógio do computador foi alterado. Acerte a data e a hora e abra o app de novo.",
 };
@@ -188,6 +189,14 @@ function criarServicoDeLicenca({
   const urlBase = String(urlDoServicoDeLicencas || "").replace(/\/+$/, "");
   let idDaMaquinaEmCache = null;
   let temporizador = null;
+  let vencimento = null;
+  let geracao = 0;
+  let validacao = null;
+
+  function trocarSessao() {
+    geracao++;
+    validacao = null;
+  }
 
   function configurado() {
     return Boolean(urlBase && chavePublicaDaLicenca);
@@ -246,6 +255,7 @@ function criarServicoDeLicenca({
         email: dados.email,
         sessao,
         codigo,
+        pagamentoPendente: dados.pagamentoPendente === true,
         token: typeof dados.token === "string" ? dados.token : null,
         ultimaHoraVista: Number.isFinite(dados.ultimaHoraVista) ? dados.ultimaHoraVista : 0,
       };
@@ -254,7 +264,7 @@ function criarServicoDeLicenca({
     }
   }
 
-  function gravarArquivo({ email, sessao, codigo, token, ultimaHoraVista }) {
+  function gravarArquivo({ email, sessao, codigo, token, ultimaHoraVista, pagamentoPendente }) {
     if (!arquivoDeLicenca) return;
     try {
       fs.mkdirSync(path.dirname(arquivoDeLicenca), { recursive: true });
@@ -262,6 +272,7 @@ function criarServicoDeLicenca({
         email,
         sessao: sessao ? cifrar(sessao) : null,
         codigo: codigo ? cifrar(codigo) : null,
+        ...(pagamentoPendente ? { pagamentoPendente: true } : {}),
         token: token || null,
         ultimaHoraVista,
       };
@@ -284,7 +295,18 @@ function criarServicoDeLicenca({
     const payload = conferirAssinatura(token, chavePublicaDaLicenca);
     if (!payload || payload.v !== VERSAO_DO_TOKEN) return { motivo: "token-invalido" };
     if (payload.maquina !== idDaMaquina()) return { motivo: "outra-maquina" };
-    if (!Number.isFinite(payload.expiraEm) || payload.expiraEm <= agora()) return { motivo: "token-expirado" };
+    if (!Number.isFinite(payload.expiraEm)) return { motivo: "token-invalido" };
+    const testeStripe = (payload.plano === "mensal" || payload.plano === "anual")
+      && Number.isSafeInteger(payload.testeAte) && payload.testeAte > 0
+      && Number.isFinite(new Date(payload.testeAte).getTime());
+    const agoraMs = agora();
+    if (testeStripe && payload.testeAte <= agoraMs
+        && (payload.cancelamentoAgendado === false || payload.cancelamentoAgendado === undefined)) {
+      return { motivo: "pagamento-pendente" };
+    }
+    if (payload.expiraEm <= agoraMs || (testeStripe && payload.testeAte <= agoraMs)) {
+      return { motivo: "token-expirado" };
+    }
     return { payload };
   }
 
@@ -349,6 +371,7 @@ function criarServicoDeLicenca({
   // `limite-de-maquinas` nada é gasto nem gravado: a tela pergunta e reenvia
   // com substituirOutraMaquina: true.
   async function receberEntrada(rota, corpo, email, rotulo, codigoDeAtivacao = null) {
+    const inicio = geracao;
     let resposta;
     try {
       resposta = await postar(rota, corpo);
@@ -357,6 +380,7 @@ function criarServicoDeLicenca({
       return falha("offline");
     }
 
+    if (inicio !== geracao) return falha("sem-licenca");
     const json = resposta.json;
     if (resposta.status !== 200 || typeof json.token !== "string" || typeof json.sessao !== "string") {
       const motivo = json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
@@ -369,9 +393,11 @@ function criarServicoDeLicenca({
     const conferido = conferirToken(json.token);
     if (!conferido.payload) {
       log("licenca", `Token recebido ao ${rotulo} foi rejeitado (${conferido.motivo}).`);
+      if (conferido.motivo === "pagamento-pendente") return falha(conferido.motivo);
       return { ok: false, motivo: conferido.motivo, mensagem: "O servidor devolveu uma licença inválida. Tente de novo ou fale com o suporte." };
     }
 
+    trocarSessao();
     gravarArquivo({
       email: normalizarEmail(json.email) || email,
       sessao: json.sessao,
@@ -457,7 +483,24 @@ function criarServicoDeLicenca({
 
   // ── validar ────────────────────────────────────────────────────────────
   // Resultado: { ok, motivo, online, mensagem?, plano?, expiraEm?, pagaAte?, avisoOffline? }.
-  async function validar() {
+  function validar() {
+    if (!validacao) {
+      const inicio = geracao;
+      validacao = validarSessao(inicio).finally(() => {
+        if (inicio === geracao) validacao = null;
+      });
+    }
+    return validacao;
+  }
+
+  function aguardarPagamento(arquivo, online) {
+    if (!arquivo.pagamentoPendente) {
+      gravarArquivo({ ...arquivo, token: null, pagamentoPendente: true });
+    }
+    return { ...falha("pagamento-pendente"), online };
+  }
+
+  async function validarSessao(inicio) {
     if (!configurado()) return resultadoSemConfiguracao();
     const arquivo = lerArquivo();
     if (!arquivo || !arquivo.sessao) {
@@ -471,11 +514,17 @@ function criarServicoDeLicenca({
       log("licenca", `Sem rede para validar (${erro.message || erro}); usando o token guardado.`);
     }
 
-    if (resposta && resposta.status === 200 && typeof resposta.json.token === "string") {
+    if (inicio !== geracao) return { ...falha("sem-licenca"), online: false };
+    if (resposta?.status === 202 && resposta.json.motivo === "pagamento-pendente") {
+      return aguardarPagamento(arquivo, true);
+    }
+    if (resposta?.status === 200) {
       const conferido = conferirToken(resposta.json.token);
+      if (conferido.motivo === "pagamento-pendente") return aguardarPagamento(arquivo, true);
       if (conferido.payload) {
         gravarArquivo({
           ...arquivo,
+          pagamentoPendente: false,
           token: resposta.json.token,
           ultimaHoraVista: Math.max(arquivo.ultimaHoraVista, agora()),
         });
@@ -498,6 +547,7 @@ function criarServicoDeLicenca({
 
   // Apaga token e sessão; o e-mail fica para preencher a tela de entrada.
   function desconectarMantendoEmail(arquivo) {
+    trocarSessao();
     gravarArquivo({
       email: arquivo.email,
       sessao: null,
@@ -508,10 +558,12 @@ function criarServicoDeLicenca({
   }
 
   function validarOffline(arquivo) {
+    if (arquivo.pagamentoPendente) return aguardarPagamento(arquivo, false);
     if (!arquivo.token) {
       return { ok: false, motivo: "sem-licenca", online: false, mensagem: MENSAGENS["sem-licenca"] };
     }
     const conferido = conferirToken(arquivo.token);
+    if (conferido.motivo === "pagamento-pendente") return aguardarPagamento(arquivo, false);
     if (!conferido.payload) {
       return { ok: false, motivo: conferido.motivo, online: false, mensagem: MENSAGENS[conferido.motivo] };
     }
@@ -536,6 +588,9 @@ function criarServicoDeLicenca({
   // Avisa o servidor (libera o computador) e apaga o arquivo, mesmo offline.
   async function sair() {
     const arquivo = lerArquivo();
+    pararRevalidacao();
+    trocarSessao();
+    apagarArquivo();
     if (arquivo && arquivo.sessao && configurado()) {
       try {
         await postar("/v1/sair", { sessao: arquivo.sessao, maquina: { id: idDaMaquina() } });
@@ -543,7 +598,6 @@ function criarServicoDeLicenca({
         log("licenca", `Não foi possível avisar o servidor da saída: ${erro.message || erro}`);
       }
     }
-    apagarArquivo();
     return { ok: true, mensagem: arquivo ? "Você saiu deste computador." : "Nenhuma conta conectada neste computador." };
   }
 
@@ -559,8 +613,11 @@ function criarServicoDeLicenca({
       pagaAte: null,
       nomeDaMaquina: nomeDaMaquina(),
     };
-    if (!arquivo || !arquivo.sessao || !arquivo.token || !configurado()) return base;
+    if (!arquivo?.sessao || !configurado()) return base;
+    if (arquivo.pagamentoPendente) return { ...base, pagamentoPendente: true };
+    if (!arquivo.token) return base;
     const conferido = conferirToken(arquivo.token);
+    if (conferido.motivo === "pagamento-pendente") return { ...base, pagamentoPendente: true };
     if (!conferido.payload) return base;
     return { ...base, conectado: true, ...resumo(conferido.payload) };
   }
@@ -574,17 +631,35 @@ function criarServicoDeLicenca({
   function pararRevalidacao() {
     if (temporizador) cancelarAgendamento(temporizador);
     temporizador = null;
+    clearTimeout(vencimento);
+    vencimento = null;
   }
 
-  function iniciarRevalidacaoPeriodica({ aoBloquear } = {}) {
+  function iniciarRevalidacaoPeriodica({ aoBloquear, aoVerificarPrazo } = {}) {
     pararRevalidacao();
     let emAndamento = false;
-    temporizador = agendar(async () => {
+    function agendarVencimento() {
+      clearTimeout(vencimento);
+      const dados = status();
+      if (!dados.testeAte && !dados.pagamentoPendente) return;
+      const prazo = dados.testeAte ? Math.min(dados.testeAte, dados.expiraEm) : agora();
+      vencimento = setTimeout(() => {
+        if (temporizador !== ciclo) return;
+        aoVerificarPrazo?.(true);
+        verificar();
+      }, Math.max(0, prazo - agora()));
+      vencimento.unref?.();
+    }
+    async function verificar() {
       if (emAndamento) return;
       emAndamento = true;
       try {
         const detalhe = await validar();
-        if (!detalhe.ok) {
+        if (temporizador !== ciclo) return;
+        if (detalhe.ok) {
+          aoVerificarPrazo?.(false);
+          agendarVencimento();
+        } else {
           pararRevalidacao();
           if (typeof aoBloquear === "function") aoBloquear(detalhe);
         }
@@ -593,7 +668,10 @@ function criarServicoDeLicenca({
       } finally {
         emAndamento = false;
       }
-    }, intervaloDeRevalidacaoMs);
+    }
+    const ciclo = agendar(verificar, intervaloDeRevalidacaoMs);
+    temporizador = ciclo;
+    agendarVencimento();
     if (temporizador && typeof temporizador.unref === "function") temporizador.unref();
     return pararRevalidacao;
   }

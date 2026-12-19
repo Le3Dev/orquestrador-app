@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 // O vitest não pode ser carregado por require(); o resto do arquivo segue em CommonJS.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { criarServicoDeLicenca, normalizarCodigoDeAtivacao, ENTRADA_POR_EMAIL, TESTE_GRATIS } = require("./licenca");
 
@@ -181,7 +181,7 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
       expect(servico.status()).not.toHaveProperty("diasRestantesDoTeste");
     });
 
-    it.each([undefined, INICIO, String(INICIO + DIA), 9e15])("preserva a licença sem teste vigente (%s)", async (testeAte) => {
+    it.each([undefined, String(INICIO + DIA), 9e15])("preserva a licença sem teste vigente (%s)", async (testeAte) => {
       const servico = criar();
       respostaDoServidor = () => resposta(200, { token: emitirToken({ testeAte }), sessao: "s", testeAte: INICIO + DIA });
       await conectar(servico);
@@ -602,6 +602,105 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
       expect(servico.status().conectado).toBe(false);
     }
     expect(chamadas).toHaveLength(0);
+  });
+
+  describe("pagamento do teste Stripe", () => {
+    const prazo = INICIO + DIA;
+    const pendente = { motivo: "pagamento-pendente" };
+    const pagamento = () => resposta(200, { token: emitirToken() });
+
+    it("na entrada, 202 e teste encerrado sem pagamento nunca gravam dados", async () => {
+      const servico = criar();
+      for (const retorno of [resposta(202, pendente), resposta(200, {
+        token: emitirToken({ testeAte: INICIO }), sessao: "nova",
+      })]) {
+        respostaDoServidor = () => retorno;
+        expect(await conectar(servico)).toMatchObject({ ok: false, ...pendente });
+        expect(servico.status()).toMatchObject({ conectado: false, email: null, codigoDeAtivacao: null });
+        expect(servico.status().pagamentoPendente).toBeFalsy();
+      }
+    });
+
+    it("202 invalida o cache mesmo offline e permite converter na mesma sessao", async () => {
+      const servico = criar();
+      await conectar(servico);
+      respostaDoServidor = () => resposta(202, pendente);
+      expect(await servico.validar()).toMatchObject({ ok: false, ...pendente });
+      const reiniciado = criar();
+      for (const falha of [semRede, () => resposta(503, {})]) {
+        respostaDoServidor = falha;
+        expect(await reiniciado.validar()).toMatchObject({ ok: false, online: false, ...pendente });
+        expect(reiniciado.status()).toMatchObject({ conectado: false, pagamentoPendente: true });
+      }
+      respostaDoServidor = pagamento;
+      expect(await reiniciado.validar()).toMatchObject({ ok: true, online: true });
+      expect(reiniciado.status().pagamentoPendente).toBeFalsy();
+      expect(chamadas.at(-1).corpo.sessao).toBe(chamadas[1].corpo.sessao);
+    });
+
+    it.each(["mensal", "anual"])("aceita somente a conversao confirmada (%s)", async (plano) => {
+      const servico = criar();
+      const token = emitirToken({ plano, testeAte: prazo, expiraEm: prazo });
+      respostaDoServidor = () => resposta(200, { token, sessao: "s" });
+      await conectar(servico);
+      agoraMs = prazo;
+      expect(await servico.validar()).toMatchObject({ ok: false, ...pendente });
+      expect(servico.status().pagamentoPendente).toBe(true);
+      respostaDoServidor = () => resposta(403, { motivo: "assinatura-inativa" });
+      expect(await servico.validar()).toMatchObject({ ok: false, motivo: "assinatura-inativa" });
+      expect(servico.status().pagamentoPendente).toBeFalsy();
+      expect(await servico.validar()).toMatchObject({ motivo: "sem-licenca" });
+    });
+
+    it.each([{ cancelamentoAgendado: true }, { maquina: "outra" }, { v: 2 }, { plano: "teste" }])(
+      "nao trata token recusado como pendente %j", async (dados) => {
+        const servico = criar();
+        await conectar(servico);
+        const token = emitirToken({ testeAte: INICIO, expiraEm: INICIO, ...dados });
+        respostaDoServidor = () => resposta(200, { token });
+        expect((await servico.validar()).ok).toBe(false);
+        expect(servico.status().pagamentoPendente).toBeFalsy();
+        expect(await servico.validar()).toMatchObject({ motivo: "sem-licenca" });
+      },
+    );
+
+    it("deduplica e descarta resposta recebida depois de sair", async () => {
+      const servico = criar();
+      await conectar(servico);
+      let concluir;
+      respostaDoServidor = () => new Promise((resolve) => { concluir = resolve; });
+      const a = servico.validar();
+      const b = servico.validar();
+      expect(chamadas).toHaveLength(2);
+      respostaDoServidor = pagamento;
+      await servico.sair();
+      concluir(pagamento());
+      expect((await a).ok).toBe(false);
+      expect((await b).ok).toBe(false);
+      expect(servico.status().email).toBeNull();
+    });
+
+    it("bloqueia no prazo antes do intervalo e aguarda a tela para repetir", async () => {
+      vi.useFakeTimers();
+      try {
+        const servico = criar();
+        const token = emitirToken({ testeAte: INICIO + 500 });
+        respostaDoServidor = () => resposta(200, { token, sessao: "s" });
+        await conectar(servico);
+        const aoBloquear = vi.fn();
+        const aoVerificarPrazo = vi.fn();
+        servico.iniciarRevalidacaoPeriodica({ aoBloquear, aoVerificarPrazo });
+        respostaDoServidor = semRede;
+        agoraMs += 500;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(aoVerificarPrazo).toHaveBeenCalledWith(true);
+        expect(aoBloquear).toHaveBeenCalledWith(expect.objectContaining(pendente));
+        await vi.advanceTimersByTimeAsync(DIA);
+        expect(chamadas).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("revalidação periódica bloqueia e chama aoBloquear", async () => {

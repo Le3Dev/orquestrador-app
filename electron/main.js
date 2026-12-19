@@ -1314,11 +1314,17 @@ async function seguirAposLicenca() {
 // bloquear, fecha a janela principal e volta à tela de ativação.
 function ligarRevalidacaoDaLicenca() {
   licenca.iniciarRevalidacaoPeriodica({
+    aoVerificarPrazo: (verificando) => {
+      for (const janela of [janelaPrincipal, janelaConfiguracao]) {
+        if (janela && !janela.isDestroyed()) janela.setEnabled(!verificando);
+      }
+    },
     aoBloquear: (detalhe) => {
       registrarNoLog("app", `Licença bloqueada com o app aberto (${detalhe?.motivo || "desconhecido"}).`);
       abrirJanelaAtivacao(detalhe?.mensagem || null);
       // Fecha de verdade (não esconde na bandeja): sem licença o app não pode seguir rodando as rotinas.
       if (janelaPrincipal && !janelaPrincipal.isDestroyed()) bandeja.fecharDeVerdade(janelaPrincipal);
+      if (janelaConfiguracao && !janelaConfiguracao.isDestroyed()) janelaConfiguracao.close();
     },
   });
 }
@@ -1497,6 +1503,26 @@ async function aoEntrarComSucesso(resultado) {
   }
   return resultado;
 }
+let revalidacaoDaAtivacao = null;
+ipcMain.handle("licenca:revalidar", (evento) => {
+  const janela = janelaAtivacao;
+  const negado = { ok: false, motivo: "sem-licenca" };
+  if (!janela || janela.isDestroyed() || evento.sender !== janela.webContents
+      || evento.senderFrame !== janela.webContents.mainFrame) return negado;
+  if (revalidacaoDaAtivacao) return revalidacaoDaAtivacao;
+  if (!licenca.status().pagamentoPendente) return negado;
+  revalidacaoDaAtivacao = licenca.validar().then((resultado) => {
+    if (janela !== janelaAtivacao || janela.isDestroyed()) return negado;
+    if (resultado.ok) {
+      if (!licenca.status().conectado) return negado;
+      return aoEntrarComSucesso({ ok: true });
+    }
+    return { ok: false, motivo: resultado.motivo, mensagem: resultado.mensagem };
+  }).finally(() => {
+    revalidacaoDaAtivacao = null;
+  });
+  return revalidacaoDaAtivacao;
+});
 ipcMain.handle("licenca:ativar", async (_e, dados) =>
   aoEntrarComSucesso(
     await licenca.ativar({
