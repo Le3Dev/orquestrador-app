@@ -25,6 +25,7 @@ import type {
 import { CERCAS_DO_ORQUESTRADOR, semBlocosDoApp } from "../blocosDoApp";
 import { juntarEnderecos, normalizarEndereco } from "../enderecosLocais";
 import { formatarDuracao, formatarMomento, formatarTokens, idCurto, mesclarCota } from "../formatacao";
+import { t } from "../../i18n";
 import { MOTOR_PADRAO, nomeCurtoDoMotor, rotuloDoMotor } from "../modelos";
 
 export interface SubagenteNaTela {
@@ -176,10 +177,10 @@ export type RecuperacaoNaTela = Omit<Extract<EventoRegistrado, { tipo: "recupera
 
 /** A causa da recuperação, para as linhas do log e os cartões. A vigia vale em qualquer motor: o silêncio é do agente. */
 export const CAUSAS_LEGIVEIS: Readonly<Record<CausaDaRecuperacao, string>> = {
-  silencio: "agente em silêncio",
-  limite_de_uso: "limite de uso",
-  sobrecarga: "API sobrecarregada",
-  rede: "falha de rede",
+  silencio: t("chatETelas.evento.causa.silencio"),
+  limite_de_uso: t("chatETelas.evento.causa.limiteDeUso"),
+  sobrecarga: t("chatETelas.evento.causa.sobrecarga"),
+  rede: t("chatETelas.evento.causa.rede"),
 };
 
 /** Quantas comunicações de vínculo a conversa guarda (só as últimas: a tela acende a linha das recentes). */
@@ -390,18 +391,18 @@ function ficouComPlanoPendente(turno: TurnoNaTela, planoPendente: boolean | unde
 
 /** O que o Orquestrador faz com cada ferramenta, no gerúndio, para o terminal. */
 const VERBOS_DAS_FERRAMENTAS: Readonly<Record<string, string>> = {
-  Read: "lendo",
-  Grep: "buscando",
-  Glob: "listando",
-  PowerShell: "executando",
-  Bash: "executando",
-  WebFetch: "abrindo",
-  WebSearch: "pesquisando",
+  Read: t("chatETelas.evento.verbo.lendo"),
+  Grep: t("chatETelas.evento.verbo.buscando"),
+  Glob: t("chatETelas.evento.verbo.listando"),
+  PowerShell: t("chatETelas.evento.verbo.executando"),
+  Bash: t("chatETelas.evento.verbo.executando"),
+  WebFetch: t("chatETelas.evento.verbo.abrindo"),
+  WebSearch: t("chatETelas.evento.verbo.pesquisando"),
 };
 
 /** Ex.: "lendo src/app.ts", "executando npm test", "usando TodoWrite". */
 function atividadeDoOrquestrador(ferramenta: string, detalhe: string): string {
-  const verbo = VERBOS_DAS_FERRAMENTAS[ferramenta] ?? `usando ${ferramenta}`;
+  const verbo = VERBOS_DAS_FERRAMENTAS[ferramenta] ?? t("chatETelas.evento.verbo.usando", { ferramenta });
   const alvo = primeiraLinha(detalhe);
   return alvo === "" ? verbo : `${verbo} ${alvo}`;
 }
@@ -639,23 +640,25 @@ function horaDaRetomada(retomaEm: string, em: string): string {
 function linhaDaRecuperacao(
   evento: Extract<EventoRegistrado, { tipo: "recuperacao_do_turno" }>,
 ): Pick<LinhaDoLog, "tipo" | "texto"> {
-  const tentativa = `tentativa ${evento.tentativa} de ${evento.de}`;
+  const tentativa = t("chatETelas.evento.tentativa", { n: evento.tentativa, de: evento.de });
   const causa = CAUSAS_LEGIVEIS[evento.causa];
   switch (evento.etapa) {
     case "encerrado": {
-      const rotulo = evento.causa === "silencio" ? "travado" : causa;
-      return { tipo: "erro", texto: `${rotulo}: ${primeiraLinha(evento.resumo)} · encerrado (${tentativa})` };
+      const rotulo = evento.causa === "silencio" ? t("chatETelas.evento.travado") : causa;
+      return { tipo: "erro", texto: t("chatETelas.evento.encerrado", { rotulo, resumo: primeiraLinha(evento.resumo), tentativa }) };
     }
     case "aguardando": {
-      const quando = evento.retomaEm === null ? "retoma em instantes" : `retoma às ${horaDaRetomada(evento.retomaEm, evento.em)}`;
-      return { tipo: "sistema", texto: `${quando} (${causa}) · ${tentativa}` };
+      const quando = evento.retomaEm === null
+          ? t("chatETelas.evento.retomaEmInstantes")
+          : t("chatETelas.evento.retomaAs", { hora: horaDaRetomada(evento.retomaEm, evento.em) });
+      return { tipo: "sistema", texto: t("chatETelas.evento.aguardando", { quando, causa, tentativa }) };
     }
     case "retomando":
-      return { tipo: "sistema", texto: `retomando sozinho (${tentativa})` };
+      return { tipo: "sistema", texto: t("chatETelas.evento.retomando", { tentativa }) };
     case "cancelada":
-      return { tipo: "sistema", texto: "retomada cancelada" };
+      return { tipo: "sistema", texto: t("chatETelas.evento.retomadaCancelada") };
     case "desistiu":
-      return { tipo: "erro", texto: `não consegui retomar · ${primeiraLinha(evento.resumo)}` };
+      return { tipo: "erro", texto: t("chatETelas.evento.naoRetomou", { resumo: primeiraLinha(evento.resumo) }) };
   }
 }
 
@@ -670,15 +673,22 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
       const { modeloDoOrquestrador, modeloDosSubagentes, quantidadeDeSubagentes } = evento.configuracao;
       const quantidade =
         quantidadeDeSubagentes.modo === "fixa" ? `${quantidadeDeSubagentes.limite}` : `≤${quantidadeDeSubagentes.limite}`;
-      const modo = evento.modo === "planejamento" ? "plan mode · " : "";
-      const retomada = evento.retomada === undefined ? "" : `retomada automática (tentativa ${evento.retomada.tentativa}) · `;
+      const modo = evento.modo === "planejamento" ? t("chatETelas.evento.planMode") : "";
+      const retomada = evento.retomada === undefined ? "" : t("chatETelas.evento.retomadaAutomatica", { tentativa: evento.retomada.tentativa });
       // Fora do Claude Code, o motor vem junto: os modelos sozinhos ("padrao") não dizem quem executa.
       const motor =
         evento.motor === undefined || evento.motor === MOTOR_PADRAO ? "" : `${rotuloDoMotor(evento.motor)} · `;
       return {
         origem: "orquestrador",
         tipo: "sistema",
-        texto: `${retomada}${modo}turno iniciado · ${motor}${modeloDoOrquestrador} → ${modeloDosSubagentes} · ${quantidade} agentes`,
+        texto: t("chatETelas.evento.turnoIniciado", {
+          retomada,
+          modo,
+          motor,
+          orquestrador: modeloDoOrquestrador,
+          subagentes: modeloDosSubagentes,
+          quantidade,
+        }),
       };
     }
     case "recuperacao_do_turno":
@@ -687,7 +697,7 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
       return {
         origem: "orquestrador",
         tipo: "sistema",
-        texto: `sessão do ${rotuloDoMotor(turno.motor ?? MOTOR_PADRAO).toLowerCase()} conectada`,
+        texto: t("chatETelas.evento.sessaoConectada", { motor: rotuloDoMotor(turno.motor ?? MOTOR_PADRAO).toLowerCase() }),
       };
     case "texto_do_orquestrador": {
       // O bloco cru da pergunta não aparece no log: ela vira cartão no fim do turno.
@@ -706,7 +716,7 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
     case "tarefas_atualizadas": {
       const concluidas = evento.tarefas.filter((tarefa) => tarefa.situacao === "concluida").length;
       const emAndamento = evento.tarefas.find((tarefa) => tarefa.situacao === "em_andamento");
-      const progresso = `tarefas: ${concluidas} de ${evento.tarefas.length} concluídas`;
+      const progresso = t("chatETelas.evento.tarefas", { concluidas, total: evento.tarefas.length });
       return {
         origem: "orquestrador",
         tipo: "ferramenta",
@@ -717,7 +727,11 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
       return {
         origem: "orquestrador",
         tipo: "spawn",
-        texto: `instanciou ${evento.papel ?? "executor"}#${idCurto(evento.subagenteId)} · ${evento.descricao}`,
+        texto: t("chatETelas.evento.instanciou", {
+          papel: evento.papel ?? "executor",
+          id: idCurto(evento.subagenteId),
+          descricao: evento.descricao,
+        }),
       };
     case "progresso_do_subagente":
       return {
@@ -729,34 +743,41 @@ export function linhaDoLog(evento: EventoRegistrado, turno: TurnoNaTela): Omit<L
       return {
         origem: evento.subagenteId,
         tipo: evento.situacao === "concluido" ? "fim" : "erro",
-        texto: `${evento.situacao} em ${formatarDuracao(evento.duracaoMs)} · ${formatarTokens(evento.tokens)} tokens`,
+        texto: t("chatETelas.evento.subagenteConcluido", {
+          situacao: ROTULO_DA_SITUACAO[evento.situacao] ?? evento.situacao,
+          duracao: formatarDuracao(evento.duracaoMs),
+          tokens: formatarTokens(evento.tokens),
+        }),
       };
     case "permissao_negada":
-      return { origem: "orquestrador", tipo: "erro", texto: `bloqueado: ${evento.ferramenta} · ${evento.detalhe}` };
+      return { origem: "orquestrador", tipo: "erro", texto: t("chatETelas.evento.bloqueado", { ferramenta: evento.ferramenta, detalhe: evento.detalhe }) };
     case "endereco_local_detectado":
-      return { origem: "orquestrador", tipo: "sistema", texto: `servidor no ar em ${evento.url}` };
+      return { origem: "orquestrador", tipo: "sistema", texto: t("chatETelas.evento.servidorNoAr", { url: evento.url }) };
     case "turno_concluido": {
       // Sem tokens, o motor não informou o uso (alguns agentes ACP): "0 tokens" pareceria um turno de graça.
       const tokens = evento.uso.tokensDeEntrada + evento.uso.tokensDeSaida;
-      const uso = `${formatarDuracao(evento.uso.duracaoMs)} · ${tokens > 0 ? `${formatarTokens(tokens)} tokens` : "uso de tokens não informado"}`;
+      const uso = t("chatETelas.evento.uso", {
+        duracao: formatarDuracao(evento.uso.duracaoMs),
+        tokens: tokens > 0 ? t("chatETelas.evento.nTokens", { n: formatarTokens(tokens) }) : t("chatETelas.evento.tokensNaoInformados"),
+      });
       // Pedido de execução em que o Orquestrador preferiu propor um plano antes de alterar.
       const planoProposto = evento.planoPendente === true && turno.modo === "execucao";
       return {
         origem: "orquestrador",
         tipo: "fim",
-        texto: planoProposto ? `plano proposto · aguardando aprovação · ${uso}` : `síntese entregue · ${uso}`,
+        texto: planoProposto ? t("chatETelas.evento.planoProposto", { uso }) : t("chatETelas.evento.sinteseEntregue", { uso }),
       };
     }
     case "turno_cancelado":
-      return { origem: "orquestrador", tipo: "erro", texto: "turno cancelado pelo usuário" };
+      return { origem: "orquestrador", tipo: "erro", texto: t("chatETelas.evento.turnoCancelado") };
     case "turno_interrompido":
-      return { origem: "orquestrador", tipo: "erro", texto: "turno interrompido (servidor reiniciado)" };
+      return { origem: "orquestrador", tipo: "erro", texto: t("chatETelas.evento.turnoInterrompido") };
     case "turno_falhou":
-      return { origem: "orquestrador", tipo: "erro", texto: `falhou · ${primeiraLinha(evento.motivo)}` };
+      return { origem: "orquestrador", tipo: "erro", texto: t("chatETelas.evento.turnoFalhou", { motivo: primeiraLinha(evento.motivo) }) };
     case "plano_aprovado":
-      return { origem: "orquestrador", tipo: "fim", texto: "plano aprovado · execução iniciada" };
+      return { origem: "orquestrador", tipo: "fim", texto: t("chatETelas.evento.planoAprovado") };
     case "plano_descartado":
-      return { origem: "orquestrador", tipo: "sistema", texto: "plano descartado" };
+      return { origem: "orquestrador", tipo: "sistema", texto: t("chatETelas.evento.planoDescartado") };
     // O pedido passou para outro motor (a reserva do Orquestrador): vem com o `turnoId` do turno que falhou, ou
     // do que já começa no motor de reserva.
     case "motor_trocado":
@@ -776,13 +797,23 @@ export function textoDaTrocaDeMotor(troca: Pick<TrocaDeMotorNaTela, "de" | "para
   const para = rotuloDoMotor(troca.para);
   const de = nomeCurtoDoMotor(troca.de);
   if (troca.causa === "sobrecarga") {
-    return `Trocou para ${para}: ${de} sobrecarregado`;
+    return t("chatETelas.evento.trocaSobrecarga", { para, de });
   }
-  const libera = troca.liberaEm === undefined ? "" : ` (libera às ${horaDaRetomada(troca.liberaEm, troca.em)})`;
-  return `Trocou para ${para}: limite do ${de} atingido${libera}`;
+  const libera = troca.liberaEm === undefined ? "" : t("chatETelas.evento.libera", { hora: horaDaRetomada(troca.liberaEm, troca.em) });
+  return t("chatETelas.evento.trocaLimite", { para, de, libera });
 }
 
-const ROTULO_DA_CONTA: Readonly<Record<ContaDoClaude, string>> = { principal: "principal", secundaria: "secundária" };
+const ROTULO_DA_CONTA: Readonly<Record<ContaDoClaude, string>> = {
+  principal: t("chatETelas.evento.conta.principal"),
+  secundaria: t("chatETelas.evento.conta.secundaria"),
+};
+
+const ROTULO_DA_SITUACAO: Readonly<Record<string, string>> = {
+  concluido: t("chatETelas.evento.situacao.concluido"),
+  falhou: t("chatETelas.evento.situacao.falhou"),
+  cancelado: t("chatETelas.evento.situacao.cancelado"),
+  executando: t("chatETelas.evento.situacao.executando"),
+};
 
 /**
  * O que a tela diz de uma troca de conta do Claude. Ex.: "Conta principal no limite até 15:00 — continuando na
@@ -790,10 +821,10 @@ const ROTULO_DA_CONTA: Readonly<Record<ContaDoClaude, string>> = { principal: "p
  */
 export function textoDaTrocaDeConta(troca: Pick<TrocaDeContaNaTela, "de" | "para" | "causa" | "esgotadaAte" | "em">): string {
   if (troca.causa === "principal_liberada") {
-    return "Limite da principal renovou — voltando para ela";
+    return t("chatETelas.evento.contaVoltou");
   }
-  const ate = troca.esgotadaAte === undefined ? "" : ` até ${horaDaRetomada(troca.esgotadaAte, troca.em)}`;
-  return `Conta ${ROTULO_DA_CONTA[troca.de]} no limite${ate} — continuando na ${ROTULO_DA_CONTA[troca.para]}`;
+  const ate = troca.esgotadaAte === undefined ? "" : t("chatETelas.evento.ate", { hora: horaDaRetomada(troca.esgotadaAte, troca.em) });
+  return t("chatETelas.evento.contaNoLimite", { de: ROTULO_DA_CONTA[troca.de], ate, para: ROTULO_DA_CONTA[troca.para] });
 }
 
 /**

@@ -159,7 +159,7 @@ function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string 
         />
         <span className={`hint ${quantidade > maximo ? "text-error" : ""}`}>
           {quantidade} / {maximo} {github ? t("chatETelas.editorDeRotina.repositories") : t("chatETelas.estado.canais")}
-          {!github && ". O ID está nos detalhes do canal, no Slack."}
+          {!github && t("chatETelas.editorDeRotina.idDoCanal")}
         </span>
       </div>
 

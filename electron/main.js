@@ -1430,7 +1430,7 @@ ipcMain.handle("integracoes:login-popup", (evento, dados) => {
     (/^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(prefixoDeRetorno) ||
       /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s]+$/i.test(prefixoDeRetorno));
   if (!urlOk || !retornoOk) {
-    return Promise.reject(new Error("Endereço de login inválido."));
+    return Promise.reject(new Error(t("erros.loginInvalido")));
   }
   return new Promise((resolver, rejeitar) => {
     const pai = janelaDoEvento(evento);
@@ -1888,7 +1888,7 @@ ipcMain.handle("modo-invisivel:capturar-mouse", (evento, capturar) => {
   modoInvisivel.rastreio.definir(capturar);
 });
 function capturarQuadroAtual() {
-  if (!modoInvisivel) throw new Error("A captura de tela só funciona com o modo invisível ativo.");
+  if (!modoInvisivel) throw new Error(t("erros.capturaSemModoInvisivel"));
   return capturarTela({
     desktopCapturer,
     screen,
@@ -1950,7 +1950,7 @@ function prepararTranscricaoNativa() {
   }
 }
 ipcMain.handle("transcricao:conectar", (evento) => {
-  if (!transcricaoNativa) throw new Error("O motor nativo de transcrição ainda não foi preparado.");
+  if (!transcricaoNativa) throw new Error(t("erros.motorNaoPreparado"));
   return transcricaoNativa.conectar(evento, janelaPrincipal);
 });
 app.on("quit", () => {
