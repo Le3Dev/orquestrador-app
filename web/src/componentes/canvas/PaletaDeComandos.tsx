@@ -200,7 +200,7 @@ function Paleta({ lerFonte, aoExecutar, controle }: PropsDaPaleta) {
         role="dialog"
         aria-modal="true"
         aria-label={t("canvasNos.paleta.aria")}
-        className="painel-flutuante surgir surgir-do-topo flex w-full max-w-[560px] flex-col overflow-hidden"
+        className="painel-flutuante vidro-modal surgir surgir-do-topo flex w-full max-w-[560px] flex-col overflow-hidden"
       >
         <div className="border-b border-border p-2.5">
           <input

@@ -78,7 +78,7 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
   const editando = modo === "nova" || (modo === "editar" && escolhida !== null);
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra mt-2 w-[760px]" aria-label={t("chatETelas.rotinas.titulo")}>
+    <section ref={painel} className="painel-flutuante vidro-modal painel-da-barra mt-2 w-[760px]" aria-label={t("chatETelas.rotinas.titulo")}>
       <header className="painel-da-barra-cabecalho">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-[14px]">{t("chatETelas.rotinas.titulo")}</h2>

@@ -160,7 +160,7 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
   }
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra mt-2 w-[40rem]" aria-label={t("canvasConfiguracoes.padroes.instrucoesGerais")}>
+    <section ref={painel} className="painel-flutuante vidro-modal painel-da-barra mt-2 w-[40rem]" aria-label={t("canvasConfiguracoes.padroes.instrucoesGerais")}>
       <div className="painel-da-barra-corpo custom-scrollbar">
         {salvas === null && erro === null ? (
           <span className="hint">{t("canvasConfiguracoes.menuNovo.carregando")}</span>

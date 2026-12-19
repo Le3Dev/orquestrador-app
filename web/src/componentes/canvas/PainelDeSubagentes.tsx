@@ -414,7 +414,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
   }
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra painel-de-subagentes mt-2" aria-label={t("canvasConfiguracoes.subagentes.prontos")}>
+    <section ref={painel} className="painel-flutuante vidro-modal painel-da-barra painel-de-subagentes mt-2" aria-label={t("canvasConfiguracoes.subagentes.prontos")}>
       <header className="painel-da-barra-cabecalho">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-[14px]">{t("canvasConfiguracoes.subagentes.prontos")}</h2>

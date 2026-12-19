@@ -179,7 +179,7 @@ export function PopoverDoUso({ id, cota, gatilho, aoFechar }: PropsDoPopoverDoUs
       role="dialog"
       aria-label={t("canvasNos.uso.dialogoAria")}
       tabIndex={-1}
-      className="popover-do-uso painel-flutuante no-drag"
+      className="popover-do-uso painel-flutuante vidro-modal no-drag"
       style={{ top: posicao.top, right: posicao.right }}
     >
       <section className="secao-do-uso" aria-label={t("canvasNos.uso.cotasAria")}>
