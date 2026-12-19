@@ -10,8 +10,9 @@
  * modais têm `overflow: hidden`, que cortaria a borda; a borda do próprio elemento leva a cor do vidro.
  *
  * Faixas internas (abas, cartões, campos) ficam levemente translúcidas por cima, sem novo desfoque.
- * Desempenho: sob `.canvas-movendo` o desfoque pausa; no modo invisível não há canvas atrás, então
- * volta o fundo opaco, sem desfoque (como o chat rápido). */
+ * O desfoque continua enquanto o canvas se move: sem ele, o texto de trás aparecia nítido através do
+ * modal e o vidro "piscava" a cada pan. É um modal por vez, então o custo é pequeno. No modo
+ * invisível não há canvas atrás, então volta o fundo opaco, sem desfoque (como o chat rápido). */
 
 :root {
   /* Um pouco mais firme que a ilha (78%): os modais têm muito texto e passam por cima de terminais. */
@@ -39,11 +40,6 @@
   pointer-events: none;
 }
 
-.canvas-movendo .vidro-modal::before {
-  background: color-mix(in srgb, var(--surface-2) 96%, transparent);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 html.modo-invisivel .vidro-modal::before {
   background: var(--surface);
   -webkit-backdrop-filter: none;
