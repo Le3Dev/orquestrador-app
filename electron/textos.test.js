@@ -69,7 +69,7 @@ describe("páginas locais antes do React", () => {
       },
     };
     const contexto = createContext({
-      document, window: { electron: { licenca } }, URLSearchParams, location: { search: "?idioma=" + idioma },
+      document, window: { electron: { licenca }, addEventListener() {} }, URLSearchParams, location: { search: "?idioma=" + idioma },
     });
     runInContext(ler("textos.js"), contexto);
     runInContext(ler("ativacao.html").match(/<script>([^]*?)<\/script>/)[1], contexto);

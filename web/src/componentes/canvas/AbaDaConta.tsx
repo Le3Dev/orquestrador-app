@@ -8,6 +8,42 @@ import {
   type StatusDaLicencaParaOApp,
 } from "../../shared/ponteDaLicenca";
 
+function PrazoDoTeste({ status, ponte }: { status: StatusDaLicencaParaOApp; ponte: PonteDaLicenca }) {
+  const [falha, setFalha] = useState(false);
+  const { testeAte, diasRestantesDoTeste: dias, cancelamentoAgendado } = status;
+  if (!testeAte) return null;
+  const prazo = new Date(testeAte);
+  const gerenciar = async () => {
+    try {
+      setFalha(!(await ponte.abrirLink?.("portal")));
+    } catch {
+      setFalha(true);
+    }
+  };
+
+  return (
+    <div className="cfgapp-linha cfgapp-linha-segmentada">
+      <div className="cfgapp-linha-texto">
+        <b>
+          {t("canvasConfiguracoes.conta.teste")}
+          {dias !== undefined && ` · ${t(dias === 1 ? "canvasConfiguracoes.conta.testeUmDia" : "canvasConfiguracoes.conta.testeDias", { dias })}`}
+        </b>
+        <span>
+          {t(cancelamentoAgendado ? "canvasConfiguracoes.conta.testeCancelamento" : "canvasConfiguracoes.conta.testeCobranca")}{" "}
+          <time dateTime={prazo.toISOString()}>{formatarData(prazo, { dateStyle: "long", timeStyle: "short" })}</time> {t("canvasConfiguracoes.conta.testeHorarioLocal")}
+        </span>
+        {!cancelamentoAgendado && (
+          <span>{t("canvasConfiguracoes.conta.testeEvitar")}</span>
+        )}
+        {falha && <span className="cfgapp-erro" role="alert">{t("canvasConfiguracoes.conta.testePortalErro")}</span>}
+      </div>
+      <button type="button" className="btn btn-outline" style={{ minHeight: 44 }} onClick={() => void gerenciar()}>
+        {t("canvasConfiguracoes.conta.testeGerenciar")}
+      </button>
+    </div>
+  );
+}
+
 function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
   const [status, setStatus] = useState<StatusDaLicencaParaOApp | null>(null);
   const [revelado, setRevelado] = useState(false);
@@ -37,7 +73,7 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
 
   if (status === null || status.email === null) return null;
   const codigo = status.codigoDeAtivacao;
-  const validade = status.pagaAte ?? status.expiraEm;
+  const validade = status.testeAte ? null : status.pagaAte ?? status.expiraEm;
 
   const copiar = async () => {
     if (codigo === null) return;
@@ -69,6 +105,7 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
             )}
           </div>
         </div>
+        <PrazoDoTeste status={status} ponte={ponte} />
         <div className="cfgapp-linha cfgapp-linha-segmentada">
           <div className="cfgapp-linha-texto">
             <b>{t("canvasConfiguracoes.conta.codigo")}</b>

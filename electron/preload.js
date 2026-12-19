@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld("electron", {
     entrar: (dados) => ipcRenderer.invoke("licenca:entrar", dados),
     sair: () => ipcRenderer.invoke("licenca:sair"),
     status: () => ipcRenderer.invoke("licenca:status"),
+    revalidar: () => ipcRenderer.invoke("licenca:revalidar"),
     bloqueio: () => ipcRenderer.invoke("licenca:bloqueio"),
     links: () => ipcRenderer.invoke("licenca:links"),
     abrirLink: (qual) => ipcRenderer.invoke("licenca:abrir-link", qual),

@@ -125,6 +125,11 @@
 
       <!-- Conectado -->
       <section id="conectado" hidden>
+        <section id="pagamento" aria-labelledby="tituloPagamento" hidden>
+          <h2 id="tituloPagamento" class="titulo-da-entrada" tabindex="-1" data-texto="pagamento.titulo">Confirmação de pagamento pendente</h2>
+          <p class="estado aviso" data-texto="pagamento.aviso">O app abrirá quando a verificação confirmar seu pagamento.</p>
+          <button id="verificar" type="button" aria-describedby="msg" data-texto="pagamento.verificar">Verificar agora</button>
+        </section>
         <div id="dadosDaConta" class="estado"></div>
         <button id="sair" class="secundario" type="button" data-texto="entrada.sair">Sair deste computador</button>
       </section>
@@ -284,7 +289,11 @@
             mostrar(t("entrada.pronto"), "ok");
             return; // o main troca para a janela principal e fecha esta
           }
-          if (r && r.motivo === "limite-de-maquinas") {
+          if (r && r.motivo === "pagamento-pendente") {
+            $("confirma").hidden = true;
+            $("assinar").hidden = $("chamadaAssinar").hidden = true;
+            mostrar(t("pagamento.pendente"), "");
+          } else if (r && r.motivo === "limite-de-maquinas") {
             const o = r.outraMaquina || {};
             $("textoConfirma").textContent =
               t("entrada.confirmar", {
@@ -358,6 +367,59 @@
         comecarTeste();
       });
 
+      const esperas = [5, 15, 30, 60];
+      let tentativa = 0;
+      let timer;
+      let aguardando = false;
+
+      function pararVerificacoes() {
+        aguardando = false;
+        clearTimeout(timer);
+        $("verificar").disabled = true;
+      }
+
+      function agendarVerificacao(offline) {
+        const segundos = esperas[tentativa];
+        const aviso = offline ? t("pagamento.offline") + " " : "";
+        $("verificar").disabled = false;
+        if (!segundos) {
+          mostrar(aviso + t("pagamento.consultar"), offline ? "erro" : "");
+          return;
+        }
+        mostrar(aviso + t("pagamento.novaVerificacao", { segundos }), offline ? "erro" : "");
+        timer = setTimeout(() => {
+          tentativa++;
+          verificarPagamento();
+        }, segundos * 1000);
+      }
+
+      async function verificarPagamento() {
+        if (!aguardando || $("verificar").disabled) return;
+        clearTimeout(timer);
+        $("verificar").disabled = true;
+        mostrar(t("pagamento.verificando"), "");
+        let r;
+        try {
+          r = await lic.revalidar();
+        } catch {
+          r = { motivo: "offline" };
+        }
+        if (!aguardando) return;
+        if (r && r.ok) {
+          pararVerificacoes();
+          mostrar(t("pagamento.confirmado"), "ok");
+        } else if (!r || !r.motivo || r.motivo === "offline" || r.motivo === "pagamento-pendente") {
+          agendarVerificacao(!r || r.motivo !== "pagamento-pendente");
+        } else {
+          pararVerificacoes();
+          $("pagamento").hidden = true;
+          mostrar(t("pagamento.invalida"), "erro");
+        }
+      }
+
+      $("verificar").addEventListener("click", verificarPagamento);
+      window.addEventListener("unload", pararVerificacoes);
+
       // ── Links e saída ───────────────────────────────────────────────────
       $("assinar").addEventListener("click", (e) => {
         e.preventDefault();
@@ -368,9 +430,13 @@
         lic.abrirLink("portal");
       });
       $("sair").addEventListener("click", async () => {
+        pararVerificacoes();
+        $("sair").disabled = true;
         try {
           const r = await lic.sair();
+          if (r && r.ok === false) throw new Error();
           $("conectado").hidden = true;
+          $("assinar").hidden = $("chamadaAssinar").hidden = $("assinar").dataset.ok !== "1";
           $("estado").hidden = true;
           $("entrada").hidden = false;
           $("sub").hidden = false;
@@ -378,6 +444,8 @@
           mostrar((r && r.mensagem) || t("licenca.saiu"), "ok");
         } catch (e) {
           mostrar(t("entrada.erroSair") + (e && e.message ? e.message : e), "erro");
+        } finally {
+          $("sair").disabled = false;
         }
       });
 
@@ -395,6 +463,15 @@
           $("chamadaAssinar").hidden = !podeAssinar;
           if (podeAssinar) $("assinar").classList.add("botao");
           $("portal").hidden = !(links && links.portal);
+          if (st && st.pagamentoPendente) {
+            $("assinar").hidden = $("chamadaAssinar").hidden = true;
+            $("entrada").hidden = $("sub").hidden = $("dadosDaConta").hidden = true;
+            $("conectado").hidden = $("pagamento").hidden = false;
+            $("tituloPagamento").focus();
+            aguardando = true;
+            agendarVerificacao(false);
+            return;
+          }
           if (bloqueio) mostrar(bloqueio, "erro");
           if (st && st.email) {
             $("emailCliente").value = st.email;
@@ -410,6 +487,17 @@
               partes.push(t(d === 1 ? "entrada.umDia" : "entrada.dias", { dias: d }));
             } else if (st.plano) {
               partes.push(t("entrada.plano") + st.plano + ".");
+              if (st.testeAte) {
+                const dias = st.diasRestantesDoTeste;
+                const prazo = new Date(st.testeAte).toLocaleString(obterIdioma(), { dateStyle: "long", timeStyle: "short" });
+                partes.push(t("entrada.testeGratis") + (dias == null ? "" : " " + t(dias === 1 ? "entrada.testeFalta1" : "entrada.testeFaltam", { dias }) ));
+                if (st.cancelamentoAgendado) {
+                  partes.push(t("entrada.cancelamentoAgendado", { prazo }));
+                } else {
+                  partes.push(t("entrada.primeiraCobranca", { prazo }));
+                  partes.push(t("entrada.evitarCobranca"));
+                }
+              }
             }
             partes.push(t("entrada.maquina") + (st.nomeDaMaquina || t("entrada.semNome")) + ".");
             $("dadosDaConta").textContent = partes.join(" ");

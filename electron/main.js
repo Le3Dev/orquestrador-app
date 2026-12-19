@@ -1258,15 +1258,14 @@ async function abrirJanelaPrincipal() {
   avisarDoTesteGratis();
 }
 
-// Teste grátis: uma Notification por dia ("faltam N dias") ao abrir a janela
-// principal; o clique abre a página de planos. A data do último aviso fica num
-// arquivo simples na pasta do usuário.
+// Um aviso por dia local ao abrir a janela principal.
 function avisarDoTesteGratis() {
   if (!EXIGE_LICENCA) return;
   try {
     const st = licenca.status();
-    if (!st.conectado || st.plano !== "teste" || !Notification.isSupported()) return;
-    const hoje = new Date().toISOString().slice(0, 10);
+    const dias = st.diasRestantesDoTeste;
+    if (!st.conectado || !(dias > 0) || !Notification.isSupported()) return;
+    const hoje = new Date().toLocaleDateString("sv-SE");
     const arquivo = path.join(pastaDoUsuario(), "aviso-do-teste.txt");
     let ultimo = "";
     try {
@@ -1275,13 +1274,17 @@ function avisarDoTesteGratis() {
       /* nunca avisou */
     }
     if (ultimo === hoje) return;
-    const dias = st.diasRestantesDoTeste ?? 0;
-    const aviso = new Notification({
-      title: config.nomeExibido,
-      body: t("main.testeGratis", { dias, unidade: t(dias === 1 ? "main.dia" : "main.dias") }),
-    });
+    const unidade = t(dias === 1 ? "main.dia" : "main.dias");
+    let body = t("main.testeGratis", { dias, unidade });
+    let url = config.urlParaAssinar;
+    if (st.testeAte) {
+      const fim = new Date(st.testeAte).toLocaleString(obterIdioma() === "en" ? "en-US" : "pt-BR", { dateStyle: "short", timeStyle: "short" });
+      body = t(st.cancelamentoAgendado ? "main.testeGratisFim" : "main.testeGratisCobranca", { dias, unidade, fim });
+      url = config.urlDoPortalDoCliente;
+    }
+    const aviso = new Notification({ title: config.nomeExibido, body });
     aviso.on("click", () => {
-      if (config.urlParaAssinar) abrirNoNavegador(config.urlParaAssinar);
+      if (url) abrirNoNavegador(url);
     });
     aviso.show();
     fs.writeFileSync(arquivo, hoje, "utf8");
@@ -1311,11 +1314,17 @@ async function seguirAposLicenca() {
 // bloquear, fecha a janela principal e volta à tela de ativação.
 function ligarRevalidacaoDaLicenca() {
   licenca.iniciarRevalidacaoPeriodica({
+    aoVerificarPrazo: (verificando) => {
+      for (const janela of [janelaPrincipal, janelaConfiguracao]) {
+        if (janela && !janela.isDestroyed()) janela.setEnabled(!verificando);
+      }
+    },
     aoBloquear: (detalhe) => {
       registrarNoLog("app", `Licença bloqueada com o app aberto (${detalhe?.motivo || "desconhecido"}).`);
       abrirJanelaAtivacao(detalhe?.mensagem || null);
       // Fecha de verdade (não esconde na bandeja): sem licença o app não pode seguir rodando as rotinas.
       if (janelaPrincipal && !janelaPrincipal.isDestroyed()) bandeja.fecharDeVerdade(janelaPrincipal);
+      if (janelaConfiguracao && !janelaConfiguracao.isDestroyed()) janelaConfiguracao.close();
     },
   });
 }
@@ -1485,7 +1494,7 @@ const maximizacoes = new WeakMap();
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — licença. Após ativar com sucesso, segue para a configuração/tela.
 // ──────────────────────────────────────────────────────────────────────────
-// Entrada atual: ativar (e-mail + código de ativação) e teste grátis (só e-mail).
+// Ativação por código inclui o teste Stripe. O teste só por e-mail é legado.
 async function aoEntrarComSucesso(resultado) {
   if (resultado.ok) {
     ligarRevalidacaoDaLicenca();
@@ -1494,6 +1503,26 @@ async function aoEntrarComSucesso(resultado) {
   }
   return resultado;
 }
+let revalidacaoDaAtivacao = null;
+ipcMain.handle("licenca:revalidar", (evento) => {
+  const janela = janelaAtivacao;
+  const negado = { ok: false, motivo: "sem-licenca" };
+  if (!janela || janela.isDestroyed() || evento.sender !== janela.webContents
+      || evento.senderFrame !== janela.webContents.mainFrame) return negado;
+  if (revalidacaoDaAtivacao) return revalidacaoDaAtivacao;
+  if (!licenca.status().pagamentoPendente) return negado;
+  revalidacaoDaAtivacao = licenca.validar().then((resultado) => {
+    if (janela !== janelaAtivacao || janela.isDestroyed()) return negado;
+    if (resultado.ok) {
+      if (!licenca.status().conectado) return negado;
+      return aoEntrarComSucesso({ ok: true });
+    }
+    return { ok: false, motivo: resultado.motivo, mensagem: resultado.mensagem };
+  }).finally(() => {
+    revalidacaoDaAtivacao = null;
+  });
+  return revalidacaoDaAtivacao;
+});
 ipcMain.handle("licenca:ativar", async (_e, dados) =>
   aoEntrarComSucesso(
     await licenca.ativar({
