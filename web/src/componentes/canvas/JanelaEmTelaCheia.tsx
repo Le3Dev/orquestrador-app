@@ -118,7 +118,7 @@ export function JanelaEmTelaCheia({
         aria-modal="true"
         aria-labelledby={idDoTitulo}
         tabIndex={-1}
-        className="painel-flutuante surgir janela-em-tela-cheia outline-none"
+        className="painel-flutuante vidro-modal surgir janela-em-tela-cheia outline-none"
       >
         <div className="barra-da-tela-cheia">
           <ControlesDoNo lado="inicio" objeto={t("canvasNos.telaCheia.objeto")} aoFechar={aoFechar} dicaDoFechar={t("canvasNos.telaCheia.fecharDica")} />

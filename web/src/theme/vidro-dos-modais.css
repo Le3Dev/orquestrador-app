@@ -1,0 +1,54 @@
+/* ---------------- Vidro fosco dos modais e diálogos ----------------
+ * Mesmo vidro das ilhas do topo e da barra do chat rápido (variáveis --ilha-*), para toda superfície que
+ * abre por cima do canvas: Configurações, paleta de comandos, diálogos de confirmação, navegador de
+ * pastas, visualizador, painel de alterações, tela cheia, popover do uso e painéis da barra.
+ * Uso: classe `vidro-modal` no elemento (só className, sem mexer na lógica).
+ *
+ * O fundo, o desfoque e a borda ficam num pseudo-elemento atrás do conteúdo, como em ilhas.css: com
+ * `backdrop-filter` direto no elemento ele viraria o bloco de contenção dos `fixed` (menus e popovers
+ * dentro do modal) e a raiz do fundo dos filhos. O pseudo ocupa o `inset: 0` (e não -1px) porque vários
+ * modais têm `overflow: hidden`, que cortaria a borda; a borda do próprio elemento leva a cor do vidro.
+ *
+ * Faixas internas (abas, cartões, campos) ficam levemente translúcidas por cima, sem novo desfoque.
+ * Desempenho: sob `.canvas-movendo` o desfoque pausa; no modo invisível não há canvas atrás, então
+ * volta o fundo opaco, sem desfoque (como o chat rápido). */
+
+:root {
+  /* Um pouco mais firme que a ilha (78%): os modais têm muito texto e passam por cima de terminais. */
+  --vidro-modal-fundo: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  --vidro-modal-faixa: color-mix(in srgb, var(--surface-3) 45%, transparent);
+}
+
+:where(.vidro-modal) { position: relative; }
+
+.vidro-modal.vidro-modal {
+  isolation: isolate;
+  background: transparent;
+  border-color: var(--ilha-borda);
+  box-shadow: var(--ilha-sombra);
+}
+.vidro-modal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--vidro-modal-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  pointer-events: none;
+}
+
+.canvas-movendo .vidro-modal::before {
+  background: color-mix(in srgb, var(--surface-2) 96%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.modo-invisivel .vidro-modal::before {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Faixas internas translúcidas. */
+.vidro-modal .configuracoes-do-app-abas { background: var(--vidro-modal-faixa); }

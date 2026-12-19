@@ -117,7 +117,7 @@ export function PainelDeSkills({
   const idDoCorpo = (nome: AbaDoPainelDeSkills) => `${idBase}-corpo-${nome}`;
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra painel-de-skills mt-2" aria-label={t("canvasConfiguracoes.skillsPainel.titulo")}>
+    <section ref={painel} className="painel-flutuante vidro-modal painel-da-barra painel-de-skills mt-2" aria-label={t("canvasConfiguracoes.skillsPainel.titulo")}>
       <header className="mk-cab">
         <div className="min-w-0">
           <h2>

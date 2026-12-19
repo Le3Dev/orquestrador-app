@@ -361,7 +361,7 @@ export const PainelDeAlteracoes = memo(function PainelDeAlteracoes({
         aria-modal="true"
         aria-labelledby={idDoTitulo}
         tabIndex={-1}
-        className="painel-flutuante surgir flex h-full max-h-[760px] w-full max-w-[1100px] flex-col overflow-hidden outline-none"
+        className="painel-flutuante vidro-modal surgir flex h-full max-h-[760px] w-full max-w-[1100px] flex-col overflow-hidden outline-none"
       >
         <div className="flex items-center gap-2.5 border-b border-border px-4 py-2.5">
           <h2 id={idDoTitulo} className="shrink-0">

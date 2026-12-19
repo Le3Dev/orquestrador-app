@@ -134,13 +134,13 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
       role="presentation"
     >
       <div
-        className="surgir flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-border-forte bg-surface shadow-2xl"
+        className="vidro-modal surgir flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border"
         onClick={(evento) => evento.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={t("canvasNos.pastas.aria")}
       >
-        <div className="flex items-center gap-2 border-b border-border bg-surface-2 px-4 py-3">
+        <div className="flex items-center gap-2 border-b border-border bg-surface-3/40 px-4 py-3">
           <strong className="font-titulo text-[12.5px] font-semibold">{t("canvasNos.pastas.titulo")}</strong>
           <span className="flex-1" />
           <button type="button" className="botao-icone" title={t("canvasNos.pastas.fechar")} aria-label={t("canvasNos.pastas.fechar")} onClick={aoFechar}>

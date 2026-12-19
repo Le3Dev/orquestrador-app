@@ -193,7 +193,7 @@ function PainelAberto({
       ref={painel}
       tabIndex={-1}
       aria-label={t("canvasConfiguracoes.app.configuracoes")}
-      className="configuracoes-do-app painel-flutuante surgir no-drag"
+      className="configuracoes-do-app painel-flutuante vidro-modal surgir no-drag"
       style={{ top: topo, maxHeight: `calc(100% - ${topo + 16}px)` }}
     >
       <header className="configuracoes-do-app-cabecalho">

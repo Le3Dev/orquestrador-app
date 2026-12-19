@@ -72,7 +72,7 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
     <div className="mk-vidro">
       <div
         ref={dialogo}
-        className="mk-dialogo"
+        className="mk-dialogo vidro-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby={idDoTitulo}
