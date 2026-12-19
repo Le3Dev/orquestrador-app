@@ -12,6 +12,8 @@ import { ModeloClaude } from "./ModeloClaude";
 import { comoModeloClaude } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
 import { rotuloDoMotor } from "./Motor";
+import { obterIdiomaDoApp } from "../idioma/IdiomaDoApp";
+import { regraDeIdioma } from "./RegraDeIdiomaDasInstrucoes";
 import { DESCRICAO_DO_NIVEL, NivelDePermissao, TRABALHO_DIRETO_NO_NIVEL } from "./NivelDePermissao";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
 import type { OrigemDoPedido } from "./PedidoNaFila";
@@ -115,7 +117,7 @@ const COMMIT_E_PUSH_PROIBIDOS = "Commits e push são sempre proibidos.";
 
 /** Regra de commit e push no bloco do pedido, com a opção ligada num turno de execução. */
 const COMMIT_E_PUSH_POR_FEATURE =
-  "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits, em português. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
+  `Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.`;
 
 /**
  * A plataforma do computador onde os agentes rodam: decide a sintaxe dos
@@ -373,7 +375,7 @@ export function instrucoesDoOrquestrador(pasta: PastaDeTrabalho, delegacaoPeloAp
     ...(delegacaoPeloApp ? [] : [`8. ${REGRA_DO_FORK}`]),
     "",
     `Pasta de trabalho: ${pasta.caminho}`,
-    `Commits e push seguem a permissão do bloco <${MARCA_DA_CONFIGURACAO}> mais recente; sem o bloco, são proibidos. Responda sempre em português.`,
+    `Commits e push seguem a permissão do bloco <${MARCA_DA_CONFIGURACAO}> mais recente; sem o bloco, são proibidos. ${regraDeIdioma()}`,
   ].join("\n");
 }
 
@@ -542,6 +544,8 @@ export function mensagemParaOOrquestrador(
     ),
     // O agente explorador e o parâmetro `model` são da ferramenta `Agent` do Claude Code.
     ...(delegacaoPeloApp ? [] : linhasDaEscolhaDeModelo(configuracao).map((linha) => (linha.startsWith("- ") ? linha : `- ${linha}`))),
+    // A instrução de sistema já explica a precedência do pedido explícito.
+    `- Idioma padrão: ${obterIdiomaDoApp()}.`,
     `- Permissões: ${DESCRICAO_DO_NIVEL[nivelDoPedido]}. ${regraDeCommitEPush}`,
     ...regrasDoPlanejamento,
     ...regrasDoTamanho,
@@ -653,7 +657,7 @@ export function instrucoesDoSubagente(
   permiteArtefatosOnline = false,
 ): string {
   const regraDeCommitEPush = permiteCommitEPush
-    ? "Commit e push: só se a subtarefa recebida o designar como responsável pelos commits; sem essa designação, não faça commit nem push. Sendo o responsável, faça um commit por feature pronta (testada, com lint e build ok), só com os arquivos dela, adicionados um a um (nunca git add -A nem git add . às cegas), e dê push da branch logo em seguida. Use uma branch feature/, fix/, hotfix/ ou refactor/; nunca na main; nunca push forçado; nunca a linha Co-authored-by. Mensagem em Conventional Commits, em português. Abrir PR e mergear são proibidos."
+    ? `Commit e push: só se a subtarefa recebida o designar como responsável pelos commits; sem essa designação, não faça commit nem push. Sendo o responsável, faça um commit por feature pronta (testada, com lint e build ok), só com os arquivos dela, adicionados um a um (nunca git add -A nem git add . às cegas), e dê push da branch logo em seguida. Use uma branch feature/, fix/, hotfix/ ou refactor/; nunca na main; nunca push forçado; nunca a linha Co-authored-by. Mensagem em Conventional Commits. Abrir PR e mergear são proibidos.`
     : "Nunca faça commit nem push.";
   const regraDeArtefatos =
     pastaDeArtefatos === null
@@ -677,7 +681,7 @@ export function instrucoesDoSubagente(
     ...regrasDeRapidezDoSubagente(plataforma),
     regraDosServidores(plataforma),
     REGRA_DA_PREVIA_NO_SUBAGENTE,
-    `${regraDeCommitEPush} Responda em português.`,
+    `${regraDeCommitEPush} ${regraDeIdioma()}`,
     ...(especialidade === null ? [] : linhasDaEspecialidade(especialidade)),
   ].join("\n");
 }

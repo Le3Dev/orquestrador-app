@@ -16,6 +16,7 @@ import {
   usePreferenciasDaTela,
 } from "../../shared/hooks/usePreferenciasDaTela";
 import { tocarSomDaPergunta, tocarSomDoErro, tocarSomDoTermino } from "../../shared/canvas/somDaPergunta";
+import { definirIdioma, type Idioma, obterEscolhaDoIdioma, t } from "../../i18n";
 import "../../theme/configuracoes-do-app.css";
 import { Dica } from "../Dica";
 import { IconeFechar } from "../Icones";
@@ -39,12 +40,12 @@ export type AbaDasConfiguracoes = "orquestradores" | "motores" | "uso" | "conexo
 export type IdAntigoDaAba = "padroes" | "agentes" | "sistema" | "integracoes" | "atualizacao";
 
 const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
-  { aba: "orquestradores", rotulo: "Orquestradores" },
-  { aba: "motores", rotulo: "Motores" },
-  { aba: "uso", rotulo: "Uso" },
-  { aba: "conexoes", rotulo: "Conexões" },
-  { aba: "aparencia", rotulo: "Aparência" },
-  { aba: "conta", rotulo: "Conta" },
+  { aba: "orquestradores", rotulo: t("canvasConfiguracoes.abas.orquestradores") },
+  { aba: "motores", rotulo: t("canvasConfiguracoes.abas.motores") },
+  { aba: "uso", rotulo: t("canvasConfiguracoes.abas.uso") },
+  { aba: "conexoes", rotulo: t("canvasConfiguracoes.abas.conexoes") },
+  { aba: "aparencia", rotulo: t("canvasConfiguracoes.abas.aparencia") },
+  { aba: "conta", rotulo: t("canvasConfiguracoes.abas.conta") },
 ];
 
 const ABA_DO_ID_ANTIGO: Record<IdAntigoDaAba, AbaDasConfiguracoes> = {
@@ -191,20 +192,20 @@ function PainelAberto({
     <section
       ref={painel}
       tabIndex={-1}
-      aria-label="Configurações"
+      aria-label={t("canvasConfiguracoes.app.configuracoes")}
       className="configuracoes-do-app painel-flutuante surgir no-drag"
       style={{ top: topo, maxHeight: `calc(100% - ${topo + 16}px)` }}
     >
       <header className="configuracoes-do-app-cabecalho">
         <div className="min-w-0">
-          <h2 className="text-[16px]">Configurações</h2>
+          <h2 className="text-[16px]">{t("canvasConfiguracoes.app.configuracoes")}</h2>
         </div>
-        <button type="button" className="botao-icone shrink-0" aria-label="Fechar Configurações" title="Fechar (Esc)" onClick={aoFechar}>
+        <button type="button" className="botao-icone shrink-0" aria-label={t("canvasConfiguracoes.app.fecharConfiguracoes")} title={t("canvasConfiguracoes.app.fecharEsc")} onClick={aoFechar}>
           <IconeFechar tamanho={16} />
         </button>
       </header>
 
-      <div className="configuracoes-do-app-abas" role="tablist" aria-label="Seções de Configurações">
+      <div className="configuracoes-do-app-abas" role="tablist" aria-label={t("canvasConfiguracoes.app.secoes")}>
         {ABAS.map((item, indice) => (
           <button
             key={item.aba}
@@ -262,7 +263,7 @@ function PainelAberto({
             {aba === "conta" && (
               <>
                 <AbaDaConta />
-                <h3 className="cfgapp-titulo">Versão</h3>
+                <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.app.versao")}</h3>
                 <SecaoDaVersao pedidosEmAndamento={pedidosEmAndamento} />
               </>
             )}
@@ -297,14 +298,14 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
   if (estado === null) {
     return (
       <div className="cfgapp-cartao">
-        <LinhaDaConfiguracao titulo="Atualizações automáticas" descricao="Só no app instalado." />
+        <LinhaDaConfiguracao titulo={t("canvasConfiguracoes.app.atualizacoesAuto")} descricao={t("canvasConfiguracoes.app.soNoAppInstalado")} />
       </div>
     );
   }
 
   const versaoAtual = semPrefixo(estado.versaoAtual);
-  const titulo = versaoAtual === "" ? "Versão do app" : `Versão ${versaoAtual}`;
-  const versaoNova = estado.versaoNova === null ? "a nova versão" : `a ${semPrefixo(estado.versaoNova)}`;
+  const titulo = versaoAtual === "" ? t("canvasConfiguracoes.app.versaoDoApp") : t("canvasConfiguracoes.app.versaoN", { versao: versaoAtual });
+  const versaoNova = estado.versaoNova === null ? t("canvasConfiguracoes.app.aNovaVersao") : t("canvasConfiguracoes.app.aVersaoN", { versao: semPrefixo(estado.versaoNova) });
   const versaoNovaNoInicio = versaoNova.charAt(0).toUpperCase() + versaoNova.slice(1);
   const percentual = percentualDoDownload(estado.progresso);
   const comPercentual = percentual === null ? "" : ` (${percentual}%)`;
@@ -316,26 +317,28 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
   let descricao: ReactNode;
   switch (estado.situacao) {
     case "indisponivel":
-      descricao = "Atualização só no app instalado.";
+      descricao = t("canvasConfiguracoes.app.atualizacaoSoNoApp");
       break;
     case "verificando":
-      descricao = etapa ?? "Procurando…";
+      descricao = etapa ?? t("canvasConfiguracoes.app.procurando");
       break;
     case "em-dia":
-      descricao = "Você está na mais recente.";
+      descricao = t("canvasConfiguracoes.app.naMaisRecente");
       break;
     case "baixando":
       descricao =
-        etapa === null ? `Baixando ${versaoNova}${comPercentual}.` : `Preparando ${versaoNova}. ${etapa}${comPercentual}`;
+        etapa === null
+          ? t("canvasConfiguracoes.app.baixando", { versao: versaoNova, pct: comPercentual })
+          : t("canvasConfiguracoes.app.preparando", { versao: versaoNova, etapa, pct: comPercentual });
       break;
     case "pronta":
-      descricao = `${versaoNovaNoInicio} está pronta. Instala ao fechar o app.`;
+      descricao = t("canvasConfiguracoes.app.prontaInstala", { versao: versaoNovaNoInicio });
       break;
     case "aguardando":
-      descricao = `${versaoNovaNoInicio} está pronta. ${textoDaEspera(estado.orquestradoresTrabalhando)}.`;
+      descricao = t("canvasConfiguracoes.app.prontaEspera", { versao: versaoNovaNoInicio, espera: textoDaEspera(estado.orquestradoresTrabalhando) });
       break;
     case "erro":
-      descricao = erro === null || erro.resumo === "" ? "Não deu para procurar." : `Não deu para procurar: ${erro.resumo}`;
+      descricao = erro === null || erro.resumo === "" ? t("canvasConfiguracoes.app.naoProcurou") : t("canvasConfiguracoes.app.naoProcurouMotivo", { motivo: erro.resumo });
       break;
   }
 
@@ -368,17 +371,17 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
       <LinhaDaConfiguracao titulo={titulo} descricao={descricao}>
         {podeVerificar && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => void verificar()}>
-            {estado.situacao === "erro" ? "Tentar de novo" : "Procurar agora"}
+            {estado.situacao === "erro" ? t("canvasConfiguracoes.app.tentarDeNovo") : t("canvasConfiguracoes.app.procurarAgora")}
           </button>
         )}
         {estado.situacao === "pronta" && !pedirConfirmacao && trabalhando === null && (
           <button type="button" className="btn btn-sm btn-cta" onClick={() => void reiniciarAgora()}>
-            Reiniciar agora
+            {t("canvasConfiguracoes.app.reiniciarAgora")}
           </button>
         )}
         {estado.situacao === "aguardando" && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => void cancelarEspera()}>
-            Cancelar espera
+            {t("canvasConfiguracoes.app.cancelarEspera")}
           </button>
         )}
       </LinhaDaConfiguracao>
@@ -390,14 +393,14 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
       {mostrarBarra && (
         <div className="cfgapp-progresso">
           {percentual === null ? (
-            <span className="medidor medidor-largo medidor-indeterminado" role="progressbar" aria-label="Preparo da atualização">
+            <span className="medidor medidor-largo medidor-indeterminado" role="progressbar" aria-label={t("canvasConfiguracoes.app.preparoAtualizacao")}>
               <span />
             </span>
           ) : (
             <span
               className="medidor medidor-largo"
               role="progressbar"
-              aria-label={etapa === null ? "Download da atualização" : "Preparo da atualização"}
+              aria-label={etapa === null ? t("canvasConfiguracoes.app.downloadAtualizacao") : t("canvasConfiguracoes.app.preparoAtualizacao")}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percentual}
@@ -412,13 +415,13 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
           <p role="alert">{avisoDosOrquestradoresTrabalhando(trabalhando)}</p>
           <div className="cfgapp-confirmacao-botoes">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTrabalhando(null)}>
-              Voltar
+              {t("canvasConfiguracoes.app.voltar")}
             </button>
             <button type="button" className="btn btn-sm btn-cta" onClick={reiniciarQuandoTerminarem}>
-              Reiniciar quando terminarem
+              {t("canvasConfiguracoes.app.reiniciarQuandoTerminarem")}
             </button>
             <button type="button" className="btn btn-sm btn-danger" onClick={() => void instalarAgora({ forcar: true })}>
-              Reiniciar mesmo assim
+              {t("canvasConfiguracoes.app.reiniciarMesmoAssim")}
             </button>
           </div>
         </div>
@@ -428,10 +431,10 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
           <p role="alert">{avisoDosPedidosEmAndamento(pedidosEmAndamento)}</p>
           <div className="cfgapp-confirmacao-botoes">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmando(false)}>
-              Voltar
+              {t("canvasConfiguracoes.app.voltar")}
             </button>
             <button type="button" className="btn btn-sm btn-danger" onClick={() => void instalarAgora()}>
-              Reiniciar mesmo assim
+              {t("canvasConfiguracoes.app.reiniciarMesmoAssim")}
             </button>
           </div>
         </div>
@@ -451,15 +454,15 @@ function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
 type PosicaoDoChat = "embaixo" | "esquerda" | "direita";
 
 const POSICOES_DO_CHAT: readonly OpcaoDoSegmentado<PosicaoDoChat>[] = [
-  { valor: "embaixo", rotulo: "Embaixo", dica: "O chat rápido flutua no pé do canvas" },
-  { valor: "esquerda", rotulo: "Esquerda", dica: "O chat rápido vira uma coluna fixa à esquerda do canvas" },
-  { valor: "direita", rotulo: "Direita", dica: "O chat rápido vira uma coluna fixa à direita do canvas" },
+  { valor: "embaixo", rotulo: t("canvasConfiguracoes.app.embaixo"), dica: t("canvasConfiguracoes.app.embaixoDica") },
+  { valor: "esquerda", rotulo: t("canvasConfiguracoes.app.esquerda"), dica: t("canvasConfiguracoes.app.esquerdaDica") },
+  { valor: "direita", rotulo: t("canvasConfiguracoes.app.direita"), dica: t("canvasConfiguracoes.app.direitaDica") },
 ];
 
 const ESTILOS_DOS_CONTROLES: readonly OpcaoDoSegmentado<EstiloDosControlesDasJanelas>[] = [
-  { valor: "automatico", rotulo: "Automático", dica: "Os controles das janelas seguem o sistema" },
-  { valor: "mac", rotulo: "Mac", dica: "Bolinhas à esquerda do cabeçalho das janelas" },
-  { valor: "windows", rotulo: "Windows", dica: "Botões à direita do cabeçalho das janelas" },
+  { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico"), dica: t("canvasConfiguracoes.app.controlesAutoDica") },
+  { valor: "mac", rotulo: "Mac", dica: t("canvasConfiguracoes.app.macDica") },
+  { valor: "windows", rotulo: "Windows", dica: t("canvasConfiguracoes.app.windowsDica") },
 ];
 
 /** Play em traço, para o "Ouvir" dos sons. */
@@ -496,11 +499,11 @@ function LinhaDoSom({ titulo, ligado, aoAlternar, tocar }: PropsDaLinhaDoSom) {
       <button
         type="button"
         className="btn btn-sm btn-ghost cfgapp-ouvir"
-        aria-label={`Ouvir o ${titulo.toLowerCase()}`}
+        aria-label={t("canvasConfiguracoes.app.ouvirAria", { titulo: titulo.toLowerCase() })}
         onClick={tocar}
       >
         <IconeOuvir />
-        Ouvir
+        {t("canvasConfiguracoes.app.ouvir")}
       </button>
       <button
         type="button"
@@ -517,6 +520,11 @@ function LinhaDoSom({ titulo, ligado, aoAlternar, tocar }: PropsDaLinhaDoSom) {
 }
 
 function AbaDeAparencia() {
+  const opcoesDeIdioma: readonly OpcaoDoSegmentado<Idioma | "automatico">[] = [
+    { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico") },
+    { valor: "pt-BR", rotulo: t("canvasConfiguracoes.idioma.pt") },
+    { valor: "en", rotulo: t("canvasConfiguracoes.idioma.en") },
+  ];
   const { preferencias, mudarPreferencias } = usePreferenciasDaTela();
   const posicao: PosicaoDoChat = preferencias.chatFixoNaEsquerda ? preferencias.ladoDoChatFixo : "embaixo";
 
@@ -528,44 +536,51 @@ function AbaDeAparencia() {
 
   return (
     <>
-      <h3 className="cfgapp-titulo">Tela</h3>
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.app.tela")}</h3>
       <div className="cfgapp-cartao">
         <SegmentadoDaConfiguracao
-          titulo="Posição do chat"
+          titulo={t("canvasConfiguracoes.idioma.titulo")}
+          descricao={t("canvasConfiguracoes.idioma.descricao")}
+          opcoes={opcoesDeIdioma}
+          valor={obterEscolhaDoIdioma() ?? "automatico"}
+          aoEscolher={(escolha) => void definirIdioma(escolha === "automatico" ? null : escolha)}
+        />
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.app.posicaoDoChat")}
           opcoes={POSICOES_DO_CHAT}
           valor={posicao}
           aoEscolher={escolherPosicao}
         />
         <SegmentadoDaConfiguracao
-          titulo="Controles das janelas"
-          descricao="Automático segue o sistema."
+          titulo={t("canvasConfiguracoes.app.controlesDasJanelas")}
+          descricao={t("canvasConfiguracoes.app.automaticoSegue")}
           opcoes={ESTILOS_DOS_CONTROLES}
           valor={preferencias.controlesDasJanelas}
           aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
         />
         <InterruptorDaConfiguracao
-          titulo="Botão Arquivos nos terminais"
-          descricao="Abre o código do projeto ao lado."
+          titulo={t("canvasConfiguracoes.app.botaoArquivos")}
+          descricao={t("canvasConfiguracoes.app.botaoArquivosDica")}
           ligado={preferencias.visualizadorDeCodigo}
           aoAlternar={() => mudarPreferencias({ visualizadorDeCodigo: !preferencias.visualizadorDeCodigo })}
         />
         <InterruptorDaConfiguracao
-          titulo="Manter bixinhos que terminaram"
-          descricao="Desligado, eles saem sozinhos do canvas."
+          titulo={t("canvasConfiguracoes.app.manterBixinhos")}
+          descricao={t("canvasConfiguracoes.app.manterBixinhosDica")}
           ligado={preferencias.manterBixinhosAteLimpar}
           aoAlternar={() => mudarPreferencias({ manterBixinhosAteLimpar: !preferencias.manterBixinhosAteLimpar })}
         />
       </div>
 
-      <h3 className="cfgapp-titulo">Avisos</h3>
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.app.avisos")}</h3>
       <div className="cfgapp-cartao">
         <InterruptorDaConfiguracao
-          titulo="Notificação no computador"
+          titulo={t("canvasConfiguracoes.app.notificacao")}
           descricao={
             <>
-              Com o app em segundo plano.
-              <Dica sobre="Notificação no computador" titulo="Aviso do sistema.">
-                Quando um pedido termina, pergunta ou falha e o app não está na frente.
+              {t("canvasConfiguracoes.app.emSegundoPlano")}
+              <Dica sobre={t("canvasConfiguracoes.app.notificacao")} titulo={t("canvasConfiguracoes.app.avisoDoSistema")}>
+                {t("canvasConfiguracoes.app.notificacaoQuando")}
               </Dica>
             </>
           }
@@ -573,19 +588,19 @@ function AbaDeAparencia() {
           aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
         />
         <LinhaDoSom
-          titulo="Som de pergunta"
+          titulo={t("canvasConfiguracoes.app.somPergunta")}
           ligado={preferencias.somDaPergunta}
           aoAlternar={() => mudarPreferencias({ somDaPergunta: !preferencias.somDaPergunta })}
           tocar={tocarSomDaPergunta}
         />
         <LinhaDoSom
-          titulo="Som de pedido concluído"
+          titulo={t("canvasConfiguracoes.app.somConcluido")}
           ligado={preferencias.somDoTermino}
           aoAlternar={() => mudarPreferencias({ somDoTermino: !preferencias.somDoTermino })}
           tocar={tocarSomDoTermino}
         />
         <LinhaDoSom
-          titulo="Som de falha"
+          titulo={t("canvasConfiguracoes.app.somFalha")}
           ligado={preferencias.somDoErro}
           aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
           tocar={tocarSomDoErro}

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { acompanharCorpo, medirCorpo } from "../../shared/canvas/medirCorpo";
 import type { ApiDaPrevia, RetanguloDaPrevia } from "../../shared/ponteDoDesktop";
 import { type HistoricoDaVista, mesmoRetangulo, SEM_HISTORICO } from "../../shared/previaNativa";
+import { t } from "../../i18n";
 
 /** Quanto o ponteiro pode andar entre apertar e soltar para ainda contar como clique (e não arraste). */
 const DISTANCIA_MAXIMA_DO_CLIQUE_PX = 5;
@@ -192,28 +193,28 @@ export function VistaNativaDaPrevia({
   const vista = (
     <div ref={raiz} className="vista-nativa-da-previa">
       {foto !== null ? (
-        <img className="foto-da-previa" src={foto} alt={`Foto de ${url}`} draggable={false} />
+        <img className="foto-da-previa" src={foto} alt={t("canvasNos.previa.fotoAlt", { url })} draggable={false} />
       ) : (
         <p className="mensagem-da-previa">
           {pagina.erro !== null
-            ? `Não foi possível abrir ${url}: ${pagina.erro}`
+            ? t("canvasNos.previa.abrirFalhou", { url, erro: pagina.erro })
             : pagina.carregando
-              ? "Carregando a página…"
-              : "Clique para usar a página."}
+              ? t("canvasNos.previa.carregandoPagina")
+              : t("canvasNos.previa.cliqueUsar")}
         </p>
       )}
       {!ativa && (
         <button
           type="button"
           className="camada-de-ativar"
-          aria-label="Usar a página"
+          aria-label={t("canvasNos.previa.usarAria")}
           onMouseDown={(evento) => {
             inicioDoClique.current = { x: evento.clientX, y: evento.clientY };
           }}
           onClick={aoClicar}
         >
           <span className="dica-da-camada" aria-hidden="true">
-            clique para usar a página (clique fora ou Shift+Esc para voltar ao canvas)
+            {t("chatETelas.vistaNativaDaPrevia.clickToUseThePage")}
           </span>
         </button>
       )}

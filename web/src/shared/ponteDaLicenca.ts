@@ -6,11 +6,15 @@ export interface StatusDaLicencaParaOApp {
   plano: string | null;
   expiraEm: number | null;
   pagaAte: number | null;
+  testeAte?: number;
+  diasRestantesDoTeste?: number;
+  cancelamentoAgendado?: boolean;
   nomeDaMaquina: string;
 }
 
 export interface PonteDaLicenca {
   status: () => Promise<StatusDaLicencaParaOApp>;
+  abrirLink?: (qual: "portal") => Promise<boolean>;
 }
 
 /** A ponte da licença, ou nulo no navegador (sem o Electron). */

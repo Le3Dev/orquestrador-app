@@ -1,5 +1,7 @@
 "use strict";
 
+const { t } = require("./textos");
+
 // Motor nativo de transcrição, lado do processo principal.
 //
 // - "transcricao:conectar" (só do frame principal da janela principal): cria um
@@ -261,7 +263,7 @@ function criarTranscricaoNativa({
       responder({ tipo: "modelo:pronto" });
     } catch (erro) {
       log(`Falha ao baixar ${repositorio} (${precisao}): ${mensagemDoErro(erro)}`);
-      responder({ tipo: "modelo:erro", mensagem: `Não foi possível baixar o modelo ${repositorio}: ${mensagemDoErro(erro)}` });
+      responder({ tipo: "modelo:erro", mensagem: t("erros.baixarModelo", { repositorio, detalhe: mensagemDoErro(erro) }) });
     }
   }
 
@@ -313,8 +315,8 @@ function criarTranscricaoNativa({
     if (estado.desistiu) {
       throw new Error(
         disponivel
-          ? "O motor nativo de transcrição foi desligado depois de cair duas vezes seguidas."
-          : "O motor nativo de transcrição não está disponível nesta plataforma.",
+          ? t("erros.motorDesligado")
+          : t("erros.motorIndisponivel"),
       );
     }
     // Uma conexão nova substitui a anterior (tela recarregada ou reconectando).

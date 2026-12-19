@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { api } from "../../shared/api/cliente";
@@ -141,6 +142,19 @@ describe("ConfiguracoesDoApp", () => {
     it("aceita um topo diferente (notificações empilhadas)", () => {
       render(<ConfiguracoesDoApp ajustes={ajustesFalsos()} aberto aoFechar={() => undefined} topo={180} />);
       expect(screen.getByRole("region", { name: "Configurações" })).toHaveStyle({ top: "180px" });
+    });
+
+    it("em inglês, mostra o seletor de idioma em Aparência", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        renderizar({ abaInicial: "aparencia" });
+        const idiomas = await screen.findByRole("radiogroup", { name: "Language" });
+        expect(within(idiomas).getByRole("radio", { name: "Automatic" })).toBeInTheDocument();
+        expect(within(idiomas).getByRole("radio", { name: "English" })).toBeInTheDocument();
+        expect(within(idiomas).getByRole("radio", { name: "Português" })).toBeInTheDocument();
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
     });
 
     it("abaInicial escolhe a aba", async () => {

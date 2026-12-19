@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { ModoDoTurno } from "./api/tipos";
 
 /** Comandos que o prompt do terminal entende, como no Claude Code. */
@@ -48,11 +49,11 @@ export function dicaDeComando(texto: string, trabalhando: boolean): string | nul
     return null;
   }
   if (trabalhando) {
-    return `${COMANDO_DE_LIMPAR} — indisponível durante um pedido · esc cancela`;
+    return t("chatETelas.comandosDoPrompt.unavailableDuringARequestEsc", { 0: COMANDO_DE_LIMPAR });
   }
   // Incompleto, o Enter enviaria o texto como pedido: a dica oferece o Tab.
-  const atalho = comandoDoPrompt(texto) === null ? "tab completa" : "enter";
-  return `${COMANDO_DE_LIMPAR} — começar uma conversa nova · ${atalho}`;
+  const atalho = comandoDoPrompt(texto) === null ? t("chatETelas.comandosDoPrompt.tabToComplete") : "enter";
+  return t("chatETelas.comandosDoPrompt.startANewConversation", { 0: COMANDO_DE_LIMPAR, 1: atalho });
 }
 
 /** Pedido longo ou com uma lista de vários itens: provavelmente uma mudança grande. */
@@ -69,6 +70,6 @@ export function pedidoGrande(texto: string): boolean {
  */
 export function dicaDePedidoGrande(texto: string, modo: ModoDoTurno): string | null {
   return modo === "execucao" && comandoDoPrompt(texto) === null && pedidoGrande(texto)
-    ? "pedido grande? shift+tab para planejar antes"
+    ? t("chatETelas.comandosDoPrompt.largeRequestShifttabToPlan")
     : null;
 }

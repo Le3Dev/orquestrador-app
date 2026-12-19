@@ -20,63 +20,64 @@ import {
   IconeSeta,
   IconeTexto,
 } from "../Icones";
+import { t } from "../../i18n";
 
 /** As ferramentas, na ordem da barra: o nome (leitor de tela), a dica e o ícone. */
 const FERRAMENTAS: readonly { ferramenta: FerramentaDeDesenho; nome: string; dica: string; icone: ReactNode }[] = [
   {
     ferramenta: "selecionar",
-    nome: "Selecionar",
-    dica: "Selecionar: clique num desenho para movê-lo; Delete apaga; duplo clique edita o texto; no vazio o canvas funciona como sempre (Esc)",
+    nome: t("canvasNos.desenho.selecionar"),
+    dica: t("canvasNos.desenho.selecionarDica"),
     icone: <IconeSelecionar />,
   },
-  { ferramenta: "caneta", nome: "Caneta", dica: "Caneta: desenho à mão livre", icone: <IconeCaneta /> },
+  { ferramenta: "caneta", nome: t("canvasNos.desenho.caneta"), dica: t("canvasNos.desenho.canetaDica"), icone: <IconeCaneta /> },
   {
     ferramenta: "marca-texto",
-    nome: "Marca-texto",
-    dica: "Marca-texto: traço largo e translúcido",
+    nome: t("canvasNos.desenho.marcaTexto"),
+    dica: t("canvasNos.desenho.marcaTextoDica"),
     icone: <IconeMarcaTexto />,
   },
-  { ferramenta: "linha", nome: "Linha", dica: "Linha reta: arraste do começo ao fim", icone: <IconeLinha /> },
-  { ferramenta: "seta", nome: "Seta", dica: "Seta: arraste do começo até onde ela aponta", icone: <IconeSeta /> },
+  { ferramenta: "linha", nome: t("canvasNos.desenho.linha"), dica: t("canvasNos.desenho.linhaDica"), icone: <IconeLinha /> },
+  { ferramenta: "seta", nome: t("canvasNos.desenho.seta"), dica: t("canvasNos.desenho.setaDica"), icone: <IconeSeta /> },
   {
     ferramenta: "retangulo",
-    nome: "Retângulo",
-    dica: "Retângulo: arraste de um canto ao canto oposto",
+    nome: t("canvasNos.desenho.retangulo"),
+    dica: t("canvasNos.desenho.retanguloDica"),
     icone: <IconeRetangulo />,
   },
   {
     ferramenta: "texto",
-    nome: "Texto",
-    dica: "Texto solto: clique onde ele começa e digite; Enter quebra a linha, Esc ou clicar fora termina",
+    nome: t("canvasNos.desenho.texto"),
+    dica: t("canvasNos.desenho.textoDica"),
     icone: <IconeTexto />,
   },
   {
     ferramenta: "borracha",
-    nome: "Borracha",
-    dica: "Borracha: apaga o traço inteiro que tocar",
+    nome: t("canvasNos.desenho.borracha"),
+    dica: t("canvasNos.desenho.borrachaDica"),
     icone: <IconeBorracha />,
   },
 ];
 
 /** O nome de cada cor, para a dica e o leitor de tela. */
 const NOMES_DAS_CORES: Readonly<Record<CorDoDesenho, string>> = {
-  laranja: "Laranja",
-  claro: "Branco",
-  azul: "Azul",
-  verde: "Verde",
-  kraft: "Areia",
-  vermelho: "Vermelho",
+  laranja: t("canvasNos.desenho.corLaranja"),
+  claro: t("canvasNos.desenho.corBranco"),
+  azul: t("canvasNos.desenho.corAzul"),
+  verde: t("canvasNos.desenho.corVerde"),
+  kraft: t("canvasNos.desenho.corAreia"),
+  vermelho: t("canvasNos.desenho.corVermelho"),
 };
 
 const NOMES_DAS_ESPESSURAS: Readonly<Record<EspessuraDoDesenho, string>> = {
-  2: "Fina",
-  3: "Média",
-  6: "Grossa",
+  2: t("canvasNos.desenho.fina"),
+  3: t("canvasNos.desenho.media"),
+  6: t("canvasNos.desenho.grossa"),
 };
 
 const FECHAR_DO_CANVAS = {
-  nome: "Fechar a barra de desenho",
-  dica: "Fechar a barra de desenho (o desenho continua no canvas)",
+  nome: t("canvasNos.desenho.fechar"),
+  dica: t("canvasNos.desenho.fecharDica"),
 };
 
 interface Props {
@@ -125,8 +126,8 @@ export const BarraDeDesenho = memo(function BarraDeDesenho({
 }: Props) {
   const itens = ferramentas === undefined ? FERRAMENTAS : FERRAMENTAS.filter((item) => ferramentas.includes(item.ferramenta));
   return (
-    <div className="barra-de-desenho painel-flutuante" role="toolbar" aria-label="Desenho">
-      <div className="grupo-da-barra-de-desenho" role="group" aria-label="Ferramenta">
+    <div className="barra-de-desenho painel-flutuante" role="toolbar" aria-label={t("canvasNos.desenho.barraAria")}>
+      <div className="grupo-da-barra-de-desenho" role="group" aria-label={t("canvasNos.desenho.ferramentaAria")}>
         {itens.map((item) => (
           <button
             key={item.ferramenta}
@@ -142,13 +143,13 @@ export const BarraDeDesenho = memo(function BarraDeDesenho({
         ))}
       </div>
       <span className="separador-da-barra" aria-hidden="true" />
-      <div className="grupo-da-barra-de-desenho" role="group" aria-label="Cor">
+      <div className="grupo-da-barra-de-desenho" role="group" aria-label={t("canvasNos.desenho.corAria")}>
         {CORES_DO_DESENHO.map((opcao) => (
           <button
             key={opcao}
             type="button"
             className="botao-icone botao-de-cor"
-            aria-label={`Cor ${NOMES_DAS_CORES[opcao].toLowerCase()}`}
+            aria-label={t("canvasNos.desenho.corAriaNome", { nome: NOMES_DAS_CORES[opcao].toLowerCase() })}
             aria-pressed={cor === opcao}
             title={NOMES_DAS_CORES[opcao]}
             onClick={() => aoEscolherCor(opcao)}
@@ -160,13 +161,13 @@ export const BarraDeDesenho = memo(function BarraDeDesenho({
       {comEspessura && (
         <>
           <span className="separador-da-barra" aria-hidden="true" />
-          <div className="grupo-da-barra-de-desenho" role="group" aria-label="Espessura">
+          <div className="grupo-da-barra-de-desenho" role="group" aria-label={t("canvasNos.desenho.espessuraAria")}>
             {ESPESSURAS_DO_DESENHO.map((opcao) => (
               <button
                 key={opcao}
                 type="button"
                 className="botao-icone"
-                aria-label={`Espessura ${NOMES_DAS_ESPESSURAS[opcao].toLowerCase()} (${opcao} pt)`}
+                aria-label={t("canvasNos.desenho.espessuraAriaNome", { nome: NOMES_DAS_ESPESSURAS[opcao].toLowerCase(), pt: opcao })}
                 aria-pressed={espessura === opcao}
                 title={`${NOMES_DAS_ESPESSURAS[opcao]} (${opcao} pt)`}
                 onClick={() => aoEscolherEspessura(opcao)}
@@ -181,9 +182,9 @@ export const BarraDeDesenho = memo(function BarraDeDesenho({
       <button
         type="button"
         className="botao-icone"
-        aria-label="Desfazer"
+        aria-label={t("canvasNos.desenho.desfazer")}
         aria-keyshortcuts="Control+Z Meta+Z"
-        title="Desfazer o último traço (Ctrl+Z ou ⌘Z)"
+        title={t("canvasNos.desenho.desfazerTitle")}
         disabled={!podeDesfazer}
         onClick={aoDesfazer}
       >
@@ -192,8 +193,8 @@ export const BarraDeDesenho = memo(function BarraDeDesenho({
       <button
         type="button"
         className="botao-icone"
-        aria-label="Limpar todos os desenhos"
-        title="Limpar tudo: apaga todos os traços de uma vez (o Desfazer traz todos de volta)"
+        aria-label={t("canvasNos.desenho.limparAria")}
+        title={t("canvasNos.desenho.limparTitle")}
         disabled={!podeLimpar}
         onClick={aoLimpar}
       >

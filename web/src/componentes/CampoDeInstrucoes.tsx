@@ -1,3 +1,4 @@
+import { t, formatarNumero } from "../i18n";
 import { type ReactNode, useId, useRef } from "react";
 
 import { TAMANHO_MAXIMO_DAS_INSTRUCOES } from "../shared/api/tipos";
@@ -55,10 +56,10 @@ export function CampoDeInstrucoes({ rotulo, ajuda, valor, aoMudar, placeholder, 
         </span>
         <span className="flex items-center gap-1.5">
           <span className={`mono text-[10.5px] ${passou ? "text-error" : "text-muted"}`} aria-live="polite">
-            {tamanho.toLocaleString("pt-BR")} / {TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")}
+            {formatarNumero(tamanho)} / {formatarNumero(TAMANHO_MAXIMO_DAS_INSTRUCOES)}
           </span>
           <BotaoDeDitado
-            destino="as instruções"
+            destino={t("chatETelas.campoDeInstrucoes.theInstructions")}
             className="ditado-abaixo"
             aoTranscrever={receberDitado}
           />
@@ -83,8 +84,7 @@ export function CampoDeInstrucoes({ rotulo, ajuda, valor, aoMudar, placeholder, 
       )}
       {passou && (
         <span className="text-[11px] text-error" role="alert">
-          Passou do limite de {TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")} caracteres: encurte o texto para
-          conseguir salvar.
+          {t("chatETelas.campoDeInstrucoes.overTheLimitOf")} {formatarNumero(TAMANHO_MAXIMO_DAS_INSTRUCOES)} {t("chatETelas.campoDeInstrucoes.charactersShortenTheTextTo")}
         </span>
       )}
     </div>

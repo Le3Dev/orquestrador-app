@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { type CSSProperties, memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { nomeDoBixinho } from "../../shared/canvas/bixinhos";
@@ -23,11 +24,11 @@ function LinhaDoSubagente({ subagente }: { subagente: SubagenteNaTela }) {
         {subagente.descricao}
       </span>
       <span className="fio-subagente-medida">
-        {emExecucao ? "em andamento" : `${formatarDuracao(subagente.duracaoMs)} · ${formatarTokens(subagente.tokens)} tokens`}
+        {emExecucao ? t("canvasNos.fio.andamento") : `${formatarDuracao(subagente.duracaoMs)} · ${formatarTokens(subagente.tokens)} tokens`}
       </span>
       {devolveu !== "" && (
         <span className="fio-subagente-devolveu" title={subagente.resumo || (subagente.resultado ?? "")}>
-          <span className="fio-subagente-devolveu-rotulo">devolveu </span>
+          <span className="fio-subagente-devolveu-rotulo">{t("canvasNos.fio.devolveu")} </span>
           {devolveu}
         </span>
       )}
@@ -73,8 +74,8 @@ function GrupoRecolhivel({
 function resumoDosSubagentes(subagentes: readonly SubagenteNaTela[]): string {
   const tokens = subagentes.reduce((total, subagente) => total + subagente.tokens, 0);
   const rodando = subagentes.filter((subagente) => subagente.situacao === "executando").length;
-  const detalhe = rodando > 0 ? `${rodando} em andamento` : formatarTokens(tokens) + " tokens";
-  return `${plural(subagentes.length, "subagente", "subagentes")} · ${detalhe}`;
+  const detalhe = rodando > 0 ? t("canvasNos.fio.rodando", { n: rodando }) : formatarTokens(tokens) + " tokens";
+  return `${plural(subagentes.length, t("canvasNos.fio.subagente"), t("canvasNos.fio.subagentes"))} · ${detalhe}`;
 }
 
 function PassoDoFioNaTela({ passo, indice, anima }: { passo: PassoDoFio; indice: number; anima: boolean }) {
@@ -96,7 +97,7 @@ function PassoDoFioNaTela({ passo, indice, anima }: { passo: PassoDoFio; indice:
         )}
         {passo.verificacoes.length > 0 && (
           <GrupoRecolhivel
-            rotulo={plural(passo.verificacoes.length, "verificação rápida", "verificações rápidas")}
+            rotulo={plural(passo.verificacoes.length, t("chatETelas.fioDeRaciocinio.quickCheck"), t("chatETelas.fioDeRaciocinio.quickChecks"))}
             classe="fio-verificacoes"
           >
             {passo.verificacoes.map((subagente) => (
@@ -154,7 +155,7 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
     return null;
   }
   return (
-    <ol className="fio-de-raciocinio" aria-label="Fio de raciocínio do orquestrador">
+    <ol className="fio-de-raciocinio" aria-label={t("chatETelas.fioDeRaciocinio.orchestratorReasoning")}>
       {passos.map((passo, indice) => (
         <PassoDoFioNaTela key={passo.chave} passo={passo} indice={indice} anima={!chavesNaMontagem.has(passo.chave)} />
       ))}
@@ -163,7 +164,7 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
           <span className="fio-marca" aria-hidden="true" />
           <div className="fio-conteudo">
             <GrupoRecolhivel
-              rotulo={plural(comandosDeShell.length, "verificação rápida", "verificações rápidas") + " · comandos"}
+              rotulo={plural(comandosDeShell.length, t("chatETelas.fioDeRaciocinio.quickCheck"), t("chatETelas.fioDeRaciocinio.quickChecks")) + t("chatETelas.fio.comandos")}
               classe="fio-verificacoes"
             >
               {comandosDeShell.map((comando, indice) => (
@@ -186,7 +187,7 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
           <div className="fio-conteudo">
             <p className="fio-sintese-titulo">
               <IconeConcluido tamanho={13} />
-              Síntese entregue
+              {t("chatETelas.fioDeRaciocinio.summaryDelivered")}
             </p>
           </div>
         </li>
@@ -218,12 +219,12 @@ function BotaoDeCopiarSintese({ texto }: { texto: string }) {
       type="button"
       className="sintese-copiar"
       data-estado={estado}
-      title="Copiar a síntese"
+      title={t("chatETelas.fioDeRaciocinio.copySummary")}
       aria-live="polite"
       onClick={() => void copiar()}
     >
       {estado === "copiado" ? <IconeConcluido tamanho={13} /> : <IconeCopiar tamanho={13} />}
-      {estado === "copiado" ? "Copiado" : estado === "falhou" ? "Não copiou" : "Copiar"}
+      {estado === "copiado" ? t("canvasNos.fio.copiado") : estado === "falhou" ? t("chatETelas.fioDeRaciocinio.copyFailed") : t("canvasNos.fio.copiar")}
     </button>
   );
 }
@@ -234,12 +235,12 @@ export function CartaoDeSintese({ turno, children }: { turno: TurnoNaTela; child
   return (
     <div className="resposta-no-terminal cartao-de-sintese">
       <div className="sintese-cabecalho">
-        <span className="sintese-rotulo">Síntese</span>
+        <span className="sintese-rotulo">{t("chatETelas.fioDeRaciocinio.summary")}</span>
         <BotaoDeCopiarSintese texto={turno.resposta ?? ""} />
       </div>
       {children}
-      <div className="sintese-totais" aria-label="Totais do pedido">
-        {totais.subagentes > 0 && <span className="sintese-chip">{plural(totais.subagentes, "subagente", "subagentes")}</span>}
+      <div className="sintese-totais" aria-label={t("canvasNos.fio.totais")}>
+        {totais.subagentes > 0 && <span className="sintese-chip">{plural(totais.subagentes, t("canvasNos.fio.subagente"), t("canvasNos.fio.subagentes"))}</span>}
         <span className="sintese-chip">{formatarDuracao(totais.duracaoMs)}</span>
         {totais.tokens > 0 && <span className="sintese-chip">{formatarTokens(totais.tokens)} tokens</span>}
       </div>

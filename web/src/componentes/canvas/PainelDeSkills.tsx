@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { PluginInstalado } from "../../shared/api/tipos";
+import { t } from "../../i18n";
 import { IconeFechar, IconeSkills } from "../Icones";
 import { CatalogoDePlugins } from "./CatalogoDePlugins";
 import { ConfirmacaoDeHook } from "./ConfirmacaoDeHook";
@@ -116,25 +117,25 @@ export function PainelDeSkills({
   const idDoCorpo = (nome: AbaDoPainelDeSkills) => `${idBase}-corpo-${nome}`;
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra painel-de-skills mt-2" aria-label="Skills do Claude Code">
+    <section ref={painel} className="painel-flutuante painel-da-barra painel-de-skills mt-2" aria-label={t("canvasConfiguracoes.skillsPainel.titulo")}>
       <header className="mk-cab">
         <div className="min-w-0">
           <h2>
             <IconeSkills tamanho={18} />
-            Skills
+            {t("canvasConfiguracoes.menuNovo.skills")}
           </h2>
           <p className="sub">
             {aba === "explorar"
-              ? "Habilidades extras que seus agentes carregam sozinhos, pelo pedido."
-              : "O que o Claude Code tem cadastrado. Os agentes carregam a skill certa pelo pedido."}
+              ? t("canvasConfiguracoes.skillsPainel.subExplorar")
+              : t("canvasConfiguracoes.skillsPainel.subInstaladas")}
           </p>
         </div>
-        <button type="button" className="botao-icone shrink-0" aria-label="Fechar skills" onClick={aoFechar}>
+        <button type="button" className="botao-icone shrink-0" aria-label={t("canvasConfiguracoes.skillsPainel.fechar")} onClick={aoFechar}>
           <IconeFechar tamanho={16} />
         </button>
       </header>
 
-      <div className="mk-abas" role="tablist" aria-label="Skills">
+      <div className="mk-abas" role="tablist" aria-label={t("canvasConfiguracoes.menuNovo.skills")}>
         <button
           type="button"
           id={idDaAba("instaladas")}
@@ -144,7 +145,7 @@ export function PainelDeSkills({
           aria-controls={idDoCorpo("instaladas")}
           onClick={() => escolherAba("instaladas")}
         >
-          Instaladas
+          {t("canvasConfiguracoes.skillsPainel.instaladas")}
           {quantidadeDeSkills !== null && <span className="n">{quantidadeDeSkills}</span>}
         </button>
         <button
@@ -156,7 +157,7 @@ export function PainelDeSkills({
           aria-controls={idDoCorpo("explorar")}
           onClick={() => escolherAba("explorar")}
         >
-          Explorar
+          {t("canvasConfiguracoes.skillsPainel.explorar")}
         </button>
       </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { t } from "../i18n";
 import { LIMIAR_DE_SILENCIO, TEMPO_PARA_AVISAR_SILENCIO_MS } from "../shared/ditado/gravacao";
 import { formatarCronometro, TEXTO_DO_SILENCIO } from "../shared/ditado/texto";
 import type { FaseDoDitado, MemoriaDaOnda } from "../shared/ditado/useDitado";
@@ -109,13 +110,13 @@ function PainelGravando({ lerNivel, gravandoDesde = null, onda, aoConcluir, aoDe
           ))}
         </span>
         <button type="button" className="botao-do-ditado botao-do-ditado-principal" onClick={aoConcluir}>
-          Concluir
+          {t("chatETelas.ditado.concluir")}
         </button>
         <button type="button" className="botao-do-ditado" onClick={aoDescartar}>
-          Descartar
+          {t("chatETelas.ditado.descartar")}
         </button>
       </div>
-      <span className="dica-do-ditado">Enter ou Esc conclui</span>
+      <span className="dica-do-ditado">{t("chatETelas.ditado.enterOuEsc")}</span>
       <span className="aviso-de-silencio-do-ditado" role="status" aria-live="polite">
         {semSom ? TEXTO_DO_SILENCIO : ""}
       </span>
@@ -162,9 +163,9 @@ export function PainelDoDitado({
       <>
         <div className="linha-do-ditado">
           <span className="girador-do-ditado" aria-hidden="true" />
-          <strong className="titulo-do-ditado">Permita o acesso ao microfone</strong>
+          <strong className="titulo-do-ditado">{t("chatETelas.ditado.permita")}</strong>
         </div>
-        <span className="dica-do-ditado">O pedido aparece na tela. O áudio fica só neste computador.</span>
+        <span className="dica-do-ditado">{t("chatETelas.ditado.permitaDica")}</span>
       </>
     );
   } else if (fase === "gravando") {
@@ -181,7 +182,7 @@ export function PainelDoDitado({
     conteudo = (
       <>
         <div className="linha-do-ditado">
-          <strong className="titulo-do-ditado">Baixando o modelo de voz</strong>
+          <strong className="titulo-do-ditado">{t("chatETelas.ditado.baixandoModelo")}</strong>
           <span className="mono porcentagem-do-ditado" data-testid="porcentagem-do-ditado">
             {baixando}%
           </span>
@@ -189,14 +190,14 @@ export function PainelDoDitado({
         <div
           className="trilho-do-ditado"
           role="progressbar"
-          aria-label="Download do modelo de voz"
+          aria-label={t("chatETelas.ditado.downloadAria")}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={baixando}
         >
           <span className="barra-do-download-do-ditado" style={{ width: `${baixando}%` }} />
         </div>
-        <span className="dica-do-ditado">Só na primeira vez, uns 250 MB. Depois fica salvo neste computador.</span>
+        <span className="dica-do-ditado">{t("chatETelas.ditado.soPrimeiraVez")}</span>
       </>
     );
   } else if (fase === "transcrevendo") {
@@ -205,7 +206,9 @@ export function PainelDoDitado({
         <div className="linha-do-ditado">
           <span className="girador-do-ditado" aria-hidden="true" />
           <strong className="titulo-do-ditado">
-            {segundosDeAudio === null ? "Preparando o áudio" : `Transcrevendo ${segundosDeAudio} s de áudio`}
+            {segundosDeAudio === null
+              ? t("chatETelas.ditado.preparando")
+              : t("chatETelas.ditado.transcrevendo", { s: segundosDeAudio })}
           </strong>
         </div>
         <span className="esqueleto-do-ditado" aria-hidden="true">
@@ -218,7 +221,7 @@ export function PainelDoDitado({
     conteudo = (
       <div className="linha-do-ditado">
         <IconeMarcado tamanho={13} className="visto-do-ditado" />
-        <strong className="titulo-do-ditado">Texto adicionado ao campo</strong>
+        <strong className="titulo-do-ditado">{t("chatETelas.ditado.textoAdicionado")}</strong>
       </div>
     );
   }

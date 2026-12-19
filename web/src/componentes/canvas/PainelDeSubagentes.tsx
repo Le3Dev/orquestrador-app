@@ -18,6 +18,7 @@ import {
   rotuloDoChipDoSubagente,
   subagenteAtivo,
 } from "../../shared/subagentesProntos";
+import { formatarNumero, t } from "../../i18n";
 import { Dica } from "../Dica";
 import { IconeFechar, IconePessoas } from "../Icones";
 
@@ -43,7 +44,7 @@ function semChave(subagente: DadosDoSubagentePronto): DadosDoSubagentePronto {
 
 /** "a", "a e b", "a, b e c". */
 function emLista(nomes: readonly string[]): string {
-  return nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
+  return nomes.length <= 1 ? (nomes[0] ?? "") : t("canvasConfiguracoes.subagentes.listaE", { inicio: nomes.slice(0, -1).join(", "), fim: nomes[nomes.length - 1] ?? "" });
 }
 
 /**
@@ -53,27 +54,27 @@ function emLista(nomes: readonly string[]): string {
  */
 function problemaDo(subagente: SubagenteEmEdicao, todos: readonly SubagenteEmEdicao[]): string | null {
   if (subagente.nome === "") {
-    return "dê um nome.";
+    return t("canvasConfiguracoes.padroes.deUmNome");
   }
   if (!/^[a-z]/.test(subagente.nome)) {
-    return "comece o nome por uma letra.";
+    return t("canvasConfiguracoes.subagentes.comeceLetra");
   }
   if (todos.some((outro) => outro.chave !== subagente.chave && outro.nome === subagente.nome)) {
-    return `troque o nome: já existe um "${subagente.nome}".`;
+    return t("canvasConfiguracoes.padroes.troqueONome", { nome: subagente.nome });
   }
   const problemaDoModelo = problemaDoModeloDoSubagente(subagente);
   if (problemaDoModelo !== null) {
     return problemaDoModelo;
   }
   if (subagente.descricao.trim() === "") {
-    return "diga quando usar.";
+    return t("canvasConfiguracoes.subagentes.digaQuando");
   }
   const prompt = tamanhoDasInstrucoes(subagente.prompt);
   if (prompt === 0) {
-    return "escreva o prompt.";
+    return t("canvasConfiguracoes.subagentes.escrevaPrompt");
   }
   if (prompt > TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE) {
-    return `encurte o prompt para até ${TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE.toLocaleString("pt-BR")} caracteres.`;
+    return t("canvasConfiguracoes.subagentes.encurtePrompt", { max: formatarNumero(TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE) });
   }
   return null;
 }
@@ -119,9 +120,9 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
     <div className="subagentes-editor custom-scrollbar">
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
-          <label htmlFor={`${id}-nome`}>Nome</label>
-          <Dica sobre="Nome" titulo="Como o orquestrador chama este ajudante.">
-            Minúsculas e hífen, por exemplo revisor-de-codigo.
+          <label htmlFor={`${id}-nome`}>{t("canvasConfiguracoes.subagentes.nome")}</label>
+          <Dica sobre={t("canvasConfiguracoes.subagentes.nome")} titulo={t("canvasConfiguracoes.subagentes.nomeDica")}>
+            {t("canvasConfiguracoes.subagentes.nomeExplicacao")}
           </Dica>
         </span>
         <input
@@ -129,7 +130,7 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
           id={`${id}-nome`}
           className="input campo-escuro mono"
           value={subagente.nome}
-          placeholder="revisor-de-codigo"
+          placeholder={t("canvasConfiguracoes.subagentes.nomeExemplo")}
           maxLength={TAMANHO_MAXIMO_DO_NOME}
           spellCheck={false}
           onChange={(evento) => aoMudar({ nome: nomeDeSubagente(evento.target.value) })}
@@ -137,9 +138,9 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
       </div>
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
-          <label htmlFor={`${id}-motor`}>Motor</label>
-          <Dica sobre="Motor" titulo="Em qual agente ele roda.">
-            Herdar usa o motor dos subagentes do orquestrador. Com outro motor, ele precisa estar instalado e logado.
+          <label htmlFor={`${id}-motor`}>{t("canvasConfiguracoes.subagentes.motor")}</label>
+          <Dica sobre={t("canvasConfiguracoes.subagentes.motor")} titulo={t("canvasConfiguracoes.subagentes.motorDica")}>
+            {t("canvasConfiguracoes.subagentes.motorExplicacao")}
           </Dica>
         </span>
         <select
@@ -152,7 +153,7 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
             aoMudar({ motor: valor === HERDAR ? undefined : valor, modelo: HERDAR });
           }}
         >
-          <option value={HERDAR}>Herdar do orquestrador</option>
+          <option value={HERDAR}>{t("canvasConfiguracoes.subagentes.herdar")}</option>
           {agentes.length === 0 ? (
             embutidos.map((motor) => (
               <option key={motor.motor} value={motor.motor}>
@@ -161,14 +162,14 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
             ))
           ) : (
             <>
-              <optgroup label="Embutidos">
+              <optgroup label={t("canvasConfiguracoes.motores.embutidos")}>
                 {embutidos.map((motor) => (
                   <option key={motor.motor} value={motor.motor}>
                     {motor.rotulo}
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="Agentes ACP">
+              <optgroup label={t("canvasConfiguracoes.motores.agentesAcp")}>
                 {agentes.map((motor) => (
                   <option key={motor.motor} value={motor.motor}>
                     {motor.rotulo}
@@ -181,9 +182,9 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
       </div>
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
-          <label htmlFor={`${id}-modelo`}>Modelo</label>
-          <Dica sobre="Modelo" titulo="Qual modelo ele usa.">
-            Herdar usa o mesmo modelo dos subagentes do orquestrador. As opções dependem do motor.
+          <label htmlFor={`${id}-modelo`}>{t("canvasConfiguracoes.subagentes.modelo")}</label>
+          <Dica sobre={t("canvasConfiguracoes.subagentes.modelo")} titulo={t("canvasConfiguracoes.subagentes.modeloDica")}>
+            {t("canvasConfiguracoes.subagentes.modeloExplicacao")}
           </Dica>
         </span>
         <div className="flex flex-col gap-1">
@@ -200,7 +201,7 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
               aoMudar({ modelo: valor === OUTRO_MODELO ? "" : valor });
             }}
           >
-            <option value={HERDAR}>Herdar do orquestrador</option>
+            <option value={HERDAR}>{t("canvasConfiguracoes.subagentes.herdar")}</option>
             {familia === "claude" &&
               MODELOS_CLAUDE_DO_SUBAGENTE.map((modelo) => (
                 <option key={modelo.valor} value={modelo.valor}>
@@ -215,16 +216,16 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
                     {modelo.nome}
                   </option>
                 ))}
-                <option value={OUTRO_MODELO}>Outro modelo…</option>
+                <option value={OUTRO_MODELO}>{t("canvasConfiguracoes.menuDeModelo.outroModelo")}</option>
               </>
             )}
           </select>
           {familia === "cli" && valorDoModelo === OUTRO_MODELO && (
             <input
               className="input campo-escuro mono"
-              aria-label="Id do modelo"
+              aria-label={t("canvasConfiguracoes.subagentes.idDoModelo")}
               value={subagente.modelo}
-              placeholder="id do modelo, ex.: gpt-6.2-sol"
+              placeholder={t("canvasConfiguracoes.subagentes.idExemplo")}
               maxLength={64}
               spellCheck={false}
               ref={campoDoOutroModelo}
@@ -234,32 +235,32 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
           )}
           {familia === "acp" && (
             <span id={`${id}-modelo-acp`} className="hint">
-              Vale o modelo configurado no agente.
+              {t("canvasConfiguracoes.subagentes.valeModeloAgente")}
             </span>
           )}
         </div>
       </div>
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
-          <label htmlFor={`${id}-descricao`}>Quando usar</label>
-          <Dica sobre="Quando usar" titulo="Quando o orquestrador deve chamar.">
-            O orquestrador lê esta frase para decidir se usa este ajudante num pedido. Seja específico.
+          <label htmlFor={`${id}-descricao`}>{t("canvasConfiguracoes.subagentes.quandoUsar")}</label>
+          <Dica sobre={t("canvasConfiguracoes.subagentes.quandoUsar")} titulo={t("canvasConfiguracoes.subagentes.quandoDica")}>
+            {t("canvasConfiguracoes.subagentes.quandoExplicacao")}
           </Dica>
         </span>
         <input
           id={`${id}-descricao`}
           className="input campo-escuro"
           value={subagente.descricao}
-          placeholder="Ex.: depois de mudar código, para revisar o diff procurando bugs"
+          placeholder={t("canvasConfiguracoes.subagentes.quandoExemplo")}
           maxLength={TAMANHO_MAXIMO_DA_DESCRICAO_DO_SUBAGENTE}
           onChange={(evento) => aoMudar({ descricao: evento.target.value })}
         />
       </div>
       <div className="linha-de-campo">
         <span className="rotulo-de-campo">
-          <label htmlFor={`${id}-prompt`}>Prompt</label>
-          <Dica sobre="Prompt" titulo="O que ele faz e como.">
-            As instruções deste ajudante. Ele roda com as mesmas permissões do orquestrador no pedido.
+          <label htmlFor={`${id}-prompt`}>{t("canvasConfiguracoes.subagentes.prompt")}</label>
+          <Dica sobre={t("canvasConfiguracoes.subagentes.prompt")} titulo={t("canvasConfiguracoes.subagentes.promptDica")}>
+            {t("canvasConfiguracoes.subagentes.promptExplicacao")}
           </Dica>
         </span>
         <div className="flex flex-col gap-1">
@@ -268,20 +269,20 @@ function EditorDoSubagente({ subagente, problema, aoMudar, aoRemover, campoDoNom
             className="textarea campo-escuro textarea-instrucoes textarea-do-subagente custom-scrollbar"
             rows={9}
             value={subagente.prompt}
-            placeholder="Ex.: Leia o diff inteiro, aponte bugs com arquivo e linha e não altere nada."
+            placeholder={t("canvasConfiguracoes.subagentes.promptExemplo")}
             aria-invalid={passouDoPrompt}
             onChange={(evento) => aoMudar({ prompt: evento.target.value })}
           />
           <span className={`font-mono self-end text-[10.5px] ${passouDoPrompt ? "text-error" : "text-muted"}`} aria-live="polite">
-            {tamanhoDoPrompt.toLocaleString("pt-BR")} / {TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE.toLocaleString("pt-BR")}
+            {formatarNumero(tamanhoDoPrompt)} / {formatarNumero(TAMANHO_MAXIMO_DO_PROMPT_DO_SUBAGENTE)}
           </span>
         </div>
       </div>
       <div className="flex items-center gap-3 border-t border-border pt-3">
         <button type="button" className="btn btn-sm btn-danger" onClick={aoRemover}>
-          Remover
+          {t("canvasConfiguracoes.subagentes.remover")}
         </button>
-        {problema !== null && <span className="text-[11px] text-warning">Para salvar, {problema}</span>}
+        {problema !== null && <span className="text-[11px] text-warning">{t("canvasConfiguracoes.padroes.paraSalvar", { problema })}</span>}
       </div>
     </div>
   );
@@ -413,42 +414,41 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
   }
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra painel-de-subagentes mt-2" aria-label="Subagentes prontos">
+    <section ref={painel} className="painel-flutuante painel-da-barra painel-de-subagentes mt-2" aria-label={t("canvasConfiguracoes.subagentes.prontos")}>
       <header className="painel-da-barra-cabecalho">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-[14px]">Subagentes prontos</h2>
+          <h2 className="text-[14px]">{t("canvasConfiguracoes.subagentes.prontos")}</h2>
           <span className="text-support">
-            Todo orquestrador recebe esta lista e chama o ajudante certo pela frase de quando usar.
+            {t("canvasConfiguracoes.subagentes.subtitulo")}
           </span>
         </div>
-        <button type="button" className="botao-icone shrink-0" aria-label="Fechar subagentes" onClick={aoFechar}>
+        <button type="button" className="botao-icone shrink-0" aria-label={t("canvasConfiguracoes.subagentes.fechar")} onClick={aoFechar}>
           <IconeFechar tamanho={16} />
         </button>
       </header>
 
       {salvos === null ? (
         <div className="painel-da-barra-corpo">
-          {erro === null ? <span className="hint">carregando…</span> : <div className="alert alert-error">{erro}</div>}
+          {erro === null ? <span className="hint">{t("canvasConfiguracoes.menuNovo.carregando")}</span> : <div className="alert alert-error">{erro}</div>}
         </div>
       ) : subagentes.length === 0 ? (
         <div className="subagentes-vazio">
           <IconePessoas tamanho={22} className="text-muted" />
-          <strong className="font-titulo text-[13px]">Nenhum subagente pronto</strong>
+          <strong className="font-titulo text-[13px]">{t("canvasConfiguracoes.subagentes.nenhum")}</strong>
           <span className="text-support max-w-sm">
-            Crie ajudantes com uma especialidade (revisar código, escrever testes, documentar). Sem nenhum, o orquestrador
-            usa subagentes genéricos quando precisa.
+            {t("canvasConfiguracoes.subagentes.vazioExplicacao")}
           </span>
           <button type="button" className="btn btn-sm btn-outline" onClick={novo}>
-            + Novo subagente
+            {t("canvasConfiguracoes.subagentes.novo")}
           </button>
         </div>
       ) : (
         <div className="subagentes-corpo">
           <div className="subagentes-lista">
-            <ul className="custom-scrollbar" aria-label="Lista de subagentes">
+            <ul className="custom-scrollbar" aria-label={t("canvasConfiguracoes.subagentes.lista")}>
               {subagentes.map((subagente) => {
                 const ativo = subagenteAtivo(subagente);
-                const nomeVisivel = subagente.nome === "" ? "sem-nome" : subagente.nome;
+                const nomeVisivel = subagente.nome === "" ? t("canvasConfiguracoes.subagentes.semNome") : subagente.nome;
                 const rotuloDoChip = rotuloDoChipDoSubagente(subagente);
                 return (
                   <li key={subagente.chave} className="item-subagente-linha">
@@ -472,11 +472,11 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                             {rotuloDoChip}
                           </span>
                         ) : (
-                          <span className="chip-de-modelo chip-desativado ml-auto">Desativado</span>
+                          <span className="chip-de-modelo chip-desativado ml-auto">{t("canvasConfiguracoes.menuNovo.desativado")}</span>
                         )}
                       </span>
                       <span className="item-subagente-apagavel truncate text-[11.5px] text-muted">
-                        {subagente.descricao.trim() === "" ? "Descreva quando usar" : subagente.descricao}
+                        {subagente.descricao.trim() === "" ? t("canvasConfiguracoes.subagentes.descrevaQuando") : subagente.descricao}
                       </span>
                     </button>
                     <button
@@ -484,8 +484,8 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                       role="switch"
                       className="interruptor interruptor-do-subagente"
                       aria-checked={ativo}
-                      aria-label={`${ativo ? "Desativar" : "Ativar"} ${nomeVisivel}`}
-                      title={ativo ? "Ligado: os orquestradores podem chamar" : "Desligado: nenhum orquestrador chama"}
+                      aria-label={t(ativo ? "canvasConfiguracoes.subagentes.desativar" : "canvasConfiguracoes.subagentes.ativar", { nome: nomeVisivel })}
+                      title={ativo ? t("canvasConfiguracoes.subagentes.ligado") : t("canvasConfiguracoes.subagentes.desligado")}
                       onClick={() => alternarAtivo(subagente.chave)}
                     >
                       <span className="interruptor-trilho" aria-hidden="true" />
@@ -503,7 +503,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
                   aria-describedby={cheia ? idDoLimite : undefined}
                   onClick={novo}
                 >
-                  + Novo subagente
+                  {t("canvasConfiguracoes.subagentes.novo")}
                 </button>
                 <span className={`mono ${cheia ? "text-warning" : "text-muted"}`}>
                   {subagentes.length} / {MAXIMO_DE_SUBAGENTES_PRONTOS}
@@ -511,7 +511,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
               </div>
               {cheia && (
                 <span id={idDoLimite} className="text-center text-[11px] text-muted">
-                  Limite de {MAXIMO_DE_SUBAGENTES_PRONTOS} atingido.
+                  {t("canvasConfiguracoes.subagentes.limite", { max: MAXIMO_DE_SUBAGENTES_PRONTOS })}
                 </span>
               )}
             </div>
@@ -531,14 +531,14 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
 
       {desligando.length > 0 && (
         <div className="alert alert-warning mx-4 mb-1" role="status">
-          Ao salvar, o que {emLista(desligando.map((nome) => `o ${nome}`))} {desligando.length > 1 ? "estiverem" : "estiver"} rodando agora será cancelado.
+          {t(desligando.length > 1 ? "canvasConfiguracoes.subagentes.cancelaVarios" : "canvasConfiguracoes.subagentes.cancelaUm", { nomes: emLista(desligando.map((nome) => t("canvasConfiguracoes.subagentes.oNome", { nome }))) })}
         </div>
       )}
       {salvos !== null && erro !== null && <div className="alert alert-error mx-4 mb-1">{erro}</div>}
       <div className="painel-da-barra-rodape">
-        <span className="mr-auto text-support">Rodam com as mesmas permissões do orquestrador que os chamar.</span>
+        <span className="mr-auto text-support">{t("canvasConfiguracoes.subagentes.rodam")}</span>
         <button type="button" className="btn btn-sm btn-ghost" onClick={aoFechar}>
-          Cancelar
+          {t("canvasConfiguracoes.integracoes.cancelar")}
         </button>
         <button
           type="button"
@@ -546,7 +546,7 @@ export function PainelDeSubagentes({ aoFechar, aoSalvar }: Props) {
           onClick={() => void salvar()}
           disabled={salvando || !alterado || algumProblema}
         >
-          {salvando ? "Salvando…" : "Salvar"}
+          {salvando ? t("canvasConfiguracoes.padroes.salvando") : t("canvasConfiguracoes.padroes.salvar")}
         </button>
       </div>
     </section>

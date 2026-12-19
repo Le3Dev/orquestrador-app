@@ -23,6 +23,7 @@ import { IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
 import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
+import { t } from "../../i18n";
 
 /**
  * Quanto esperar antes de conferir se o terminal ainda existe e religar,
@@ -456,9 +457,9 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
   const sairDaTelaCheia = useCallback(() => setAmpliado(false), []);
 
   const controlesDaJanela = {
-    objeto: "o terminal",
+    objeto: t("canvasNos.objeto.terminal"),
     aoFechar: () => acoes.fecharShell(shellId),
-    dicaDoFechar: "Fechar o terminal (encerra o shell)",
+    dicaDoFechar: t("canvasNos.shell.fecharDica"),
     aoMinimizar: minimizarOuRestaurar,
     minimizada,
     aoAmpliar: () => setAmpliado(!ampliado),
@@ -467,9 +468,9 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
 
   const situacaoNaBarra = (
     <>
-      {situacao.tipo === "conectando" && <span className="mono shrink-0 text-muted">conectando…</span>}
-      {situacao.tipo === "reconectando" && <span className="mono shrink-0 text-error">reconectando…</span>}
-      {encerrado && <span className="chip shrink-0">encerrado</span>}
+      {situacao.tipo === "conectando" && <span className="mono shrink-0 text-muted">{t("canvasNos.shell.conectando")}</span>}
+      {situacao.tipo === "reconectando" && <span className="mono shrink-0 text-error">{t("canvasNos.shell.reconectando")}</span>}
+      {encerrado && <span className="chip shrink-0">{t("canvasNos.shell.encerrado")}</span>}
     </>
   );
   const botaoDeEnviar =
@@ -477,8 +478,8 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       <button
         type="button"
         className="botao-icone nodrag"
-        title={`Enviar ao orquestrador: a seleção (ou as últimas ${LINHAS_PARA_O_ORQUESTRADOR} linhas) vai para o prompt dele, sem enviar`}
-        aria-label="Enviar ao orquestrador"
+        title={t("canvasNos.shell.enviarTitle", { linhas: LINHAS_PARA_O_ORQUESTRADOR })}
+        aria-label={t("canvasNos.shell.enviarAria")}
         onClick={enviarAoOrquestrador}
       >
         <IconeOrquestrador tamanho={15} />
@@ -487,10 +488,10 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
   const avisoDeEncerrado = encerrado && (
     <div className="aviso-do-shell nodrag" role="status">
       <span className="mono">
-        {situacao.codigo === null ? "o shell encerrou" : `o shell encerrou (código ${situacao.codigo})`}
+        {situacao.codigo === null ? t("canvasNos.shell.encerrou") : t("canvasNos.shell.encerrouCodigo", { codigo: situacao.codigo })}
       </span>
       <button type="button" className="btn btn-sm btn-outline" onClick={() => acoes.reabrirShell(shellId)}>
-        abrir de novo
+        {t("canvasNos.shell.abrirDeNovo")}
       </button>
     </div>
   );
@@ -500,7 +501,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       <div className={`barra-do-shell ${ALCA_DO_SHELL}`}>
         <ControlesDoNo lado="inicio" {...controlesDaJanela} />
         <IconeShell className="shrink-0 text-success" />
-        <strong className="font-titulo text-[12.5px] font-semibold">Terminal</strong>
+        <strong className="font-titulo text-[12.5px] font-semibold">{t("canvasNos.shell.terminal")}</strong>
         <span className="flex min-w-0 items-center gap-1 mono text-muted" title={pasta}>
           <IconePasta className="shrink-0" />
           <span className="truncate">{nomeDaPasta}</span>
@@ -513,7 +514,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       {/* Minimizado, o corpo só fica escondido: o xterm e a conexão seguem, e restaurar mostra a tela inteira. */}
       {ampliado ? (
         <div key="em-tela-cheia" className="corpo-do-shell" hidden={minimizada}>
-          <p className="grid h-full place-items-center mono text-muted">Aberto em tela cheia.</p>
+          <p className="grid h-full place-items-center mono text-muted">{t("canvasNos.shell.telaCheia")}</p>
         </div>
       ) : (
         <div key="quadro" ref={encaixarQuadro} className="corpo-do-shell" hidden={minimizada}>
@@ -522,7 +523,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       )}
       {ampliado && (
         <JanelaEmTelaCheia
-          titulo={`Terminal · ${nomeDaPasta}`}
+          titulo={t("canvasNos.shell.tituloTelaCheia", { pasta: nomeDaPasta })}
           icone={<IconeShell className="shrink-0 text-success" />}
           selo={situacaoNaBarra}
           acoes={botaoDeEnviar}

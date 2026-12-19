@@ -687,7 +687,7 @@ describe("instrucoesDoOrquestrador", () => {
     expect(texto).toContain("Faça você mesmo o trivial quando o bloco <configuracao-do-pedido> permitir");
     expect(texto).toContain("Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único");
     expect(texto).toContain("as regras de delegação, a quantidade de subagentes e as permissões");
-    expect(texto).toContain("Responda sempre em português.");
+    expect(texto).toContain("Responda em português, salvo se o usuário pedir explicitamente outro idioma.");
   });
 });
 
@@ -798,7 +798,7 @@ describe("mensagemParaOOrquestrador", () => {
   describe("regra de commit e push", () => {
     const PROIBIDOS = "Commits e push são sempre proibidos.";
     const POR_FEATURE =
-      "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits, em português. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
+      "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
 
     function bloco(permitirCommitEPush: boolean, modo: "execucao" | "planejamento"): string {
       const configuracao = ConfiguracaoDoOrquestrador.de({

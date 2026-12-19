@@ -19,6 +19,8 @@
 // Sem dependência direta do Electron: tudo entra por `criarNotificacaoDoPedido`,
 // para testar sem ele.
 
+const { t } = require("./textos");
+
 /** Canal (tela → main) com o aviso do fim do pedido. */
 const CANAL_FIM_DO_PEDIDO = "notificacoes:fim-do-pedido";
 /** Canal (main → tela) que pede para enquadrar o Orquestrador da notificação clicada. */
@@ -30,6 +32,7 @@ const TAMANHO_MAXIMO_DO_TRECHO = 100;
 /** Quantos pedidos avisados o app lembra (para não repetir); os mais antigos saem primeiro. */
 const LIMITE_DE_AVISADOS = 200;
 
+/** Os tipos aceitos (o texto de cada um vem de `t("pedido.<tipo>")`). */
 const TEXTO_DO_TIPO = {
   termino: "Terminou",
   pergunta: "Tem uma pergunta para você",
@@ -68,7 +71,8 @@ function normalizarAviso(dados) {
  * começa pelo tipo; sem trecho, termina no tipo.
  */
 function textoDaNotificacao(tipo, trecho, nome = "") {
-  const rotulo = nome ? `${nome}: ${TEXTO_DO_TIPO[tipo]}` : TEXTO_DO_TIPO[tipo];
+  const texto = t(`pedido.${tipo}`);
+  const rotulo = nome ? `${nome}: ${texto}` : texto;
   return trecho ? `${rotulo}: ${trecho}` : rotulo;
 }
 

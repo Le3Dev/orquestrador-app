@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import type { AcaoDePausaDoOrquestrador } from "../../shared/api/acaoDePausa";
+import { t } from "../../i18n";
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import type { ModoDaPausa, ResumoDoOrquestrador } from "../../shared/api/tipos";
 import { IconeContinuar, IconeMarcado, IconeOrquestrador, IconePausar } from "../Icones";
@@ -44,13 +45,13 @@ function resolver(lista: readonly ResumoDoOrquestrador[], acao: AcaoDePausaDoOrq
 }
 
 function descreverModo(modo: ModoDaPausa): string {
-  return modo === "congelado" ? "congelado, continua de onde parou" : "continua pela conversa";
+  return modo === "congelado" ? t("chatETelas.pausa.congelado") : t("chatETelas.pausa.pelaConversa");
 }
 
 function descreverEstado(orquestrador: ResumoDoOrquestrador): string {
   if (orquestrador.situacao === "pausado") {
     const modo = orquestrador.pausa?.modo;
-    return modo === undefined ? "pausado" : `pausado (${descreverModo(modo)})`;
+    return modo === undefined ? t("chatETelas.pausa.pausado") : t("chatETelas.pausa.pausadoModo", { modo: descreverModo(modo) });
   }
   return orquestrador.situacao;
 }
@@ -61,13 +62,13 @@ function descreverEstado(orquestrador: ResumoDoOrquestrador): string {
  */
 function motivoDaRecusa(orquestrador: ResumoDoOrquestrador, pausar: boolean): string | null {
   if (pausar && orquestrador.situacao === "pausado") {
-    return `"${orquestrador.nome}" já está pausado.`;
+    return t("chatETelas.pausa.jaPausado", { nome: orquestrador.nome });
   }
   if (pausar && orquestrador.situacao !== "trabalhando") {
-    return `"${orquestrador.nome}" não está trabalhando em nenhum pedido.`;
+    return t("chatETelas.pausa.semPedido", { nome: orquestrador.nome });
   }
   if (!pausar && orquestrador.situacao !== "pausado") {
-    return `"${orquestrador.nome}" não está pausado.`;
+    return t("chatETelas.pausa.naoPausado", { nome: orquestrador.nome });
   }
   return null;
 }
@@ -103,8 +104,8 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
           tipo: "erro",
           mensagem:
             resolucao.tipo === "ambiguo"
-              ? `Há mais de um orquestrador chamado "${nome}" nesta pasta.`
-              : `"${nome}" não existe mais nesta pasta.`,
+              ? t("chatETelas.pausa.ambiguo", { nome })
+              : t("chatETelas.pausa.naoExiste", { nome }),
           repetir: false,
         });
         return;
@@ -136,7 +137,7 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
     }
   }
 
-  const rotulo = pausar ? `Pausar ${nome}` : `Continuar ${nome}`;
+  const rotulo = pausar ? t("chatETelas.pausa.pausarNome", { nome }) : t("chatETelas.pausa.continuarNome", { nome });
   // O ícone só acompanha o rótulo de pausar ou continuar; o visto, o "feito".
   const comRotulo = etapa.tipo === "pronto" || (etapa.tipo === "erro" && !etapa.repetir);
 
@@ -146,13 +147,15 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
         <IconeOrquestrador tamanho={16} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="titulo-do-cartao">{pausar ? "Pausar orquestrador" : "Continuar orquestrador"}</span>
+        <span className="titulo-do-cartao">{pausar ? t("chatETelas.pausa.tituloPausar") : t("chatETelas.pausa.tituloContinuar")}</span>
         <span className="mono truncate text-muted" title={pasta}>
           {pasta}
         </span>
         {etapa.tipo === "feito" ? (
           <span className="mono texto-longo text-[11.5px] text-secondary" data-testid="estado-da-pausa">
-            {pausar ? `${nome}: pausado (${descreverModo(etapa.modo)})` : `${nome}: continuando`}
+            {pausar
+              ? t("chatETelas.pausa.estadoPausado", { nome, modo: descreverModo(etapa.modo) })
+              : t("chatETelas.pausa.estadoContinuando", { nome })}
           </span>
         ) : (
           naTela.tipo === "achado" && (
@@ -179,14 +182,14 @@ export function CartaoDePausaDoOrquestrador({ acao, orquestradores, aoAtualizarO
         <span className="truncate">
           {etapa.tipo === "executando"
             ? pausar
-              ? "pausando…"
-              : "continuando…"
+              ? t("chatETelas.pausa.pausando")
+              : t("chatETelas.pausa.continuandoPontos")
             : etapa.tipo === "feito"
               ? pausar
-                ? "pausado"
-                : "continuando"
+                ? t("chatETelas.pausa.pausado")
+                : t("chatETelas.pausa.continuando")
               : etapa.tipo === "erro" && etapa.repetir
-                ? "tentar de novo"
+                ? t("comum.tentarDeNovo")
                 : rotulo}
         </span>
         {etapa.tipo === "feito" && <IconeMarcado />}

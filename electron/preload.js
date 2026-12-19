@@ -71,10 +71,16 @@ contextBridge.exposeInMainWorld("electron", {
     entrar: (dados) => ipcRenderer.invoke("licenca:entrar", dados),
     sair: () => ipcRenderer.invoke("licenca:sair"),
     status: () => ipcRenderer.invoke("licenca:status"),
+    revalidar: () => ipcRenderer.invoke("licenca:revalidar"),
     bloqueio: () => ipcRenderer.invoke("licenca:bloqueio"),
     links: () => ipcRenderer.invoke("licenca:links"),
     abrirLink: (qual) => ipcRenderer.invoke("licenca:abrir-link", qual),
   },
+
+  // Idioma do sistema (ex.: "pt-BR"), de forma síncrona: o idioma inicial do app.
+  idiomaDoSistema: () => ipcRenderer.sendSync("idioma:sistema"),
+  // Informa o idioma escolhido no app ("pt-BR" | "en" | "sistema") para os textos do Electron (menus, bandeja, diálogos).
+  definirIdioma: (idioma) => ipcRenderer.send("idioma:definir", idioma),
 
   configuracao: {
     // { pastaRaizDosProjetos, caminhoDoClaudeCode }

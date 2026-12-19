@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import { montarPedidoDeResposta } from "../../shared/escuta/pedidoDeResposta";
@@ -77,15 +78,15 @@ export function PainelDaTranscricao({
   const desabilitado = respondendo || pedido === null;
 
   return (
-    <section className="painel-transcricao" data-area-clicavel aria-label="Transcrição">
+    <section className="painel-transcricao" data-area-clicavel aria-label={t("chatETelas.painelDaTranscricao.transcript")}>
       <header className="painel-transcricao-cabecalho">
-        <h2 className="painel-transcricao-titulo">Transcrição</h2>
+        <h2 className="painel-transcricao-titulo">{t("chatETelas.painelDaTranscricao.transcript")}</h2>
         {indicador}
         <button
           type="button"
           className="painel-transcricao-fechar"
-          aria-label="Fechar a transcrição"
-          title="Fechar a transcrição"
+          aria-label={t("chatETelas.painelDaTranscricao.closeTranscript")}
+          title={t("chatETelas.painelDaTranscricao.closeTranscript")}
           onClick={aoFechar}
         >
           ×
@@ -97,12 +98,12 @@ export function PainelDaTranscricao({
         className="painel-transcricao-lista"
         role="log"
         aria-live="polite"
-        aria-label="Falas ouvidas"
+        aria-label={t("chatETelas.painelDaTranscricao.transcribedSpeech")}
         onScroll={aoRolar}
       >
         {vazio && (
           <p className="painel-transcricao-vazio">
-            {escutando ? "Ouvindo… nada falado ainda." : "Ligue a escuta para ver a transcrição aqui."}
+            {escutando ? t("chatETelas.painelDaTranscricao.listeningNoSpeechYet") : t("chatETelas.painelDaTranscricao.startListeningToSeeThe")}
           </p>
         )}
         {frases.map((frase) => (
@@ -113,7 +114,7 @@ export function PainelDaTranscricao({
           >
             <Hora momentoMs={frase.inicioMs} />
             <span className="painel-transcricao-texto">{frase.texto.trim()}</span>
-            {frase.pergunta && <span className="painel-transcricao-marca">pergunta</span>}
+            {frase.pergunta && <span className="painel-transcricao-marca">{t("chatETelas.painelDaTranscricao.question")}</span>}
           </p>
         ))}
         {emAndamento !== null && (confirmado !== "" || parcial !== "") && (
@@ -132,13 +133,13 @@ export function PainelDaTranscricao({
         <button
           type="button"
           className="painel-transcricao-responder"
-          title={`Responder agora (${ATALHO_DE_RESPONDER_AGORA})`}
+          title={t("chatETelas.painelDaTranscricao.respondNowTexto", { 0: ATALHO_DE_RESPONDER_AGORA })}
           disabled={desabilitado}
           onClick={() => {
             if (pedido !== null) aoResponderAgora(pedido);
           }}
         >
-          Responder agora
+          {t("chatETelas.painelDaTranscricao.respondNow")}
           <span className="painel-transcricao-atalho" aria-hidden="true">
             {ATALHO_DE_RESPONDER_AGORA}
           </span>
