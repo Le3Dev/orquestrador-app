@@ -1418,6 +1418,10 @@ function criarNavegadorDoAgente({
     );
   }
 
+  function semPagina(url) {
+    return !url || url === "about:blank";
+  }
+
   async function despachar(vista, comando, sinal) {
     switch (comando.tipo) {
       case "abrir":
@@ -1493,6 +1497,9 @@ function criarNavegadorDoAgente({
       const paginaAtual = vista.view.webContents.getURL();
       registrar(`Orquestrador ${curto(id)}: ${validado.tipo} (${paginaAtual ? origemParaLog(paginaAtual) : "sem página"})`);
       try {
+        if (semPagina(paginaAtual) && (validado.tipo === "ler_pagina" || validado.tipo === "capturar_tela")) {
+          throw new ErroDoNavegadorDoAgente("falhou", "Nenhuma página aberta. Chame navegador_abrir com a URL desejada e tente novamente.");
+        }
         const parcial = await despachar(vista, validado, controlador.signal);
         const conteudo = vista.view.webContents;
         const avisos = vista.avisos.splice(0);
@@ -1662,7 +1669,7 @@ function criarNavegadorDoAgente({
   async function aoPedirFoto(evento, dados) {
     exigirPrincipal(evento);
     const vista = vistaDoPedido(dados);
-    if (!vista) return null;
+    if (!vista || semPagina(vista.view.webContents.getURL())) return null;
     try {
       const imagem = await capturar(vista, { larguraMaxima: LARGURA_MAXIMA_DA_FOTO, qualidade: QUALIDADE_DA_FOTO });
       vista.ultimaFoto = `data:${imagem.tipoDeMidia};base64,${imagem.base64}`;

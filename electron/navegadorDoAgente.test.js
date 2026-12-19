@@ -240,7 +240,7 @@ function imagemFalsa(largura, altura) {
 /** O base64 que `imagemFalsa(largura, altura).toJPEG(qualidade)` dá. */
 const jpegDe = (largura, altura, qualidade = 80) => Buffer.from(`jpeg ${largura}x${altura} q${qualidade}`).toString("base64");
 
-function montar({ bloqueada = false, tempos = {}, nativeImage } = {}) {
+function montar({ bloqueada = false, tempos = {}, nativeImage, urlInicial = "https://exemplo.com/" } = {}) {
   const estado = { bloqueada, janelaVisivel: true };
   const ouvintesDaJanela = {};
   const ouvintesDoConteudoDaJanela = {};
@@ -293,7 +293,7 @@ function montar({ bloqueada = false, tempos = {}, nativeImage } = {}) {
       this.visivel = null;
       this.ouvintes = {};
       this.destruida = false;
-      const historico = { entradas: ["https://exemplo.com/"], ativo: 0 };
+      const historico = { entradas: [urlInicial], ativo: 0 };
       this.historico = historico;
       const dbg = new EventEmitter();
       this.debuggerFalso = dbg;
@@ -735,6 +735,20 @@ describe("criarNavegadorDoAgente: comandos", () => {
 
     expect(views[0].webContents.stop).toHaveBeenCalled();
     expect(resultado.mensagem).toBe("A página ainda estava carregando; usei o que já apareceu.");
+  });
+
+  it.each(["", "about:blank"])("sem página (%j), dispensa leitura e captura e permite abrir em seguida", async (urlInicial) => {
+    const { navegador, executar, principal, views, pagina } = montar({ urlInicial });
+    const erro = { motivo: "falhou", message: expect.stringContaining("navegador_abrir") };
+    await expect(executar({ tipo: "capturar_tela" })).rejects.toMatchObject(erro);
+    expect(await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" })).toBeNull();
+    await expect(executar({ tipo: "ler_pagina" })).rejects.toMatchObject(erro);
+    expect(views[0].webContents.capturePage).not.toHaveBeenCalled();
+    expect(views[0].comandosCdp).toEqual([]);
+
+    const url = "https://exemplo.com/";
+    await expect(executar({ tipo: "abrir", url })).resolves.toMatchObject({ url });
+    await expect(executar({ tipo: "ler_pagina" })).resolves.toMatchObject({ pagina: pagina.respostas.ler });
   });
 
   it("ler_pagina: devolve a leitura da página, avaliada no mundo isolado, com os limites de texto e de elementos", async () => {
