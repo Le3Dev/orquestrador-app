@@ -116,6 +116,8 @@ const esquemaDoArquivo = z.object({
       decisaoDoPlano: z.enum(["pendente", "aprovado", "descartado"]).nullable().default(null),
       // Turnos gravados antes da marca da sessão: não se sabe se o motor viu o pedido.
       sessaoIniciada: z.boolean().nullable().default(null),
+      // Só nos turnos de comando de barra.
+      comando: z.string().optional(),
       perguntas: z
         .array(
           z.object({

@@ -10,6 +10,7 @@ import {
   type MensagemDoChatNaTela,
 } from "../../shared/estado/aplicarEventoDoChat";
 import { pedirFocoDoChat } from "../../shared/focarChat";
+import { esquecerComandosGuardados } from "../../shared/hooks/useComandosDoPrompt";
 import { CHAVE_DAS_PREFERENCIAS_DA_TELA } from "../../shared/hooks/usePreferenciasDaTela";
 import { ChatRapido, TIPO_DA_RESPOSTA_DO_CHAT } from "./ChatRapido";
 
@@ -940,6 +941,86 @@ describe("ChatRapido", () => {
     await waitFor(() => expect(limpar).toHaveBeenCalledTimes(1));
     expect(perguntar).not.toHaveBeenCalled();
     await waitFor(() => expect(campo).toHaveValue(""));
+  });
+
+  describe("menu de /", () => {
+    const CLEAR = { nome: "clear", descricao: "Começa uma conversa nova", grupo: "app", acao: "app", disponivel: true } as const;
+    const COMPACT = {
+      nome: "compact",
+      descricao: "Resume o histórico",
+      grupo: "motor",
+      acao: "turno",
+      disponivel: true,
+      dicaDeArgumento: "instruções de foco",
+    } as const;
+    const SKILL = { nome: "revisar", descricao: "Skill de revisão", grupo: "skill", acao: "turno", disponivel: true } as const;
+
+    beforeEach(() => esquecerComandosGuardados());
+    afterEach(() => vi.restoreAllMocks());
+
+    /** O servidor devolve as skills só com as alterações autorizadas, como a rota real. */
+    function servidorDeComandos(autorizado: () => boolean) {
+      return vi
+        .spyOn(api, "listarComandosDoChat")
+        .mockImplementation(async () => ({ motor: "claude-code", comandos: autorizado() ? [CLEAR, COMPACT, SKILL] : [CLEAR, COMPACT] }));
+    }
+
+    it("mostra só os comandos que rodam e busca de novo ao autorizar: as skills só aparecem autorizadas", async () => {
+      let autorizado = false;
+      const listar = servidorDeComandos(() => autorizado);
+      const { campo, rerender } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const menu = await screen.findByRole("listbox", { name: "Comandos" });
+      await waitFor(() => expect(within(menu).getByText("/compact")).toBeInTheDocument());
+      expect(within(menu).getByText("/clear")).toBeInTheDocument();
+      expect(within(menu).queryByText("/revisar")).not.toBeInTheDocument();
+      // Nada apagado com motivo: o que não roda não aparece.
+      expect(within(menu).queryAllByRole("option").every((item) => item.getAttribute("aria-disabled") === null)).toBe(true);
+
+      autorizado = true;
+      rerender({ ...OCIOSO, alteracoesAutorizadas: true });
+      await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Comandos" })).getByText("/revisar")).toBeInTheDocument());
+      expect(listar).toHaveBeenCalledTimes(2);
+    });
+
+    it("clicar no item do menu só completa o comando no campo (como o Tab), sem enviar nem limpar", async () => {
+      servidorDeComandos(() => false);
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+      const limpar = vi.spyOn(api, "limparChat").mockResolvedValue({});
+      const { campo } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const menu = await screen.findByRole("listbox", { name: "Comandos" });
+      const item = await within(menu).findByText("/clear");
+      fireEvent.mouseDown(item);
+      fireEvent.click(item);
+
+      expect(campo).toHaveValue("/clear");
+      expect(campo).toHaveFocus();
+      expect(perguntar).not.toHaveBeenCalled();
+      expect(limpar).not.toHaveBeenCalled();
+    });
+
+    it("Enter num comando do motor o manda como pergunta; fora da lista avisa e Alt+Enter manda como texto", async () => {
+      servidorDeComandos(() => false);
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+      const { campo } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/compact" } });
+      await screen.findByRole("listbox", { name: "Comandos" });
+      fireEvent.keyDown(campo, { key: "Enter" });
+      await waitFor(() => expect(perguntar).toHaveBeenCalledWith("/compact", []));
+
+      perguntar.mockClear();
+      fireEvent.change(campo, { target: { value: "/revisar algo" } });
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(await screen.findByText(/\/revisar não é um comando do chat rápido/)).toBeInTheDocument();
+      expect(perguntar).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(campo, { key: "Enter", altKey: true });
+      await waitFor(() => expect(perguntar).toHaveBeenCalledWith("/revisar algo", []));
+    });
   });
 
   it("durante a resposta: o botão vira cancelar, Esc cancela e as animações ficam ligadas", async () => {

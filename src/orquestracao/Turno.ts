@@ -50,6 +50,8 @@ export interface DadosDoTurno {
    * contas, ou de outro motor).
    */
   conta?: ContaDoClaude | null;
+  /** O comando de barra que o turno executou (nome sem a barra). Ausente nos turnos normais. */
+  comando?: string | undefined;
 }
 
 /**
@@ -82,6 +84,8 @@ export class Turno {
     /** A conta do Claude que atendeu o turno; nula no login padrão e nos outros motores. */
     public readonly conta: ContaDoClaude | null = null,
     private pedidosDePermissao: PedidoDePermissao[] = [],
+    /** O comando de barra que o turno executa (nome sem a barra); nulo nos turnos normais. */
+    public readonly comando: string | null = null,
   ) {}
 
   static iniciar(
@@ -92,8 +96,9 @@ export class Turno {
     modo: ModoDoTurno = "execucao",
     motor: Motor = MOTOR_PADRAO,
     conta: ContaDoClaude | null = null,
+    comando: string | null = null,
   ): Turno {
-    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta);
+    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta, [], comando);
   }
 
   static reconstituir(dados: DadosDoTurno): Turno {
@@ -123,6 +128,7 @@ export class Turno {
       dados.sessaoIniciada ?? null,
       dados.conta ?? null,
       (dados.permissoes ?? []).map(copiarPedidoDePermissao),
+      dados.comando ?? null,
     );
   }
 
@@ -293,6 +299,7 @@ export class Turno {
       motor: this.motor,
       sessaoIniciada: this.sessaoAnunciada,
       ...(this.conta === null ? {} : { conta: this.conta }),
+      ...(this.comando === null ? {} : { comando: this.comando }),
     };
   }
 

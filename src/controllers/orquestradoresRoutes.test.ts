@@ -203,6 +203,14 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(orquestrador.ultimoTurno?.modo).toBe("execucao");
   });
 
+  it("GET /orquestradores/:id/comandos sem o serviço de comandos: lista vazia com o motor; id desconhecido dá 404", async () => {
+    const resposta = await fetch(`${base}/orquestradores/${orquestrador.id}/comandos?modo=planejamento`);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual({ motor: "claude-code", comandos: [] });
+
+    expect((await fetch(`${base}/orquestradores/nao-existe/comandos`)).status).toBe(404);
+  });
+
   describe("anexos", () => {
     const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
     const HTML = "<script>alert(1)</script>";

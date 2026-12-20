@@ -1,3 +1,4 @@
+import { type EventoDoBtwRecebido, ouvirBtw } from "./btw";
 import type { EventoRegistrado, SinalDeVida } from "./tipos";
 import { ConexoesDeEventos, ESPERA_PARA_REABRIR_MS, type FonteDeEventos, type SituacaoDaConexao } from "./ConexoesDeEventos";
 
@@ -121,6 +122,20 @@ describe("ConexoesDeEventos", () => {
       ["o2", evento(7)],
       ["o1", evento(3)],
     ]);
+  });
+
+  it("a pergunta de lado (btw_*) vai para a ponte do /btw, fora do histórico da conversa", () => {
+    const { conexoes, fontes, recebidos } = montar();
+    const doBtw: EventoDoBtwRecebido[] = [];
+    const parar = ouvirBtw((recebido) => doBtw.push(recebido));
+    conexoes.sincronizar(new Set(["o1"]));
+
+    fontes[0]?.receber("o1", { tipo: "btw_parcial", btwId: "b1", texto: "meia" } as unknown as EventoRegistrado);
+    fontes[0]?.receber("o1", evento(3));
+    parar();
+
+    expect(doBtw).toEqual([{ tipo: "btw_parcial", btwId: "b1", texto: "meia", orquestradorId: "o1" }]);
+    expect(recebidos).toEqual([["o1", evento(3)]]);
   });
 
   it("ignora eventos de um terminal que já saiu do canvas", () => {

@@ -5,14 +5,38 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
-import { type DadosDoPedidoNaFila, LIMITE_DA_FILA, type ModoDoTurno } from "../../shared/api/tipos";
-import { comandoDoPrompt, completarComando, dicaDeComando, dicaDePedidoGrande } from "../../shared/comandosDoPrompt";
+import {
+  type ComandoDoPrompt,
+  type DadosDoPedidoNaFila,
+  LIMITE_DA_FILA,
+  type ModoDoTurno,
+} from "../../shared/api/tipos";
+import {
+  aceitaArgumento,
+  acharComando,
+  ATALHO_DE_TEXTO,
+  avisoDeComandoDesconhecido,
+  comandosDoApp,
+  type ComandoDigitado,
+  dicaDoComando,
+  dicaDePedidoGrande,
+  filtrarComandos,
+  idDoItemDeComando,
+  juntarComandos,
+  lerComandoDigitado,
+  nomeSendoDigitado,
+  pedeArgumento,
+  textoCompletado,
+} from "../../shared/comandosDoPrompt";
+import { useComandosDoPrompt } from "../../shared/hooks/useComandosDoPrompt";
 import { useFilaAnimada } from "../../shared/canvas/filaAnimada";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { formatarBytes } from "../../shared/formatacao";
@@ -22,10 +46,17 @@ import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
 import { IconeAnexo, IconeEnter, IconeFechar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
+import { LinhaDeDica } from "./LinhaDeDica";
+import { MenuDeComandos } from "./MenuDeComandos";
 import "../../theme/animacao-fila.css";
+import "../../theme/comandos-de-barra.css";
 import { t } from "../../i18n";
 
 const ALTURA_MAXIMA = 140;
+const AVISO_DA_LISTA_QUE_FALHOU = t("chatETelas.comandosDeBarra.listaFalhou", { atalho: ATALHO_DE_TEXTO });
+
+/** Onde o /model e o /effort abrem o menu de modelo da janela. */
+export type VistaDoModelo = "raiz" | "esforco";
 
 /** O que o terminal pode fazer no prompt de fora dele. */
 export interface ControleDoPrompt {
@@ -199,6 +230,16 @@ interface Props {
    * texto chega ao campo novo.
    */
   chaveDoDitado?: string;
+  /** O Orquestrador: com ele, a "/" traz também os comandos do motor (`GET /comandos`). Sem ele, só os do app. */
+  orquestradorId?: string;
+  /** Muda quando a lista de comandos pode ter mudado (o motor, o fim de um pedido): a próxima "/" busca de novo. */
+  chaveDosComandos?: string;
+  /** Um comando do motor (`turno` ou `protocolo`), com a barra e o argumento. Devolve se o servidor aceitou. */
+  aoEnviarComando?: (texto: string) => Promise<boolean>;
+  /** /btw: a pergunta de lado, que não entra na conversa. Devolve se o servidor aceitou. */
+  aoPerguntarDeLado?: (pergunta: string) => Promise<boolean>;
+  /** /model e /effort: abre o menu de modelo da janela na vista pedida. */
+  aoAbrirModelo?: (vista: VistaDoModelo) => void;
 }
 
 /**
@@ -207,8 +248,10 @@ interface Props {
  * documentos entram colando (Ctrl+V), pelo botão de anexo ou arrastando para o terminal.
  * Continua editável durante o trabalho: aí o Enter põe o pedido na fila (com
  * o modo, com ou sem anexos), que sai sozinha quando o pedido atual termina
- * bem. "/clear" sozinho começa uma conversa nova (Tab completa o comando). O
- * Pausado, o Enter envia normalmente (o
+ * bem. A "/" no começo abre o menu de comandos (setas, Enter, Tab e Esc): os do
+ * app (/clear, /plan, /model, /effort, /btw) e os do motor, que vão ao servidor.
+ * Um texto com cara de comando que não está na lista não é enviado; Alt+Enter o
+ * manda como texto comum. Pausado, o Enter envia normalmente (o
  * servidor tira da pausa e manda junto). O microfone dita o pedido por voz. O ✨ reescreve o pedido para ficar mais
  * claro (não envia; "desfazer" volta o texto) e só fica livre sem pedido rodando.
  *
@@ -241,9 +284,21 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   pausado = false,
   textoInicial = "",
   chaveDoDitado,
+  orquestradorId,
+  chaveDosComandos = "",
+  aoEnviarComando,
+  aoPerguntarDeLado,
+  aoAbrirModelo,
 }: Props) {
   const [texto, setTexto] = useState(textoInicial);
   const [enviando, setEnviando] = useState(false);
+  // O texto em que o Esc fechou o menu: digitar de novo o reabre.
+  const [menuDispensadoEm, setMenuDispensadoEm] = useState<string | null>(null);
+  // O item em destaque, valendo para o pedaço do nome em que as setas o escolheram.
+  const [destaque, setDestaque] = useState<{ parcial: string; indice: number } | null>(null);
+  // Aviso curto (comando desconhecido, indisponível): vale enquanto o texto for o mesmo.
+  const [aviso, setAviso] = useState<{ texto: string; para: string } | null>(null);
+  const idDoMenu = useId();
   // Pausado, o pedido não roda: o Enter envia em vez de pôr na fila.
   const rodando = trabalhando && !pausado;
   // Pausado ainda há um pedido pela metade: o /clear e o Esc valem como durante o trabalho.
@@ -253,7 +308,43 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   const planejando = modo === "planejamento";
   const enviandoProximoDaFila = !trabalhando && fila.length > 0 && proximoDaFilaACaminho;
   const filaPausada = !trabalhando && fila.length > 0 && !enviandoProximoDaFila;
-  const dica = dicaDeComando(texto, comPedido) ?? dicaDePedidoGrande(texto, modo);
+
+  const comecaComBarra = texto.trimStart().startsWith("/");
+  const servidor = useComandosDoPrompt(orquestradorId, chaveDosComandos, comecaComBarra);
+  const comModelo = aoAbrirModelo !== undefined;
+  const comBtw = aoPerguntarDeLado !== undefined;
+  const comandos = useMemo(
+    () => juntarComandos(comandosDoApp({ comPedido, comModelo, comBtw }), servidor.comandos),
+    [comPedido, comModelo, comBtw, servidor.comandos],
+  );
+  const parcial = nomeSendoDigitado(texto);
+  const filtrados = useMemo(() => (parcial === null ? [] : filtrarComandos(comandos, parcial)), [comandos, parcial]);
+  const menuAberto = parcial !== null && menuDispensadoEm !== texto && (filtrados.length > 0 || servidor.carregando);
+  const exato = parcial === null ? -1 : filtrados.findIndex((comando) => comando.nome.toLowerCase() === parcial.toLowerCase());
+  const ativo = Math.min(
+    destaque !== null && destaque.parcial === parcial ? destaque.indice : Math.max(exato, 0),
+    Math.max(filtrados.length - 1, 0),
+  );
+  const destacado = menuAberto ? filtrados[ativo] : undefined;
+  // O nome no campo é o do item em destaque: só aí o Enter roda; senão, ele só completa (como o Tab).
+  const destacadoExato = destacado !== undefined && parcial !== null && destacado.nome.toLowerCase() === parcial.toLowerCase();
+  const digitado = lerComandoDigitado(texto);
+  const comandoDigitado = digitado === null ? undefined : acharComando(comandos, digitado.nome);
+  // "/btw pergunta": o botão vira "perguntar", mesmo com um pedido rodando (não vai para a fila).
+  const perguntaDeLado = comandoDigitado?.acao === "btw" && comandoDigitado.disponivel && /^\s*\/\S+\s/.test(texto);
+  const avisoAtual = aviso !== null && aviso.para === texto ? aviso.texto : null;
+  const dica =
+    avisoAtual ??
+    (destacado !== undefined
+      ? dicaDoComando(destacado, false, destacadoExato)
+      : comandoDigitado !== undefined && digitado !== null
+        ? dicaDoComando(comandoDigitado, digitado.argumento !== "")
+        : digitado !== null && !servidor.carregando && parcial !== null && menuDispensadoEm !== texto
+          ? servidor.falhou
+            ? AVISO_DA_LISTA_QUE_FALHOU
+            : avisoDeComandoDesconhecido(digitado.nome)
+          : dicaDePedidoGrande(texto, modo));
+  const dicaDeAviso = avisoAtual !== null || (destacado !== undefined && !destacado.disponivel);
 
   const ajustarAltura = useCallback((): void => {
     const elemento = campo.current;
@@ -350,11 +441,110 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     }
   }
 
-  async function enviar(): Promise<void> {
-    // Antes da trava do envio: "/clear" é um comando, não um pedido. Os anexos
-    // e o modo ficam para o próximo pedido.
-    if (comandoDoPrompt(texto) === "limpar") {
-      await limparConversa();
+  function limparCampo(): void {
+    setTexto("");
+    requestAnimationFrame(ajustarAltura);
+  }
+
+  /** Chama o servidor e, se ele aceitar, esvazia o campo; recusado, o texto fica para corrigir. */
+  async function rodarNoServidor(chamada: () => Promise<boolean>): Promise<void> {
+    if (enviando || desconectado) {
+      return;
+    }
+    setEnviando(true);
+    try {
+      if (await chamada()) {
+        limparCampo();
+      }
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  /** Roda o comando escolhido. Os anexos e o modo ficam para o próximo pedido. */
+  async function executar(comando: ComandoDoPrompt, argumento: string): Promise<void> {
+    if (comando.acao === "btw") {
+      if (aoPerguntarDeLado !== undefined) {
+        await rodarNoServidor(() => aoPerguntarDeLado(argumento));
+      }
+      return;
+    }
+    if (comando.acao === "turno" || comando.acao === "protocolo") {
+      if (aoEnviarComando === undefined) {
+        setAviso({ texto: t("chatETelas.comandosDeBarra.naoRodaNestaJanela", { nome: comando.nome }), para: texto });
+        return;
+      }
+      const completo = `/${comando.nome}${argumento === "" ? "" : ` ${argumento}`}`;
+      await rodarNoServidor(() => aoEnviarComando(completo));
+      return;
+    }
+    switch (comando.nome.toLowerCase()) {
+      case "clear":
+        await limparConversa();
+        return;
+      case "plan":
+        aoAlternarModo();
+        limparCampo();
+        return;
+      case "model":
+      case "effort":
+        if (aoAbrirModelo !== undefined) {
+          limparCampo();
+          aoAbrirModelo(comando.nome.toLowerCase() === "model" ? "raiz" : "esforco");
+          return;
+        }
+        break;
+      default:
+        break;
+    }
+    setAviso({ texto: t("chatETelas.comandosDeBarra.naoRodaNestaJanela", { nome: comando.nome }), para: texto });
+  }
+
+  /** O item do menu: indisponível só avisa; o clique e o Tab só completam o comando no campo; o Enter roda. */
+  function escolher(comando: ComandoDoPrompt, soCompletar = false): void {
+    if (!comando.disponivel) {
+      setAviso({ texto: dicaDoComando(comando, false), para: texto });
+      return;
+    }
+    if (pedeArgumento(comando) || soCompletar) {
+      setTexto(textoCompletado(comando));
+      campo.current?.focus();
+      return;
+    }
+    void executar(comando, "");
+  }
+
+  /** Enter num texto com cara de comando: só roda o que está na lista e disponível; o resto vira aviso. */
+  async function rodarComandoDigitado({ nome, argumento }: ComandoDigitado): Promise<void> {
+    const comando = acharComando(comandos, nome);
+    if (comando === undefined) {
+      // A lista ainda está chegando: o Enter espera por ela.
+      if (!servidor.carregando) {
+        setAviso({ texto: servidor.falhou ? AVISO_DA_LISTA_QUE_FALHOU : avisoDeComandoDesconhecido(nome), para: texto });
+      }
+      return;
+    }
+    if (!comando.disponivel) {
+      setAviso({ texto: dicaDoComando(comando, false), para: texto });
+      return;
+    }
+    if (pedeArgumento(comando) && argumento === "") {
+      setTexto(textoCompletado(comando));
+      return;
+    }
+    if (comando.acao === "app" && !aceitaArgumento(comando) && argumento !== "") {
+      setAviso({ texto: t("chatETelas.comandosDeBarra.naoRecebeTexto", { nome: comando.nome, atalho: ATALHO_DE_TEXTO }), para: texto });
+      return;
+    }
+    await executar(comando, argumento);
+  }
+
+  /** Enter envia; `comoTexto` (Alt+Enter) manda até um texto com cara de comando como pedido comum. */
+  async function enviar(comoTexto = false): Promise<void> {
+    // Antes da trava do envio: um comando não é um pedido.
+    const comando = comoTexto ? null : lerComandoDigitado(texto);
+    if (comando !== null) {
+      await rodarComandoDigitado(comando);
       return;
     }
     if (!temConteudo || enviando || desconectado || melhoria.melhorando) {
@@ -375,6 +565,35 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     }
   }
 
+  function aoTeclarNoMenu(evento: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (!menuAberto || parcial === null) {
+      return false;
+    }
+    if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+      evento.preventDefault();
+      const total = filtrados.length;
+      if (total > 0) {
+        const passo = evento.key === "ArrowDown" ? 1 : -1;
+        setDestaque({ parcial, indice: (ativo + passo + total) % total });
+      }
+      return true;
+    }
+    if (evento.key === "Escape") {
+      // Fecha só o menu; o próximo Esc volta a cancelar o pedido.
+      evento.preventDefault();
+      setMenuDispensadoEm(texto);
+      return true;
+    }
+    const escolhido = filtrados[ativo];
+    if (escolhido !== undefined && ((evento.key === "Enter" && !evento.shiftKey && !evento.altKey) || evento.key === "Tab")) {
+      evento.preventDefault();
+      // "/context" com o "/context7-mcp" em destaque: o Enter completa, não roda a skill de outro nome.
+      escolher(escolhido, evento.key === "Tab" || !destacadoExato);
+      return true;
+    }
+    return false;
+  }
+
   function aoTeclar(evento: KeyboardEvent<HTMLTextAreaElement>): void {
     // Como no Claude Code. Sem o preventDefault, o foco sairia do campo.
     if (evento.key === "Tab" && evento.shiftKey) {
@@ -382,11 +601,18 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       aoAlternarModo();
       return;
     }
-    // Tab completa o comando começado ("/cl" → "/clear"); fora disso, segue o padrão.
-    const completo = evento.key === "Tab" ? completarComando(texto) : null;
-    if (completo !== null) {
+    if (aoTeclarNoMenu(evento)) {
+      return;
+    }
+    // Tab completa o comando já escolhido pelo nome inteiro ("/btw" vira "/btw ", "/compact" vira "/compact ").
+    if (evento.key === "Tab" && comandoDigitado !== undefined && digitado?.argumento === "" && aceitaArgumento(comandoDigitado)) {
       evento.preventDefault();
-      setTexto(completo);
+      setTexto(textoCompletado(comandoDigitado));
+      return;
+    }
+    if (evento.key === "Enter" && evento.altKey && !evento.shiftKey) {
+      evento.preventDefault();
+      void enviar(true);
       return;
     }
     if (evento.key === "Enter" && !evento.shiftKey) {
@@ -428,6 +654,16 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
 
   return (
     <div className="area-do-prompt nodrag nowheel">
+      {menuAberto && (
+        <MenuDeComandos
+          id={idDoMenu}
+          comandos={filtrados}
+          ativo={ativo}
+          carregando={servidor.carregando}
+          aoEscolher={(comando) => escolher(comando, true)}
+          aoApontar={(indice) => parcial !== null && setDestaque({ parcial, indice })}
+        />
+      )}
       <FilaDePedidos
         fila={fila}
         pausada={filaPausada}
@@ -490,6 +726,9 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
                   : t("canvasNos.prompt.phPadrao")
           }
           aria-label={t("canvasNos.prompt.mensagemAria")}
+          aria-autocomplete="list"
+          aria-controls={menuAberto ? idDoMenu : undefined}
+          aria-activedescendant={destacado !== undefined ? idDoItemDeComando(idDoMenu, ativo) : undefined}
         />
         <input
           ref={seletor}
@@ -516,7 +755,17 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
         >
           <IconeAnexo />
         </button>
-        {comPedido && (
+        {perguntaDeLado ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-cta"
+            title={t("chatETelas.comandosDeBarra.perguntarTitle")}
+            onClick={() => void enviar()}
+            disabled={digitado?.argumento === "" || enviando || desconectado}
+          >
+            {enviando ? "…" : <>{t("chatETelas.comandosDeBarra.perguntar")}<IconeEnter /></>}
+          </button>
+        ) : comPedido && (
           <button
             type="button"
             className="btn btn-sm btn-outline"
@@ -527,7 +776,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
             {pausado ? t("chatETelas.terminal.continuar") : t("chatETelas.terminal.pausar")}
           </button>
         )}
-        {comPedido && (
+        {comPedido && !perguntaDeLado && (
           <button
             type="button"
             className="btn btn-sm btn-danger"
@@ -537,7 +786,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
             {cancelando ? t("chatETelas.terminal.cancelando") : t("chatETelas.terminal.cancelar")}
           </button>
         )}
-        {!rodando && (
+        {!rodando && !perguntaDeLado && (
           <button
             type="button"
             className="btn btn-sm btn-cta"
@@ -550,9 +799,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       </div>
       <AvisoDaMelhoria melhoria={melhoria} className="px-[14px] pb-0.5" />
       {dica !== null && (
-        <p className="mono hint px-[14px] pb-0.5" role="status">
-          {dica}
-        </p>
+        <LinhaDeDica texto={dica} className={`mono ${dicaDeAviso ? "hint-warning" : "hint"} px-[14px] pb-0.5`} />
       )}
       <button
         type="button"
