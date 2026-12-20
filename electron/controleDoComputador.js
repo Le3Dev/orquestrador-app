@@ -18,8 +18,14 @@ const TEMPO_DA_FAIXA_MS = 15_000;
 const TEMPO_DO_POWERSHELL_MS = 15_000;
 const ATRASO_DA_PROTECAO_MS = 120;
 const INTERVALO_DA_GRAVACAO_MS = 2_000;
-const TEXTO_DA_FAIXA = "Agente controlando o computador · Ctrl+Alt+Esc para parar";
-const TEXTO_DA_GRAVACAO = "Gravando a tela · Ctrl+Alt+Esc para parar";
+const TEXTOS_DA_FAIXA = {
+  pt: { entrada: "Agente controlando o computador · Ctrl+Alt+Esc para parar", gravacao: "Gravando a tela · Ctrl+Alt+Esc para parar" },
+  en: { entrada: "Agent controlling your computer · Ctrl+Alt+Esc to stop", gravacao: "Recording the screen · Ctrl+Alt+Esc to stop" },
+};
+const TEXTO_DA_FAIXA = TEXTOS_DA_FAIXA.pt.entrada;
+const TEXTO_DA_GRAVACAO = TEXTOS_DA_FAIXA.pt.gravacao;
+const NOME_DE_APP_VALIDO = /^[a-z0-9._ -]{1,60}$/;
+const TEMPO_PARA_ABRIR_APP_MS = 10_000;
 const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows nesta versão.";
 const MENSAGEM_PROPRIO_APP = "Não posso controlar o próprio Go subagents.";
 
@@ -70,6 +76,7 @@ public static class GoW {
   public delegate bool P(IntPtr h, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
   [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -89,19 +96,27 @@ public static class GoW {
     int c; if (DwmGetWindowAttribute(h, 14, out c, 4) == 0 && c != 0) return false;
     return true;
   }
+  // Apps empacotados (UWP/Notepad novo) aparecem numa janela de host (ApplicationFrameHost): o processo real e o da janela filha de outro processo.
+  static uint Real(IntPtr h, uint pid) {
+    uint achado = pid;
+    try { if (!System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return pid; } catch { return pid; }
+    EnumChildWindows(h, (c, l) => { uint p2; GetWindowThreadProcessId(c, out p2); if (p2 != pid && p2 != 0) { achado = p2; return false; } return true; }, IntPtr.Zero);
+    return achado;
+  }
   public static List<object[]> Todas(bool paraLista, int x, int y, bool usarPonto) {
     var r = new List<object[]>();
     EnumWindows((h, l) => {
       if (!Util(h)) return true;
       string t = Titulo(h);
       int ex = GetWindowLong(h, -20);
-      if (paraLista && (t.Length == 0 || (ex & 0x80) != 0 || IsIconic(h))) return true;
+      if (paraLista && (t.Length == 0 || (ex & 0x80) != 0)) return true;
       if (usarPonto) {
         if (IsIconic(h) || (t.Length == 0 && (ex & 0x80) != 0)) return true;
         R rc; GetWindowRect(h, out rc);
         if (x < rc.L || x >= rc.Rt || y < rc.T || y >= rc.B) return true;
       }
       uint pid; GetWindowThreadProcessId(h, out pid);
+      pid = Real(h, pid);
       r.Add(new object[] { (long)h, (int)pid, t });
       return !usarPonto;
     }, IntPtr.Zero);
@@ -110,6 +125,7 @@ public static class GoW {
   public static object[] Frente() {
     IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return null;
     uint pid; GetWindowThreadProcessId(h, out pid);
+    pid = Real(h, pid);
     return new object[] { (long)h, (int)pid, Titulo(h) };
   }
   public static bool Focar(long hv) {
@@ -128,6 +144,7 @@ const SCRIPTS_PS = {
   frente: `${CABECALHO_PS}\n$r = Linha ([GoW]::Frente())\nif ($r -eq $null) { '{}' } else { ConvertTo-Json -InputObject $r -Compress }`,
   ponto: (x, y) => `${CABECALHO_PS}\n$l = [GoW]::Todas($false, ${x}, ${y}, $true)\nif ($l.Count -eq 0) { '{}' } else { ConvertTo-Json -InputObject (Linha $l[0]) -Compress }`,
   lista: `${CABECALHO_PS}\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ })\nConvertTo-Json -InputObject @($l) -Compress`,
+  abrir: `${CABECALHO_PS}\nStart-Process -FilePath $env:GO_APP\n'{}'`,
   focar: `${CABECALHO_PS}\n$alvo = $env:GO_APP\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ } | Where-Object { $_.app -eq $alvo })\nif ($l.Count -eq 0) { '{"achou":false}' } else { $ok = [GoW]::Focar($l[0].hwnd); ConvertTo-Json -InputObject ([pscustomobject]@{ achou = $true; ok = $ok; pid = $l[0].pid }) -Compress }`,
 };
 
@@ -197,6 +214,7 @@ function criarControleDoComputador(d) {
     pidDoApp = process.pid,
     nomesDoApp = [],
     agora = () => new Date(),
+    idioma = () => "pt",
     esperar = (ms) => new Promise((r) => setTimeout(r, ms)),
     registrar = () => {},
   } = d;
@@ -331,7 +349,8 @@ function criarControleDoComputador(d) {
   }
 
   function atualizarFaixa() {
-    const texto = gravacao ? TEXTO_DA_GRAVACAO : entradaRecente ? TEXTO_DA_FAIXA : null;
+    const tf = TEXTOS_DA_FAIXA[idioma()] ?? TEXTOS_DA_FAIXA.pt;
+    const texto = gravacao ? tf.gravacao : entradaRecente ? tf.entrada : null;
     if (texto === null) {
       if (janelaDaFaixa && !janelaDaFaixa.isDestroyed()) janelaDaFaixa.hide();
       return;
@@ -583,6 +602,9 @@ function criarControleDoComputador(d) {
       case "focarApp":
         if (typeof c.app !== "string" || c.app.trim() === "") throw invalido("Informe o nome do app.");
         return;
+      case "abrirApp":
+        if (typeof c.app !== "string" || !NOME_DE_APP_VALIDO.test(c.app.trim().toLowerCase())) throw invalido("Nome de app inválido.");
+        return;
       case "gravar":
         if (c.operacao !== "iniciar" && c.operacao !== "parar") throw invalido('"operacao" deve ser "iniciar" ou "parar".');
         return;
@@ -591,7 +613,7 @@ function criarControleDoComputador(d) {
     }
   }
 
-  const ENTRADA = new Set(["clicar", "mover", "arrastar", "rolar", "digitar", "tecla", "focarApp"]);
+  const ENTRADA = new Set(["clicar", "mover", "arrastar", "rolar", "digitar", "tecla", "focarApp", "abrirApp"]);
 
   // ── Execução das ações de entrada ──
   async function executarEntrada(c, sinal) {
@@ -684,6 +706,32 @@ function criarControleDoComputador(d) {
     return {};
   }
 
+  async function abrirApp(app) {
+    const alvo = app.trim().toLowerCase().replace(/\.exe$/, "");
+    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    const lista = async () => {
+      const r = await consultar(SCRIPTS_PS.lista);
+      return Array.isArray(r) ? r : [];
+    };
+    const antes = new Set((await lista()).map((j) => j.hwnd));
+    try {
+      await consultar(SCRIPTS_PS.abrir, { GO_APP: alvo });
+    } catch {
+      throw new ErroDoComputador("nao_encontrado", `Não consegui abrir o app "${alvo}".`);
+    }
+    const prazo = Date.now() + TEMPO_PARA_ABRIR_APP_MS;
+    let janela = null;
+    for (;;) {
+      const atuais = await lista();
+      janela = atuais.find((j) => !antes.has(j.hwnd) && j.app === alvo) ?? atuais.find((j) => !antes.has(j.hwnd) && !nomesDoApp.some((n) => String(n).toLowerCase() === j.app)) ?? atuais.find((j) => j.app === alvo) ?? null;
+      if (janela || Date.now() >= prazo) break;
+      await esperar(400);
+    }
+    if (!janela) throw new ErroDoComputador("nao_encontrado", `O app "${alvo}" não abriu nenhuma janela.`);
+    await focarApp(janela.app);
+    return emApp(janela);
+  }
+
   /**
    * @param {{orquestradorId?: string, comando: object, sinal?: AbortSignal}} p
    */
@@ -724,6 +772,7 @@ function criarControleDoComputador(d) {
     sinal?.addEventListener("abort", () => controlador.abort(), { once: true });
     const minha = fila.then(() => {
       if (controlador.signal.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
+      if (comando.acao === "abrirApp") return abrirApp(comando.app);
       return comando.acao === "focarApp" ? focarApp(comando.app) : executarEntrada(comando, controlador.signal);
     });
     fila = minha.catch(() => {});
@@ -811,6 +860,7 @@ function criarExecutorDePowerShell(execFile) {
 module.exports = {
   ATALHO_DE_PARADA,
   TEMPO_DA_FAIXA_MS,
+  TEXTOS_DA_FAIXA,
   TEXTO_DA_FAIXA,
   TEXTO_DA_GRAVACAO,
   MENSAGEM_FORA_DO_WINDOWS,
@@ -821,3 +871,6 @@ module.exports = {
   criarControleDoComputador,
   criarExecutorDePowerShell,
 };
+
+
+

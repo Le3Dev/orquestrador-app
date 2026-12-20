@@ -35,6 +35,9 @@ interface DefinicaoDaFerramentaDoComputador {
 
 const LEMBRETE = "As coordenadas são da última captura de tela; capture a tela de novo depois de cada ação.";
 
+const DICA_DE_NOMES =
+  'O nome do app para liberação é o do campo app (ex.: "notepad"), não o título da janela. Apps como o Bloco de Notas do Windows 11 usam uma janela com abas.';
+
 const x = z.number().describe("Posição horizontal (px) na última captura");
 const y = z.number().describe("Posição vertical (px) na última captura");
 
@@ -73,7 +76,7 @@ const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
       const base64 = cadaTexto(r, "imagemPngBase64");
       if (base64 === "") return { erro: true, conteudo: [{ tipo: "texto", texto: "A captura da tela veio vazia." }] };
       const conteudo: ConteudoDaFerramenta[] = [
-        { tipo: "texto", texto: `${emFoco(r)} Imagem de ${String(r["largura"])}x${String(r["altura"])} px. ${LEMBRETE}`.trim() },
+        { tipo: "texto", texto: `${emFoco(r)} Imagem de ${String(r["largura"])}x${String(r["altura"])} px. ${LEMBRETE} ${DICA_DE_NOMES}`.trim() },
         { tipo: "imagem", base64, tipoDeMidia: "image/png" },
       ];
       return { conteudo };
@@ -160,14 +163,16 @@ const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
   },
   {
     nome: "computador_listar_janelas",
-    descricao: "Lista as janelas abertas (aplicativo e título).",
+    descricao: `Lista as janelas abertas (app e título) e diz qual está em primeiro plano. ${DICA_DE_NOMES}`,
     entrada: {},
     alvo: "nenhum",
     comando: () => ({ acao: "listarJanelas" }),
     formatar: (r) => {
       const janelas = Array.isArray(r["janelas"]) ? (r["janelas"] as Array<Record<string, unknown>>) : [];
       if (janelas.length === 0) return texto("Nenhuma janela aberta.");
-      return texto(janelas.map((j) => `- ${String(j["app"])}: ${JSON.stringify(j["titulo"] ?? "")}`).join("\n"));
+      const primeiro = emFoco(r);
+      const linhas = janelas.map((j) => `- app ${String(j["app"])}: ${JSON.stringify(j["titulo"] ?? "")}`).join("\n");
+      return texto(`${primeiro === "" ? "" : `${primeiro}\n`}${linhas}\n${DICA_DE_NOMES}`);
     },
   },
   {
@@ -177,6 +182,18 @@ const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
     alvo: "app",
     comando: (a) => ({ acao: "focarApp", app: normalizarApp(a["app"] as string) }),
     formatar: acaoFeita("Aplicativo trazido para o primeiro plano."),
+  },
+  {
+    nome: "computador_abrir_app",
+    descricao: `Abre um aplicativo do Windows pelo nome do processo (ex.: notepad, chrome, mspaint) e o traz para frente. Prefira-o a clicar no menu Iniciar. O aplicativo precisa estar liberado. ${LEMBRETE}`,
+    entrada: { app: z.string().min(1).describe('Nome do processo, ex.: "notepad"') },
+    alvo: "app",
+    comando: (a) => ({ acao: "abrirApp", app: normalizarApp(a["app"] as string) }),
+    formatar: (r, a) => {
+      const app = cadaTexto(r, "app") || normalizarApp(a["app"] as string);
+      const titulo = cadaTexto(r, "titulo");
+      return texto(`Aplicativo aberto e em primeiro plano: ${app}${titulo === "" ? "" : ` - ${JSON.stringify(titulo)}`}. Capture a tela de novo para ver o resultado.`);
+    },
   },
   {
     nome: "computador_gravar_tela",
@@ -193,6 +210,11 @@ const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
     },
   },
 ];
+
+const APPS_DO_PROPRIO_APP: readonly string[] = ["go subagents", "go-subagents", "gosubagents", "electron", "orquestrador-agentes-app"];
+
+export const MENSAGEM_DO_PROPRIO_APP =
+  "A janela do Go subagents está na frente. Traga o aplicativo alvo com computador_focar_app ou abra-o com computador_abrir_app e tente de novo.";
 
 function normalizarApp(app: string): string {
   return app.trim().toLowerCase().replace(/\.exe$/, "");
@@ -221,7 +243,7 @@ async function aplicativoDoAlvo(
   sinal: AbortSignal,
 ): Promise<string | null> {
   if (definicao.alvo === "nenhum") return null;
-  if (definicao.alvo === "app") return comando.acao === "focarApp" ? comando.app : null;
+  if (definicao.alvo === "app") return comando.acao === "focarApp" || comando.acao === "abrirApp" ? comando.app : null;
   const pergunta: ComandoDoComputador =
     definicao.alvo === "primeiroPlano"
       ? { acao: "appEmPrimeiroPlano" }
@@ -245,7 +267,10 @@ export function criarGrupoDeFerramentasDoComputador(dependencias: DependenciasDa
           try {
             const comando = definicao.comando(argumentos);
             const app = await aplicativoDoAlvo(definicao, comando, contexto.orquestradorId, controle, contexto.sinal);
-            if (app !== null && (app === "" || !aplicativoPermitido(contexto.orquestradorId, app))) {
+            if (app !== null && definicao.alvo !== "app" && APPS_DO_PROPRIO_APP.includes(app)) {
+              return { erro: true, conteudo: [{ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP }] };
+            }
+            if (app !== null && (app === ""|| !aplicativoPermitido(contexto.orquestradorId, app))) {
               return { erro: true, conteudo: [{ tipo: "texto", texto: mensagemDeAppNaoLiberado(app === "" ? "desconhecido" : app) }] };
             }
             const resultado = await controle.executar(contexto.orquestradorId, comando, contexto.sinal);

@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 // Processo principal do app desktop (Electron).
 //
@@ -1639,6 +1639,7 @@ const controleDoComputador = criarControleDoComputador({
   deveFicarProtegida: (janela) => modoInvisivel !== null && modoInvisivel.janela === janela,
   pidDoApp: process.pid,
   nomesDoApp: [app.getName(), "go subagents", "electron"],
+  idioma: () => obterIdioma(),
   registrar: (texto) => registrarNoLog("computador", texto),
 });
 
@@ -2403,3 +2404,4 @@ if (!conseguiuLock) {
   });
   app.on("quit", encerrarServidorAoFechar);
 }
+

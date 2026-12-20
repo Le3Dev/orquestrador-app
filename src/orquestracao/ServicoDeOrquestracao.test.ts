@@ -982,7 +982,26 @@ describe("ServicoDeOrquestracao", () => {
 
         expect(orquestrador.configuracao.nivelDePermissao).toBe("edicao");
         expect(publicados.some((evento) => evento.tipo === "configuracao_alterada")).toBe(true);
-        expect(motor.pedidos.at(-1)?.texto).toBe('"Edição de arquivos" ativado na configuração; continue.');
+        expect(motor.pedidos.at(-1)?.texto).toBe('"Edição de arquivos" ativado. Retome agora o pedido do usuário: "edite o arquivo".');
+        expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
+        expect(publicados.some((evento) => evento.tipo === "turno_iniciado" && evento.origem === "continuacao")).toBe(true);
+        expect(orquestrador.paraDados().turnos.at(-1)?.origem).toBe("continuacao");
+        expect(orquestrador.paraDados().turnos[0]?.origem).toBeUndefined();
+      });
+
+      it("recusar uma opção retoma o pedido sem ela, como continuação", async () => {
+        const orquestrador = await pedirNoNivel("leitura", '{"opcao":"edicao","motivo":"Editar o arquivo"}');
+        const pedido = orquestrador.ultimoTurno?.permissoes[0];
+        motor.resultado = resultadoComResposta("feito");
+        await servico.resolverPermissao(orquestrador.id, pedido?.id ?? "", "recusada");
+        motor.terminar();
+        await esvaziar();
+
+        expect(orquestrador.configuracao.nivelDePermissao).toBe("leitura");
+        expect(motor.pedidos.at(-1)?.texto).toBe(
+          'O usuário não ativou "Edição de arquivos". Continue sem isso: faça o que der por outro caminho permitido ou explique em uma frase o que não dá para fazer.',
+        );
+        expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
       });
 
       it("opção já ligada ou que rebaixaria o nível é descartada", async () => {
@@ -1046,7 +1065,7 @@ describe("ServicoDeOrquestracao", () => {
 
           await permitir(orquestrador);
 
-          expect(motor.pedidos.at(-1)?.texto).toBe('Aplicativo "chrome" liberado; continue.');
+          expect(motor.pedidos.at(-1)?.texto).toBe('Aplicativo "chrome" liberado. Retome agora o pedido do usuário: "abra o chrome".');
           expect(servico.aplicativoPermitido(orquestrador.id, "CHROME.exe")).toBe(true);
           expect(servico.aplicativoPermitido(orquestrador.id, "notepad")).toBe(false);
 
@@ -1055,6 +1074,20 @@ describe("ServicoDeOrquestracao", () => {
           motor.terminar();
           await conclusao;
           expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+        });
+
+        it("recusar o aplicativo retoma sem liberá-lo, como continuação", async () => {
+          const orquestrador = await comComputador(true, '{"aplicativo":"chrome","motivo":"x"}');
+          const pedido = orquestrador.ultimoTurno?.permissoes[0];
+          motor.resultado = resultadoComResposta("ok");
+          await servico.resolverPermissao(orquestrador.id, pedido?.id ?? "", "recusada");
+          motor.terminar();
+          await esvaziar();
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+          expect(motor.pedidos.at(-1)?.texto).toBe(
+            'O usuário não ativou Aplicativo "chrome". Continue sem isso: faça o que der por outro caminho permitido ou explique em uma frase o que não dá para fazer.',
+          );
+          expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
         });
 
         it("desligar a opção zera os aplicativos liberados", async () => {

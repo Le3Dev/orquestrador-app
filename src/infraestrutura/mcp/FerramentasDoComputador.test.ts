@@ -5,6 +5,7 @@ import { ComandoDoComputador, ControleDoComputador, ResultadoDoComputador } from
 import { ferramentasDoComputadorNoClaudeCode } from "../claudecode/ArgumentosDoClaudeCode";
 import { FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE } from "../motores/ApoioDosMotores";
 import {
+  MENSAGEM_DO_PROPRIO_APP,
   NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR,
   criarGrupoDeFerramentasDoComputador,
   mensagemDeAppNaoLiberado,
@@ -40,7 +41,7 @@ function montar(appAtual: string, liberados: string[]): {
 }
 
 describe("ferramentas do computador", () => {
-  it("expõe as dez ferramentas com os nomes fixos", () => {
+  it("expõe as onze ferramentas com os nomes fixos", () => {
     expect([...NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR].sort()).toEqual(
       [
         "computador_capturar_tela",
@@ -52,6 +53,7 @@ describe("ferramentas do computador", () => {
         "computador_tecla",
         "computador_listar_janelas",
         "computador_focar_app",
+        "computador_abrir_app",
         "computador_gravar_tela",
       ].sort(),
     );
@@ -113,6 +115,46 @@ describe("ferramentas do computador", () => {
     const feito = await liberado.ferramenta("computador_focar_app").executar({ app: "Chrome" }, CONTEXTO);
     expect(feito.erro).toBeUndefined();
     expect(liberado.executadas).toEqual([{ acao: "focarApp", app: "chrome" }]);
+  });
+
+  it("com o próprio app na frente devolve a mensagem nova, sem pedir liberação", async () => {
+    for (const nome of ["Go Subagents", "go-subagents", "gosubagents", "Electron.exe", "orquestrador-agentes-app"]) {
+      const { ferramenta, executadas } = montar(nome, []);
+      const clicar = await ferramenta("computador_clicar").executar({ x: 1, y: 2 }, CONTEXTO);
+      const digitar = await ferramenta("computador_digitar").executar({ texto: "a" }, CONTEXTO);
+      for (const r of [clicar, digitar]) {
+        expect(r.erro).toBe(true);
+        expect(r.conteudo[0]).toEqual({ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP });
+      }
+      expect(executadas.map((c) => c.acao)).toEqual(["appNoPonto", "appEmPrimeiroPlano"]);
+    }
+    expect(MENSAGEM_DO_PROPRIO_APP).toBe(
+      "A janela do Go subagents está na frente. Traga o aplicativo alvo com computador_focar_app ou abra-o com computador_abrir_app e tente de novo.",
+    );
+  });
+
+  it("abrir_app é bloqueado sem liberação e executado com liberação", async () => {
+    const bloqueado = montar("chrome", []);
+    const negado = await bloqueado.ferramenta("computador_abrir_app").executar({ app: "Notepad.exe" }, CONTEXTO);
+    expect(negado.erro).toBe(true);
+    expect(negado.conteudo[0]).toEqual({ tipo: "texto", texto: mensagemDeAppNaoLiberado("notepad") });
+    expect(bloqueado.executadas).toEqual([]);
+
+    const liberado = montar("chrome", ["notepad"]);
+    const feito = await liberado.ferramenta("computador_abrir_app").executar({ app: "Notepad" }, CONTEXTO);
+    expect(feito.erro).toBeUndefined();
+    expect(liberado.executadas).toEqual([{ acao: "abrirApp", app: "notepad" }]);
+  });
+
+  it("listar janelas e capturar explicam o nome do app para liberação", async () => {
+    const { ferramenta } = montar("notepad", []);
+    const lista = (await ferramenta("computador_listar_janelas").executar({}, CONTEXTO)).conteudo[0];
+    const captura = (await ferramenta("computador_capturar_tela").executar({}, CONTEXTO)).conteudo[0];
+    for (const c of [lista, captura]) {
+      expect(c?.tipo === "texto" && c.texto).toContain("campo app");
+      expect(c?.tipo === "texto" && c.texto).toContain("janela com abas");
+    }
+    expect(captura?.tipo === "texto" && captura.texto).toContain("Em primeiro plano: notepad");
   });
 
   it("capturar, listar e gravar não exigem app liberado", async () => {

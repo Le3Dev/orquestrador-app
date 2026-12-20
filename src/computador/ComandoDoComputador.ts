@@ -20,6 +20,7 @@ export type ComandoDoComputador =
   | { acao: "tecla"; combinacao: string }
   | { acao: "listarJanelas" }
   | { acao: "focarApp"; app: string }
+  | { acao: "abrirApp"; app: string }
   | { acao: "gravar"; operacao: "iniciar" | "parar" };
 
 /** A resposta do Electron: depende da ação (ver `ResultadoDaCaptura` e `AppEmFoco`). */

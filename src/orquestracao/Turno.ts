@@ -15,6 +15,12 @@ import { DadosDoSubagente, Subagente } from "./Subagente";
  */
 export type SituacaoDoTurno = "em_andamento" | "concluido" | "cancelado" | "falhou" | "interrompido" | "pausado";
 
+/**
+ * Quem originou o turno: `usuario` (mensagem dele) ou `continuacao` (mensagem
+ * automática do app ao retomar o pedido depois de um cartão de permissão).
+ */
+export type OrigemDoTurno = "usuario" | "continuacao";
+
 export interface DadosDoTurno {
   id: string;
   texto: string;
@@ -50,6 +56,8 @@ export interface DadosDoTurno {
    * contas, ou de outro motor).
    */
   conta?: ContaDoClaude | null;
+  /** Ausente (turnos antigos e os do usuário): vale "usuario". */
+  origem?: OrigemDoTurno | undefined;
 }
 
 /**
@@ -82,6 +90,7 @@ export class Turno {
     /** A conta do Claude que atendeu o turno; nula no login padrão e nos outros motores. */
     public readonly conta: ContaDoClaude | null = null,
     private pedidosDePermissao: PedidoDePermissao[] = [],
+    public readonly origem: OrigemDoTurno = "usuario",
   ) {}
 
   static iniciar(
@@ -92,8 +101,9 @@ export class Turno {
     modo: ModoDoTurno = "execucao",
     motor: Motor = MOTOR_PADRAO,
     conta: ContaDoClaude | null = null,
+    origem: OrigemDoTurno = "usuario",
   ): Turno {
-    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta);
+    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta, [], origem);
   }
 
   static reconstituir(dados: DadosDoTurno): Turno {
@@ -123,6 +133,7 @@ export class Turno {
       dados.sessaoIniciada ?? null,
       dados.conta ?? null,
       (dados.permissoes ?? []).map(copiarPedidoDePermissao),
+      dados.origem === "continuacao" ? "continuacao" : "usuario",
     );
   }
 
@@ -293,6 +304,7 @@ export class Turno {
       motor: this.motor,
       sessaoIniciada: this.sessaoAnunciada,
       ...(this.conta === null ? {} : { conta: this.conta }),
+      ...(this.origem === "continuacao" ? { origem: this.origem } : {}),
     };
   }
 

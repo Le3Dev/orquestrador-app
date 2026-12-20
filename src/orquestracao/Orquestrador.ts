@@ -27,7 +27,7 @@ import {
   PredefinicaoDeConfiguracao,
   predefinicaoCorrespondente,
 } from "./PredefinicaoDeConfiguracao";
-import { DadosDoTurno, Turno } from "./Turno";
+import { DadosDoTurno, OrigemDoTurno, Turno } from "./Turno";
 
 export { TAMANHO_MAXIMO_DA_MENSAGEM } from "./PedidoNaFila";
 
@@ -711,6 +711,8 @@ export class Orquestrador {
     continuandoPausa = false,
     /** A conta do Claude que atende o turno (só vale no Claude Code); `null`: o login padrão da máquina. */
     conta: ContaDoClaude | null = null,
+    /** "continuacao": mensagem automática do app (retomada após um cartão de permissão). */
+    origem: OrigemDoTurno = "usuario",
   ): EventoDeOrquestracao {
     const mensagem = texto.trim();
     if (mensagem === "") {
@@ -744,7 +746,7 @@ export class Orquestrador {
     }
     const dadosDosAnexos = anexos.map((anexo) => anexo.paraDados());
     const contaDoTurno = motor === "claude-code" ? conta : null;
-    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno));
+    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno, origem));
     // Seja a própria retomada ou um pedido do usuário, a marcada deixa de valer.
     this.retomadaAtual = null;
     return {
@@ -756,6 +758,7 @@ export class Orquestrador {
       modo,
       motor,
       ...(contaDoTurno === null ? {} : { contaDoClaude: contaDoTurno }),
+      ...(origem === "continuacao" ? { origem } : {}),
     };
   }
 
@@ -854,6 +857,22 @@ export class Orquestrador {
       }
     }
     return null;
+  }
+
+  /**
+   * O último pedido do usuário que originou o pedido de permissão: o texto do
+   * turno dele ou, se foi uma continuação automática, o do turno do usuário
+   * anterior. Nulo se o pedido não existe.
+   */
+  textoDoPedidoDoUsuario(pedidoId: string): string | null {
+    let indice = this.turnos.findIndex((turno) => turno.buscarPermissao(pedidoId) !== null);
+    if (indice < 0) {
+      return null;
+    }
+    while (indice > 0 && this.turnos[indice]?.origem === "continuacao") {
+      indice -= 1;
+    }
+    return this.turnos[indice]?.texto ?? null;
   }
 
   /**

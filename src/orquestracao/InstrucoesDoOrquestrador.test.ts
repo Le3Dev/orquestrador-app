@@ -300,6 +300,15 @@ describe("controle do computador no bloco <configuracao-do-pedido>", () => {
     expect(texto).toContain("NUNCA digite senhas");
     expect(texto).not.toContain("computador,");
     expect(blocoComComputador(false)).toContain("computador");
+    expect(texto).toContain("computador_abrir_app");
+    expect(texto).toContain("Go subagents nunca precisa de liberação");
+  });
+
+  it("desligado, a regra do cartão diz que apps do computador exigem a opção, sem contornar por terminal", () => {
+    const texto = blocoComComputador(false);
+    expect(texto).toContain("Bloco de Notas");
+    expect(texto).toContain('exige "computador"');
+    expect(texto).toContain("NÃO use terminal nem arquivos");
   });
 
   it.each<[string, boolean, ModoDoTurno]>([

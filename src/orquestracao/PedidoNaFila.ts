@@ -39,6 +39,8 @@ export interface DadosDoPedidoNaFila {
   origem?: OrigemDoPedido | undefined;
   /** Os arquivos anexados, já guardados em disco ao enfileirar. Ausente: nenhum (e nos pedidos antigos). */
   anexos?: DadosDoAnexo[] | undefined;
+  /** Verdadeiro: mensagem automática do app (continuação de um cartão de permissão). Ausente: do usuário. */
+  continuacao?: boolean | undefined;
 }
 
 export interface NovoPedidoNaFila {
@@ -50,6 +52,7 @@ export interface NovoPedidoNaFila {
   previasAbertas?: readonly string[] | undefined;
   origem?: OrigemDoPedido | null | undefined;
   anexos?: readonly Anexo[] | undefined;
+  continuacao?: boolean | undefined;
 }
 
 /**
@@ -74,6 +77,7 @@ export class PedidoNaFila {
     public readonly anexos: readonly Anexo[],
     /** Nulo: pedido do usuário. */
     public readonly origem: Readonly<OrigemDoPedido> | null = null,
+    public readonly continuacao: boolean = false,
   ) {
     Object.freeze(this);
   }
@@ -106,6 +110,7 @@ export class PedidoNaFila {
       Object.freeze([...(novo.previasAbertas ?? [])]),
       Object.freeze([...(novo.anexos ?? [])]),
       novo.origem === undefined || novo.origem === null ? null : Object.freeze({ ...novo.origem }),
+      novo.continuacao === true,
     );
   }
 
@@ -121,6 +126,7 @@ export class PedidoNaFila {
       Object.freeze([...(dados.previasAbertas ?? [])]),
       Object.freeze((dados.anexos ?? []).map((anexo) => Anexo.reconstituir(anexo))),
       dados.origem === undefined ? null : Object.freeze({ ...dados.origem }),
+      dados.continuacao === true,
     );
   }
 
@@ -140,6 +146,7 @@ export class PedidoNaFila {
       ...(this.previasAbertas.length === 0 ? {} : { previasAbertas: [...this.previasAbertas] }),
       ...(this.anexos.length === 0 ? {} : { anexos: this.anexos.map((anexo) => anexo.paraDados()) }),
       ...(this.origem === null ? {} : { origem: { ...this.origem } }),
+      ...(this.continuacao ? { continuacao: true } : {}),
     };
   }
 }

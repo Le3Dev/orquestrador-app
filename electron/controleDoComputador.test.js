@@ -9,6 +9,7 @@ const {
   ATALHO_DE_PARADA,
   TEMPO_DA_FAIXA_MS,
   TEXTO_DA_FAIXA,
+  TEXTOS_DA_FAIXA,
   TEXTO_DA_GRAVACAO,
   MENSAGEM_FORA_DO_WINDOWS,
   MENSAGEM_PROPRIO_APP,
@@ -373,5 +374,64 @@ describe("protocolo com o servidor", () => {
     });
     expect(controle).toBeTruthy();
     expect(new ErroDoComputador("a", "b").motivo).toBe("a");
+  });
+});
+
+describe("abrirApp, idioma da faixa e janelas", () => {
+  const claude = { hwnd: 1, pid: 9, app: "claude", titulo: "Claude" };
+  const bloco = { hwnd: 5, pid: 77, app: "notepad", titulo: "Sem titulo - Notepad" };
+  it("abrirApp abre, espera a janela e traz para frente", async () => {
+    const { controle, ps, globalShortcut } = montar();
+    const saidas = [JSON.stringify([claude]), "{}", JSON.stringify([claude]), JSON.stringify([claude, bloco]), '{"achou":true,"ok":true,"pid":77}'];
+    ps.mockImplementation(async () => saidas.shift() ?? "{}");
+    const r = await cmd(controle, { acao: "abrirApp", app: "Notepad" });
+    expect(r).toEqual({ app: "notepad", titulo: "Sem titulo - Notepad" });
+    expect(ps.mock.calls[1][0]).toContain("Start-Process");
+    expect(ps.mock.calls[1][1]).toEqual({ GO_APP: "notepad" });
+    expect(ps.mock.calls.at(-1)[1]).toEqual({ GO_APP: "notepad" });
+    expect(globalShortcut.register).toHaveBeenCalled();
+    expect(controle.janelaDaFaixa().visivel).toBe(true);
+  });
+  it("abrirApp rejeita nomes perigosos e devolve nao_encontrado se nada abrir", async () => {
+    const { controle } = montar();
+    for (const app of ["calc; rm -rf", "a&b", "", "x".repeat(61), "..\\evil"]) {
+      await expect(cmd(controle, { acao: "abrirApp", app })).rejects.toMatchObject({ motivo: "comando_invalido" });
+    }
+    const m = montar({ esperar: async () => void vi.advanceTimersByTime(3000) });
+    m.ps.mockImplementation(async () => "[]");
+    await expect(cmd(m.controle, { acao: "abrirApp", app: "naoexiste" })).rejects.toMatchObject({ motivo: "nao_encontrado" });
+  });
+  it("a faixa segue o idioma do app", async () => {
+    const { controle } = montar({ idioma: () => "en" });
+    await cmd(controle, { acao: "mover", x: 1, y: 1 });
+    expect(controle.janelaDaFaixa().urls[0]).toContain("Agent controlling your computer \u00b7 Ctrl+Alt+Esc to stop");
+    expect(TEXTOS_DA_FAIXA.en.gravacao).toBe("Recording the screen \u00b7 Ctrl+Alt+Esc to stop");
+    const g = montar({ idioma: () => "en" });
+    await cmd(g.controle, { acao: "gravar", operacao: "iniciar" });
+    expect(g.controle.janelaDaFaixa().urls.at(-1)).toContain("Recording the screen");
+  });
+  it("a faixa some 15 s depois do ultimo comando de entrada e na hora com Ctrl+Alt+Esc", async () => {
+    const { controle, atalhos } = montar();
+    await cmd(controle, { acao: "mover", x: 1, y: 1 });
+    const faixa = controle.janelaDaFaixa();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(faixa.visivel).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(faixa.visivel).toBe(false);
+    await cmd(controle, { acao: "mover", x: 2, y: 2 });
+    expect(faixa.visivel).toBe(true);
+    atalhos.get(ATALHO_DE_PARADA)();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(faixa.visivel).toBe(false);
+  });
+  it("o script de janelas resolve apps empacotados, ignora cloaked e inclui minimizadas", async () => {
+    const { controle, ps } = montar();
+    ps.mockImplementation(async () => "[]");
+    await cmd(controle, { acao: "listarJanelas" });
+    const script = ps.mock.calls[0][0];
+    expect(script).toContain("ApplicationFrameHost");
+    expect(script).toContain("EnumChildWindows");
+    expect(script).toContain("DwmGetWindowAttribute(h, 14");
+    expect(script).not.toMatch(/\(ex & 0x80\) != 0 \|\| IsIconic/);
   });
 });

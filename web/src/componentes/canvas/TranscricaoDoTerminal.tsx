@@ -389,7 +389,15 @@ const Turno = memo(function Turno({
 
   return (
     <div className="flex flex-col gap-1.5">
-      {retomada === null ? (
+      {retomada === null && turno.origem === "continuacao" ? (
+        // Retomado pelo app após a decisão do usuário: linha discreta do sistema; o texto bruto fica no title e no detalhe.
+        <div className="linha-de-continuacao" role="status" title={turno.texto}>
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M3 8h9M8.5 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>{t("canvasNos.transcricao.continuacaoAutomatica")}</span>
+        </div>
+      ) : retomada === null ? (
         <div className="prompt-registrado">
           <span className="text-active">❯</span>
           <span className="texto-longo">{turno.texto}</span>

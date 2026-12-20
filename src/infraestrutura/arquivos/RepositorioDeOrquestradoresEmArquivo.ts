@@ -117,6 +117,8 @@ const esquemaDoArquivo = z.object({
       decisaoDoPlano: z.enum(["pendente", "aprovado", "descartado"]).nullable().default(null),
       // Turnos gravados antes da marca da sessão: não se sabe se o motor viu o pedido.
       sessaoIniciada: z.boolean().nullable().default(null),
+      // Ausente: turno do usuário.
+      origem: z.enum(["usuario", "continuacao"]).optional(),
       perguntas: z
         .array(
           z.object({
@@ -162,6 +164,8 @@ const esquemaDoArquivo = z.object({
         origem: z
           .object({ orquestradorId: z.string(), nome: z.string(), saltos: z.number().int().min(0) })
           .optional(),
+        // Verdadeiro nas mensagens automáticas de continuação de um cartão de permissão.
+        continuacao: z.boolean().optional(),
       }),
     )
     .default([]),

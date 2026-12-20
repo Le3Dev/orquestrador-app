@@ -265,6 +265,9 @@ export function linhasDaRegraDaPermissao(
   if (opcoes.length > 0) {
     partes.push(`opções da configuração desligadas: ${opcoes.map((opcao) => opcao.id).join(", ")}`);
   }
+  if (opcoes.some(({ id }) => id === "computador")) {
+    partes.push('abrir, usar, clicar ou digitar em aplicativos do computador (Bloco de Notas, navegador, Paint) exige "computador": peça pelo bloco, NÃO use terminal nem arquivos');
+  }
   const minimo = opcoes.some(({ id }) => id === "edicao")
     ? 'peça o MÍNIMO, use "edicao" para apenas editar arquivos'
     : "peça o MÍNIMO";
