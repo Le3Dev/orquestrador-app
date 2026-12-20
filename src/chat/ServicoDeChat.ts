@@ -3,9 +3,12 @@ import type { ArmazemDeAnexos } from "../orquestracao/ArmazemDeAnexos";
 import type { ControleDeExecucoes } from "../orquestracao/ControleDeExecucoes";
 import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
 import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
+import type { ListaDeComandos } from "../orquestracao/ComandosDoMotor";
 import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
+import type { FonteDeComandos } from "../orquestracao/ServicoDeComandos";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
+import { COMANDO_CLEAR_DO_CHAT, comandosDoChatRapido } from "./ComandosDoChat";
 import { ConversaDoChat, SituacaoDaConversa } from "./ConversaDoChat";
 import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat, EventoDoChatRegistrado, PublicadorDoChat } from "./EventoDoChat";
@@ -33,6 +36,8 @@ export interface DependenciasDoServicoDeChat {
   motorPadrao?: () => Promise<Motor>;
   /** Se o CLI do motor está instalado (nulo sem como saber), para o motor das chamadas curtas em `motores`. */
   motorInstalado?: (motor: Motor) => Promise<boolean | null>;
+  /** Os comandos de barra do Claude Code (embutidos, skills, personalizados); sem ela, o chat só tem o /clear. */
+  comandos?: Pick<FonteDeComandos, "listar">;
   projetos: ProjetosDoChat;
   subagentes: SubagentesDoChat;
   anexos: ArmazemDeAnexos;
@@ -146,6 +151,27 @@ export class ServicoDeChat {
       motorDasChamadasCurtas(preferencias, { instalado: motorInstalado ?? (async () => null), motorPadrao: padrao }),
     ]);
     return { automatico: automatico.motor, chat: preferencias.motor ?? automatico.motor, chamadasCurtas: curtas.motor };
+  }
+
+  /**
+   * Os comandos de barra que rodam no chat rápido agora: o /clear e, no Claude Code, os que vão crus ao CLI com a
+   * autorização atual (sem ela, nada de skills, personalizados nem /init). Outro motor: só o /clear.
+   */
+  async comandos(): Promise<ListaDeComandos> {
+    const { repositorio, comandos, pastaDaSessao } = this.dependencias;
+    const { chat: motor } = await this.motores();
+    if (motor !== MOTOR_PADRAO || comandos === undefined) {
+      return { motor, comandos: [COMANDO_CLEAR_DO_CHAT] };
+    }
+    const alteracoesAutorizadas = repositorio.conversa().alteracoesAutorizadas;
+    const lista = await comandos.listar({
+      orquestradorId: ID_DO_CHAT,
+      motor,
+      pastaDoProjeto: pastaDaSessao,
+      modo: "execucao",
+      nivelDePermissao: alteracoesAutorizadas ? "edicao_e_comandos" : "leitura",
+    });
+    return { motor, comandos: comandosDoChatRapido(lista, alteracoesAutorizadas) };
   }
 
   eventosDepoisDe(sequencia: number): readonly EventoDoChatRegistrado[] {

@@ -579,6 +579,9 @@ export const api = {
   /** Conversa nova ("/clear"): o servidor confirma com o evento `conversa_limpa`. Recusado (409) durante a resposta. */
   limparChat: () => requisitar<unknown>("/chat/limpar", { method: "POST" }),
 
+  /** Os comandos de barra que rodam no chat rápido agora (o /clear e os do motor que vão crus, pela autorização). */
+  listarComandosDoChat: () => requisitar<ListaDeComandos>("/chat/comandos"),
+
   enderecoDoAnexoDoChat: (arquivo: string) => `/api/chat/anexos/${encodeURIComponent(arquivo)}`,
 
   enderecoDosEventosDoChat: (desde = 0) => `/api/chat/eventos${desde > 0 ? `?desde=${desde}` : ""}`,

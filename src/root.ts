@@ -580,6 +580,7 @@ async function iniciar(): Promise<void> {
     // O Automático do chat: o motor padrão efetivo, lido a cada pergunta (ADR-55).
     motorPadrao: () => motorPadraoDoChat.efetivo(),
     motorInstalado,
+    comandos: catalogoDeComandos,
     projetos: projetosDoChat,
     subagentes: subagentesDoChat,
     // dados/anexos/chat/: o mesmo armazém dos Orquestradores, com a chave "chat".
