@@ -82,6 +82,7 @@ import {
   moverGeometriaDoChat,
   PASSO_DE_MOVER_O_CHAT,
 } from "../../shared/geometriaDoChat";
+import { useHistoricoDoPrompt } from "../../shared/hooks/useHistoricoDoPrompt";
 import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { useModoInvisivel } from "../../shared/hooks/useModoInvisivel";
 import { useMotoresDoChat } from "../../shared/hooks/useMotoresDoChat";
@@ -105,7 +106,7 @@ import { TextoFormatado } from "../TextoFormatado";
 // Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
 // deixaram de ser importados (os componentes continuam existindo, só não são mais usados aqui).
 import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
-import { CartaoDeAutorizacao } from "./CartaoDeAutorizacao";
+import { CartaoDeAutorizacao, PERGUNTA_APOS_AUTORIZAR } from "./CartaoDeAutorizacao";
 import { CartaoDePausaDoOrquestrador } from "./CartaoDePausaDoOrquestrador";
 import { CartaoDePergunta } from "./CartaoDePergunta";
 import { CartaoDeRotina } from "./CartaoDeRotina";
@@ -765,7 +766,7 @@ function AvisoDePausaLonga({ desde }: { desde: string }) {
  * O chat rápido com o motor escolhido (o Claude Code, o Codex, o Copilot, o Gemini ou um agente cadastrado; no
  * Automático, o motor padrão dos novos orquestradores), no centro de baixo do canvas: um composer
  * (Enter envia, Shift+Enter quebra linha, Esc cancela ou oculta, "/clear"
- * limpa) e, acima dele, a conversa. Respostas em Markdown, com o cursor
+ * limpa; ↑ e ↓ percorrem as perguntas já enviadas, como no terminal) e, acima dele, a conversa. Respostas em Markdown, com o cursor
  * enquanto chegam, cartões para as ações que o motor sugere no app e
  * cartões de pergunta com opções clicáveis (a escolha vai como a próxima pergunta).
  * O microfone dita a pergunta por voz (Esc, com ele focado, descarta a gravação).
@@ -945,6 +946,29 @@ export function ChatRapido({
     },
     onde: "chat",
   });
+  // As perguntas digitadas (sem as que o app manda sozinho) voltam pelo ↑, como no terminal.
+  const enviados = useMemo(
+    () =>
+      chat.mensagens
+        .filter(
+          (mensagem) =>
+            mensagem.papel === "usuario" &&
+            mensagem.texto !== TEXTO_PADRAO_DOS_ANEXOS &&
+            mensagem.texto !== PERGUNTA_APOS_AUTORIZAR,
+        )
+        .map((mensagem) => mensagem.texto),
+    [chat.mensagens],
+  );
+  const historico = useHistoricoDoPrompt({
+    enviados,
+    texto,
+    campo,
+    aoTrocarTexto: (novo) => {
+      // Um envio antigo com "/" volta com o menu fechado: as setas seguem no histórico.
+      setMenuDispensadoEm(novo);
+      setTexto(novo);
+    },
+  });
 
   const anexar = useCallback(
     async (arquivos: File[]): Promise<void> => {
@@ -1010,6 +1034,7 @@ export function ChatRapido({
       await api.limparChat();
       setLimpezas((total) => total + 1);
       escuta.limparTrechos();
+      historico.registrar(texto);
       limparCampo();
       setOcultaEm(null);
     } catch (falha) {
@@ -1448,6 +1473,7 @@ export function ChatRapido({
         // A pergunta que a escuta pôs no campo leva o selo, mesmo que o usuário a tenha retocado.
         origemDoComposer === null ? {} : { origem: origemDoComposer },
       );
+      historico.registrar(atual);
       limparCampo();
       // No modo invisível o teclado fica no campo: o botão "enviar" (que tinha o foco e agora está
       // desabilitado) e a janela não focável não podem deixar o usuário sem conseguir digitar.
@@ -1595,7 +1621,7 @@ export function ChatRapido({
   }
 
   function aoTeclar(evento: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (aoTeclarNoMenu(evento)) {
+    if (aoTeclarNoMenu(evento) || historico.aoTeclar(evento)) {
       return;
     }
     // Tab completa o comando já escrito por inteiro que recebe texto ("/compact" vira "/compact ").
