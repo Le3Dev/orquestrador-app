@@ -1,9 +1,9 @@
 import { useState } from "react";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
-import type { PedidoDePermissao } from "../../shared/api/tipos";
+import type { PedidoDePermissao, PedidoDePermissaoDeOpcao } from "../../shared/api/tipos";
 import { IconeDeIntegracao } from "./IconesDeIntegracao";
-import { t } from "../../i18n";
+import { t, type ChaveDeTexto } from "../../i18n";
 
 interface Props {
   orquestradorId: string;
@@ -14,8 +14,28 @@ interface Props {
   desabilitado?: boolean;
 }
 
+/** O nome da opção na língua da tela (o servidor manda o nome só em português). */
+const NOME_DA_OPCAO: Record<PedidoDePermissaoDeOpcao["opcao"], ChaveDeTexto> = {
+  edicao: "canvasNos.permissao.nomeDaOpcao.edicao",
+  edicao_e_comandos: "canvasNos.permissao.nomeDaOpcao.edicao_e_comandos",
+  commit_e_push: "canvasNos.permissao.nomeDaOpcao.commit_e_push",
+  navegador: "canvasNos.permissao.nomeDaOpcao.navegador",
+  artefatos_online: "canvasNos.permissao.nomeDaOpcao.artefatos_online",
+};
+
+/** Interruptor: o pedido muda uma opção da configuração, não conecta nada. */
+function IconeDeOpcao() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="7" width="19" height="10" rx="5" />
+      <circle cx="16.5" cy="12" r="2.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /**
- * O Orquestrador pede para usar uma integração conectada. O estado vem do
+ * O Orquestrador pede para usar uma integração conectada ou para ativar uma
+ * opção da própria configuração (`tipo: "opcao"`). O estado vem do
  * servidor (`pedido.estado`): depois de decidido, o cartão só informa o que
  * ficou combinado, inclusive ao recarregar a tela.
  */
@@ -40,25 +60,48 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
     }
   };
 
+  const opcao = atual.tipo === "opcao";
+  const nome = !opcao
+    ? atual.nomeDaIntegracao
+    : Object.hasOwn(NOME_DA_OPCAO, atual.opcao)
+      ? t(NOME_DA_OPCAO[atual.opcao])
+      : atual.nomeDaOpcao;
+  const sufixoDoEstado =
+    atual.estado === "pendente"
+      ? ""
+      : t(
+          opcao
+            ? atual.estado === "permitida"
+              ? "canvasNos.permissao.opcaoAtivadaSufixo"
+              : "canvasNos.permissao.opcaoNaoAtivadaSufixo"
+            : atual.estado === "permitida"
+              ? "canvasNos.permissao.permitidaSufixo"
+              : "canvasNos.permissao.recusadaSufixo",
+        );
+
   return (
     <div
       className={`cartao-de-pergunta ${pendente ? "cartao-de-pergunta-pendente" : "cartao-de-pergunta-respondida"}`}
       role="group"
-      aria-label={t("canvasNos.permissao.aria", { nome: atual.nomeDaIntegracao })}
+      aria-label={t(opcao ? "canvasNos.permissao.opcaoAria" : "canvasNos.permissao.aria", { nome })}
     >
       <div className="cabecalho-do-cartao">
         <span className="icone-do-cartao" aria-hidden="true">
-          <IconeDeIntegracao id={atual.integracao} />
+          {atual.tipo === "opcao" ? <IconeDeOpcao /> : <IconeDeIntegracao id={atual.integracao} />}
         </span>
         <span className="rotulo-tecnico">
-          {t("canvasNos.permissao.querUsar", { orquestrador: nomeDoOrquestrador, nome: atual.nomeDaIntegracao })}
-          {atual.estado === "permitida" ? t("canvasNos.permissao.permitidaSufixo") : atual.estado === "recusada" ? t("canvasNos.permissao.recusadaSufixo") : ""}
+          {opcao
+            ? t("canvasNos.permissao.opcaoTitulo", { nome })
+            : t("canvasNos.permissao.querUsar", { orquestrador: nomeDoOrquestrador, nome })}
+          {sufixoDoEstado}
         </span>
       </div>
       <p className="texto-longo">{atual.motivo}</p>
       {pendente ? (
         <>
-          <p className="texto-longo">{t("canvasNos.permissao.acessoVale")}</p>
+          <p className="texto-longo">
+            {opcao ? t("canvasNos.permissao.opcaoAviso", { orquestrador: nomeDoOrquestrador }) : t("canvasNos.permissao.acessoVale")}
+          </p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -67,7 +110,7 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
               aria-busy={enviando === "permitida"}
               onClick={() => void resolver("permitida")}
             >
-              {t("canvasNos.permissao.permitir")}
+              {t(opcao ? "canvasNos.permissao.opcaoAtivar" : "canvasNos.permissao.permitir")}
             </button>
             <button
               type="button"
@@ -76,15 +119,19 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
               aria-busy={enviando === "recusada"}
               onClick={() => void resolver("recusada")}
             >
-              {t("canvasNos.permissao.recusar")}
+              {t(opcao ? "canvasNos.permissao.opcaoAgoraNao" : "canvasNos.permissao.recusar")}
             </button>
           </div>
         </>
       ) : (
         <p className="texto-longo" role="status">
-          {atual.estado === "permitida"
-            ? t("canvasNos.permissao.vocePermitiu", { nome: atual.nomeDaIntegracao })
-            : t("canvasNos.permissao.voceRecusou")}
+          {opcao
+            ? atual.estado === "permitida"
+              ? t("canvasNos.permissao.opcaoAtivada", { nome })
+              : t("canvasNos.permissao.opcaoNaoAtivada")
+            : atual.estado === "permitida"
+              ? t("canvasNos.permissao.vocePermitiu", { nome })
+              : t("canvasNos.permissao.voceRecusou")}
         </p>
       )}
       {erro !== null && (

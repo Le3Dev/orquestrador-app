@@ -2,7 +2,14 @@ import path from "node:path";
 
 import { CausaDaTrocaDeConta, ContaDoClaude, ContaEscolhida } from "../contas-do-claude/ContaDoClaude";
 import { ErroDeIntegracao, IdDaIntegracao, integracoesParaPedir, liberarIntegracao } from "../integracoes";
-import { PedidoDePermissao, PermissaoPedida, separarPermissoesDoApp } from "../integracoes/PermissaoDoApp";
+import {
+  alteracoesParaAtivar,
+  NOMES_DAS_OPCOES,
+  opcoesParaPedir,
+  PedidoDePermissao,
+  PermissaoPedida,
+  separarPermissoesDoApp,
+} from "../integracoes/PermissaoDoApp";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
 import { separarBlocosDeVinculo, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
@@ -1189,8 +1196,23 @@ export class ServicoDeOrquestracao {
    */
   private pedidosDePermissaoAceitos(orquestradorId: string, pedidos: readonly PermissaoPedida[]): PedidoDePermissao[] {
     const pediveis = integracoesParaPedir(orquestradorId);
+    // Das opções, só as desligadas na configuração configurada (o nível do turno no planejamento é sempre leitura).
+    const opcoesPediveis = opcoesParaPedir(this.buscar(orquestradorId).configuracao);
     const aceitos: PedidoDePermissao[] = [];
     for (const pedido of pedidos) {
+      if ("opcao" in pedido) {
+        if (opcoesPediveis.some((candidata) => candidata.id === pedido.opcao)) {
+          aceitos.push({
+            id: this.dependencias.gerarId(),
+            tipo: "opcao",
+            opcao: pedido.opcao,
+            nomeDaOpcao: NOMES_DAS_OPCOES[pedido.opcao],
+            motivo: pedido.motivo,
+            estado: "pendente",
+          });
+        }
+        continue;
+      }
       const integracao = pediveis.find((candidata) => candidata.id === pedido.integracao);
       if (integracao !== undefined) {
         aceitos.push({
@@ -1223,13 +1245,17 @@ export class ServicoDeOrquestracao {
     if (atual.estado !== "pendente") {
       throw new ErroDeOrquestracao("dados_invalidos", `Este pedido já foi ${atual.estado === "permitida" ? "permitido" : "recusado"}.`);
     }
-    if (resolucao === "permitida") {
+    if (resolucao === "permitida" && atual.tipo !== "opcao") {
       try {
         await liberarIntegracao(atual.integracao as IdDaIntegracao, orquestrador.id);
       } catch (erro) {
         // Por exemplo, a integração foi desconectada depois do pedido.
         throw erro instanceof ErroDeIntegracao ? new ErroDeOrquestracao("dados_invalidos", erro.message) : erro;
       }
+    }
+    if (resolucao === "permitida" && atual.tipo === "opcao") {
+      // Muda a configuração de vez (publica o evento e grava); nunca rebaixa o nível.
+      await this.alterarConfiguracao(id, alteracoesParaAtivar(atual.opcao, orquestrador.configuracao));
     }
     const evento = orquestrador.resolverPermissao(pedidoId, resolucao);
     if (evento.tipo !== "permissao_resolvida") {
@@ -1241,7 +1267,10 @@ export class ServicoDeOrquestracao {
       await this.dependencias.repositorio.salvar(orquestrador);
       return pedido;
     }
-    const texto = `Permissão para ${pedido.nomeDaIntegracao} concedida; continue.`;
+    const texto =
+      pedido.tipo === "opcao"
+        ? `"${pedido.nomeDaOpcao}" ativado na configuração; continue.`
+        : `Permissão para ${pedido.nomeDaIntegracao} concedida; continue.`;
     if (orquestrador.turnoEmAndamento !== null) {
       await this.dependencias.repositorio.salvar(orquestrador);
       await this.enfileirarPedido(id, texto);

@@ -368,6 +368,18 @@ describe("Orquestrador no modo de planejamento", () => {
       expect(Orquestrador.reconstituir(dados).ultimoTurno?.permissoes).toEqual([]);
     });
 
+    it("pedido de opção também é gravado, relido e resolvido; o de integração sem tipo continua lendo", () => {
+      const daOpcao = { id: "p2", tipo: "opcao" as const, opcao: "edicao" as const, nomeDaOpcao: "Edição de arquivos", motivo: "editar", estado: "pendente" as const };
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "x", agora);
+      orquestrador.concluirTurno("t1", "ok", uso, agora, false, [], [], [pedido, daOpcao]);
+
+      const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+      expect(reaberto.ultimoTurno?.permissoes).toEqual([pedido, daOpcao]);
+      expect(reaberto.ultimoTurno?.permissoes[0]).not.toHaveProperty("tipo");
+      expect(reaberto.resolverPermissao("p2", "recusada")).toMatchObject({ pedido: { ...daOpcao, estado: "recusada" } });
+    });
+
     it("resolver grava o estado, emite permissao_resolvida e repetir a mesma resolução vale", () => {
       const orquestrador = comPedido();
 
