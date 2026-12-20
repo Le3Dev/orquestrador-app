@@ -786,5 +786,22 @@ describe("ConfiguracoesDoApp", () => {
       fireEvent.click(within(grupo).getByRole("radio", { name: "Mac" }));
       expect(lerLeitor()).toMatchObject({ controlesDasJanelas: "mac" });
     });
+
+    it("Tema: Escuro por padrão; escolher grava", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const grupo = screen.getByRole("radiogroup", { name: "Tema" });
+      expect(within(grupo).getAllByRole("radio").map((item) => item.textContent)).toEqual([
+        "Automático",
+        "Escuro",
+        "Claro",
+      ]);
+      expect(within(grupo).getByRole("radio", { name: "Escuro" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Claro" }));
+      expect(lerLeitor()).toMatchObject({ tema: "claro" });
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Automático" }));
+      expect(lerLeitor()).toMatchObject({ tema: "automatico" });
+    });
   });
 });

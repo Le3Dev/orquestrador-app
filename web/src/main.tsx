@@ -15,8 +15,10 @@ import "@xyflow/react/dist/style.css";
 import { CanvasDeOrquestradores } from "./paginas/CanvasDeOrquestradores";
 import { carregarCatalogoDosMotores } from "./shared/catalogoDosMotores";
 import { informarIdiomaAoBackend } from "./i18n";
+import { iniciarTema } from "./shared/tema";
 // Depois do CSS do React Flow, para o tema sobrescrever as cores dele.
 import "./theme/index.css";
+import "./theme/tema-claro.css";
 
 const raiz = document.getElementById("root");
 
@@ -24,6 +26,8 @@ if (raiz === null) {
   throw new Error("Elemento #root não encontrado no index.html.");
 }
 
+// O tema vale antes do primeiro render, para a tela não piscar na cor errada.
+iniciarTema();
 // Os nomes dos motores (inclusive dos agentes ACP cadastrados) chegam logo, antes do histórico dos terminais.
 void carregarCatalogoDosMotores();
 // O backend precisa saber o idioma para montar as instruções dos agentes.

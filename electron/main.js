@@ -166,8 +166,11 @@ const { criarTelaDeCarregamento } = require("./telaDeCarregamento");
 // Cores do tema escuro (web/src/theme/index.css): fundo e texto claro.
 // COR_BARRA é o token --barra-de-titulo. O overlay (só nas janelas de ativação
 // e de configuração) usa essas cores e essa altura.
-const COR_BARRA = "#141413";
-const COR_SIMBOLOS = "#faf9f5";
+// O tema efetivo (claro/escuro) chega da tela ("tema:definir") e fica em tema.txt para a próxima abertura.
+const { coresDoTema, interpretarTema } = require("./tema");
+let temaEfetivo = "escuro";
+const COR_BARRA = () => coresDoTema(temaEfetivo).barra;
+const COR_SIMBOLOS = () => coresDoTema(temaEfetivo).simbolos;
 const ALTURA_DA_BARRA_DE_TITULO = 36;
 
 const NOME_DO_COOKIE = "orquestrador_acesso";
@@ -779,7 +782,7 @@ async function mostrarErro(janela, titulo, detalhe) {
   if (!janela || janela.isDestroyed()) return;
   const html =
     `<!doctype html><html lang="${obterIdioma()}"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>` +
-    `<style>:root{--bg:${COR_BARRA};--texto:${COR_SIMBOLOS}}` +
+    `<style>:root{--bg:${COR_BARRA()};--texto:${COR_SIMBOLOS()}}` +
     `body{background:var(--bg);color:var(--texto);font-family:system-ui,"Segoe UI",sans-serif;padding:56px 40px;line-height:1.5}` +
     `code{font-family:ui-monospace,"Cascadia Mono",monospace;user-select:all;word-break:break-all}</style></head>` +
     `<body><h2>${escaparHtml(titulo)}</h2><p>${escaparHtml(detalhe)}</p>` +
@@ -1060,14 +1063,14 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
     title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
     // A principal é transparente desde a criação (o Windows não aceita mudar
     // depois); o fundo opaco do modo normal vem do CSS.
-    ...(transparente ? { transparent: true, backgroundColor: "#00000000" } : { backgroundColor: COR_BARRA }),
+    ...(transparente ? { transparent: true, backgroundColor: "#00000000" } : { backgroundColor: COR_BARRA() }),
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
     ...(botoesNativos
       ? {
           titleBarOverlay: {
-            color: COR_BARRA,
-            symbolColor: COR_SIMBOLOS,
+            color: COR_BARRA(),
+            symbolColor: COR_SIMBOLOS(),
             height: ALTURA_DA_BARRA_DE_TITULO,
           },
         }
@@ -1111,7 +1114,7 @@ const telaDeCarregamento = criarTelaDeCarregamento({
       center: true,
       skipTaskbar: false,
       title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
-      backgroundColor: COR_BARRA,
+      backgroundColor: COR_BARRA(),
       icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
     });
@@ -2013,6 +2016,36 @@ ipcMain.on("idioma:definir", (evento, idioma) => {
   }
 });
 
+// O tema efetivo da tela (já resolvido: Automático vira claro ou escuro; o modo invisível segue o tema).
+function temaInicial() {
+  try {
+    return interpretarTema(fs.readFileSync(path.join(pastaDoUsuario(), "tema.txt"), "utf8").trim()) ?? "escuro";
+  } catch (erro) {
+    if (erro.code !== "ENOENT") registrarNoLog("tema", erro.message);
+    return "escuro";
+  }
+}
+
+ipcMain.on("tema:definir", (evento, tema) => {
+  if (evento.sender !== janelaPrincipal?.webContents || evento.senderFrame !== evento.sender.mainFrame) return;
+  const novo = interpretarTema(tema);
+  if (novo === null || novo === temaEfetivo) return;
+  temaEfetivo = novo;
+  try {
+    fs.writeFileSync(path.join(pastaDoUsuario(), "tema.txt"), novo, "utf8");
+  } catch (erro) {
+    registrarNoLog("tema", erro.message);
+  }
+  for (const janela of BrowserWindow.getAllWindows()) {
+    if (janela.isDestroyed()) continue;
+    // A principal é transparente (o fundo vem do CSS): só as outras têm cor própria.
+    if (janela !== janelaPrincipal) janela.setBackgroundColor(COR_BARRA());
+    if (janela === janelaAtivacao || janela === janelaConfiguracao) {
+      janela.setTitleBarOverlay?.({ color: COR_BARRA(), symbolColor: COR_SIMBOLOS(), height: ALTURA_DA_BARRA_DE_TITULO });
+    }
+  }
+});
+
 ipcMain.on("idioma:sistema", (evento) => {
   evento.returnValue = app.getPreferredSystemLanguages?.()[0] ?? app.getLocale();
 });
@@ -2231,6 +2264,7 @@ if (!conseguiuLock) {
 
   app.whenReady().then(async () => {
     definirIdioma(idiomaInicial());
+    temaEfetivo = temaInicial();
     // Mesmo appId do atalho do instalador: a barra de tarefas agrupa e mostra o ícone do app.
     if (process.platform === "win32") app.setAppUserModelId(config.appId);
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V

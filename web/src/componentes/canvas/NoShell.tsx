@@ -9,6 +9,7 @@ import { useAcoesDoCanvas } from "../../shared/canvas/contexto";
 import { TAMANHO_MINIMO_DO_SHELL } from "../../shared/canvas/layout";
 import { ALCA_DO_SHELL, type Ancora, type NoShell as TipoDoNo } from "../../shared/canvas/nos";
 import { escreverNoPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
+import { EVENTO_DE_TEMA } from "../../shared/tema";
 import {
   enderecoDoWebSocket,
   lerMensagemDoShell,
@@ -127,14 +128,29 @@ function aparenciaDoApp(): { fonte: string; tema: ITheme } {
   const estilo = getComputedStyle(document.documentElement);
   const ler = (variavel: string, reserva: string): string => estilo.getPropertyValue(variavel).trim() || reserva;
   const fundo = ler("--surface", "#1c1c1a");
+  const laranja = ler("--claude-laranja", "#ff7a1a");
   return {
     fonte: ler("--fonte-mono", '"JetBrains Mono", Consolas, "Courier New", monospace'),
     tema: {
       background: fundo,
-      foreground: ler("--claude-claro", "#faf9f5"),
-      cursor: ler("--claude-laranja", "#ff7a1a"),
+      foreground: ler("--primary", "#faf9f5"),
+      cursor: laranja,
       cursorAccent: fundo,
-      selectionBackground: "rgba(106, 155, 204, 0.4)",
+      selectionBackground: ler("--border-forte", "rgba(106, 155, 204, 0.4)"),
+      black: fundo,
+      white: ler("--secondary", "#b0aea5"),
+      brightBlack: ler("--muted", "#8a877d"),
+      red: ler("--claude-vermelho", "#d9534f"),
+      green: ler("--claude-verde", "#788c5d"),
+      yellow: ler("--ambar", "#e0a030"),
+      blue: ler("--claude-azul", "#6a9bcc"),
+      brightRed: ler("--claude-vermelho", "#d9534f"),
+      brightGreen: ler("--claude-verde", "#788c5d"),
+      brightYellow: ler("--ambar", "#e0a030"),
+      brightBlue: ler("--claude-azul", "#6a9bcc"),
+      brightWhite: ler("--primary", "#faf9f5"),
+      magenta: laranja,
+      brightMagenta: laranja,
     },
   };
 }
@@ -335,6 +351,13 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       // Um Orquestrador ligado a este bloco lê as últimas linhas daqui, na hora do pedido.
       assinaturas.push({ dispose: registrarSaidaDoShell(shellId, () => linhasDoBuffer(novo)) });
       reajustar.current = ajustar;
+
+      // O tema do app mudou (claro, escuro, Automático, modo invisível): o terminal relê as cores.
+      const aoMudarOTema = () => {
+        novo.options.theme = aparenciaDoApp().tema;
+      };
+      window.addEventListener(EVENTO_DE_TEMA, aoMudarOTema);
+      assinaturas.push({ dispose: () => window.removeEventListener(EVENTO_DE_TEMA, aoMudarOTema) });
 
       // Uma tecla, um colar: vai para o shell. O tamanho novo (o bloco mudou) também.
       assinaturas.push(
