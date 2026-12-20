@@ -197,11 +197,6 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
             }
           />
         </div>
-        {orquestradorNoClaude && valor.modelosAutomaticos === true && (
-          <span className="text-[11.5px] text-muted">
-            {t("canvasConfiguracoes.motores.automatico")}
-          </span>
-        )}
         {orquestradorNoClaude ? (
           <>
             <AvisoDoEsforcoHerdado esforco={valor.esforcoDoOrquestrador} herdado={herdados?.orquestrador ?? null} />
@@ -368,8 +363,6 @@ export function LinhaDaReserva({
   );
 }
 
-export const DICA_DA_COMPACTACAO = t("canvasConfiguracoes.motores.dicaCompactacao");
-
 /** O liga e desliga de "Compactar conversas longas" (ADR-47): só o turno do Orquestrador no Claude Code. */
 export function LinhaDaCompactacao({
   valor,
@@ -384,21 +377,19 @@ export function LinhaDaCompactacao({
       <Rotulo
         titulo={t("canvasConfiguracoes.motores.contexto")}
         dica={t("canvasConfiguracoes.motores.contextoDica")}
-        explicacao={`${DICA_DA_COMPACTACAO} ${t("canvasConfiguracoes.motores.contextoExplicacao")}`}
+        explicacao={t("canvasConfiguracoes.motores.contextoExplicacao")}
       />
       <div className="flex min-w-0 flex-col gap-1">
         <button
           type="button"
           role="switch"
           className="interruptor self-start"
-          title={DICA_DA_COMPACTACAO}
           aria-checked={ligado}
           onClick={() => aoMudar({ ...valor, compactarConversasLongas: !ligado })}
         >
           <span className="interruptor-trilho" aria-hidden="true" />
           {t("canvasConfiguracoes.motores.compactar")}
         </button>
-        <span className="hint">{DICA_DA_COMPACTACAO}</span>
       </div>
     </div>
   );

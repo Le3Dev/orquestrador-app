@@ -50,7 +50,7 @@ describe("AbaDeIntegracoes", () => {
     expect(screen.getByRole("button", { name: "Conectar" })).toBeInTheDocument();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByText(/Orquestradores que podem usar/)).toBeNull();
-    expect(screen.getByText(/pede a sua permissão/)).toBeInTheDocument();
+    expect(screen.queryByText(/pede a sua permissão/)).toBeNull();
   });
 
   it("integração não configurada aparece como Em breve, sem botões nem interruptores, depois das configuradas", async () => {
