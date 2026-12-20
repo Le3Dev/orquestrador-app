@@ -1,4 +1,4 @@
-"use strict";
+﻿"use strict";
 
 // Processo principal do app desktop (Electron).
 //
@@ -103,7 +103,7 @@ const { criarRespostaAoPedidoDeMidia, vemDaJanelaPrincipal } = require("./escuta
 const { iniciarRastreioDoMouse } = require("./mouseDoModoInvisivel");
 const { criarAtalhosDoModoInvisivel } = require("./atalhosDoModoInvisivel");
 const { criarMaximizacao } = require("./maximizacao");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFile, execFileSync, spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -151,6 +151,7 @@ const {
 const { importarHistorico, localizarHistoricoAntigo } = require("./importacaoDoHistorico");
 const { criarVistasDaPrevia } = require("./vistaDaPrevia");
 const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
+const { criarControleDoComputador, criarExecutorDePowerShell } = require("./controleDoComputador");
 const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
 const { CANAL_FIM_DO_PEDIDO, criarNotificacaoDoPedido } = require("./notificacaoDoPedido");
 const { baixarModelo, pastaDosModelos } = require("./modelosDaTranscricao");
@@ -559,6 +560,8 @@ function subirServidor() {
   servidor.filho = filho;
   // Comandos do navegador do agente (MCP): o servidor pede, o app executa e responde por este mesmo `filho`.
   navegadorDoAgente.ligarAoServidor(filho);
+  // Controle do computador (mouse, teclado, tela): mesmo canal, tipo `computador:comando`.
+  controleDoComputador.ligarAoServidor(filho);
 
   const saida = leitorDeLinhas("servidor");
   const erros = leitorDeLinhas("servidor:erro");
@@ -1619,7 +1622,28 @@ const navegadorDoAgente = criarNavegadorDoAgente({
   registrar: (texto) => registrarNoLog("navegador", texto),
 });
 
-ipcMain.on("navegador-do-agente:posicionar", (evento, dados) => navegadorDoAgente.aoPosicionar(evento, dados));
+// Controle do computador (electron/controleDoComputador.js): só Windows nesta
+// versão. Ctrl+Alt+Esc (registrado só enquanto há controle) para tudo.
+const controleDoComputador = criarControleDoComputador({
+  plataforma: process.platform,
+  screen,
+  desktopCapturer,
+  globalShortcut,
+  BrowserWindow,
+  carregarNut: () => require("@nut-tree-fork/nut-js"),
+  executarPowerShell: criarExecutorDePowerShell(execFile),
+  fs,
+  path,
+  pastaDeVideos: () => path.join(app.getPath("videos"), "Go subagents"),
+  janelasDoApp: () => BrowserWindow.getAllWindows(),
+  deveFicarProtegida: (janela) => modoInvisivel !== null && modoInvisivel.janela === janela,
+  pidDoApp: process.pid,
+  nomesDoApp: [app.getName(), "go subagents", "electron"],
+  idioma: () => obterIdioma(),
+  registrar: (texto) => registrarNoLog("computador", texto),
+});
+
+ipcMain.on("navegador-do-agente:posicionar",(evento, dados) => navegadorDoAgente.aoPosicionar(evento, dados));
 ipcMain.handle("navegador-do-agente:mostrar", (evento, dados) => navegadorDoAgente.aoMostrar(evento, dados));
 ipcMain.handle("navegador-do-agente:ocultar", (evento, dados) => navegadorDoAgente.aoOcultar(evento, dados));
 ipcMain.handle("navegador-do-agente:pausar", (evento, dados) => navegadorDoAgente.aoPausar(evento, dados));
@@ -1913,6 +1937,7 @@ app.on("will-quit", () => {
   if (!app.isReady()) return;
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
+  controleDoComputador.encerrar();
   globalShortcut.unregisterAll();
   // Sem isto o ícone fica fantasma na bandeja até o mouse passar por cima.
   bandeja.encerrar();
@@ -2379,3 +2404,4 @@ if (!conseguiuLock) {
   });
   app.on("quit", encerrarServidorAoFechar);
 }
+

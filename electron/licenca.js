@@ -144,6 +144,23 @@ function lerMachineGuidDoWindows() {
   }
 }
 
+// No Mac, o IOPlatformUUID (fixo do hardware). hostname e MAC do Wi-Fi não
+// servem: o macOS troca o MAC privado do Wi-Fi e põe sufixo no hostname
+// ("-5") em conflito Bonjour, e a sessão caía como "outra-maquina".
+function lerUuidDaPlataformaDoMac() {
+  if (process.platform !== "darwin") return "";
+  try {
+    const saida = execSync("ioreg -rd1 -c IOPlatformExpertDevice", {
+      encoding: "utf8",
+      timeout: 4000,
+    });
+    const m = saida.match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
+    return m ? m[1] : "";
+  } catch {
+    return "";
+  }
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Serviço.
 // ──────────────────────────────────────────────────────────────────────────
@@ -156,6 +173,7 @@ function criarServicoDeLicenca({
   cifrar = (texto) => texto,
   decifrar = (texto) => texto,
   lerMachineGuid = lerMachineGuidDoWindows,
+  lerUuidDoMac = lerUuidDaPlataformaDoMac,
   nomeDoComputador = () => os.hostname(),
   lerMacFisico = primeiroMacFisico,
   tempoLimiteDaChamadaMs = 15000,
@@ -188,19 +206,51 @@ function criarServicoDeLicenca({
     return { ok: false, motivo: "sem-configuracao", online: false, mensagem: mensagemLocal("sem-configuracao") };
   }
 
-  // id = sha256 do MachineGuid; sem ele (Mac/erro), sha256 de hostname::MAC.
+  function lerComSeguranca(leitura) {
+    try {
+      return String(leitura() || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  // id da máquina para uma ENTRADA NOVA: sha256 do MachineGuid (Windows) ou do
+  // IOPlatformUUID (Mac); sem os dois (erro/Linux), sha256 de hostname::MAC.
   function idDaMaquina() {
     if (idDaMaquinaEmCache) return idDaMaquinaEmCache;
-    let guid = "";
-    try {
-      guid = String(lerMachineGuid() || "").trim();
-    } catch {
-      guid = "";
-    }
-    idDaMaquinaEmCache = guid
-      ? sha256Hex(guid)
-      : sha256Hex(`${nomeDoComputador()}::${lerMacFisico()}`);
+    const fixo = lerComSeguranca(lerMachineGuid) || lerComSeguranca(lerUuidDoMac);
+    idDaMaquinaEmCache = fixo ? sha256Hex(fixo) : idLegado();
     return idDaMaquinaEmCache;
+  }
+
+  // id usado antes desta correção no Mac (muda com hostname e MAC). Sem cache:
+  // serve só para reconhecer arquivos antigos.
+  function idLegado() {
+    return sha256Hex(`${nomeDoComputador()}::${lerMacFisico()}`);
+  }
+
+  // id que o app usava antes da correção (MachineGuid ou hostname::MAC).
+  function idAnterior() {
+    const guid = lerComSeguranca(lerMachineGuid);
+    return guid ? sha256Hex(guid) : idLegado();
+  }
+
+  // id da máquina DA SESSÃO guardada. A entrada grava em `maquina` o id usado
+  // no login; enquanto houver sessão, ele vale para conferir o token e para o
+  // /validar, mesmo que hostname ou MAC mudem depois. Não abre brecha de cópia:
+  // a sessão segue cifrada pelo safeStorage (chaveiro do Mac / DPAPI), então o
+  // licenca.json copiado para outro computador não decifra a sessão.
+  // Arquivo antigo, sem `maquina`: adota o id do token se ele bater com o id
+  // legado (hostname::MAC) ou com o novo; senão, o id que o app usava antes.
+  // Devolve { id, adotado } (adotado = deve ser gravado no arquivo).
+  function maquinaDaSessao(arquivo) {
+    if (arquivo && arquivo.maquina) return { id: arquivo.maquina, adotado: false };
+    const payload = arquivo && arquivo.token ? conferirAssinatura(arquivo.token, chavePublicaDaLicenca) : null;
+    const doToken = payload && typeof payload.maquina === "string" ? payload.maquina : "";
+    if (doToken && (doToken === idLegado() || doToken === idDaMaquina())) {
+      return { id: doToken, adotado: true };
+    }
+    return { id: idAnterior(), adotado: false };
   }
 
   function nomeDaMaquina() {
@@ -208,7 +258,8 @@ function criarServicoDeLicenca({
   }
 
   // ── Arquivo local ──────────────────────────────────────────────────────
-  // Formato: { email, sessao (cifrada), token, ultimaHoraVista }. Quando o
+  // Formato: { email, sessao (cifrada), maquina (id da entrada), token,
+  // ultimaHoraVista }. Quando o
   // servidor recusa, `token` e `sessao` somem e o e-mail fica para preencher a
   // tela. Arquivo no formato antigo (`chave`, sem e-mail) = não conectado.
   function lerArquivo() {
@@ -238,6 +289,7 @@ function criarServicoDeLicenca({
         codigo,
         pagamentoPendente: dados.pagamentoPendente === true,
         token: typeof dados.token === "string" ? dados.token : null,
+        maquina: typeof dados.maquina === "string" && dados.maquina ? dados.maquina : null,
         ultimaHoraVista: Number.isFinite(dados.ultimaHoraVista) ? dados.ultimaHoraVista : 0,
       };
     } catch {
@@ -245,7 +297,8 @@ function criarServicoDeLicenca({
     }
   }
 
-  function gravarArquivo({ email, sessao, codigo, token, ultimaHoraVista, pagamentoPendente }) {
+  // `maquina` (id usado na entrada) só fica enquanto houver sessão.
+  function gravarArquivo({ email, sessao, codigo, token, ultimaHoraVista, pagamentoPendente, maquina }) {
     if (!arquivoDeLicenca) return;
     try {
       fs.mkdirSync(path.dirname(arquivoDeLicenca), { recursive: true });
@@ -253,6 +306,7 @@ function criarServicoDeLicenca({
         email,
         sessao: sessao ? cifrar(sessao) : null,
         codigo: codigo ? cifrar(codigo) : null,
+        ...(sessao && maquina ? { maquina } : {}),
         ...(pagamentoPendente ? { pagamentoPendente: true } : {}),
         token: token || null,
         ultimaHoraVista,
@@ -272,10 +326,12 @@ function criarServicoDeLicenca({
   }
 
   // Confere assinatura, versão, máquina e prazo. { payload } ou { motivo }.
-  function conferirToken(token) {
+  // `idEsperado`: o id da sessão guardada (maquinaDaSessao) ou, na entrada, o
+  // id estável desta máquina.
+  function conferirToken(token, idEsperado = idDaMaquina()) {
     const payload = conferirAssinatura(token, chavePublicaDaLicenca);
     if (!payload || payload.v !== VERSAO_DO_TOKEN) return { motivo: "token-invalido" };
-    if (payload.maquina !== idDaMaquina()) return { motivo: "outra-maquina" };
+    if (payload.maquina !== idEsperado) return { motivo: "outra-maquina" };
     if (!Number.isFinite(payload.expiraEm)) return { motivo: "token-invalido" };
     const testeStripe = (payload.plano === "mensal" || payload.plano === "anual")
       && Number.isSafeInteger(payload.testeAte) && payload.testeAte > 0
@@ -384,6 +440,7 @@ function criarServicoDeLicenca({
       sessao: json.sessao,
       codigo: codigoDeAtivacao,
       token: json.token,
+      maquina: idDaMaquina(),
       ultimaHoraVista: agora(),
     });
     return { ok: true, mensagem: t("licenca.entrou"), status: status() };
@@ -483,14 +540,20 @@ function criarServicoDeLicenca({
 
   async function validarSessao(inicio) {
     if (!configurado()) return resultadoSemConfiguracao();
-    const arquivo = lerArquivo();
+    let arquivo = lerArquivo();
     if (!arquivo || !arquivo.sessao) {
       return { ok: false, motivo: "sem-licenca", online: false, mensagem: mensagemLocal("sem-licenca") };
+    }
+    const maquina = maquinaDaSessao(arquivo);
+    if (maquina.adotado) {
+      arquivo = { ...arquivo, maquina: maquina.id };
+      gravarArquivo(arquivo);
+      log("licenca", "Arquivo de licença antigo: id da máquina da sessão adotado e gravado.");
     }
 
     let resposta = null;
     try {
-      resposta = await postar("/v1/licencas/validar", { sessao: arquivo.sessao, maquina: { id: idDaMaquina() } });
+      resposta = await postar("/v1/licencas/validar", { sessao: arquivo.sessao, maquina: { id: maquina.id } });
     } catch (erro) {
       log("licenca", `Sem rede para validar (${erro.message || erro}); usando o token guardado.`);
     }
@@ -500,7 +563,7 @@ function criarServicoDeLicenca({
       return aguardarPagamento(arquivo, true);
     }
     if (resposta?.status === 200) {
-      const conferido = conferirToken(resposta.json.token);
+      const conferido = conferirToken(resposta.json.token, maquina.id);
       if (conferido.motivo === "pagamento-pendente") return aguardarPagamento(arquivo, true);
       if (conferido.payload) {
         gravarArquivo({
@@ -543,7 +606,7 @@ function criarServicoDeLicenca({
     if (!arquivo.token) {
       return { ok: false, motivo: "sem-licenca", online: false, mensagem: mensagemLocal("sem-licenca") };
     }
-    const conferido = conferirToken(arquivo.token);
+    const conferido = conferirToken(arquivo.token, maquinaDaSessao(arquivo).id);
     if (conferido.motivo === "pagamento-pendente") return aguardarPagamento(arquivo, false);
     if (!conferido.payload) {
       return { ok: false, motivo: conferido.motivo, online: false, mensagem: mensagemLocal(conferido.motivo) };
@@ -574,7 +637,7 @@ function criarServicoDeLicenca({
     apagarArquivo();
     if (arquivo && arquivo.sessao && configurado()) {
       try {
-        await postar("/v1/sair", { sessao: arquivo.sessao, maquina: { id: idDaMaquina() } });
+        await postar("/v1/sair", { sessao: arquivo.sessao, maquina: { id: maquinaDaSessao(arquivo).id } });
       } catch (erro) {
         log("licenca", `Não foi possível avisar o servidor da saída: ${erro.message || erro}`);
       }
@@ -597,7 +660,7 @@ function criarServicoDeLicenca({
     if (!arquivo?.sessao || !configurado()) return base;
     if (arquivo.pagamentoPendente) return { ...base, pagamentoPendente: true };
     if (!arquivo.token) return base;
-    const conferido = conferirToken(arquivo.token);
+    const conferido = conferirToken(arquivo.token, maquinaDaSessao(arquivo).id);
     if (conferido.motivo === "pagamento-pendente") return { ...base, pagamentoPendente: true };
     if (!conferido.payload) return base;
     return { ...base, conectado: true, ...resumo(conferido.payload) };

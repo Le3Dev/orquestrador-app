@@ -8,7 +8,9 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -41,7 +43,24 @@ import type {
   ResumoDoOrquestrador,
 } from "../../shared/api/tipos";
 import { useRotuloDoMotor } from "../../shared/catalogoDosMotores";
-import { comandoDoPrompt, completarComando, dicaDeComando } from "../../shared/comandosDoPrompt";
+import type { ComandoDoPrompt } from "../../shared/api/tipos";
+import {
+  acharComando,
+  aceitaArgumento,
+  ATALHO_DE_TEXTO,
+  dicaDoComando,
+  filtrarComandos,
+  idDoItemDeComando,
+  lerComandoDigitado,
+  nomeSendoDigitado,
+  pedeArgumento,
+  textoCompletado,
+  type ComandoDigitado,
+} from "../../shared/comandosDoPrompt";
+import { useComandosDoChatRapido } from "../../shared/hooks/useComandosDoPrompt";
+import { LinhaDeDica } from "../canvas/LinhaDeDica";
+import { MenuDeComandos } from "../canvas/MenuDeComandos";
+import "../../theme/comandos-de-barra.css";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { perguntaDaMensagemDaEscuta } from "../../shared/escuta/mensagemDaEscuta";
 import { montarPedidoDeResposta } from "../../shared/escuta/pedidoDeResposta";
@@ -63,6 +82,7 @@ import {
   moverGeometriaDoChat,
   PASSO_DE_MOVER_O_CHAT,
 } from "../../shared/geometriaDoChat";
+import { useHistoricoDoPrompt } from "../../shared/hooks/useHistoricoDoPrompt";
 import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { useModoInvisivel } from "../../shared/hooks/useModoInvisivel";
 import { useMotoresDoChat } from "../../shared/hooks/useMotoresDoChat";
@@ -87,7 +107,7 @@ import { AvisoDeLoginExpirado } from "../AvisoDeLoginExpirado";
 // Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
 // deixaram de ser importados (os componentes continuam existindo, só não são mais usados aqui).
 import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
-import { CartaoDeAutorizacao } from "./CartaoDeAutorizacao";
+import { CartaoDeAutorizacao, PERGUNTA_APOS_AUTORIZAR } from "./CartaoDeAutorizacao";
 import { CartaoDePausaDoOrquestrador } from "./CartaoDePausaDoOrquestrador";
 import { CartaoDePergunta } from "./CartaoDePergunta";
 import { CartaoDeRotina } from "./CartaoDeRotina";
@@ -102,6 +122,11 @@ import "../../theme/controles-de-janela.css";
 const TOLERANCIA_DO_BLUR_APOS_FOCAR_MS = 400;
 /** Altura máxima do campo (px). */
 const ALTURA_MAXIMA_DO_CAMPO = 140;
+
+/** Antes da lista do servidor (ou se ela falhar), o chat ainda conhece o /clear. */
+const COMANDOS_LOCAIS_DO_CHAT: readonly ComandoDoPrompt[] = [
+  { nome: "clear", descricao: t("chatETelas.comandosDeBarra.chatDescClear"), grupo: "app", acao: "app", disponivel: true },
+];
 /** A altura (px) que o chat móvel assume ao ser movido pela primeira vez, sem conversa à vista. */
 const ALTURA_PADRAO_DO_CHAT_MOVEL = 420;
 /** Quanto a seta do teclado muda a altura da conversa (px). */
@@ -776,7 +801,7 @@ function AvisoDePausaLonga({ desde }: { desde: string }) {
  * O chat rápido com o motor escolhido (o Claude Code, o Codex, o Copilot, o Gemini ou um agente cadastrado; no
  * Automático, o motor padrão dos novos orquestradores), no centro de baixo do canvas: um composer
  * (Enter envia, Shift+Enter quebra linha, Esc cancela ou oculta, "/clear"
- * limpa) e, acima dele, a conversa. Respostas em Markdown, com o cursor
+ * limpa; ↑ e ↓ percorrem as perguntas já enviadas, como no terminal) e, acima dele, a conversa. Respostas em Markdown, com o cursor
  * enquanto chegam, cartões para as ações que o motor sugere no app e
  * cartões de pergunta com opções clicáveis (a escolha vai como a próxima pergunta).
  * O microfone dita a pergunta por voz (Esc, com ele focado, descarta a gravação).
@@ -883,7 +908,45 @@ export function ChatRapido({
   // A captura do modo invisível segue para o motor, mas nunca aparece entre os pendentes (só visual).
   const anexosVisiveis = anexos.filter((anexo) => !ehCapturaDeTela(anexo.nome));
   const temConteudo = texto.trim() !== "" || anexos.length > 0;
-  const dica = dicaDeComando(texto, respondendo);
+  // Aviso de um texto com cara de comando que o chat não conhece: vale enquanto o texto for o mesmo.
+  const [avisoDeComando, setAvisoDeComando] = useState<{ texto: string; para: string } | null>(null);
+  // O menu de "/": só os comandos que rodam no chat agora (o servidor filtra pela autorização e pelo motor).
+  // Cada /clear (conta nova, autorização desfeita) busca a lista de novo.
+  const [limpezas, setLimpezas] = useState(0);
+  const servidorDeComandos = useComandosDoChatRapido(
+    `${limpezas}|${chat.alteracoesAutorizadas === true}|${motoresDoChat.chat}`,
+    texto.trimStart().startsWith("/"),
+  );
+  const comandos = servidorDeComandos.comandos ?? COMANDOS_LOCAIS_DO_CHAT;
+  // O texto em que o Esc fechou o menu: digitar de novo o reabre.
+  const [menuDispensadoEm, setMenuDispensadoEm] = useState<string | null>(null);
+  // O item em destaque, valendo para o pedaço do nome em que as setas o escolheram.
+  const [destaque, setDestaque] = useState<{ parcial: string; indice: number } | null>(null);
+  const idDoMenu = useId();
+  const parcial = nomeSendoDigitado(texto);
+  const filtrados = useMemo(() => (parcial === null ? [] : filtrarComandos(comandos, parcial)), [comandos, parcial]);
+  const menuAberto =
+    parcial !== null && menuDispensadoEm !== texto && (filtrados.length > 0 || servidorDeComandos.carregando);
+  const exato = parcial === null ? -1 : filtrados.findIndex((comando) => comando.nome.toLowerCase() === parcial.toLowerCase());
+  const ativo = Math.min(
+    destaque !== null && destaque.parcial === parcial ? destaque.indice : Math.max(exato, 0),
+    Math.max(filtrados.length - 1, 0),
+  );
+  const destacado = menuAberto ? filtrados[ativo] : undefined;
+  // O nome no campo é o do item em destaque: só aí o Enter roda; senão, ele só completa (como o Tab).
+  const destacadoExato = destacado !== undefined && parcial !== null && destacado.nome.toLowerCase() === parcial.toLowerCase();
+  const digitado = lerComandoDigitado(texto);
+  const comandoDigitado = digitado === null ? undefined : acharComando(comandos, digitado.nome);
+  const comandoEmFoco = destacado ?? comandoDigitado;
+  const dica =
+    (avisoDeComando?.para === texto ? avisoDeComando.texto : null) ??
+    (comandoEmFoco !== undefined && respondendo
+      ? t("chatETelas.comandosDeBarra.chatIndisponivelNaResposta", { nome: comandoEmFoco.nome })
+      : destacado !== undefined
+        ? dicaDoComando(destacado, false, destacadoExato)
+        : comandoDigitado !== undefined && digitado !== null
+          ? dicaDoComando(comandoDigitado, digitado.argumento !== "")
+          : null);
   const ultima = chat.mensagens.at(-1);
   const pedidoDeAutorizacao = pedidoDeAutorizacaoAtual(chat);
   function ajustarAltura(): void {
@@ -917,6 +980,29 @@ export function ChatRapido({
       requestAnimationFrame(ajustarAltura);
     },
     onde: "chat",
+  });
+  // As perguntas digitadas (sem as que o app manda sozinho) voltam pelo ↑, como no terminal.
+  const enviados = useMemo(
+    () =>
+      chat.mensagens
+        .filter(
+          (mensagem) =>
+            mensagem.papel === "usuario" &&
+            mensagem.texto !== TEXTO_PADRAO_DOS_ANEXOS &&
+            mensagem.texto !== PERGUNTA_APOS_AUTORIZAR,
+        )
+        .map((mensagem) => mensagem.texto),
+    [chat.mensagens],
+  );
+  const historico = useHistoricoDoPrompt({
+    enviados,
+    texto,
+    campo,
+    aoTrocarTexto: (novo) => {
+      // Um envio antigo com "/" volta com o menu fechado: as setas seguem no histórico.
+      setMenuDispensadoEm(novo);
+      setTexto(novo);
+    },
   });
 
   const anexar = useCallback(
@@ -981,7 +1067,9 @@ export function ChatRapido({
     setEnviando(true);
     try {
       await api.limparChat();
+      setLimpezas((total) => total + 1);
       escuta.limparTrechos();
+      historico.registrar(texto);
       limparCampo();
       setOcultaEm(null);
     } catch (falha) {
@@ -1387,19 +1475,22 @@ export function ChatRapido({
     oculta,
   ]);
 
-  async function enviar(): Promise<void> {
-    // "/clear" é um comando, não uma pergunta.
-    if (comandoDoPrompt(texto) === "limpar") {
-      await limparConversa();
+  /** Enter envia; `comoTexto` (Alt+Enter) manda até um texto com cara de comando como pergunta comum. */
+  async function enviar(comoTexto = false, comandoEscolhido?: string): Promise<void> {
+    // O comando escolhido no menu (clique) vai no lugar do que está no campo.
+    const atual = comandoEscolhido ?? texto;
+    // "/nome": só roda o que está na lista do chat; o resto não vai ao motor sem o gesto explícito (Alt+Enter).
+    const comando = comoTexto ? null : lerComandoDigitado(atual);
+    if (comando !== null && !rodarComandoDigitado(comando)) {
       return;
     }
-    if (!temConteudo || respondendo || enviando || desconectado || melhoria.melhorando) {
+    if (!(temConteudo || comandoEscolhido !== undefined) || respondendo || enviando || desconectado || melhoria.melhorando) {
       return;
     }
     setErro(null);
     try {
       // Só anexos, sem texto: o servidor exige uma pergunta, então vai uma padrão.
-      const pergunta = texto.trim() === "" ? TEXTO_PADRAO_DOS_ANEXOS : texto;
+      const pergunta = atual.trim() === "" ? TEXTO_PADRAO_DOS_ANEXOS : atual;
       // O base64 só nasce aqui; o "enviando" já vale enquanto ele é gerado.
       let paraEnvio: AnexoParaEnvio[] = [];
       if (anexos.length > 0) {
@@ -1417,6 +1508,7 @@ export function ChatRapido({
         // A pergunta que a escuta pôs no campo leva o selo, mesmo que o usuário a tenha retocado.
         origemDoComposer === null ? {} : { origem: origemDoComposer },
       );
+      historico.registrar(atual);
       limparCampo();
       // No modo invisível o teclado fica no campo: o botão "enviar" (que tinha o foco e agora está
       // desabilitado) e a janela não focável não podem deixar o usuário sem conseguir digitar.
@@ -1485,17 +1577,103 @@ export function ChatRapido({
     setOcultaEm(assinaturaDaUltima(chat));
   }
 
-  function aoTeclar(evento: KeyboardEvent<HTMLTextAreaElement>): void {
-    // Tab completa o comando começado ("/cl" → "/clear"); fora disso, segue o padrão.
-    const completo = evento.key === "Tab" && !evento.shiftKey ? completarComando(texto) : null;
-    if (completo !== null) {
+  /**
+   * Enter num "/nome": o /clear limpa; um comando do motor segue como pergunta (o servidor o manda cru ao CLI);
+   * devolve se o texto deve seguir para o envio. Fora da lista, ou durante a resposta, só avisa.
+   */
+  function rodarComandoDigitado({ nome, argumento }: ComandoDigitado): boolean {
+    const comando = acharComando(comandos, nome);
+    if (comando === undefined) {
+      // A lista ainda está chegando: o Enter espera por ela.
+      if (!servidorDeComandos.carregando) {
+        setAvisoDeComando({ texto: t("chatETelas.comandosDeBarra.naoEComandoDoChat", { nome, atalho: ATALHO_DE_TEXTO }), para: texto });
+      }
+      return false;
+    }
+    if (respondendo) {
+      return false;
+    }
+    if (pedeArgumento(comando) && argumento === "") {
+      setTexto(textoCompletado(comando));
+      return false;
+    }
+    if (comando.acao === "app") {
+      if (!aceitaArgumento(comando) && argumento !== "") {
+        setAvisoDeComando({ texto: t("chatETelas.comandosDeBarra.naoRecebeTexto", { nome: comando.nome, atalho: ATALHO_DE_TEXTO }), para: texto });
+      } else if (comando.nome === "clear") {
+        void limparConversa();
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /** O item do menu: o clique e o Tab só completam o comando no campo; o Enter (sem Tab) roda o que é exato. */
+  function escolherComando(comando: ComandoDoPrompt, soCompletar = false): void {
+    if (pedeArgumento(comando) || soCompletar) {
+      setTexto(textoCompletado(comando));
+      campo.current?.focus();
+      return;
+    }
+    if (comando.acao === "app") {
+      rodarComandoDigitado({ nome: comando.nome, argumento: "" });
+      return;
+    }
+    // Um comando do motor vai como pergunta, pelo caminho de sempre (o servidor o manda cru ao CLI).
+    void enviar(false, `/${comando.nome}`);
+  }
+
+  function aoTeclarNoMenu(evento: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (!menuAberto || parcial === null) {
+      return false;
+    }
+    if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
       evento.preventDefault();
-      setTexto(completo);
+      const total = filtrados.length;
+      if (total > 0) {
+        const passo = evento.key === "ArrowDown" ? 1 : -1;
+        setDestaque({ parcial, indice: (ativo + passo + total) % total });
+      }
+      return true;
+    }
+    if (evento.key === "Escape") {
+      // Fecha só o menu; o próximo Esc volta a cancelar ou ocultar.
+      evento.preventDefault();
+      setMenuDispensadoEm(texto);
+      return true;
+    }
+    const escolhido = filtrados[ativo];
+    if (
+      escolhido !== undefined &&
+      ((evento.key === "Enter" && !evento.shiftKey && !evento.altKey && !evento.nativeEvent.isComposing) || evento.key === "Tab")
+    ) {
+      evento.preventDefault();
+      // "/context" com o "/context7" em destaque: o Enter completa, não roda a skill de outro nome.
+      escolherComando(escolhido, evento.key === "Tab" || !destacadoExato);
+      return true;
+    }
+    return false;
+  }
+
+  function aoTeclar(evento: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (aoTeclarNoMenu(evento) || historico.aoTeclar(evento)) {
+      return;
+    }
+    // Tab completa o comando já escrito por inteiro que recebe texto ("/compact" vira "/compact ").
+    if (
+      evento.key === "Tab" &&
+      !evento.shiftKey &&
+      comandoDigitado !== undefined &&
+      digitado?.argumento === "" &&
+      aceitaArgumento(comandoDigitado)
+    ) {
+      evento.preventDefault();
+      setTexto(textoCompletado(comandoDigitado));
       return;
     }
     if (evento.key === "Enter" && !evento.shiftKey && !evento.nativeEvent.isComposing) {
       evento.preventDefault();
-      void enviar();
+      void enviar(evento.altKey);
       return;
     }
     if (evento.key === "Escape") {
@@ -2022,6 +2200,16 @@ export function ChatRapido({
             </div>
           )}
           {/* A barra: + · campo · ✦ · microfone · indicadores · olho · modelo · enviar · fixar. Na coluna, o campo vai para a linha de cima (CSS). */}
+          {menuAberto && (
+            <MenuDeComandos
+              id={idDoMenu}
+              comandos={filtrados}
+              ativo={ativo}
+              carregando={servidorDeComandos.carregando}
+              aoEscolher={(comando) => escolherComando(comando, true)}
+              aoApontar={(indice) => parcial !== null && setDestaque({ parcial, indice })}
+            />
+          )}
           <div className="linha-do-composer">
             <input
               ref={seletorDeArquivos}
@@ -2059,6 +2247,8 @@ export function ChatRapido({
                 ajustarAltura();
               }}
               onKeyDown={aoTeclar}
+              aria-controls={menuAberto ? idDoMenu : undefined}
+              aria-activedescendant={destacado !== undefined ? idDoItemDeComando(idDoMenu, ativo) : undefined}
               onPointerDown={() => {
                 // Janela não focável: ela precisa virar focável antes de o campo receber o teclado.
                 if (modoAtivo) {
@@ -2161,9 +2351,7 @@ export function ChatRapido({
           {/* Logo abaixo da barra do ▶: o risco de continuar depois de uma pausa longa. */}
           {pausadaDesde !== null && <AvisoDePausaLonga desde={pausadaDesde} />}
           {dica !== null && (
-            <p className="mono hint px-3" role="status">
-              {dica}
-            </p>
+            <LinhaDeDica texto={dica} className="mono hint px-3" />
           )}
           {/* Escuta/transcrição desativada temporariamente: a nota "Pergunta da escuta" deixou de ser montada. */}
           <AvisoDaMelhoria melhoria={melhoria} className="px-3" nomeDoMotor={nomeDasChamadasCurtas} />

@@ -307,6 +307,26 @@ describe("AdaptadorDeEventosDoChat — linhas sintéticas", () => {
     expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 40, tokensDeSaida: 30 } });
   });
 
+  it("comando local retomado (model_usage_since_last_result vazio) não herda o modelUsage da sessão", () => {
+    // `/context` retomado (2.1.322): o campo vem vazio e o `modelUsage` traz a sessão inteira.
+    const comandoLocal = (extra: Record<string, unknown>) => ({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "## Context Usage",
+      duration_ms: 437,
+      modelUsage: { "claude-opus-5-5": uso(21000, 900) },
+      ...extra,
+    });
+
+    const { adaptador } = traduzirTudo([comandoLocal({ model_usage_since_last_result: {} })]);
+    expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 0, tokensDeSaida: 0, duracaoMs: 437 } });
+
+    // Só um CLI antigo, sem o campo, usa o modelUsage.
+    const { adaptador: antigo } = traduzirTudo([comandoLocal({})]);
+    expect(antigo.resultado).toMatchObject({ uso: { tokensDeEntrada: 21000, tokensDeSaida: 900 } });
+  });
+
   it("transforma o limite de uso em falha com motivo em português", () => {
     const { adaptador } = traduzirTudo([
       { type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1793221200" },

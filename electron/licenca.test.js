@@ -720,4 +720,134 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
     expect(bloqueios).toHaveLength(1);
     expect(bloqueios[0].motivo).toBe("maquina-substituida");
   });
+
+  describe("id da máquina estável no Mac", () => {
+    const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
+    const ID_DO_MAC = sha("UUID-DO-MAC");
+    let hostname;
+    let mac;
+
+    // Servidor que ecoa o id recebido no token (como o serviço real faz).
+    function servidorQueEcoa() {
+      respostaDoServidor = (rota, corpo) => {
+        if (rota === "/v1/licencas/validar") return resposta(200, { token: emitirToken({ maquina: corpo.maquina.id }) });
+        if (rota === "/v1/entrar/ativar") {
+          return resposta(200, { token: emitirToken({ maquina: corpo.maquina.id }), sessao: "s", email: "a@b.com" });
+        }
+        if (rota === "/v1/sair") return resposta(200, { ok: true });
+        return resposta(404, {});
+      };
+    }
+
+    const criarMac = (opcoes = {}) => criar({
+      lerMachineGuid: () => "",
+      lerUuidDoMac: () => "UUID-DO-MAC",
+      nomeDoComputador: () => hostname,
+      lerMacFisico: () => mac,
+      ...opcoes,
+    });
+
+    beforeEach(() => {
+      hostname = "MacBook-Air-de-Pedro.local";
+      mac = "aa:97:95:0d:2b:f8";
+      servidorQueEcoa();
+    });
+
+    it("usa o IOPlatformUUID e grava o id da entrada no arquivo", async () => {
+      const servico = criarMac();
+      expect(servico.idDaMaquina()).toBe(ID_DO_MAC);
+      expect((await conectar(servico)).ok).toBe(true);
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DO_MAC);
+      expect(lerArquivo().maquina).toBe(ID_DO_MAC);
+    });
+
+    it("cai em hostname::MAC quando o ioreg falha ou não traz o UUID", () => {
+      const reserva = sha(`${hostname}::${mac}`);
+      expect(criarMac({ lerUuidDoMac: () => { throw new Error("ioreg"); } }).idDaMaquina()).toBe(reserva);
+      expect(criarMac({ lerUuidDoMac: () => "" }).idDaMaquina()).toBe(reserva);
+    });
+
+    it("hostname e MAC mudando com sessão ativa não derrubam a sessão (local e /validar)", async () => {
+      // Pior caso: ioreg falhou na entrada, então o id dependia de hostname::MAC.
+      const semUuid = { lerUuidDoMac: () => "" };
+      await conectar(criarMac(semUuid));
+      const idDaEntrada = lerArquivo().maquina;
+      expect(idDaEntrada).toBe(sha("MacBook-Air-de-Pedro.local::aa:97:95:0d:2b:f8"));
+
+      hostname = "MacBook-Air-de-Pedro-5.local";
+      mac = "3e:11:22:33:44:55";
+      const depois = criarMac(semUuid); // app reaberto: sem cache do id
+      expect(depois.status().conectado).toBe(true);
+
+      respostaDoServidor = semRede;
+      expect(await depois.validar()).toMatchObject({ ok: true, online: false });
+
+      servidorQueEcoa();
+      chamadas = [];
+      expect(await depois.validar()).toMatchObject({ ok: true, online: true });
+      expect(chamadas[0].corpo.maquina.id).toBe(idDaEntrada);
+      expect(lerArquivo().maquina).toBe(idDaEntrada);
+    });
+
+    it("arquivo antigo sem `maquina` e com o id legado é adotado e gravado", async () => {
+      const legado = sha(`${hostname}::${mac}`);
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), token: emitirToken({ maquina: legado }), ultimaHoraVista: INICIO });
+      const servico = criarMac();
+      expect(servico.status().conectado).toBe(true);
+      expect(await servico.validar()).toMatchObject({ ok: true, online: true });
+      expect(chamadas[0].corpo.maquina.id).toBe(legado);
+      expect(lerArquivo().maquina).toBe(legado);
+
+      hostname = "MacBook-Air-de-Pedro-6.local";
+      respostaDoServidor = semRede;
+      expect(await criarMac().validar()).toMatchObject({ ok: true, online: false });
+    });
+
+    it("arquivo antigo com token de outra máquina continua recusado", async () => {
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), token: emitirToken({ maquina: "outra" }), ultimaHoraVista: INICIO });
+      respostaDoServidor = semRede;
+      expect(await criarMac().validar()).toMatchObject({ ok: false, motivo: "outra-maquina" });
+      expect(lerArquivo().maquina).toBeUndefined();
+    });
+
+    it("entrada nova (depois de sair) usa o id estável, não o guardado", async () => {
+      const legado = sha(`${hostname}::${mac}`);
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), maquina: legado, token: emitirToken({ maquina: legado }), ultimaHoraVista: INICIO });
+      const servico = criarMac();
+      await servico.sair();
+      expect(chamadas[0]).toMatchObject({ rota: "/v1/sair", corpo: { maquina: { id: legado } } });
+      expect(fs.existsSync(arquivo())).toBe(false);
+
+      chamadas = [];
+      expect((await conectar(servico)).ok).toBe(true);
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DO_MAC);
+      expect(lerArquivo().maquina).toBe(ID_DO_MAC);
+    });
+
+    it("recusa do servidor limpa o id guardado junto com a sessão", async () => {
+      const servico = criarMac();
+      await conectar(servico);
+      respostaDoServidor = () => resposta(403, { motivo: "assinatura-inativa" });
+      await servico.validar();
+      expect(lerArquivo()).toMatchObject({ sessao: null, token: null });
+      expect(lerArquivo().maquina).toBeUndefined();
+    });
+
+    it("Windows sem mudança: MachineGuid, sem consultar o ioreg", async () => {
+      const lerUuidDoMac = vi.fn(() => "UUID-DO-MAC");
+      const servico = criar({ lerUuidDoMac });
+      expect(servico.idDaMaquina()).toBe(ID_DESTA_MAQUINA);
+      await conectar(servico);
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DESTA_MAQUINA);
+      expect(lerArquivo().maquina).toBe(ID_DESTA_MAQUINA);
+      expect(lerUuidDoMac).not.toHaveBeenCalled();
+
+      // Arquivo antigo do Windows (sem `maquina`) segue valendo pelo MachineGuid.
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), token: emitirToken(), ultimaHoraVista: INICIO });
+      chamadas = [];
+      respostaDoServidor = (rota) => resposta(200, { token: emitirToken() });
+      expect(await criar({ lerUuidDoMac }).validar()).toMatchObject({ ok: true, online: true });
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DESTA_MAQUINA);
+    });
+  });
 });

@@ -28,7 +28,7 @@ import {
   PredefinicaoDeConfiguracao,
   predefinicaoCorrespondente,
 } from "./PredefinicaoDeConfiguracao";
-import { DadosDoTurno, Turno } from "./Turno";
+import { DadosDoTurno, OrigemDoTurno, Turno } from "./Turno";
 
 export { TAMANHO_MAXIMO_DA_MENSAGEM } from "./PedidoNaFila";
 
@@ -396,8 +396,9 @@ export class Orquestrador {
    * é o pedido que vai rodar agora.
    */
   contextoDaTroca(motor: Motor, conta: ContaDoClaude | null = null): string | null {
+    // Os turnos de comando de barra não são conversa: nem entram no contexto, nem contam como participação.
     return montarContextoDaTroca(
-      this.turnos.map((turno) => ({
+      this.turnos.filter((turno) => turno.comando === null).map((turno) => ({
         texto: turno.texto,
         resposta: turno.resposta,
         situacao: turno.situacao,
@@ -592,9 +593,28 @@ export class Orquestrador {
     return this.filaAtual[0] ?? null;
   }
 
+  /** Aplicativos liberados ao controle do computador até o fim do pedido: só em memória, nunca gravados. */
+  private readonly aplicativosLiberados = new Set<string>();
+
+  liberarAplicativo(aplicativo: string): void {
+    this.aplicativosLiberados.add(aplicativo);
+  }
+
+  aplicativoLiberado(aplicativo: string): boolean {
+    return this.aplicativosLiberados.has(aplicativo);
+  }
+
+  /** Esquece os aplicativos liberados (nova mensagem do usuário ou controle do computador desligado). */
+  limparAplicativosLiberados(): void {
+    this.aplicativosLiberados.clear();
+  }
+
   /** Vale a partir do próximo turno; um turno em andamento segue com a configuração com que começou. */
   alterarConfiguracao(alteracoes: AlteracoesDaConfiguracao): EventoDeOrquestracao {
     this.configuracaoAtual = this.configuracaoAtual.com(alteracoes);
+    if (!this.configuracaoAtual.controleDoComputador) {
+      this.aplicativosLiberados.clear();
+    }
     return { tipo: "configuracao_alterada", configuracao: this.configuracaoAtual.paraDados() };
   }
 
@@ -604,6 +624,9 @@ export class Orquestrador {
    */
   aplicarPredefinicao(predefinicao: PredefinicaoDeConfiguracao): EventoDeOrquestracao {
     this.configuracaoAtual = predefinicao.aplicarEm(this.configuracaoAtual);
+    if (!this.configuracaoAtual.controleDoComputador) {
+      this.aplicativosLiberados.clear();
+    }
     return {
       tipo: "configuracao_alterada",
       configuracao: this.configuracaoAtual.paraDados(),
@@ -690,6 +713,10 @@ export class Orquestrador {
     continuandoPausa = false,
     /** A conta do Claude que atende o turno (só vale no Claude Code); `null`: o login padrão da máquina. */
     conta: ContaDoClaude | null = null,
+    /** O comando de barra que o turno executa (nome sem a barra); nulo nos pedidos normais. */
+    comando: string | null = null,
+    /** "continuacao": mensagem automática do app (retomada após um cartão de permissão). */
+    origem: OrigemDoTurno = "usuario",
   ): EventoDeOrquestracao {
     const mensagem = texto.trim();
     if (mensagem === "") {
@@ -723,7 +750,7 @@ export class Orquestrador {
     }
     const dadosDosAnexos = anexos.map((anexo) => anexo.paraDados());
     const contaDoTurno = motor === "claude-code" ? conta : null;
-    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno));
+    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno, origem, comando));
     // Seja a própria retomada ou um pedido do usuário, a marcada deixa de valer.
     this.retomadaAtual = null;
     return {
@@ -735,6 +762,8 @@ export class Orquestrador {
       modo,
       motor,
       ...(contaDoTurno === null ? {} : { contaDoClaude: contaDoTurno }),
+      ...(origem === "continuacao" ? { origem } : {}),
+      ...(comando === null ? {} : { comando }),
     };
   }
 
@@ -833,6 +862,22 @@ export class Orquestrador {
       }
     }
     return null;
+  }
+
+  /**
+   * O último pedido do usuário que originou o pedido de permissão: o texto do
+   * turno dele ou, se foi uma continuação automática, o do turno do usuário
+   * anterior. Nulo se o pedido não existe.
+   */
+  textoDoPedidoDoUsuario(pedidoId: string): string | null {
+    let indice = this.turnos.findIndex((turno) => turno.buscarPermissao(pedidoId) !== null);
+    if (indice < 0) {
+      return null;
+    }
+    while (indice > 0 && this.turnos[indice]?.origem === "continuacao") {
+      indice -= 1;
+    }
+    return this.turnos[indice]?.texto ?? null;
   }
 
   /**

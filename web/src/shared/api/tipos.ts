@@ -154,6 +154,8 @@ export interface DadosDaConfiguracao {
    * canvas), sem pedir aprovação a cada ação. Desligado por padrão; ausente: desligado.
    */
   navegadorDoAgente?: boolean;
+  /** O orquestrador vê a tela e usa mouse e teclado (só Windows). Desligado por padrão; ausente: desligado. */
+  controleDoComputador?: boolean;
   /**
    * O Claude Code resume o histórico do Orquestrador ao chegar a ~400 mil tokens. Desligado por padrão;
    * ausente: desligado.
@@ -332,6 +334,9 @@ export type CausaDaRecuperacao = "silencio" | "limite_de_uso" | "sobrecarga" | "
 export type EtapaDaRecuperacao = "encerrado" | "aguardando" | "retomando" | "cancelada" | "desistiu";
 
 /** O turno novo que retoma sozinho um turno que travou ou falhou. */
+/** Quem originou o turno: o usuário (padrão, se ausente) ou a continuação automática após uma decisão dele. */
+export type OrigemDoTurno = "usuario" | "continuacao";
+
 export interface DadosDaRetomada {
   deTurnoId: string;
   tentativa: number;
@@ -681,7 +686,16 @@ export interface PerguntaDoApp {
 }
 
 /** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
-export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao;
+export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao | PedidoDePermissaoDeAplicativo;
+
+/** Pedido para controlar um aplicativo aberto (vale até o fim do pedido). `aplicativo` é o nome do processo. */
+export interface PedidoDePermissaoDeAplicativo {
+  id: string;
+  tipo: "aplicativo";
+  aplicativo: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
+}
 
 export type EstadoDoPedidoDePermissao = "pendente" | "permitida" | "recusada";
 
@@ -699,7 +713,7 @@ export interface PedidoDePermissaoDeIntegracao {
 export interface PedidoDePermissaoDeOpcao {
   id: string;
   tipo: "opcao";
-  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online";
+  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online" | "computador";
   nomeDaOpcao: string;
   motivo: string;
   estado: EstadoDoPedidoDePermissao;
@@ -774,10 +788,14 @@ type EventoDeTurno =
       modo?: ModoDoTurno;
       // Só nos turnos que o app abriu sozinho para retomar um que travou ou falhou; `texto` é a mensagem de retomada.
       retomada?: DadosDaRetomada;
+      // "continuacao": o app retomou o pedido depois de uma decisão do usuário (permissão); `texto` é automático.
+      origem?: OrigemDoTurno;
       // O motor que executa o turno; ausente nos eventos gravados antes dos outros motores (vale "claude-code").
       motor?: Motor;
       // A conta do Claude (principal ou secundária) que atende o turno; ausente: o login padrão da máquina.
       contaDoClaude?: ContaDoClaude;
+      // O turno nasceu de um comando de barra (`POST /comando`): o nome dele, sem a barra. `texto` é o comando inteiro.
+      comando?: string;
     }
   // O pedido passou de uma conta do Claude para a outra (o motor é o mesmo). O turno `turnoId` falhou por limite de
   // uso em `de` e o app reenvia o mesmo pedido por `para` (um turno novo vem logo depois); ou um pedido novo já começa
@@ -868,6 +886,54 @@ export interface ComunicacaoDoVinculo {
 }
 
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };
+
+/* --------------------------------------------------------------------------
+   Comandos de barra do prompt do Orquestrador (`GET /orquestradores/:id/comandos`).
+   -------------------------------------------------------------------------- */
+
+/** De onde o comando vem: o menu os mostra nesta ordem, em grupos. */
+export type GrupoDoComando = "app" | "motor" | "skill" | "personalizado" | "plugin";
+
+/**
+ * O que o comando faz: `app` a tela resolve sozinha (limpar, modelo, esforço, plan mode); `turno` e `protocolo`
+ * vão ao servidor (`POST /comando`); `btw` é a pergunta de lado (`POST /btw`).
+ */
+export type AcaoDoComando = "app" | "turno" | "protocolo" | "btw";
+
+export interface ComandoDoPrompt {
+  /** Sem a barra. Ex.: "clear", "review". */
+  nome: string;
+  descricao: string;
+  grupo: GrupoDoComando;
+  acao: AcaoDoComando;
+  disponivel: boolean;
+  /** Por que está indisponível (só com `disponivel: false`). */
+  motivo?: string;
+  /** O código estável do `motivo` (ex.: "skill-sem-edicao"): a tela traduz por ele e cai no `motivo` sem a chave. */
+  codigoDoMotivo?: string;
+  /**
+   * A chave estável da `descricao` dos comandos do app, embutidos e do Codex (ex.: "claude.compact"): a tela traduz
+   * por ela e cai na `descricao` sem a chave. Ausente nas skills, personalizados e plugins (texto do autor).
+   */
+  chaveDaDescricao?: string;
+  /** O que vai depois do nome, em texto puro (sem colchetes nem sinais de menor e maior). Ex.: "pergunta". */
+  dicaDeArgumento?: string;
+  /** Sem o argumento o comando não roda (a pergunta do /btw). Ausente: o argumento é opcional. */
+  argumentoObrigatorio?: boolean;
+}
+
+export interface ListaDeComandos {
+  motor: Motor;
+  comandos: ComandoDoPrompt[];
+}
+
+/**
+ * A pergunta de lado (/btw): eventos passageiros do SSE, fora do histórico e da transcrição. `texto` vem acumulado.
+ */
+export type EventoDoBtw =
+  | { tipo: "btw_parcial"; btwId: string; texto: string }
+  | { tipo: "btw_concluido"; btwId: string; texto: string }
+  | { tipo: "btw_falhou"; btwId: string; motivo: string };
 
 /* --------------------------------------------------------------------------
    Chat rápido (`/api/chat`): perguntas avulsas a um motor (o Claude Code, o Codex, o

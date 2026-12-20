@@ -8,6 +8,7 @@ import type {
   DadosDaConfiguracao,
   DadosDaPausa,
   DadosDaRetomada,
+  OrigemDoTurno,
   DadosDoAnexo,
   DadosDoConsumoDoTurno,
   DadosDoPedidoNaFila,
@@ -133,6 +134,8 @@ export interface TurnoNaTela {
    * de retomada, não um pedido do usuário. Nula, ou ausente, nos pedidos comuns.
    */
   retomada?: DadosDaRetomada | null;
+  /** "continuacao": o `texto` é a mensagem automática enviada após a decisão do usuário. Ausente = "usuario". */
+  origem?: OrigemDoTurno;
   /**
    * Os endereços locais que o agente citou na resposta deste turno (evento com
    * `origem: "resposta"`). Citado de novo, o endereço mantém a prévia aberta
@@ -153,6 +156,8 @@ export interface TurnoNaTela {
   contaDoClaude?: ContaDoClaude;
   /** A última troca de conta do Claude do turno (`conta_do_claude_trocada`). Nula, ou ausente, sem troca. */
   trocaDeConta?: TrocaDeContaNaTela | null;
+  /** O turno nasceu de um comando de barra (`turno_iniciado.comando`): o nome, sem a barra. Ausente nos pedidos comuns. */
+  comando?: string;
 }
 
 /** O evento `conta_do_claude_trocada` do turno, como a tela o mostra (`em` é a hora do evento). */
@@ -916,12 +921,14 @@ function novoTurno(evento: Extract<EventoRegistrado, { tipo: "turno_iniciado" }>
     log: [],
     recuperacao: null,
     retomada: evento.retomada ?? null,
+    ...(evento.origem === undefined ? {} : { origem: evento.origem }),
     // Os pedidos gravados antes dos outros motores rodaram no Claude Code.
     motor: evento.motor ?? MOTOR_PADRAO,
     trocaDeMotor: null,
     // Os pedidos gravados antes das contas do Claude rodaram no login padrão da máquina.
     ...(evento.contaDoClaude === undefined ? {} : { contaDoClaude: evento.contaDoClaude }),
     trocaDeConta: null,
+    ...(evento.comando === undefined ? {} : { comando: evento.comando }),
   };
 }
 

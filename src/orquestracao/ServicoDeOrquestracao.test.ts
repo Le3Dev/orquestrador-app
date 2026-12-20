@@ -982,7 +982,26 @@ describe("ServicoDeOrquestracao", () => {
 
         expect(orquestrador.configuracao.nivelDePermissao).toBe("edicao");
         expect(publicados.some((evento) => evento.tipo === "configuracao_alterada")).toBe(true);
-        expect(motor.pedidos.at(-1)?.texto).toBe('"Edição de arquivos" ativado na configuração; continue.');
+        expect(motor.pedidos.at(-1)?.texto).toBe('"Edição de arquivos" ativado. Retome agora o pedido do usuário: "edite o arquivo".');
+        expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
+        expect(publicados.some((evento) => evento.tipo === "turno_iniciado" && evento.origem === "continuacao")).toBe(true);
+        expect(orquestrador.paraDados().turnos.at(-1)?.origem).toBe("continuacao");
+        expect(orquestrador.paraDados().turnos[0]?.origem).toBeUndefined();
+      });
+
+      it("recusar uma opção retoma o pedido sem ela, como continuação", async () => {
+        const orquestrador = await pedirNoNivel("leitura", '{"opcao":"edicao","motivo":"Editar o arquivo"}');
+        const pedido = orquestrador.ultimoTurno?.permissoes[0];
+        motor.resultado = resultadoComResposta("feito");
+        await servico.resolverPermissao(orquestrador.id, pedido?.id ?? "", "recusada");
+        motor.terminar();
+        await esvaziar();
+
+        expect(orquestrador.configuracao.nivelDePermissao).toBe("leitura");
+        expect(motor.pedidos.at(-1)?.texto).toBe(
+          'O usuário não ativou "Edição de arquivos". Continue sem isso: faça o que der por outro caminho permitido ou explique em uma frase o que não dá para fazer.',
+        );
+        expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
       });
 
       it("opção já ligada ou que rebaixaria o nível é descartada", async () => {
@@ -1007,6 +1026,77 @@ describe("ServicoDeOrquestracao", () => {
         const orquestrador = await pedirNoNivel("edicao_e_comandos", '{"opcao":"commit_e_push","motivo":"x"}');
         await permitir(orquestrador);
         expect(orquestrador.configuracao).toMatchObject({ nivelDePermissao: "edicao_e_comandos", permitirCommitEPush: true });
+      });
+
+      it("permitir o computador liga só a opção, sem mexer no nível", async () => {
+        const orquestrador = await pedirNoNivel("leitura", '{"opcao":"computador","motivo":"x"}');
+        await permitir(orquestrador);
+        expect(orquestrador.configuracao).toMatchObject({ nivelDePermissao: "leitura", controleDoComputador: true });
+      });
+
+      describe("aplicativos do controle do computador", () => {
+        let contador = 0;
+        const comComputador = async (ligado: boolean, json: string): Promise<Orquestrador> => {
+          const orquestrador = await servico.criarOrquestrador({
+            nome: `Painel ${(contador += 1)}`,
+            pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "painel"),
+            configuracao: { ...configuracao, controleDoComputador: ligado },
+          });
+          motor.resultado = comBloco(json);
+          const { conclusao } = await servico.enviarMensagem(orquestrador.id, "abra o chrome");
+          motor.terminar();
+          await conclusao;
+          return orquestrador;
+        };
+
+        it("com a opção desligada ou para o próprio app, o pedido é descartado", async () => {
+          const desligada = await comComputador(false, '{"aplicativo":"chrome","motivo":"x"}');
+          expect(desligada.ultimoTurno?.permissoes).toEqual([]);
+          const proprio = await comComputador(true, '{"aplicativo":"Electron.exe","motivo":"x"}');
+          expect(proprio.ultimoTurno?.permissoes).toEqual([]);
+        });
+
+        it("permitir libera o aplicativo normalizado e retoma; a continuação não zera, a mensagem do usuário zera", async () => {
+          const orquestrador = await comComputador(true, '{"aplicativo":" Chrome.exe","motivo":"Abrir o site"}');
+          expect(orquestrador.ultimoTurno?.permissoes).toEqual([
+            expect.objectContaining({ tipo: "aplicativo", aplicativo: "chrome", estado: "pendente" }),
+          ]);
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+
+          await permitir(orquestrador);
+
+          expect(motor.pedidos.at(-1)?.texto).toBe('Aplicativo "chrome" liberado. Retome agora o pedido do usuário: "abra o chrome".');
+          expect(servico.aplicativoPermitido(orquestrador.id, "CHROME.exe")).toBe(true);
+          expect(servico.aplicativoPermitido(orquestrador.id, "notepad")).toBe(false);
+
+          motor.resultado = resultadoComResposta("ok");
+          const { conclusao } = await servico.enviarMensagem(orquestrador.id, "outra coisa");
+          motor.terminar();
+          await conclusao;
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+        });
+
+        it("recusar o aplicativo retoma sem liberá-lo, como continuação", async () => {
+          const orquestrador = await comComputador(true, '{"aplicativo":"chrome","motivo":"x"}');
+          const pedido = orquestrador.ultimoTurno?.permissoes[0];
+          motor.resultado = resultadoComResposta("ok");
+          await servico.resolverPermissao(orquestrador.id, pedido?.id ?? "", "recusada");
+          motor.terminar();
+          await esvaziar();
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+          expect(motor.pedidos.at(-1)?.texto).toBe(
+            'O usuário não ativou Aplicativo "chrome". Continue sem isso: faça o que der por outro caminho permitido ou explique em uma frase o que não dá para fazer.',
+          );
+          expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
+        });
+
+        it("desligar a opção zera os aplicativos liberados", async () => {
+          const orquestrador = await comComputador(true, '{"aplicativo":"chrome","motivo":"x"}');
+          await permitir(orquestrador);
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(true);
+          await servico.alterarConfiguracao(orquestrador.id, { controleDoComputador: false });
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+        });
       });
     });
 

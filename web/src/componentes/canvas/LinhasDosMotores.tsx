@@ -20,6 +20,7 @@ import {
   ordemDeReservaDe,
   rotuloDoMotor,
 } from "../../shared/modelos";
+import { rodandoNoWindows } from "../../shared/ponteDoDesktop";
 import "../../theme/motores.css";
 import { AvisoDoEsforcoHerdado, Rotulo } from "./LinhasDaConfiguracao";
 import { MenuDeModelo } from "./MenuDeModelo";
@@ -390,6 +391,49 @@ export function LinhaDaCompactacao({
           <span className="interruptor-trilho" aria-hidden="true" />
           {t("canvasConfiguracoes.motores.compactar")}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** O liga e desliga do controle do computador (tela, mouse e teclado). Só no Windows nesta versão. */
+export function LinhaDoComputador({
+  valor,
+  aoMudar,
+}: {
+  valor: DadosDaConfiguracao;
+  aoMudar: (configuracao: DadosDaConfiguracao) => void;
+}) {
+  const ligado = valor.controleDoComputador === true;
+  const disponivel = rodandoNoWindows();
+  return (
+    <div className="linha-da-criacao">
+      <Rotulo
+        titulo={t("canvasConfiguracoes.motores.computador")}
+        dica={t("canvasConfiguracoes.motores.computadorDica")}
+        explicacao={t("canvasConfiguracoes.motores.computadorExplicacao")}
+        alinharAoTopo
+      />
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <button
+            type="button"
+            role="switch"
+            className="interruptor"
+            aria-checked={ligado && disponivel}
+            disabled={!disponivel}
+            aria-describedby={disponivel ? undefined : "computador-indisponivel"}
+            onClick={() => aoMudar({ ...valor, controleDoComputador: !ligado })}
+          >
+            <span className="interruptor-trilho" aria-hidden="true" />
+            {t("canvasConfiguracoes.motores.computador")}
+          </button>
+        </div>
+        {!disponivel && (
+          <span id="computador-indisponivel" className="hint-warning">
+            {t("canvasConfiguracoes.motores.computadorIndisponivel")}
+          </span>
+        )}
       </div>
     </div>
   );

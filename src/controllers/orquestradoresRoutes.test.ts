@@ -203,6 +203,14 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(orquestrador.ultimoTurno?.modo).toBe("execucao");
   });
 
+  it("GET /orquestradores/:id/comandos sem o serviço de comandos: lista vazia com o motor; id desconhecido dá 404", async () => {
+    const resposta = await fetch(`${base}/orquestradores/${orquestrador.id}/comandos?modo=planejamento`);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual({ motor: "claude-code", comandos: [] });
+
+    expect((await fetch(`${base}/orquestradores/nao-existe/comandos`)).status).toBe(404);
+  });
+
   describe("anexos", () => {
     const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
     const HTML = "<script>alert(1)</script>";
@@ -350,6 +358,9 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(await primeira.json()).toEqual({ pedido: { ...pedido, estado: "recusada" } });
       expect((await postar(url("p1"), { resolucao: "recusada" })).status).toBe(200);
       expect(ligadas).toEqual([]);
+      await aguardarOcioso();
+      // Integração recusada não retoma: segue só o turno do pedido.
+      expect(orquestrador.ultimoTurno?.id).toBe("tp");
       expect((await postar(url("p1"), { resolucao: "permitida" })).status).toBe(400);
     });
 
@@ -360,7 +371,8 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(await resposta.json()).toEqual({ pedido: { ...pedido, estado: "permitida" } });
       expect(ligadas).toEqual([`gmail:${orquestrador.id}`]);
       await aguardarOcioso();
-      expect(orquestrador.ultimoTurno?.texto).toBe("Permissão para Gmail concedida; continue.");
+      expect(orquestrador.ultimoTurno?.texto).toMatch(/^Permissão para Gmail concedida\. Retome agora o pedido do usuário: ".*"\.$/);
+      expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
     });
 
     it("corpo inválido responde 400 e pedido desconhecido responde 404", async () => {

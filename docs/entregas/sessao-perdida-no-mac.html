@@ -1,0 +1,57 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sessão da licença perdida no Mac</title>
+<style>
+:root{--fundo:#16171a;--sup:#1f2125;--borda:#33363c;--texto:#e9e9ea;--sec:#a0a3a9}
+*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 24px 64px}h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:36px 0 12px;border-bottom:1px solid var(--borda);padding-bottom:6px}
+p{margin:6px 0}.sub{color:var(--sec)}code{font:13px ui-monospace,Menlo,monospace;background:#2a2c31;padding:1px 5px;border-radius:4px}
+pre{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--sup);border:1px solid var(--borda);border-radius:8px;padding:12px;overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--borda);padding:7px 8px;text-align:left;vertical-align:top}th{color:var(--sec);font-weight:600}
+ul{padding-left:20px}li{margin:4px 0}.selo{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:#173d2c;color:#7fe0b0}
+</style></head><body><main>
+<h1>Sessão da licença perdida no Mac</h1>
+<p class="sub">Branch <code>fix/sessao-perdida-no-mac</code>. Arquivos: <code>electron/licenca.js</code>, <code>electron/licenca.test.js</code>, <code>docs/ativar-licenca.md</code>.</p>
+
+<h2>Causa</h2>
+<p>No Mac o app pedia o código de ativação de novo a cada uns 2 dias. O id da máquina (<code>idDaMaquina</code>) usa o <code>MachineGuid</code> no Windows, mas no Mac caía em <code>sha256(hostname::primeiro MAC físico)</code>. Os dois mudam sozinhos no macOS:</p>
+<ul>
+<li>o <code>en0</code> usa o endereço privado do Wi-Fi (<code>aa:97:95:…</code>), que roda;</li>
+<li>o hostname ganha sufixo por conflito Bonjour (hoje <code>MacBook-Air-de-Pedro-5.local</code>).</li>
+</ul>
+<p>Evidência: o <code>token.maquina</code> do <code>licenca.json</code> do usuário é <code>sha256("MacBook-Air-de-Pedro-5.local::aa:97:95:0d:2b:f8")</code>. Quando qualquer parte muda, <code>conferirToken</code> devolve <code>outra-maquina</code> e a sessão é apagada; o <code>/v1/licencas/validar</code> também recebia o id novo.</p>
+
+<h2>O que mudou</h2>
+<table>
+<tr><th>Parte</th><th>Comportamento</th></tr>
+<tr><td>Id estável no Mac</td><td>Lê o <code>IOPlatformUUID</code> com <code>ioreg -rd1 -c IOPlatformExpertDevice</code> (timeout 4 s, trocável por injeção <code>lerUuidDoMac</code>). <code>hostname::MAC</code> só se a leitura falhar.</td></tr>
+<tr><td>Id guardado da sessão</td><td>O <code>licenca.json</code> ganhou o campo <code>maquina</code>, gravado na entrada. Enquanto houver sessão, esse id vale na conferência do token (status, validação offline e online), no <code>/v1/licencas/validar</code> e no <code>/v1/sair</code>.</td></tr>
+<tr><td>Transição sem novo login</td><td>Arquivo antigo sem <code>maquina</code>: se o <code>maquina</code> do token bate com o id legado de agora ou com o novo, o app adota esse id e grava no arquivo na primeira validação. Não depende do servidor.</td></tr>
+<tr><td>Entrada nova</td><td>Ativar (depois de sair ou de uma recusa) usa o id estável. Sair, apagar o arquivo ou a recusa do servidor limpam o campo.</td></tr>
+<tr><td>Windows</td><td>Sem mudança: MachineGuid, o ioreg nem é consultado.</td></tr>
+</table>
+
+<h2>Onde fica no código</h2>
+<ul>
+<li><code>electron/licenca.js</code>: <code>lerUuidDaPlataformaDoMac</code> (leitura do ioreg), <code>idDaMaquina</code> (id para entrada nova), <code>idLegado</code> / <code>idAnterior</code>, <code>maquinaDaSessao</code> (id da sessão guardada e adoção), <code>gravarArquivo</code> (campo <code>maquina</code> só com sessão), <code>conferirToken(token, idEsperado)</code>, <code>validarSessao</code>, <code>status</code>, <code>sair</code>.</li>
+<li><code>electron/licenca.test.js</code>: bloco “id da máquina estável no Mac” (8 testes).</li>
+</ul>
+
+<h2>Verificação</h2>
+<p><span class="selo">ok</span> <code>vitest run electron/licenca.test.js</code>: 80 testes passando. <code>vitest run electron</code>: 25 arquivos, 762 passando, 1 pulado. <code>tsc --noEmit</code> e <code>npm run build</code> ok.</p>
+<p>Teste manual com um <code>licenca.json</code> FALSO numa pasta temporária, servidor e chave falsos, ioreg real e hostname/MAC injetados:</p>
+<pre>id real (ioreg) = cecac4799ea0 | legado hostname::MAC = 23ddac28f1d0
+ativar: true | maquina no arquivo: cecac4799ea0
+após trocar hostname/MAC, status.conectado: true
+validar offline: true
+validar online: {"ok":true,"motivo":"valida","online":tr | ids enviados: [ 'cecac4799ea0', 'cecac4799ea0' ]
+arquivo antigo, validar: true | maquina gravada = legado: true
+arquivo antigo após novo sufixo, offline: true</pre>
+
+<h2>Ressalvas</h2>
+<ul>
+<li>Segurança: a sessão continua cifrada pelo <code>safeStorage</code> (chaveiro do Mac), então copiar o <code>licenca.json</code> para outro computador não funciona; guardar o id não abre essa brecha.</li>
+<li>O servidor (repositório privado <code>Le3Dev/orquestrador-licencas</code>) não estava acessível pela conta do <code>gh</code> (404). A correção assume que o <code>/v1/licencas/validar</code> compara o id recebido com o id registrado na entrada; como o app agora manda sempre o id da entrada enquanto há sessão, isso se mantém.</li>
+<li>Se o hostname ou o MAC do Mac já tinham mudado antes de instalar esta versão, o token guardado não bate com nenhum id e é preciso entrar de novo uma única vez. Daí em diante o id fica estável.</li>
+<li>Usuários do Mac que já estão logados continuam no id legado até a próxima entrada nova; isso é intencional, para não exigir login nem mudar o registro no servidor.</li>
+</ul>
+</main></body></html>

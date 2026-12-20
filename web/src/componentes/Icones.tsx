@@ -504,3 +504,43 @@ export function IconeLimparDesenho({ tamanho = 16, className = "" }: PropsDoIcon
     </Quadro>
   );
 }
+
+/** Balão de conversa com um traço ao lado: a pergunta de lado (/btw). */
+export function IconeBalao({ tamanho = 14, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={className}>
+      <path
+        d="M5 5.5h11a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-5.5l-4 3.5v-3.5H5A2.5 2.5 0 0 1 2.5 14V8A2.5 2.5 0 0 1 5 5.5ZM21.5 9.5v6"
+        {...TRACO}
+      />
+    </Quadro>
+  );
+}
+
+/** Duas folhas sobrepostas: copiar. */
+export function IconeCopiar({ tamanho = 14, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={className}>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" {...TRACO} />
+      <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" {...TRACO} />
+    </Quadro>
+  );
+}
+
+/** Seta até uma barra: levar para a conversa. */
+export function IconeLevar({ tamanho = 14, className = "" }: PropsDoIcone) {
+  return (
+    <Quadro tamanho={tamanho} className={className}>
+      <path d="M4 12h12.5M12 7l5 5-5 5M20.5 5v14" {...TRACO} />
+    </Quadro>
+  );
+}
+
+/** Divisa para baixo (recolher) ou, virada, para cima (abrir). */
+export function IconeDivisa({ tamanho = 14, className = "", paraCima = false }: PropsDoIcone & { paraCima?: boolean }) {
+  return (
+    <Quadro tamanho={tamanho} className={className}>
+      <path d={paraCima ? "m6.5 14.5 5.5-5.5 5.5 5.5" : "m6.5 9.5 5.5 5.5 5.5-5.5"} {...TRACO} strokeWidth={2} />
+    </Quadro>
+  );
+}

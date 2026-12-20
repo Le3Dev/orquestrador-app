@@ -4,6 +4,7 @@ import type { NivelDePermissao } from "../orquestracao/NivelDePermissao";
 import {
   alteracoesParaAtivar,
   ConfiguracaoDasOpcoes,
+  ehOProprioApp,
   linhasDaRegraDaPermissao,
   MARCA_DA_PERMISSAO,
   opcoesParaPedir,
@@ -52,7 +53,24 @@ describe("separarPermissoesDoApp", () => {
       bloco('{"integracao":"gmail","motivo":"b"}'),
       bloco('{"integracao":"notion","motivo":"c"}'),
     ].join("\n");
-    expect(separarPermissoesDoApp(resposta).pedidos.map((p) => ("integracao" in p ? p.integracao : p.opcao))).toEqual(["gmail", "notion"]);
+    expect(separarPermissoesDoApp(resposta).pedidos.map((p) => ("integracao" in p ? p.integracao : "opcao" in p ? p.opcao : p.aplicativo))).toEqual(["gmail", "notion"]);
+  });
+
+  it("lê o pedido de aplicativo, normalizando o nome, e recusa combinações inválidas", () => {
+    const separado = separarPermissoesDoApp(bloco('{"aplicativo":"  Chrome.EXE ","motivo":"Abrir o site"}'));
+    expect(separado.pedidos).toEqual([{ aplicativo: "chrome", motivo: "Abrir o site" }]);
+    for (const json of ['{"aplicativo":"chrome","opcao":"edicao","motivo":"x"}', '{"aplicativo":"chrome","integracao":"gmail","motivo":"x"}', '{"aplicativo":".exe","motivo":"x"}']) {
+      const recusado = separarPermissoesDoApp(bloco(json));
+      expect(recusado.pedidos).toEqual([]);
+      expect(recusado.avisos).toHaveLength(1);
+    }
+    const repetido = [bloco('{"aplicativo":"Chrome","motivo":"a"}'), bloco('{"aplicativo":"chrome.exe","motivo":"b"}')].join("\n");
+    expect(separarPermissoesDoApp(repetido).pedidos).toHaveLength(1);
+  });
+
+  it("reconhece o próprio app", () => {
+    expect(["Go subagents", "electron.exe", "ELECTRON"].every(ehOProprioApp)).toBe(true);
+    expect(ehOProprioApp("chrome")).toBe(false);
   });
 
   it("lê o bloco com opcao e descarta opção desconhecida ou bloco com os dois campos", () => {
@@ -75,6 +93,7 @@ const configuracaoDasOpcoes = (nivelDePermissao: NivelDePermissao, resto: Partia
   nivelDePermissao,
   permitirCommitEPush: false,
   navegadorDoAgente: false,
+  controleDoComputador: false,
   permitirArtefatosOnline: false,
   ...resto,
 });
@@ -86,18 +105,28 @@ describe("opcoesParaPedir", () => {
       "edicao_e_comandos",
       "commit_e_push",
       "navegador",
+      "computador",
       "artefatos_online",
     ]);
-    expect(opcoesParaPedir(configuracaoDasOpcoes("edicao", { navegadorDoAgente: true })).map((o) => o.id)).toEqual([
+    expect(opcoesParaPedir(configuracaoDasOpcoes("edicao", { navegadorDoAgente: true, controleDoComputador: true })).map((o) => o.id)).toEqual([
       "edicao_e_comandos",
       "commit_e_push",
       "artefatos_online",
     ]);
     expect(
       opcoesParaPedir(
-        configuracaoDasOpcoes("edicao_e_comandos", { permitirCommitEPush: true, navegadorDoAgente: true, permitirArtefatosOnline: true }),
+        configuracaoDasOpcoes("edicao_e_comandos", {
+          permitirCommitEPush: true,
+          navegadorDoAgente: true,
+          controleDoComputador: true,
+          permitirArtefatosOnline: true,
+        }),
       ),
     ).toEqual([]);
+  });
+
+  it("ativar o computador liga só a opção, sem mexer no nível", () => {
+    expect(alteracoesParaAtivar("computador", configuracaoDasOpcoes("leitura"))).toEqual({ controleDoComputador: true });
   });
 });
 

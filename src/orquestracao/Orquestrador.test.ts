@@ -95,6 +95,21 @@ describe("Orquestrador", () => {
     expect(orquestrador.sessaoIniciada).toBe(true);
   });
 
+  it("a origem do turno vai no evento e nos dados; ausente (turno antigo) lê como usuário", () => {
+    const orquestrador = novoOrquestrador();
+    const comum = orquestrador.iniciarTurno("t1", "oi", agora);
+    expect(comum).not.toHaveProperty("origem");
+    orquestrador.concluirTurno("t1", "pronto", uso, agora);
+    const evento = orquestrador.iniciarTurno("t2", "Retome", agora, [], "execucao", undefined, false, null, null, "continuacao");
+    expect(evento).toMatchObject({ tipo: "turno_iniciado", origem: "continuacao" });
+
+    const dados = orquestrador.paraDados();
+    expect(dados.turnos.map((turno) => turno.origem)).toEqual([undefined, "continuacao"]);
+    const reaberto = Orquestrador.reconstituir(dados);
+    expect(reaberto.ultimoTurno?.origem).toBe("continuacao");
+    expect(reaberto.paraDados().turnos[0]?.origem).toBeUndefined();
+  });
+
   it("o turno guarda se o motor anunciou a sessão nele; a marca sobrevive à gravação e falta (null) nos antigos", () => {
     const orquestrador = novoOrquestrador();
     orquestrador.iniciarTurno("t1", "oi", agora);

@@ -141,6 +141,14 @@ export type EventoDeTurno =
        * há contas conectadas. Ausente: o login padrão da máquina, ou outro motor.
        */
       contaDoClaude?: ContaDoClaude;
+      /** "continuacao": mensagem automática do app que retoma o pedido após um cartão de permissão. Ausente: do usuário. */
+      origem?: "usuario" | "continuacao";
+      /**
+       * O turno executa um comando de barra (nome sem a barra, ex.: "compact"):
+       * o texto foi ao motor cru, sem o bloco de configuração. Ausente nos
+       * turnos normais.
+       */
+      comando?: string;
     }
   | {
       tipo: "turno_concluido";
@@ -331,6 +339,20 @@ export type EventoDeOrquestracao =
    * logo depois). `cancelado`: saiu da pausa porque o usuário cancelou.
    */
   | { tipo: "orquestrador_continuado"; orquestradorId: string; modo: ModoDaPausa; cancelado?: true };
+
+/**
+ * A pergunta de lado (`/btw`): roda numa cópia descartável da sessão, sem
+ * entrar na conversa. Passageiro: vai à tela ao vivo como o evento SSE `btw`
+ * (`data` = { orquestradorId, ...evento }) e nunca entra no histórico nem no
+ * contexto da conversa principal. `texto` é sempre o acumulado.
+ */
+export type EventoDoBtw =
+  | { tipo: "btw_parcial"; btwId: string; texto: string }
+  | { tipo: "btw_concluido"; btwId: string; texto: string }
+  | { tipo: "btw_falhou"; btwId: string; motivo: string };
+
+/** O nome do evento SSE que leva os `EventoDoBtw`. */
+export const EVENTO_SSE_DO_BTW = "btw";
 
 /** Evento já gravado no histórico, com a posição na sequência e o instante. */
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };

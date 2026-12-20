@@ -37,7 +37,7 @@ function bloco(
 
 describe("pedido de ativação de opções no bloco <configuracao-do-pedido>", () => {
   it("lista só as opções desligadas, pelo nível configurado, inclusive no planejamento", () => {
-    expect(bloco("edicao")).toContain("opções da configuração desligadas: edicao_e_comandos, commit_e_push, navegador, artefatos_online");
+    expect(bloco("edicao")).toContain("opções da configuração desligadas: edicao_e_comandos, commit_e_push, navegador, computador, artefatos_online");
     expect(bloco("edicao")).not.toContain("desligadas: edicao,");
     expect(bloco("leitura")).toContain("desligadas: edicao, edicao_e_comandos");
     expect(bloco("edicao", "planejamento")).not.toContain("desligadas: edicao,");
@@ -80,9 +80,11 @@ describe("pedido de ativação de opções no bloco <configuracao-do-pedido>", (
       nivelDePermissao: "edicao_e_comandos",
       permitirCommitEPush: true,
       navegadorDoAgente: true,
+      controleDoComputador: true,
       permitirArtefatosOnline: true,
     });
-    expect(mensagemParaOOrquestrador("oi", configuracao)).not.toContain("permissao-do-app");
+    // A regra do computador cita o bloco de aplicativo, mas não há opção nem integração a pedir.
+    expect(mensagemParaOOrquestrador("oi", configuracao)).not.toContain("Permissão para");
   });
 });
 
@@ -274,6 +276,46 @@ describe("navegador do agente no bloco <configuracao-do-pedido>", () => {
     expect(blocoComNavegador({ navegadorDoAgente: false })).toBe(
       esperado.slice(0, esperado.indexOf("</configuracao-do-pedido>")),
     );
+  });
+});
+
+describe("controle do computador no bloco <configuracao-do-pedido>", () => {
+  function blocoComComputador(controleDoComputador: boolean, modo: ModoDoTurno = "execucao"): string {
+    const configuracao = ConfiguracaoDoOrquestrador.de({
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "leitura",
+      controleDoComputador,
+    });
+    const texto = mensagemParaOOrquestrador("abra o app", configuracao, [], modo, PASTA_DE_ARTEFATOS);
+    return texto.slice(0, texto.indexOf("</configuracao-do-pedido>"));
+  }
+
+  it("ligado, traz a regra e a opção computador entre as pedíveis só desligado", () => {
+    const texto = blocoComComputador(true);
+    expect(texto).toContain("- Controle do computador:");
+    expect(texto).toContain("computador_*");
+    expect(texto).toContain('{"aplicativo"');
+    expect(texto).toContain("NUNCA digite senhas");
+    expect(texto).not.toContain("computador,");
+    expect(blocoComComputador(false)).toContain("computador");
+    expect(texto).toContain("computador_abrir_app");
+    expect(texto).toContain("Go subagents nunca precisa de liberação");
+  });
+
+  it("desligado, a regra do cartão diz que apps do computador exigem a opção, sem contornar por terminal", () => {
+    const texto = blocoComComputador(false);
+    expect(texto).toContain("Bloco de Notas");
+    expect(texto).toContain('exige "computador"');
+    expect(texto).toContain("NÃO use terminal nem arquivos");
+  });
+
+  it.each<[string, boolean, ModoDoTurno]>([
+    ["a opção desligada", false, "execucao"],
+    ["o planejamento", true, "planejamento"],
+  ])("com %s, a regra não vai", (_nome, ligado, modo) => {
+    expect(blocoComComputador(ligado, modo)).not.toContain("- Controle do computador:");
   });
 });
 

@@ -162,11 +162,17 @@ export class ConversaDoChat {
    * O motor abriu (ou retomou) a sessão dele para a pergunta em andamento: a
    * partir daqui ela viu todas as trocas até esta. Uma sessão de id novo
    * substitui a anterior. No Claude Code, a sessão é a `sessaoId`. Devolve se
-   * algo mudou (para gravar).
+   * algo mudou (para gravar). Com `trocasVistasMantidas` (um comando de barra,
+   * que foi sem o histórico), a sessão continua sem ver as trocas que não viu.
    */
-  registrarSessaoDoMotor(motor: Motor, sessao: string): boolean {
-    const trocasVistas = Math.ceil(this.mensagensAtuais.length / 2);
+  registrarSessaoDoMotor(motor: Motor, sessao: string, trocasVistasMantidas: number | null = null): boolean {
     const anterior = this.sessoesDosMotores.get(motor);
+    const trocasVistas =
+      trocasVistasMantidas === null
+        ? Math.ceil(this.mensagensAtuais.length / 2)
+        : anterior !== undefined && anterior.sessao !== sessao
+          ? 0
+          : trocasVistasMantidas;
     let mudou = false;
     if (motor === MOTOR_PADRAO && !this.sessaoJaIniciada) {
       this.sessaoJaIniciada = true;

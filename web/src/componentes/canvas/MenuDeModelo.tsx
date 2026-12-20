@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { t } from "../../i18n";
@@ -21,6 +21,15 @@ interface Props {
   comUltracode?: boolean;
   aoEscolherModelo: (modelo: string) => void;
   aoEscolherEsforco: (esforco: EsforcoDeRaciocinio) => void;
+  /**
+   * Aberto por fora, sem o botão-resumo (o /model e o /effort do prompt): a vista em que abre, ou `null` fechado.
+   * Ausente, o menu é o de sempre, com o botão.
+   */
+  abertoPorFora?: Exclude<Vista, "id"> | null;
+  /** Aberto por fora: onde o menu se posiciona e para onde o foco volta. */
+  ancora?: RefObject<HTMLElement | null>;
+  /** Aberto por fora: o menu fechou (Esc, clique fora ou uma escolha). */
+  aoFecharPorFora?: () => void;
 }
 
 type Vista = "raiz" | "esforco" | "id";
@@ -41,7 +50,8 @@ function ehFolha(): boolean {
  * num portal no body (o canvas tem transformações e corta o que vaza).
  */
 export function MenuDeModelo(props: Props) {
-  const { id, rotulo, motor, comUltracode = false, aoEscolherModelo, aoEscolherEsforco } = props;
+  const { id, rotulo, motor, comUltracode = false, aoEscolherModelo, aoEscolherEsforco, abertoPorFora, ancora, aoFecharPorFora } = props;
+  const porFora = abertoPorFora !== undefined;
   const claude = aceitaModelosClaude(motor);
   const modelo = claude ? comoModeloClaude(props.modelo, comUltracode ? "opus" : "sonnet") : props.modelo;
   const esforco = esforcoQueValeNoMotor(motor, props.esforco);
@@ -68,18 +78,34 @@ export function MenuDeModelo(props: Props) {
     setAberto(true);
   }
 
+  // Aberto por fora: a âncora e o aviso de fechar vão por ref, para o `fechar` só usar refs e setters estáveis.
+  const deFora = useRef({ ancora, aoFecharPorFora });
+  deFora.current = { ancora, aoFecharPorFora };
+
   function fechar(devolverFoco = true): void {
     setAberto(false);
     setVista("raiz");
     if (devolverFoco) {
-      botao.current?.focus();
+      (botao.current ?? deFora.current.ancora?.current)?.focus();
     }
+    deFora.current.aoFecharPorFora?.();
   }
+
+  // Aberto por fora: abre na vista pedida (o fechar avisa quem abriu, que volta a `null`).
+  useEffect(() => {
+    if (abertoPorFora === undefined || abertoPorFora === null) {
+      return;
+    }
+    setFolha(ehFolha());
+    setVista(abertoPorFora);
+    setPosicao(null);
+    setAberto(true);
+  }, [abertoPorFora]);
 
   // Abre para baixo; se não couber, para cima; limita à largura da janela.
   useLayoutEffect(() => {
     const elemento = lista.current;
-    const referencia = botao.current;
+    const referencia = botao.current ?? ancora?.current ?? null;
     if (!aberto || folha || elemento === null || referencia === null) {
       return;
     }
@@ -91,7 +117,7 @@ export function MenuDeModelo(props: Props) {
     const top = cabeEmbaixo ? embaixo : Math.max(MARGEM, alvo.top - 4 - altura);
     const left = Math.max(MARGEM, Math.min(alvo.left, window.innerWidth - largura - MARGEM));
     setPosicao((atual) => (atual?.top === top && atual.left === left ? atual : { top, left }));
-  }, [aberto, folha, vista]);
+  }, [aberto, folha, vista, ancora]);
 
   // Foco no item escolhido (ou no primeiro) ao abrir e ao trocar de vista.
   useEffect(() => {
@@ -163,7 +189,7 @@ export function MenuDeModelo(props: Props) {
 
   return (
     <div ref={raiz} className="menu-de-modelo">
-      <button
+      {!porFora && <button
         ref={botao}
         id={id}
         type="button"
@@ -194,7 +220,7 @@ export function MenuDeModelo(props: Props) {
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
-      </button>
+      </button>}
 
       {aberto &&
         createPortal(
@@ -321,7 +347,9 @@ export function MenuDeModelo(props: Props) {
                       className="menu-de-modelo-item"
                       onClick={() => {
                         aoEscolherEsforco(nivel);
-                        setVista("raiz");
+                        // Aberto pelo /effort, a escolha encerra; no botão, volta à raiz.
+                        if (porFora) fechar();
+                        else setVista("raiz");
                       }}
                     >
                       <span className="menu-de-modelo-titulo">{!claude && nivel === "padrao" ? t("canvasConfiguracoes.menuDeModelo.padraoDoCli") : rotuloDoEsforco(nivel)}</span>

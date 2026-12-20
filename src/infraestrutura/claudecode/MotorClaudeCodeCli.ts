@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { chaveDoBloco, EstadoDoBloco } from "../../orquestracao/BlocoDeConfiguracaoIncremental";
+import { ComandosDoInit } from "../../orquestracao/ComandosDoMotor";
 import { EventoDoMotor } from "../../orquestracao/EventoDeOrquestracao";
 import {
   instrucoesDoOrquestrador,
@@ -45,6 +46,23 @@ export async function prepararPastaDeArtefatos(pasta: string): Promise<string> {
   await mkdir(pasta, { recursive: true });
   return realpath(pasta);
 }
+
+/** O que o `system/init` do Claude Code anuncia dos comandos de barra; nulo em outra mensagem. */
+export function comandosDoInit(mensagem: unknown): ComandosDoInit | null {
+  if (typeof mensagem !== "object" || mensagem === null) {
+    return null;
+  }
+  const { type, subtype, slash_commands, skills, terminal_slash_commands } = mensagem as Record<string, unknown>;
+  if (type !== "system" || subtype !== "init" || !Array.isArray(slash_commands)) {
+    return null;
+  }
+  const nomes = (valor: unknown): string[] =>
+    Array.isArray(valor) ? valor.filter((item): item is string => typeof item === "string" && item !== "") : [];
+  return { slashCommands: nomes(slash_commands), skills: nomes(skills), terminal: nomes(terminal_slash_commands) };
+}
+
+/** A resposta de um `/compact` (o Claude Code não devolve texto nenhum). */
+export const RESPOSTA_DA_COMPACTACAO = "Histórico da conversa compactado.";
 
 /** O evento do stream-json que marca a compactação do histórico pelo Claude Code. */
 export function ehFronteiraDeCompactacao(mensagem: unknown): boolean {
@@ -180,6 +198,8 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
     private readonly plataforma: Plataforma = "unix",
     private readonly servidorMcp: PonteParaOServidorMcp | null = null,
     private readonly ferramentasDoTurno: FerramentasDoAppNoTurno = FERRAMENTAS_DO_APP_NO_TURNO,
+    /** Recebe os comandos de barra que o `init` de cada turno anunciou (o catálogo do `/` na tela). */
+    private readonly aoConhecerComandos: ((orquestradorId: string, comandos: ComandosDoInit) => void) | null = null,
   ) {}
 
   async executarTurno(
@@ -252,7 +272,10 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
       // O Claude Code compactou o histórico: o bloco completo antigo pode ter saído dele.
       let historicoCompactado = false;
       const usoDoCli = { entrada: 0, criacaoDeCache: 0, leituraDeCache: 0, saida: 0 };
-      const texto = mensagemParaOOrquestrador(
+      // Comando de barra: o texto vai cru (o Claude Code só o reconhece no começo da mensagem), sem o bloco de
+      // configuração; o estado do bloco fica como estava, para o próximo pedido normal receber o mesmo.
+      const comando = pedido.comando ?? null;
+      const texto = comando !== null ? pedido.texto : mensagemParaOOrquestrador(
         pedido.texto,
         pedido.configuracao,
         pedido.anexos,
@@ -325,6 +348,10 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
         },
         (mensagem) => {
           historicoCompactado ||= ehFronteiraDeCompactacao(mensagem);
+          const doInit = this.aoConhecerComandos === null ? null : comandosDoInit(mensagem);
+          if (doInit !== null) {
+            this.aoConhecerComandos?.(pedido.orquestradorId, doInit);
+          }
           somarUsoDoCli(usoDoCli, mensagem);
           for (const evento of adaptador.traduzir(mensagem)) {
             aoObservar(evento);
@@ -336,14 +363,18 @@ export class MotorClaudeCodeCli implements MotorDeAgentes {
       );
       await Promise.all(conferencias);
 
-      const resultado = adaptador.resultado;
+      const lido = adaptador.resultado;
+      const resultado =
+        comando !== null && historicoCompactado && lido?.sucesso === true && lido.resposta.trim() === ""
+          ? { ...lido, resposta: RESPOSTA_DA_COMPACTACAO }
+          : lido;
       if (historicoCompactado) {
         pedido.aoEnviarBloco?.(null);
       } else if (bloco.estado !== null && resultado?.sucesso === true) {
         pedido.aoEnviarBloco?.(bloco.estado);
       }
       console.info(
-        `[claude-code] Turno do orquestrador ${pedido.orquestradorId}: tokens do CLI input=${usoDoCli.entrada} cache_creation=${usoDoCli.criacaoDeCache} cache_read=${usoDoCli.leituraDeCache} output=${usoDoCli.saida}; bloco de configuração ${bloco.estado === null || bloco.estado.pedidos === 1 ? "completo" : "incremental"}${historicoCompactado ? "; histórico compactado" : ""}`,
+        `[claude-code] Turno do orquestrador ${pedido.orquestradorId}: tokens do CLI input=${usoDoCli.entrada} cache_creation=${usoDoCli.criacaoDeCache} cache_read=${usoDoCli.leituraDeCache} output=${usoDoCli.saida}; ${comando !== null ? `comando /${comando.nome}` : `bloco de configuração ${bloco.estado === null || bloco.estado.pedidos === 1 ? "completo" : "incremental"}`}${historicoCompactado ? "; histórico compactado" : ""}`,
       );
       // A autorrecuperação derrubou o processo: o que ele disse por último não importa.
       if (sinal.aborted && sinal.reason === ABORTO_POR_SILENCIO) {

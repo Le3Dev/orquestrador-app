@@ -51,6 +51,7 @@ import { FichasDaSintese } from "./FichasDaSintese";
 import { CartaoDeSintese, FioDeRaciocinio } from "./FioDeRaciocinio";
 import { IconeConcluido, IconeErro, IconeFala, IconeNascimento, IconeSistema } from "./iconesDoTerminal";
 import { ProgressoDasTarefas } from "./ProgressoDasTarefas";
+import "../../theme/comandos-de-barra.css";
 import { t } from "../../i18n";
 
 const SIMBOLOS: Readonly<Record<TipoDeLinhaDoLog, ReactNode>> = {
@@ -421,10 +422,22 @@ const Turno = memo(function Turno({
 
   return (
     <div className="flex flex-col gap-1.5">
-      {retomada === null ? (
+      {retomada === null && turno.origem === "continuacao" ? (
+        // Retomado pelo app após a decisão do usuário: linha discreta do sistema; o texto bruto fica no title e no detalhe.
+        <div className="linha-de-continuacao" role="status" title={turno.texto}>
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M3 8h9M8.5 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>{t("canvasNos.transcricao.continuacaoAutomatica")}</span>
+        </div>
+      ) : retomada === null ? (
         <div className="prompt-registrado">
           <span className="text-active">❯</span>
-          <span className="texto-longo">{turno.texto}</span>
+          {turno.comando === undefined ? (
+            <span className="texto-longo">{turno.texto}</span>
+          ) : (
+            <PedidoDeComando comando={turno.comando} texto={turno.texto} />
+          )}
         </div>
       ) : (
         // O app abriu este turno sozinho: a mensagem de retomada não é um pedido do usuário e fica recolhida.
@@ -741,3 +754,19 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
     </div>
   );
 });
+
+/** O pedido de um turno que nasceu de um comando de barra: o comando em chip e o resto (o argumento) como texto. */
+function PedidoDeComando({ comando, texto }: { comando: string; texto: string }) {
+  const aparado = texto.trim();
+  const prefixo = `/${comando}`;
+  const resto = aparado.toLowerCase().startsWith(prefixo.toLowerCase()) ? aparado.slice(prefixo.length).trim() : aparado;
+  return (
+    <span className="texto-longo">
+      <span className="chip-de-comando" title={t("chatETelas.comandosDeBarra.chipTitle")}>
+        {prefixo}
+      </span>
+      {resto !== "" && <> {resto}</>}
+    </span>
+  );
+}
+

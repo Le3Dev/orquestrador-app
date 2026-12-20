@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -128,6 +129,35 @@ describe("TranscricaoDoTerminal", () => {
     expect(screen.getByText("Orquestrador pausado · o Continuar segue de onde parou")).toBeInTheDocument();
     expect(screen.queryByText(/último sinal/)).not.toBeInTheDocument();
     expect(screen.queryByText(/pode ter travado/)).not.toBeInTheDocument();
+  });
+
+  describe("turno de continuação automática", () => {
+    const MENSAGEM = 'Controle do computador ativado. Retome agora o pedido do usuário: "abra o bloco de notas"';
+    const continuacao = () =>
+      aplicar(ESTADO_INICIAL, { tipo: "turno_iniciado", turnoId: "t1", texto: MENSAGEM, configuracao, origem: "continuacao" });
+
+    afterEach(() => fixarIdiomaParaTestes("pt-BR"));
+
+    it("mostra a linha do sistema traduzida em pt e en, com o texto bruto no title, e não o balão do usuário", () => {
+      const { container } = render(<Transcricao conversa={continuacao()} />);
+      const linha = screen.getByText("Continuou automaticamente após a sua decisão").closest(".linha-de-continuacao");
+      expect(linha).toHaveAttribute("title", MENSAGEM);
+      expect(container.querySelector(".prompt-registrado")).toBeNull();
+      expect(screen.queryByText(MENSAGEM)).not.toBeInTheDocument();
+
+      cleanup();
+      fixarIdiomaParaTestes("en");
+      render(<Transcricao conversa={continuacao()} />);
+      expect(screen.getByText("Continued automatically after your decision")).toBeInTheDocument();
+    });
+
+    it("sem origem, o pedido continua como balão do usuário", () => {
+      const conversa = aplicar(ESTADO_INICIAL, { tipo: "turno_iniciado", turnoId: "t1", texto: "corrija o bug", configuracao });
+      const { container } = render(<Transcricao conversa={conversa} />);
+      expect(screen.getByText("corrija o bug")).toBeInTheDocument();
+      expect(container.querySelector(".prompt-registrado")).not.toBeNull();
+      expect(container.querySelector(".linha-de-continuacao")).toBeNull();
+    });
   });
 
   it("linha nova de log e sinal de vida não re-analisam as respostas antigas", () => {
