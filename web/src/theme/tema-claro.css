@@ -18,7 +18,7 @@ html[data-tema="claro"]:not(.modo-invisivel) {
   --barra-de-titulo: #f0eee6;
 
   /* Paleta: acentos escurecidos para texto sobre claro (AA >= 4,5:1 sobre #f0eee6). */
-  --claude-laranja: #a94a28;
+  --claude-laranja: #9c4527; /* links e texto de destaque: ~6:1 sobre o creme */
   --ambar: #c29a45;
   --claude-azul: #386a9a;
   --claude-verde: #55693c;
@@ -76,10 +76,11 @@ html[data-tema="claro"]:not(.modo-invisivel) {
 
   --ficha-fundo: color-mix(in srgb, var(--claude-escuro) 6%, transparent);
 
-  /* Botões de ação: terracota liso com texto branco. */
-  --botao-fundo: linear-gradient(120deg, #a94a28, #b85c35);
-  --botao-texto: #ffffff;
-  --botao-sombra: 0 8px 20px -8px color-mix(in srgb, var(--claude-laranja) 60%, transparent);
+  /* Botões de ação: o degradê do escuro, do terracota da marca ao champanhe, com texto escuro
+   * (#141413 sobre #d97757 dá cerca de 6:1). Escolhido entre 7 protótipos (opção E). */
+  --botao-fundo: linear-gradient(135deg, #d97757, #e9b98a 60%, #f3dfa0);
+  --botao-texto: var(--claude-escuro);
+  --botao-sombra: 0 8px 20px -8px color-mix(in srgb, #d97757 65%, transparent);
 }
 
 /* Texto sobre fundos terracota e kraft (o escuro usa texto escuro). */
