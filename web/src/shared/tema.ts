@@ -19,11 +19,8 @@ export function temaDaPreferencia(preferencia: PreferenciaDeTema, sistemaEscuro:
   return preferencia;
 }
 
-/** O tema que vale de fato na tela: o modo invisível é sempre escuro. */
+/** O tema que vale de fato na tela: o modo invisível segue o tema escolhido. */
 export function temaEfetivoDaTela(): TemaEfetivo {
-  if (document.documentElement.classList.contains("modo-invisivel")) {
-    return "escuro";
-  }
   return temaDaPreferencia(lerPreferencias().tema, sistemaEhEscuro());
 }
 

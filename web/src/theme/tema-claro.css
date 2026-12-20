@@ -2,7 +2,7 @@
    Tema Claude — claro
    ==========================================================================
    Ligado por data-tema="claro" no <html> (o escuro é o padrão, sem o atributo). O modo invisível
-   (.modo-invisivel) continua sempre escuro. Só sobrescreve tokens de index.css e poucos casos de
+   (.modo-invisivel) também segue o tema. Só sobrescreve tokens de index.css e poucos casos de
    cor fixa; carregue DEPOIS de index.css.
 
    Base: creme #faf9f5 e cinza #e8e6dc da paleta Anthropic. O destaque segue o terracota, escurecido
@@ -10,7 +10,7 @@
    O código (blocos, visualizador de arquivos e terminal) segue escuro, como no claude.ai.
    ========================================================================== */
 
-html[data-tema="claro"]:not(.modo-invisivel) {
+html[data-tema="claro"] {
   color-scheme: light;
 
   /* Mesmos valores usados pelo Electron (fundo da janela e overlay da barra de título). */
@@ -84,34 +84,34 @@ html[data-tema="claro"]:not(.modo-invisivel) {
 }
 
 /* Texto sobre fundos terracota e kraft (o escuro usa texto escuro). */
-html[data-tema="claro"]:not(.modo-invisivel) .mk-linha:not([data-ja-tem]):hover .mk-instalar,
-html[data-tema="claro"]:not(.modo-invisivel) .painel-transcricao-responder,
-html[data-tema="claro"]:not(.modo-invisivel) .botao-de-autorizar,
-html[data-tema="claro"]:not(.modo-invisivel) .revogar-autorizacao {
+html[data-tema="claro"] .mk-linha:not([data-ja-tem]):hover .mk-instalar,
+html[data-tema="claro"] .painel-transcricao-responder,
+html[data-tema="claro"] .botao-de-autorizar,
+html[data-tema="claro"] .revogar-autorizacao {
   color: #ffffff;
 }
 
 /* Interruptor ligado: o mesmo degradê dos botões (opção E), com a bolinha clara; ligado mas sem
  * efeito continua cinza. */
-html[data-tema="claro"]:not(.modo-invisivel) .interruptor[aria-checked="true"] .interruptor-trilho:not(.interruptor-sem-efeito) {
+html[data-tema="claro"] .interruptor[aria-checked="true"] .interruptor-trilho:not(.interruptor-sem-efeito) {
   background: var(--botao-fundo);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #d97757 55%, transparent);
 }
-html[data-tema="claro"]:not(.modo-invisivel) .interruptor[aria-checked="true"] .interruptor-trilho:not(.interruptor-sem-efeito)::after {
+html[data-tema="claro"] .interruptor[aria-checked="true"] .interruptor-trilho:not(.interruptor-sem-efeito)::after {
   background: #fffefb;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--sombra-cor) 35%, transparent);
 }
 
 /* Código inline e o bloco: o inline acompanha o claro; os blocos ficam escuros (a sintaxe é Dark+). */
-html[data-tema="claro"]:not(.modo-invisivel) .markdown code { color: var(--caption); }
-html[data-tema="claro"]:not(.modo-invisivel) .bloco-de-codigo {
+html[data-tema="claro"] .markdown code { color: var(--caption); }
+html[data-tema="claro"] .bloco-de-codigo {
   --primary: #faf9f5;
   --secondary: #b0aea5;
   --muted: #9a988f;
   --veu: var(--claude-claro);
   color: #e8e6dc;
 }
-html[data-tema="claro"]:not(.modo-invisivel) .bloco-de-codigo code { color: inherit; background: transparent; }
+html[data-tema="claro"] .bloco-de-codigo code { color: inherit; background: transparent; }
 
 /* Traço de cor "claro" do desenho livre some no fundo creme: vira o escuro. */
-html[data-tema="claro"]:not(.modo-invisivel) .traco-cor-claro { --cor-do-traco: var(--claude-escuro); }
+html[data-tema="claro"] .traco-cor-claro { --cor-do-traco: var(--claude-escuro); }

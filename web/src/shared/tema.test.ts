@@ -80,7 +80,7 @@ describe("tema", () => {
     parar();
   });
 
-  it("o modo invisível avisa escuro mesmo com o tema claro", async () => {
+  it("o modo invisível segue o tema claro", async () => {
     simularSistema(true);
     const definirTema = vi.fn();
     vi.stubGlobal("electron", { definirTema });
@@ -88,7 +88,7 @@ describe("tema", () => {
     const parar = iniciarTema();
     await vi.waitFor(() => expect(definirTema).toHaveBeenCalled());
     document.documentElement.classList.add("modo-invisivel");
-    await vi.waitFor(() => expect(definirTema).toHaveBeenLastCalledWith("escuro"));
+    await vi.waitFor(() => expect(definirTema).toHaveBeenLastCalledWith("claro"));
     document.documentElement.classList.remove("modo-invisivel");
     await vi.waitFor(() => expect(definirTema).toHaveBeenLastCalledWith("claro"));
     parar();

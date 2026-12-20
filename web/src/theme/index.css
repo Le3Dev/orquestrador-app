@@ -3556,6 +3556,8 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .moldura-do-composer::before
   background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  /* Borda e sombra suaves: o painel se destaca sobre fundos claros e escuros dos apps de trás. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 28px rgb(0 0 0 / .22);
 }
 
 .composer-do-chat {
@@ -3741,6 +3743,7 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flu
   background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 28px rgb(0 0 0 / .22);
 }
 
 .canvas-desconectado .chat-rapido *,

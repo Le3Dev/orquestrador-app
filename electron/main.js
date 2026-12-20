@@ -2016,7 +2016,7 @@ ipcMain.on("idioma:definir", (evento, idioma) => {
   }
 });
 
-// O tema efetivo da tela (já resolvido: Automático vira claro ou escuro; o modo invisível manda escuro).
+// O tema efetivo da tela (já resolvido: Automático vira claro ou escuro; o modo invisível segue o tema).
 function temaInicial() {
   try {
     return interpretarTema(fs.readFileSync(path.join(pastaDoUsuario(), "tema.txt"), "utf8").trim()) ?? "escuro";
