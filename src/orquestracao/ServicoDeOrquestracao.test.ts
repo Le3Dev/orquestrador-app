@@ -1008,6 +1008,63 @@ describe("ServicoDeOrquestracao", () => {
         await permitir(orquestrador);
         expect(orquestrador.configuracao).toMatchObject({ nivelDePermissao: "edicao_e_comandos", permitirCommitEPush: true });
       });
+
+      it("permitir o computador liga só a opção, sem mexer no nível", async () => {
+        const orquestrador = await pedirNoNivel("leitura", '{"opcao":"computador","motivo":"x"}');
+        await permitir(orquestrador);
+        expect(orquestrador.configuracao).toMatchObject({ nivelDePermissao: "leitura", controleDoComputador: true });
+      });
+
+      describe("aplicativos do controle do computador", () => {
+        let contador = 0;
+        const comComputador = async (ligado: boolean, json: string): Promise<Orquestrador> => {
+          const orquestrador = await servico.criarOrquestrador({
+            nome: `Painel ${(contador += 1)}`,
+            pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "painel"),
+            configuracao: { ...configuracao, controleDoComputador: ligado },
+          });
+          motor.resultado = comBloco(json);
+          const { conclusao } = await servico.enviarMensagem(orquestrador.id, "abra o chrome");
+          motor.terminar();
+          await conclusao;
+          return orquestrador;
+        };
+
+        it("com a opção desligada ou para o próprio app, o pedido é descartado", async () => {
+          const desligada = await comComputador(false, '{"aplicativo":"chrome","motivo":"x"}');
+          expect(desligada.ultimoTurno?.permissoes).toEqual([]);
+          const proprio = await comComputador(true, '{"aplicativo":"Electron.exe","motivo":"x"}');
+          expect(proprio.ultimoTurno?.permissoes).toEqual([]);
+        });
+
+        it("permitir libera o aplicativo normalizado e retoma; a continuação não zera, a mensagem do usuário zera", async () => {
+          const orquestrador = await comComputador(true, '{"aplicativo":" Chrome.exe","motivo":"Abrir o site"}');
+          expect(orquestrador.ultimoTurno?.permissoes).toEqual([
+            expect.objectContaining({ tipo: "aplicativo", aplicativo: "chrome", estado: "pendente" }),
+          ]);
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+
+          await permitir(orquestrador);
+
+          expect(motor.pedidos.at(-1)?.texto).toBe('Aplicativo "chrome" liberado; continue.');
+          expect(servico.aplicativoPermitido(orquestrador.id, "CHROME.exe")).toBe(true);
+          expect(servico.aplicativoPermitido(orquestrador.id, "notepad")).toBe(false);
+
+          motor.resultado = resultadoComResposta("ok");
+          const { conclusao } = await servico.enviarMensagem(orquestrador.id, "outra coisa");
+          motor.terminar();
+          await conclusao;
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+        });
+
+        it("desligar a opção zera os aplicativos liberados", async () => {
+          const orquestrador = await comComputador(true, '{"aplicativo":"chrome","motivo":"x"}');
+          await permitir(orquestrador);
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(true);
+          await servico.alterarConfiguracao(orquestrador.id, { controleDoComputador: false });
+          expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
+        });
+      });
     });
 
     it("os eventos que levam a configuração não trazem mais as opções", async () => {

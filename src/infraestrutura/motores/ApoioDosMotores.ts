@@ -4,6 +4,7 @@ import { integracoesLigadas } from "../../integracoes";
 import { UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { FERRAMENTA_DE_DELEGACAO, precisaDeDelegacaoPeloApp } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
+import { NOME_DO_GRUPO_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
 import { NOME_DO_GRUPO_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
 import { FerramentasDoTurno, RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import { RegistroDeTurnosDoApp } from "./RegistroDeTurnosDoApp";
@@ -33,6 +34,16 @@ export const FERRAMENTAS_DO_APP_NO_TURNO: FerramentasDoAppNoTurno = (pedido) => 
   ...FERRAMENTAS_DO_APP_POR_PADRAO(pedido),
   [NOME_DO_GRUPO_DO_NAVEGADOR]: pedido.configuracao.permiteNavegador(pedido.modo),
   ...ferramentasDasIntegracoesDoPedido(pedido),
+});
+
+/**
+ * Como `FERRAMENTAS_DO_APP_NO_TURNO`, mais o controle do computador (só no Windows, com a opção ligada e no
+ * modo execução: `permiteComputador`). Só o Claude Code usa: ele aceita imagem no resultado da ferramenta MCP;
+ * Codex e ACP não garantem isso e ficam sem o grupo.
+ */
+export const FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE: FerramentasDoAppNoTurno = (pedido) => ({
+  ...FERRAMENTAS_DO_APP_NO_TURNO(pedido),
+  [NOME_DO_GRUPO_DO_COMPUTADOR]: process.platform === "win32" && pedido.configuracao.permiteComputador(pedido.modo),
 });
 
 /** Um grupo por integração ligada a este Orquestrador (conectada e marcada para ele); o servidor MCP só expõe esses. */

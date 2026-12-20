@@ -124,6 +124,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
     ordemDeReserva: [],
     // E sem o navegador do agente.
     navegadorDoAgente: false,
+    controleDoComputador: false,
     // E sem compactar as conversas longas.
     compactarConversasLongas: false,
     // E sem os modelos automáticos (só os orquestradores novos nascem no Automático, pela tela).
@@ -257,6 +258,30 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect(ligado.com({ nivelDePermissao: "edicao" }).permiteNavegador("execucao")).toBe(false);
       expect(ligado.com({ nivelDePermissao: "leitura" }).permiteNavegador("execucao")).toBe(false);
       expect(ligado.com({ navegadorDoAgente: false }).permiteNavegador("execucao")).toBe(false);
+    });
+  });
+
+  describe("controle do computador", () => {
+    it("nasce desligado e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).controleDoComputador).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().controleDoComputador).toBe(false);
+    });
+
+    it("com() liga e desliga, e a ausência mantém o valor; recusa valor inválido", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de(dados).com({ controleDoComputador: true });
+      expect(ligado.controleDoComputador).toBe(true);
+      expect(ligado.com({ nivelDePermissao: "leitura" }).controleDoComputador).toBe(true);
+      expect(ligado.com({ controleDoComputador: false }).controleDoComputador).toBe(false);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, controleDoComputador: "sim" as unknown as boolean })).toThrow(
+        ErroDeOrquestracao,
+      );
+    });
+
+    it("permiteComputador: opção ligada e execução, independe do nível", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, nivelDePermissao: "leitura", controleDoComputador: true });
+      expect(ligado.permiteComputador("execucao")).toBe(true);
+      expect(ligado.permiteComputador("planejamento")).toBe(false);
+      expect(ligado.com({ controleDoComputador: false }).permiteComputador("execucao")).toBe(false);
     });
   });
 
@@ -599,6 +624,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "motorDoOrquestrador",
           "motorDosSubagentes",
           "navegadorDoAgente",
+          "controleDoComputador",
           "nivelDePermissao",
           "ordemDeReserva",
           "permitirArtefatosOnline",

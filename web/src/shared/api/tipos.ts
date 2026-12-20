@@ -151,6 +151,8 @@ export interface DadosDaConfiguracao {
    * canvas), sem pedir aprovação a cada ação. Desligado por padrão; ausente: desligado.
    */
   navegadorDoAgente?: boolean;
+  /** O orquestrador vê a tela e usa mouse e teclado (só Windows). Desligado por padrão; ausente: desligado. */
+  controleDoComputador?: boolean;
   /**
    * O Claude Code resume o histórico do Orquestrador ao chegar a ~400 mil tokens. Desligado por padrão;
    * ausente: desligado.
@@ -678,7 +680,16 @@ export interface PerguntaDoApp {
 }
 
 /** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
-export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao;
+export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao | PedidoDePermissaoDeAplicativo;
+
+/** Pedido para controlar um aplicativo aberto (vale até o fim do pedido). `aplicativo` é o nome do processo. */
+export interface PedidoDePermissaoDeAplicativo {
+  id: string;
+  tipo: "aplicativo";
+  aplicativo: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
+}
 
 export type EstadoDoPedidoDePermissao = "pendente" | "permitida" | "recusada";
 
@@ -696,7 +707,7 @@ export interface PedidoDePermissaoDeIntegracao {
 export interface PedidoDePermissaoDeOpcao {
   id: string;
   tipo: "opcao";
-  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online";
+  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online" | "computador";
   nomeDaOpcao: string;
   motivo: string;
   estado: EstadoDoPedidoDePermissao;

@@ -55,6 +55,7 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
   esforcoDosSubagentes: "medio",
   ordemDeReserva: [],
   navegadorDoAgente: false,
+  controleDoComputador: false,
   compactarConversasLongas: false,
   // Predefinição "Automático" (padrão dos novos): Opus no planejamento, Sonnet na execução, explorador em Haiku.
   modelosAutomaticos: true,

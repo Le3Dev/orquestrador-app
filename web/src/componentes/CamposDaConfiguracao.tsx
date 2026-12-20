@@ -28,7 +28,7 @@ import { tamanhoDasInstrucoes } from "../shared/instrucoes";
 import { comPredefinicao } from "../shared/modelos";
 import { subagenteAtivo } from "../shared/subagentesProntos";
 import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./canvas/LinhasDaConfiguracao";
-import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./canvas/LinhasDosMotores";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoComputador, LinhaDoNavegador, LinhaDosPapeis } from "./canvas/LinhasDosMotores";
 import { QuantidadeDeSubagentes } from "./canvas/QuantidadeDeSubagentes";
 import { PreviaDoPromptFinal } from "./PreviaDoPromptFinal";
 
@@ -338,6 +338,7 @@ export function CamposDaConfiguracao({
       </div>
 
       <LinhaDoNavegador valor={valor} aoMudar={aoMudar} />
+      <LinhaDoComputador valor={valor} aoMudar={aoMudar} />
       <LinhaDaCompactacao valor={valor} aoMudar={aoMudar} />
 
       {tamanhoDaLetra !== undefined && (

@@ -591,9 +591,28 @@ export class Orquestrador {
     return this.filaAtual[0] ?? null;
   }
 
+  /** Aplicativos liberados ao controle do computador até o fim do pedido: só em memória, nunca gravados. */
+  private readonly aplicativosLiberados = new Set<string>();
+
+  liberarAplicativo(aplicativo: string): void {
+    this.aplicativosLiberados.add(aplicativo);
+  }
+
+  aplicativoLiberado(aplicativo: string): boolean {
+    return this.aplicativosLiberados.has(aplicativo);
+  }
+
+  /** Esquece os aplicativos liberados (nova mensagem do usuário ou controle do computador desligado). */
+  limparAplicativosLiberados(): void {
+    this.aplicativosLiberados.clear();
+  }
+
   /** Vale a partir do próximo turno; um turno em andamento segue com a configuração com que começou. */
   alterarConfiguracao(alteracoes: AlteracoesDaConfiguracao): EventoDeOrquestracao {
     this.configuracaoAtual = this.configuracaoAtual.com(alteracoes);
+    if (!this.configuracaoAtual.controleDoComputador) {
+      this.aplicativosLiberados.clear();
+    }
     return { tipo: "configuracao_alterada", configuracao: this.configuracaoAtual.paraDados() };
   }
 
@@ -603,6 +622,9 @@ export class Orquestrador {
    */
   aplicarPredefinicao(predefinicao: PredefinicaoDeConfiguracao): EventoDeOrquestracao {
     this.configuracaoAtual = predefinicao.aplicarEm(this.configuracaoAtual);
+    if (!this.configuracaoAtual.controleDoComputador) {
+      this.aplicativosLiberados.clear();
+    }
     return {
       tipo: "configuracao_alterada",
       configuracao: this.configuracaoAtual.paraDados(),

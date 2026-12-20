@@ -56,6 +56,7 @@ describe("PredefinicaoDeConfiguracao", () => {
       ordemDeReserva: [],
       // Nem o navegador do agente.
       navegadorDoAgente: false,
+      controleDoComputador: false,
       // Nem a compactação de conversas longas: a predefinição não a liga.
       compactarConversasLongas: false,
       modelosAutomaticos: false,

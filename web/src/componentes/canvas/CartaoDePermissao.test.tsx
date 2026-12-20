@@ -57,6 +57,52 @@ describe("CartaoDePermissao", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Recusar" })).toBeEnabled());
   });
 
+  describe.each(["pt-BR", "en"] as const)("pedido de aplicativo em %s", (idioma) => {
+    const en = idioma === "en";
+    const pedidoDeApp: PedidoDePermissao = {
+      id: "p3",
+      tipo: "aplicativo",
+      aplicativo: "chrome",
+      motivo: "Preciso abrir a planilha.",
+      estado: "pendente",
+    };
+    beforeEach(() => fixarIdiomaParaTestes(idioma));
+    afterEach(() => fixarIdiomaParaTestes("pt-BR"));
+
+    it("pendente: título com o nome capitalizado, motivo, aviso e botões", () => {
+      montar(pedidoDeApp);
+      expect(screen.getByRole("group", { name: en ? "Request to control Chrome" : "Pedido para controlar Chrome" })).toHaveTextContent(
+        en ? "Allow controlling Chrome?" : "Permitir controlar Chrome?",
+      );
+      expect(screen.getByText("Preciso abrir a planilha.")).toBeInTheDocument();
+      expect(screen.getByText(en ? /Ctrl\+Alt\+Esc stops everything/ : /Ctrl\+Alt\+Esc para tudo/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: en ? "Allow" : "Permitir" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: en ? "Not now" : "Agora não" })).toBeEnabled();
+    });
+
+    it("Permitir envia permitida e mostra o resultado", async () => {
+      const fetchFalso = vi.fn(() => resposta({ pedido: { ...pedidoDeApp, estado: "permitida" } }));
+      vi.stubGlobal("fetch", fetchFalso);
+      montar(pedidoDeApp);
+      fireEvent.click(screen.getByRole("button", { name: en ? "Allow" : "Permitir" }));
+      expect(await screen.findByRole("status")).toHaveTextContent(en ? "Allowed." : "Permitido.");
+      const [url, opcoes] = fetchFalso.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/orquestradores/o1/permissoes/p3");
+      expect(JSON.parse(String(opcoes.body))).toEqual({ resolucao: "permitida" });
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it.each([
+      ["permitida", "Permitido.", "Allowed."],
+      ["recusada", "Não permitido.", "Not allowed."],
+    ] as const)("estado %s do servidor: sem botões", (estado, pt, ing) => {
+      montar({ ...pedidoDeApp, aplicativo: "Code.exe", estado });
+      expect(screen.getByRole("status")).toHaveTextContent(en ? ing : pt);
+      expect(screen.getByRole("group")).toHaveTextContent("Code");
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+  });
+
   describe("pedido de opção da configuração", () => {
     const pedidoDeOpcao: PedidoDePermissao = {
       id: "p2",
@@ -103,6 +149,7 @@ describe("CartaoDePermissao", () => {
         ["commit_e_push", "Commit e push", "Commit and push"],
         ["navegador", "Navegador do agente", "Agent browser"],
         ["artefatos_online", "Artefatos online", "Online artifacts"],
+        ["computador", "Controle do computador", "Computer control"],
       ] as const)("traduz %s no título, no rótulo acessível e na confirmação", (opcao, pt, en) => {
         const nome = idioma === "en" ? en : pt;
         const aria = idioma === "en" ? "Request to turn on " : "Pedido para ativar ";

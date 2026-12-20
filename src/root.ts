@@ -87,7 +87,11 @@ import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { FonteDeEventosDoGitHub } from "./infraestrutura/eventos/FonteDeEventosDoGitHub";
 import { FonteDeEventosDoSlack } from "./infraestrutura/eventos/FonteDeEventosDoSlack";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
-import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
+import { montarComputador } from "./infraestrutura/montarComputador";
+import {
+  FERRAMENTAS_DO_APP_NO_TURNO,
+  FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE,
+} from "./infraestrutura/motores/ApoioDosMotores";
 import { procurarExecutavel } from "./infraestrutura/motores/ExecutavelDoCli";
 import { caminhosDosMotoresDoAmbiente, montarMotores } from "./infraestrutura/motores/montarMotores";
 import { DiagnosticadorDoClaudeNoSistema } from "./infraestrutura/sistema/DiagnosticadorDoClaudeNoSistema";
@@ -329,6 +333,18 @@ async function iniciar(): Promise<void> {
   const navegador = montarNavegador({ portaDoProcessoPai: portaDoProcessoPai() });
   // Integrações: um grupo MCP por integração no mesmo servidor; cada turno liga só as do Orquestrador.
   const integracoes = montarIntegracoes({ servidorMcp: navegador.servidorMcp, avisador: canal });
+  // Controle do computador: o Electron vê a tela e usa mouse/teclado; as ferramentas `computador_*` vão só ao
+  // Orquestrador (Claude Code, Windows). `servico` é criado adiante; os callbacks só rodam depois.
+  const computador = montarComputador({
+    servidorMcp: navegador.servidorMcp,
+    portaDoProcessoPai: portaDoProcessoPai(),
+    aplicativoPermitido: (orquestradorId, aplicativo) => servico.aplicativoPermitido(orquestradorId, aplicativo),
+    aoParar: (orquestradorId) => {
+      servico.cancelar(orquestradorId).catch((erro: unknown) => {
+        console.warn("[computador] Não foi possível cancelar o turno após o pedido de parar:", erro);
+      });
+    },
+  });
 
   // Motores (ADR-48): o Claude Code, o Codex (`codex app-server`) e o GitHub Copilot CLI (ACP), e o
   // roteador que manda cada turno ao motor do papel (com a reserva). O roteador é o único ponto de entrada
@@ -343,7 +359,8 @@ async function iniciar(): Promise<void> {
       sondarEnderecoLocal,
       plataforma,
       navegador.servidorMcp,
-      FERRAMENTAS_DO_APP_NO_TURNO,
+      // Só o Claude Code recebe o controle do computador (aceita imagem no resultado da ferramenta).
+      FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE,
     ),
     servidorMcp: navegador.servidorMcp,
     fachadaClaudeCode: fachadaDoClaudeCode,
@@ -805,6 +822,7 @@ async function iniciar(): Promise<void> {
     conexaoDosTerminais.encerrar();
     servidor.close();
     // Cancela os comandos do navegador em andamento, revoga os tokens e para o servidor MCP do app.
+    computador.encerrar();
     motores
       .encerrar()
       .then(() => navegador.encerrar())

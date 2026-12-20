@@ -136,10 +136,10 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.queryByRole("combobox", { name: "Pasta de trabalho" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
     // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
-    // artefatos online, o navegador do agente e compactar conversas longas.
+    // artefatos online, o navegador do agente, o controle do computador e compactar conversas longas.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
   });
 
   describe("permissão", () => {
@@ -831,6 +831,39 @@ describe("CamposDaConfiguracao", () => {
     it("carrega já ligada", () => {
       renderizar({ compactarConversasLongas: true });
       expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  describe("controle do computador", () => {
+    afterEach(() => {
+      delete (window as unknown as { electron?: unknown }).electron;
+    });
+    const comPlataforma = (plataforma: string) => {
+      (window as unknown as { electron?: unknown }).electron = { desktop: true, plataforma, janela: {} };
+    };
+
+    it("no Windows começa desligado e alterna só o próprio campo", () => {
+      comPlataforma("win32");
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeEnabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: true });
+      expect(screen.getByRole("switch", { name: "Controle do computador" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Controle do computador" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
+    });
+
+    it("fora do Windows fica desabilitado e explica o motivo", () => {
+      comPlataforma("darwin");
+      renderizar({ controleDoComputador: true });
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeDisabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByText("Disponível só no Windows nesta versão")).toBeInTheDocument();
     });
   });
 
