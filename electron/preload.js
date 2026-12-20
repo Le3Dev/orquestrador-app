@@ -82,6 +82,9 @@ contextBridge.exposeInMainWorld("electron", {
   // Informa o idioma escolhido no app ("pt-BR" | "en" | "sistema") para os textos do Electron (menus, bandeja, diálogos).
   definirIdioma: (idioma) => ipcRenderer.send("idioma:definir", idioma),
 
+  // Informa o tema efetivo ("claro" | "escuro") para a barra e o fundo das janelas.
+  definirTema: (tema) => ipcRenderer.send("tema:definir", tema),
+
   configuracao: {
     // { pastaRaizDosProjetos, caminhoDoClaudeCode }
     obter: () => ipcRenderer.invoke("configuracao:obter"),

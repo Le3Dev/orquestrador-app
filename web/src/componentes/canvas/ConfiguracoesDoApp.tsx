@@ -13,6 +13,7 @@ import type { AjustesDoAplicativo } from "../../shared/hooks/useAjustesDoAplicat
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import {
   type EstiloDosControlesDasJanelas,
+  type PreferenciaDeTema,
   usePreferenciasDaTela,
 } from "../../shared/hooks/usePreferenciasDaTela";
 import { tocarSomDaPergunta, tocarSomDoErro, tocarSomDoTermino } from "../../shared/canvas/somDaPergunta";
@@ -525,6 +526,11 @@ function AbaDeAparencia() {
     { valor: "pt-BR", rotulo: t("canvasConfiguracoes.idioma.pt") },
     { valor: "en", rotulo: t("canvasConfiguracoes.idioma.en") },
   ];
+  const opcoesDeTema: readonly OpcaoDoSegmentado<PreferenciaDeTema>[] = [
+    { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico") },
+    { valor: "escuro", rotulo: t("canvasConfiguracoes.tema.escuro") },
+    { valor: "claro", rotulo: t("canvasConfiguracoes.tema.claro") },
+  ];
   const { preferencias, mudarPreferencias } = usePreferenciasDaTela();
   const posicao: PosicaoDoChat = preferencias.chatFixoNaEsquerda ? preferencias.ladoDoChatFixo : "embaixo";
 
@@ -544,6 +550,13 @@ function AbaDeAparencia() {
           opcoes={opcoesDeIdioma}
           valor={obterEscolhaDoIdioma() ?? "automatico"}
           aoEscolher={(escolha) => void definirIdioma(escolha === "automatico" ? null : escolha)}
+        />
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.tema.titulo")}
+          descricao={t("canvasConfiguracoes.tema.descricao")}
+          opcoes={opcoesDeTema}
+          valor={preferencias.tema}
+          aoEscolher={(tema) => mudarPreferencias({ tema })}
         />
         <SegmentadoDaConfiguracao
           titulo={t("canvasConfiguracoes.app.posicaoDoChat")}

@@ -71,7 +71,15 @@ export type PreferenciasDaTela = {
    * plano (só no app desktop). Ligada (o padrão, e sem o campo).
    */
   notificacaoNoComputador: boolean;
+  /**
+   * O tema do app: "automatico" segue o sistema; "escuro" (o padrão, e o valor das preferências
+   * antigas, sem o campo) e "claro" fixam um. O modo invisível é sempre escuro.
+   */
+  tema: PreferenciaDeTema;
 };
+
+/** As escolhas de tema do app. */
+export type PreferenciaDeTema = "automatico" | "escuro" | "claro";
 
 export const CHAVE_DAS_PREFERENCIAS_DA_TELA = "orquestrador.preferenciasDaTela";
 
@@ -94,6 +102,7 @@ const PADRAO: PreferenciasDaTela = {
   somDoTermino: true,
   somDoErro: true,
   notificacaoNoComputador: true,
+  tema: "escuro",
 };
 
 /** A opacidade do chat: mínima, máxima, passo e padrão. */
@@ -202,6 +211,11 @@ function interpretar(bruto: string | null): PreferenciasDaTela {
     somDoTermino: booleano("somDoTermino"),
     somDoErro: booleano("somDoErro"),
     notificacaoNoComputador: booleano("notificacaoNoComputador"),
+    // Só os 3 valores valem; ausente ou outro valor vale o padrão (escuro).
+    tema:
+      registro.tema === "automatico" || registro.tema === "claro" || registro.tema === "escuro"
+        ? registro.tema
+        : PADRAO.tema,
     alturaDaConversaDoChat:
       typeof registro.alturaDaConversaDoChat === "number"
         ? limitarAlturaDaConversaDoChat(registro.alturaDaConversaDoChat)
@@ -246,7 +260,7 @@ function migrarSomDaPergunta(bruto: string | null): string | null {
   }
 }
 
-function lerPreferencias(): PreferenciasDaTela {
+export function lerPreferencias(): PreferenciasDaTela {
   let bruto = lerBruto();
   if (ultimaLeitura !== null && ultimaLeitura.bruto === bruto) {
     return ultimaLeitura.valor;
@@ -270,7 +284,7 @@ function aoMudarEmOutraAba(evento: StorageEvent): void {
   }
 }
 
-function assinar(ouvinte: () => void): () => void {
+export function assinar(ouvinte: () => void): () => void {
   if (ouvintes.size === 0) {
     window.addEventListener("storage", aoMudarEmOutraAba);
   }
@@ -311,7 +325,8 @@ function mudar(parcial: Partial<PreferenciasDaTela>): void {
     novas.somDaPergunta === atuais.somDaPergunta &&
     novas.somDoTermino === atuais.somDoTermino &&
     novas.somDoErro === atuais.somDoErro &&
-    novas.notificacaoNoComputador === atuais.notificacaoNoComputador
+    novas.notificacaoNoComputador === atuais.notificacaoNoComputador &&
+    novas.tema === atuais.tema
   ) {
     return;
   }
