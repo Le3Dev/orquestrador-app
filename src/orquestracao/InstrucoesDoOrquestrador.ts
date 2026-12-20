@@ -1,4 +1,4 @@
-import { linhasDaRegraDaPermissao } from "../integracoes/PermissaoDoApp";
+import { linhasDaRegraDaPermissao, opcoesParaPedir } from "../integracoes/PermissaoDoApp";
 import { linhasDaRegraDasPerguntas } from "../perguntas/PerguntaDoApp";
 import { linhasDaRegraDaPrevia, linhasDasPreviasAbertas, REGRA_DA_PREVIA_NO_SUBAGENTE } from "../previas/PreviaDoApp";
 import { linhaDaMensagemRecebida, linhasDosVinculos, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
@@ -301,8 +301,11 @@ function regraDasIntegracoes(integracoes: readonly string[]): string {
 }
 
 /** Pedido de permissão (```permissao-do-app): só quando há integração conectada ainda não liberada a este Orquestrador. */
-function regrasDaPermissao(disponiveis: readonly { id: string; nome: string }[]): string[] {
-  const [primeira = "", ...resto] = linhasDaRegraDaPermissao(disponiveis);
+function regrasDaPermissao(
+  disponiveis: readonly { id: string; nome: string }[],
+  opcoes: readonly { id: string; nome: string }[],
+): string[] {
+  const [primeira = "", ...resto] = linhasDaRegraDaPermissao(disponiveis, opcoes);
   return primeira === "" ? [] : [`- ${primeira}`, ...resto.map((linha) => `  ${linha}`), "  Subagentes não pedem permissão: peça você."];
 }
 
@@ -554,7 +557,8 @@ export function mensagemParaOOrquestrador(
     ...(configuracao.permitirArtefatosOnline && !planejamento ? [REGRA_DE_ARTEFATOS_ONLINE] : []),
     ...(configuracao.permiteNavegador(modo) ? [regraDoNavegadorDoAgente(configuracao, subagentesProntos)] : []),
     ...(integracoes.length === 0 ? [] : [regraDasIntegracoes(integracoes)]),
-    ...regrasDaPermissao(integracoesParaPedir),
+    // Opções pedíveis: as desligadas na configuração (não o nível efetivo do turno, que no planejamento é sempre leitura).
+    ...regrasDaPermissao(integracoesParaPedir, opcoesParaPedir(configuracao)),
     ...regrasDasPerguntas(),
     ...regrasDaPrevia(),
     ...linhasDasPreviasAbertas(previasAbertas, [MARCA_DA_CONFIGURACAO, MARCA_DOS_ITENS_LIGADOS]).map(

@@ -678,12 +678,28 @@ export interface PerguntaDoApp {
 }
 
 /** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
-export interface PedidoDePermissao {
+export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao;
+
+export type EstadoDoPedidoDePermissao = "pendente" | "permitida" | "recusada";
+
+/** Sem `tipo` (dados gravados antes das opções existirem) é pedido de integração. */
+export interface PedidoDePermissaoDeIntegracao {
   id: string;
+  tipo?: "integracao";
   integracao: string;
   nomeDaIntegracao: string;
   motivo: string;
-  estado: "pendente" | "permitida" | "recusada";
+  estado: EstadoDoPedidoDePermissao;
+}
+
+/** Pedido para ativar uma opção da configuração do Orquestrador (muda de vez, até o usuário desmarcar). */
+export interface PedidoDePermissaoDeOpcao {
+  id: string;
+  tipo: "opcao";
+  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online";
+  nomeDaOpcao: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
 }
 
 export interface UsoDoTurno {

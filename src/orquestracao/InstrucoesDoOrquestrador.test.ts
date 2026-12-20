@@ -1,4 +1,4 @@
-import path from "node:path";
+﻿import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -34,6 +34,28 @@ function bloco(
   const texto = mensagemParaOOrquestrador("monte um dashboard", configuracao, [], modo, pastaDeArtefatos);
   return texto.slice(0, texto.indexOf("</configuracao-do-pedido>"));
 }
+
+describe("pedido de ativação de opções no bloco <configuracao-do-pedido>", () => {
+  it("lista só as opções desligadas, pelo nível configurado, inclusive no planejamento", () => {
+    expect(bloco("edicao")).toContain("opções da configuração desligadas: edicao_e_comandos, commit_e_push, navegador, artefatos_online");
+    expect(bloco("edicao")).not.toContain("desligadas: edicao,");
+    expect(bloco("leitura")).toContain("desligadas: edicao, edicao_e_comandos");
+    expect(bloco("edicao", "planejamento")).not.toContain("desligadas: edicao,");
+  });
+
+  it("nada a pedir quando tudo está ligado", () => {
+    const configuracao = ConfiguracaoDoOrquestrador.de({
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "edicao_e_comandos",
+      permitirCommitEPush: true,
+      navegadorDoAgente: true,
+      permitirArtefatosOnline: true,
+    });
+    expect(mensagemParaOOrquestrador("oi", configuracao)).not.toContain("permissao-do-app");
+  });
+});
 
 describe("artefatos no bloco <configuracao-do-pedido>", () => {
   it.each<[NivelDePermissao, ModoDoTurno]>([
@@ -403,7 +425,7 @@ describe("regras de rapidez no bloco <configuracao-do-pedido> (ADR-39)", () => {
     });
     const texto = mensagemParaOOrquestrador("x", configuracao, [], "execucao", "C:\\artefatos\\o1", null, false, [], "windows");
 
-    expect(texto.slice(0, texto.indexOf("</configuracao-do-pedido>")).length).toBeLessThan(5_500);
+    expect(texto.slice(0, texto.indexOf("</configuracao-do-pedido>")).length).toBeLessThan(6_500);
   });
 
   it("vem depois da linha dos subagentes e antes das permissões", () => {

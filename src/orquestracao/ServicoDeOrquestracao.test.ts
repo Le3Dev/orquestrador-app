@@ -1,4 +1,4 @@
-import path from "node:path";
+﻿import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -944,6 +944,70 @@ describe("ServicoDeOrquestracao", () => {
       expect(orquestrador.turnoComPlanoPendente).not.toBeNull();
       expect(motor.pedidos[0]?.configuracao.nivelDePermissao).toBe("edicao");
       expect(orquestrador.configuracao.nivelDePermissao).toBe("leitura");
+    });
+
+    describe("pedidos de ativação de opções", () => {
+      const comBloco = (json: string): ResultadoDoTurno =>
+        resultadoComResposta("Preciso disso.\n\n```permissao-do-app\n" + json + "\n```");
+
+      async function pedirNoNivel(nivel: "leitura" | "edicao" | "edicao_e_comandos", json: string, nome = "Painel"): Promise<Orquestrador> {
+        const orquestrador = await servico.criarOrquestrador({
+          nome,
+          pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "painel"),
+          configuracao: { ...configuracao, nivelDePermissao: nivel },
+        });
+        motor.resultado = comBloco(json);
+        const { conclusao } = await servico.enviarMensagem(orquestrador.id, "edite o arquivo");
+        motor.terminar();
+        await conclusao;
+        return orquestrador;
+      }
+
+      async function permitir(orquestrador: Orquestrador): Promise<void> {
+        const pedido = orquestrador.ultimoTurno?.permissoes[0];
+        expect(pedido).toBeDefined();
+        motor.resultado = resultadoComResposta("feito");
+        await servico.resolverPermissao(orquestrador.id, pedido?.id ?? "", "permitida");
+        motor.terminar();
+        await esvaziar();
+      }
+
+      it("pede a edição no nível leitura; permitir sobe o nível e retoma com a mensagem de continuação", async () => {
+        const orquestrador = await pedirNoNivel("leitura", '{"opcao":"edicao","motivo":"Editar o arquivo"}');
+        expect(orquestrador.ultimoTurno?.permissoes).toEqual([
+          expect.objectContaining({ tipo: "opcao", opcao: "edicao", nomeDaOpcao: "Edição de arquivos", estado: "pendente" }),
+        ]);
+
+        await permitir(orquestrador);
+
+        expect(orquestrador.configuracao.nivelDePermissao).toBe("edicao");
+        expect(publicados.some((evento) => evento.tipo === "configuracao_alterada")).toBe(true);
+        expect(motor.pedidos.at(-1)?.texto).toBe('"Edição de arquivos" ativado na configuração; continue.');
+      });
+
+      it("opção já ligada ou que rebaixaria o nível é descartada", async () => {
+        const jaLigada = await pedirNoNivel("edicao_e_comandos", '{"opcao":"edicao","motivo":"x"}');
+        expect(jaLigada.ultimoTurno?.permissoes).toEqual([]);
+        const naoRebaixa = await pedirNoNivel("edicao", '{"opcao":"edicao","motivo":"x"}', "Outro");
+        expect(naoRebaixa.ultimoTurno?.permissoes).toEqual([]);
+      });
+
+      it.each([
+        ["edicao_e_comandos", "leitura", { nivelDePermissao: "edicao_e_comandos" }],
+        ["commit_e_push", "edicao", { nivelDePermissao: "edicao_e_comandos", permitirCommitEPush: true }],
+        ["navegador", "leitura", { nivelDePermissao: "edicao_e_comandos", navegadorDoAgente: true }],
+        ["artefatos_online", "edicao", { nivelDePermissao: "edicao", permitirArtefatosOnline: true }],
+      ] as const)("permitir %s a partir de %s altera a configuração", async (opcao, nivel, esperado) => {
+        const orquestrador = await pedirNoNivel(nivel, `{"opcao":"${opcao}","motivo":"x"}`);
+        await permitir(orquestrador);
+        expect(orquestrador.configuracao).toMatchObject(esperado);
+      });
+
+      it("permitir commit e push não rebaixa o nível edicao_e_comandos", async () => {
+        const orquestrador = await pedirNoNivel("edicao_e_comandos", '{"opcao":"commit_e_push","motivo":"x"}');
+        await permitir(orquestrador);
+        expect(orquestrador.configuracao).toMatchObject({ nivelDePermissao: "edicao_e_comandos", permitirCommitEPush: true });
+      });
     });
 
     it("os eventos que levam a configuração não trazem mais as opções", async () => {
