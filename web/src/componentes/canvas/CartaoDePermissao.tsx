@@ -1,9 +1,9 @@
 import { useState } from "react";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
-import type { PedidoDePermissao } from "../../shared/api/tipos";
+import type { PedidoDePermissao, PedidoDePermissaoDeOpcao } from "../../shared/api/tipos";
 import { IconeDeIntegracao } from "./IconesDeIntegracao";
-import { t } from "../../i18n";
+import { t, type ChaveDeTexto } from "../../i18n";
 
 interface Props {
   orquestradorId: string;
@@ -13,6 +13,15 @@ interface Props {
   /** Sem servidor, não dá para decidir agora. */
   desabilitado?: boolean;
 }
+
+/** O nome da opção na língua da tela (o servidor manda o nome só em português). */
+const NOME_DA_OPCAO: Record<PedidoDePermissaoDeOpcao["opcao"], ChaveDeTexto> = {
+  edicao: "canvasNos.permissao.nomeDaOpcao.edicao",
+  edicao_e_comandos: "canvasNos.permissao.nomeDaOpcao.edicao_e_comandos",
+  commit_e_push: "canvasNos.permissao.nomeDaOpcao.commit_e_push",
+  navegador: "canvasNos.permissao.nomeDaOpcao.navegador",
+  artefatos_online: "canvasNos.permissao.nomeDaOpcao.artefatos_online",
+};
 
 /** Interruptor: o pedido muda uma opção da configuração, não conecta nada. */
 function IconeDeOpcao() {
@@ -52,7 +61,11 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
   };
 
   const opcao = atual.tipo === "opcao";
-  const nome = atual.tipo === "opcao" ? atual.nomeDaOpcao : atual.nomeDaIntegracao;
+  const nome = !opcao
+    ? atual.nomeDaIntegracao
+    : Object.hasOwn(NOME_DA_OPCAO, atual.opcao)
+      ? t(NOME_DA_OPCAO[atual.opcao])
+      : atual.nomeDaOpcao;
   const sufixoDoEstado =
     atual.estado === "pendente"
       ? ""

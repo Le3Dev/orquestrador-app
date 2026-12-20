@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+import { fixarIdiomaParaTestes } from "../../i18n";
 import type { PedidoDePermissao } from "../../shared/api/tipos";
 import { CartaoDePermissao } from "./CartaoDePermissao";
 
@@ -86,6 +87,46 @@ describe("CartaoDePermissao", () => {
       expect(url).toBe("/api/orquestradores/o1/permissoes/p2");
       expect(JSON.parse(String(opcoes.body))).toEqual({ resolucao: "permitida" });
       expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    describe.each(["pt-BR", "en"] as const)("nomes em %s", (idioma) => {
+      beforeEach(() => {
+        fixarIdiomaParaTestes(idioma);
+      });
+      afterEach(() => {
+        fixarIdiomaParaTestes("pt-BR");
+      });
+
+      it.each([
+        ["edicao", "Edição de arquivos", "File editing"],
+        ["edicao_e_comandos", "Edição e comandos no terminal", "File editing and terminal commands"],
+        ["commit_e_push", "Commit e push", "Commit and push"],
+        ["navegador", "Navegador do agente", "Agent browser"],
+        ["artefatos_online", "Artefatos online", "Online artifacts"],
+      ] as const)("traduz %s no título, no rótulo acessível e na confirmação", (opcao, pt, en) => {
+        const nome = idioma === "en" ? en : pt;
+        const aria = idioma === "en" ? "Request to turn on " : "Pedido para ativar ";
+        const titulo = idioma === "en" ? "Turn on " : "Ativar ";
+        for (const estado of ["pendente", "permitida", "recusada"] as const) {
+          const { unmount } = montar({ ...pedidoDeOpcao, opcao, nomeDaOpcao: "Nome do servidor", estado });
+          const grupo = screen.getByRole("group", { name: aria + nome });
+          expect(grupo).toHaveTextContent(titulo + nome + "?");
+          if (estado === "permitida") {
+            expect(screen.getByRole("status")).toHaveTextContent(nome);
+          }
+          unmount();
+        }
+      });
+
+      it("mantém o nome recebido para uma opção desconhecida", () => {
+        montar({ ...pedidoDeOpcao, opcao: "futura", nomeDaOpcao: "Opção futura" } as unknown as PedidoDePermissao);
+        expect(screen.getByRole("group", { name: /Opção futura/ })).toHaveTextContent("Opção futura");
+      });
+
+      it("preserva o nome da integração", () => {
+        montar();
+        expect(screen.getByRole("group", { name: /GitHub/ })).toHaveTextContent("GitHub");
+      });
     });
 
     it.each([
