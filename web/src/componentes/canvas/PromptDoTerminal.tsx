@@ -40,6 +40,7 @@ import { useComandosDoPrompt } from "../../shared/hooks/useComandosDoPrompt";
 import { useFilaAnimada } from "../../shared/canvas/filaAnimada";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { formatarBytes } from "../../shared/formatacao";
+import { useHistoricoDoPrompt } from "../../shared/hooks/useHistoricoDoPrompt";
 import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { type AnexoPendente, arquivosColados, TIPOS_ACEITOS_NO_SELETOR } from "../../shared/anexos";
 import { BotaoDeDitado } from "../BotaoDeDitado";
@@ -53,6 +54,7 @@ import "../../theme/comandos-de-barra.css";
 import { t } from "../../i18n";
 
 const ALTURA_MAXIMA = 140;
+const SEM_ENVIADOS: readonly string[] = [];
 const AVISO_DA_LISTA_QUE_FALHOU = t("chatETelas.comandosDeBarra.listaFalhou", { atalho: ATALHO_DE_TEXTO });
 
 /** Onde o /model e o /effort abrem o menu de modelo da janela. */
@@ -240,6 +242,12 @@ interface Props {
   aoPerguntarDeLado?: (pergunta: string) => Promise<boolean>;
   /** /model e /effort: abre o menu de modelo da janela na vista pedida. */
   aoAbrirModelo?: (vista: VistaDoModelo) => void;
+  /**
+   * O que o usuário já enviou nesta conversa, do mais antigo para o mais
+   * recente: o ↑ os traz de volta, como no terminal. A mesma referência
+   * enquanto não mudam. Padrão: nenhum.
+   */
+  enviados?: readonly string[];
 }
 
 /**
@@ -254,6 +262,8 @@ interface Props {
  * manda como texto comum. Pausado, o Enter envia normalmente (o
  * servidor tira da pausa e manda junto). O microfone dita o pedido por voz. O ✨ reescreve o pedido para ficar mais
  * claro (não envia; "desfazer" volta o texto) e só fica livre sem pedido rodando.
+ * Com o menu fechado, ↑ na primeira linha traz os envios anteriores e ↓ na
+ * última volta até o rascunho, como no terminal.
  *
  * Memorizado: novidades de outros terminais não o re-renderizam (o terminal
  * passa as funções estáveis).
@@ -289,6 +299,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   aoEnviarComando,
   aoPerguntarDeLado,
   aoAbrirModelo,
+  enviados = SEM_ENVIADOS,
 }: Props) {
   const [texto, setTexto] = useState(textoInicial);
   const [enviando, setEnviando] = useState(false);
@@ -408,6 +419,16 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     [ajustarAltura],
   );
   const melhoria = useMelhorarPrompt({ texto, aoTrocarTexto: trocarTexto, onde: "orquestrador", pasta });
+  const historico = useHistoricoDoPrompt({
+    enviados,
+    texto,
+    campo,
+    aoTrocarTexto: (novo) => {
+      // Um envio antigo com "/" volta com o menu fechado: as setas seguem no histórico.
+      setMenuDispensadoEm(novo);
+      trocarTexto(novo);
+    },
+  });
 
   async function limparConversa(): Promise<void> {
     // Durante um pedido o servidor recusaria: a dica já avisa, então nada acontece.
@@ -417,6 +438,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     setEnviando(true);
     try {
       if (await aoLimparConversa()) {
+        historico.registrar(texto);
         setTexto("");
         requestAnimationFrame(ajustarAltura);
       }
@@ -433,6 +455,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     setEnviando(true);
     try {
       if (await aoEnfileirar(texto)) {
+        historico.registrar(texto);
         setTexto("");
         requestAnimationFrame(ajustarAltura);
       }
@@ -441,7 +464,9 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     }
   }
 
+  /** O comando rodou: entra no histórico e o campo esvazia. */
   function limparCampo(): void {
+    historico.registrar(texto);
     setTexto("");
     requestAnimationFrame(ajustarAltura);
   }
@@ -557,6 +582,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     setEnviando(true);
     try {
       if (await aoEnviar(texto)) {
+        historico.registrar(texto);
         setTexto("");
         requestAnimationFrame(ajustarAltura);
       }
@@ -601,7 +627,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       aoAlternarModo();
       return;
     }
-    if (aoTeclarNoMenu(evento)) {
+    if (aoTeclarNoMenu(evento) || historico.aoTeclar(evento)) {
       return;
     }
     // Tab completa o comando já escolhido pelo nome inteiro ("/btw" vira "/btw ", "/compact" vira "/compact ").

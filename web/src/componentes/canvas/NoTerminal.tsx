@@ -1214,6 +1214,11 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const orquestradorId = orquestrador.id;
   // Cada pedaço do canvas lido à parte: um evento de outra conversa não re-renderiza esta janela.
   const conversa = useConversaDoCanvas(orquestradorId) ?? ESTADO_INICIAL;
+  // O que o usuário já pediu nesta conversa: o ↑ do prompt os traz de volta.
+  const enviados = useReaproveitado(
+    conversa.turnos.map((turno) => turno.texto),
+    (anterior, novo) => (mesmoConteudo(anterior, novo) ? anterior : novo),
+  );
   const conexao = useSeletorDoCanvas((canvas) => canvas.conexoes.get(orquestradorId));
   const sinal = useSeletorDoCanvas((canvas) => canvas.sinais.get(orquestradorId));
   const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
@@ -2072,6 +2077,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           aoEnviarComando={enviarComando}
           aoPerguntarDeLado={perguntarDeLado}
           aoAbrirModelo={abrirModelo}
+          enviados={enviados}
         />
         {vistaDoModelo !== null && (
           <MenuDeModelo

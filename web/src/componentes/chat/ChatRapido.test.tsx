@@ -2578,3 +2578,71 @@ describe("ChatRapido · motor do chat", () => {
     expect(campo).toHaveAttribute("placeholder", "Pergunte ao Claude");
   });
 });
+
+describe("ChatRapido · histórico de envios", () => {
+  const CLEAR = { nome: "clear", descricao: "Começa uma conversa nova", grupo: "app", acao: "app", disponivel: true } as const;
+
+  beforeEach(() => {
+    esquecerComandosGuardados();
+    vi.spyOn(api, "listarComandosDoChat").mockResolvedValue({ motor: "claude-code", comandos: [CLEAR] });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const CONVERSA: EstadoDoChatNaTela = {
+    ...OCIOSO,
+    mensagens: [
+      mensagem("u1", "usuario", { texto: "Qual o README?" }),
+      mensagem("c1", "claude", { texto: "É este." }),
+      mensagem("u2", "usuario", { texto: "/clear" }),
+      mensagem("u3", "usuario", { texto: "Autorizado. Continue de onde parou." }),
+      mensagem("u4", "usuario", { texto: "E os testes?" }),
+    ],
+  };
+
+  function escrever(campo: HTMLElement, texto: string): void {
+    fireEvent.change(campo, { target: { value: texto } });
+    (campo as HTMLTextAreaElement).setSelectionRange(texto.length, texto.length);
+  }
+
+  it("↑ traz as perguntas já enviadas (sem as que o app manda); ↓ volta até o rascunho", () => {
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "rascunho");
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("E os testes?");
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    // Um comando enviado volta sem abrir o menu, e o ↑ segue para o anterior.
+    expect(campo).toHaveValue("/clear");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("Qual o README?");
+    fireEvent.keyDown(campo, { key: "ArrowDown" });
+    fireEvent.keyDown(campo, { key: "ArrowDown" });
+    fireEvent.keyDown(campo, { key: "ArrowDown" });
+    expect(campo).toHaveValue("rascunho");
+  });
+
+  it("num texto de várias linhas, o ↑ fora da primeira linha é do campo", () => {
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "linha 1\nlinha 2");
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("linha 1\nlinha 2");
+  });
+
+  it("com o menu de / aberto, as setas são do menu", async () => {
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "/");
+    await screen.findByRole("listbox", { name: "Comandos" });
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("/");
+  });
+
+  it("a pergunta enviada vira a primeira do ↑", async () => {
+    vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "Nova pergunta");
+    fireEvent.keyDown(campo, { key: "Enter" });
+    await waitFor(() => expect(campo).toHaveValue(""));
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("Nova pergunta");
+  });
+});
