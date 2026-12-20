@@ -196,7 +196,7 @@ describe("ServicoDeComandos", () => {
 
     it("motor sem comandos de barra: lista vazia com o motivo, sem consultar a fonte", async () => {
       const orquestrador = await criar("gemini");
-      expect(await comandos.listar(orquestrador.id)).toEqual({ motor: "gemini", comandos: [], motivo: MOTIVO_SEM_COMANDOS });
+      expect(await comandos.listar(orquestrador.id)).toEqual({ motor: "gemini", comandos: [], motivo: MOTIVO_SEM_COMANDOS, codigoDoMotivo: "sem-comandos" });
       expect(fonte.consultas).toHaveLength(0);
     });
   });

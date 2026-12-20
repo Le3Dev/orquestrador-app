@@ -4,6 +4,7 @@ import {
   ComandoDoTurno,
   ListaDeComandos,
   MOTIVO_SEM_COMANDOS,
+  motivoPeloCodigo,
   MOTORES_COM_COMANDOS,
 } from "./ComandosDoMotor";
 import { ContasParaOsTurnos } from "./ContasParaOsTurnos";
@@ -251,7 +252,7 @@ export class ServicoDeComandos {
     const { configuracao } = orquestrador;
     const motor = configuracao.motorDoOrquestrador;
     if (!MOTORES_COM_COMANDOS.includes(motor)) {
-      return { motor, comandos: [], motivo: MOTIVO_SEM_COMANDOS };
+      return { motor, comandos: [], ...motivoPeloCodigo("sem-comandos") };
     }
     const comandos = await this.dependencias.fonte.listar({
       orquestradorId: orquestrador.id,

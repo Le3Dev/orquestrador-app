@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../i18n";
 import type { ComandoDoPrompt } from "./api/tipos";
 import {
   comandoDoPrompt,
@@ -145,5 +146,44 @@ describe("comandos de barra", () => {
     expect(dicaDoComando(modelo, false)).toBe("/model [modelo] · model · enter");
     expect(dicaDoComando(pergunta, false)).toBe("/btw <pergunta> · btw · tab completa");
     expect(dicaDoComando(modelo, false, false)).toBe("/model [modelo] · model · tab completa");
+  });
+});
+
+describe("textos do servidor no idioma da tela", () => {
+  afterEach(() => fixarIdiomaParaTestes("pt-BR"));
+
+  const doServidor: ComandoDoPrompt = {
+    nome: "config",
+    descricao: "Configurações do Claude Code",
+    chaveDaDescricao: "claude.config",
+    grupo: "motor",
+    acao: "turno",
+    disponivel: false,
+    motivo: "Altera a configuração global do Claude Code",
+    codigoDoMotivo: "altera-configuracao",
+  };
+
+  it("em inglês, a dica traduz o motivo e a descrição pelos códigos", () => {
+    fixarIdiomaParaTestes("en");
+    expect(dicaDoComando(doServidor, false)).toBe("/config · Changes the global Claude Code settings");
+    expect(dicaDoComando({ ...doServidor, disponivel: true }, false)).toBe("/config · Claude Code settings · enter");
+  });
+
+  it("sem a chave no dicionário (ou sem código), fica o texto do servidor; a skill nunca se traduz", () => {
+    fixarIdiomaParaTestes("en");
+    expect(dicaDoComando({ ...doServidor, codigoDoMotivo: "outro" }, false)).toBe("/config · Altera a configuração global do Claude Code");
+    expect(dicaDoComando({ ...doServidor, disponivel: true, chaveDaDescricao: "claude.outro" }, false)).toBe(
+      "/config · Configurações do Claude Code · enter",
+    );
+    const skill: ComandoDoPrompt = { nome: "relatorio", descricao: "gera o relatório", grupo: "skill", acao: "turno", disponivel: true };
+    expect(dicaDoComando(skill, false)).toBe("/relatorio · gera o relatório · enter");
+  });
+
+  it("o motivo da tela (o /clear durante um pedido) troca o código do servidor", () => {
+    fixarIdiomaParaTestes("en");
+    const local: ComandoDoPrompt = { nome: "clear", descricao: "x", grupo: "app", acao: "app", disponivel: false, motivo: "local" };
+    const [junto] = juntarComandos([local], [{ ...doServidor, nome: "clear", disponivel: true }]);
+    expect(junto?.codigoDoMotivo).toBeUndefined();
+    expect(dicaDoComando(junto!, false)).toBe("/clear · local");
   });
 });

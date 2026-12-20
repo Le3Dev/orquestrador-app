@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { api } from "../../shared/api/cliente";
 import type { ComandoDoPrompt, ListaDeComandos } from "../../shared/api/tipos";
 import { esquecerComandosGuardados } from "../../shared/hooks/useComandosDoPrompt";
+import { MenuDeComandos } from "./MenuDeComandos";
 import { PromptDoTerminal } from "./PromptDoTerminal";
 
 /** O contrato do `GET /orquestradores/:id/comandos`, como o servidor o devolveria (mock: o backend chega em paralelo). */
@@ -381,5 +383,38 @@ describe("Menu de comandos de barra", () => {
       expect(campo).toHaveValue("/context7-mcp");
       expect(aoEnviarComando).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("Menu de comandos em inglês", () => {
+  afterEach(() => fixarIdiomaParaTestes("pt-BR"));
+
+  it("traduz a descrição e o motivo pelo código do servidor e cai no texto dele sem a chave", () => {
+    fixarIdiomaParaTestes("en");
+    const comandos: ComandoDoPrompt[] = [
+      { nome: "compact", descricao: "Resume o histórico", chaveDaDescricao: "claude.compact", grupo: "motor", acao: "turno", disponivel: true },
+      {
+        nome: "init",
+        descricao: "Cria um CLAUDE.md",
+        chaveDaDescricao: "claude.init",
+        grupo: "motor",
+        acao: "turno",
+        disponivel: false,
+        motivo: "Grava arquivos: precisa de edição e fora do planejamento",
+        codigoDoMotivo: "grava-arquivos",
+      },
+      { nome: "novo", descricao: "Comando novo do servidor", chaveDaDescricao: "claude.novo", grupo: "motor", acao: "turno", disponivel: true },
+      { nome: "relatorio", descricao: "gera o relatório", grupo: "skill", acao: "turno", disponivel: false, motivo: "Motivo novo", codigoDoMotivo: "codigo-novo" },
+    ];
+    render(<MenuDeComandos id="m" comandos={comandos} ativo={0} carregando={false} aoEscolher={vi.fn()} aoApontar={vi.fn()} />);
+
+    const descricoes = screen.getAllByRole("option").map((opcao) => opcao.querySelector(".menu-de-comandos-descricao")?.textContent);
+    expect(descricoes).toEqual([
+      "Summarizes the conversation history to free up context",
+      "Writes files: needs editing and must be outside plan mode",
+      "Comando novo do servidor",
+      "Motivo novo",
+    ]);
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("title", "Writes files: needs editing and must be outside plan mode");
   });
 });

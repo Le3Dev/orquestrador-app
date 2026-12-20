@@ -31,6 +31,13 @@ export interface ComandoDoPrompt {
   disponivel: boolean;
   /** Por que não está disponível, curto e em pt-BR. Só quando `disponivel` é falso. */
   motivo?: string;
+  /** O código estável do `motivo`, para a tela traduzir (ex.: "skill-sem-edicao"). */
+  codigoDoMotivo?: CodigoDoMotivo;
+  /**
+   * A chave estável da `descricao` dos comandos do app, embutidos e do Codex (ex.: "claude.compact"), para a tela
+   * traduzir. Ausente nas skills, personalizados e plugins: a descrição é do autor.
+   */
+  chaveDaDescricao?: string;
   /** O nome do argumento, em texto puro (sem colchetes nem "<>"): a tela desenha `<x>` ou `[x]`. */
   dicaDeArgumento?: string;
   /** O comando não roda sem argumento; ausente, o argumento é opcional. */
@@ -42,6 +49,7 @@ export interface ListaDeComandos {
   comandos: ComandoDoPrompt[];
   /** Por que a lista veio vazia (motor sem comandos de barra). */
   motivo?: string;
+  codigoDoMotivo?: CodigoDoMotivo;
 }
 
 /** O comando que um turno executa, guardado no pedido ao motor. */
@@ -63,16 +71,38 @@ export const MOTIVO_GRAVA_ARQUIVOS = "Grava arquivos: precisa de edição e fora
 export const MOTIVO_SO_NO_TERMINAL = "Só no terminal do Claude Code";
 export const MOTIVO_NAO_EXISTE_NO_CODEX = "Não existe no Codex";
 
+/** Os textos dos motivos pelo código estável que vai junto à tela. */
+export const MOTIVOS = {
+  "sem-comandos": MOTIVO_SEM_COMANDOS,
+  "skill-no-planejamento": MOTIVO_SKILL_NO_PLANEJAMENTO,
+  "skill-sem-edicao": MOTIVO_SKILL_SEM_EDICAO,
+  "grava-arquivos": MOTIVO_GRAVA_ARQUIVOS,
+  "so-no-terminal": MOTIVO_SO_NO_TERMINAL,
+  "nao-existe-no-codex": MOTIVO_NAO_EXISTE_NO_CODEX,
+  "altera-configuracao": "Altera a configuração global do Claude Code",
+  "login-no-terminal": "O login é feito no terminal",
+  "permissoes-do-app": "As permissões são as do app",
+  "app-ja-retoma": "O app já retoma a conversa",
+} as const;
+
+export type CodigoDoMotivo = keyof typeof MOTIVOS;
+
+/** O motivo com o código, para a tela traduzir. */
+export function motivoPeloCodigo(codigo: CodigoDoMotivo): { motivo: string; codigoDoMotivo: CodigoDoMotivo } {
+  return { motivo: MOTIVOS[codigo], codigoDoMotivo: codigo };
+}
+
 /** Os comandos do app: a tela os trata (limpar a conversa, trocar modelo, esforço, planejar). */
 export const COMANDOS_DO_APP: readonly ComandoDoPrompt[] = [
-  { nome: "clear", descricao: "Começa uma conversa nova (arquiva a atual)", grupo: "app", acao: "app", disponivel: true },
-  { nome: "model", descricao: "Troca o modelo do Orquestrador", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "modelo" },
-  { nome: "effort", descricao: "Troca o esforço de raciocínio", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "esforço" },
-  { nome: "plan", descricao: "Manda o próximo pedido em modo de planejamento", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "pedido" },
+  { nome: "clear", chaveDaDescricao: "app.clear", descricao: "Começa uma conversa nova (arquiva a atual)", grupo: "app", acao: "app", disponivel: true },
+  { nome: "model", chaveDaDescricao: "app.model", descricao: "Troca o modelo do Orquestrador", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "modelo" },
+  { nome: "effort", chaveDaDescricao: "app.effort", descricao: "Troca o esforço de raciocínio", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "esforço" },
+  { nome: "plan", chaveDaDescricao: "app.plan", descricao: "Manda o próximo pedido em modo de planejamento", grupo: "app", acao: "app", disponivel: true, dicaDeArgumento: "pedido" },
 ];
 
 export const COMANDO_BTW: ComandoDoPrompt = {
   nome: "btw",
+  chaveDaDescricao: "app.btw",
   descricao: "Pergunta de lado, sem entrar na conversa (só leitura)",
   grupo: "app",
   acao: "btw",
@@ -106,23 +136,24 @@ export const EMBUTIDOS_DO_CLAUDE: Readonly<Record<string, ComandoEmbutido>> = {
  * global do usuário, mexem no login, só existem no terminal interativo ou
  * conflitam com o que o app já faz.
  */
-export const BLOQUEADOS_DO_CLAUDE: Readonly<Record<string, { descricao: string; motivo: string }>> = {
-  config: { descricao: "Configurações do Claude Code", motivo: "Altera a configuração global do Claude Code" },
-  login: { descricao: "Entra numa conta", motivo: "O login é feito no terminal" },
-  logout: { descricao: "Sai da conta", motivo: "O login é feito no terminal" },
-  permissions: { descricao: "Regras de permissão", motivo: "As permissões são as do app" },
-  theme: { descricao: "Tema do terminal", motivo: MOTIVO_SO_NO_TERMINAL },
-  resume: { descricao: "Retoma outra conversa", motivo: "O app já retoma a conversa" },
-  exit: { descricao: "Sai do Claude Code", motivo: MOTIVO_SO_NO_TERMINAL },
-  quit: { descricao: "Sai do Claude Code", motivo: MOTIVO_SO_NO_TERMINAL },
+export const BLOQUEADOS_DO_CLAUDE: Readonly<Record<string, { descricao: string; motivo: CodigoDoMotivo }>> = {
+  config: { descricao: "Configurações do Claude Code", motivo: "altera-configuracao" },
+  login: { descricao: "Entra numa conta", motivo: "login-no-terminal" },
+  logout: { descricao: "Sai da conta", motivo: "login-no-terminal" },
+  permissions: { descricao: "Regras de permissão", motivo: "permissoes-do-app" },
+  theme: { descricao: "Tema do terminal", motivo: "so-no-terminal" },
+  resume: { descricao: "Retoma outra conversa", motivo: "app-ja-retoma" },
+  exit: { descricao: "Sai do Claude Code", motivo: "so-no-terminal" },
+  quit: { descricao: "Sai do Claude Code", motivo: "so-no-terminal" },
 };
 
 /** Os comandos que o app monta para o Codex, traduzidos para o protocolo dele (`app-server`). */
 export const COMANDOS_DO_CODEX: readonly ComandoDoPrompt[] = [
-  { nome: "new", descricao: "Começa uma conversa nova (como /clear)", grupo: "app", acao: "app", disponivel: true },
-  { nome: "compact", descricao: "Resume o histórico da conversa para liberar contexto", grupo: "motor", acao: "protocolo", disponivel: true },
+  { nome: "new", chaveDaDescricao: "codex.new", descricao: "Começa uma conversa nova (como /clear)", grupo: "app", acao: "app", disponivel: true },
+  { nome: "compact", chaveDaDescricao: "codex.compact", descricao: "Resume o histórico da conversa para liberar contexto", grupo: "motor", acao: "protocolo", disponivel: true },
   {
     nome: "review",
+    chaveDaDescricao: "codex.review",
     descricao: "Revisa as alterações não commitadas (ou com as instruções dadas)",
     grupo: "motor",
     acao: "protocolo",
@@ -131,6 +162,7 @@ export const COMANDOS_DO_CODEX: readonly ComandoDoPrompt[] = [
   },
   {
     nome: "goal",
+    chaveDaDescricao: "codex.goal",
     descricao: "Define o objetivo da conversa e trabalha nele (sem texto, mostra o atual)",
     grupo: "motor",
     acao: "protocolo",
@@ -170,8 +202,16 @@ function grupoPeloNome(nome: string, tipo: "skill" | "comando"): GrupoDoComando 
   return tipo === "skill" ? "skill" : "personalizado";
 }
 
-function comMotivo(comando: ComandoDoPrompt, motivo: string | null): ComandoDoPrompt {
-  return motivo === null ? comando : { ...comando, disponivel: false, motivo };
+function comMotivo(comando: ComandoDoPrompt, codigo: CodigoDoMotivo | null): ComandoDoPrompt {
+  return codigo === null ? comando : { ...comando, disponivel: false, ...motivoPeloCodigo(codigo) };
+}
+
+/** O código do motivo de `motivoDaSkillIndisponivel`. */
+export function codigoDoMotivoDaSkill(modo: ModoDoTurno, nivel: NivelDePermissao): CodigoDoMotivo | null {
+  if (modo === "planejamento") {
+    return "skill-no-planejamento";
+  }
+  return nivel === "leitura" ? "skill-sem-edicao" : null;
 }
 
 /**
@@ -180,10 +220,8 @@ function comMotivo(comando: ComandoDoPrompt, motivo: string | null): ComandoDoPr
  * `allowed-tools` do frontmatter libera ferramentas por conta própria.
  */
 export function motivoDaSkillIndisponivel(modo: ModoDoTurno, nivel: NivelDePermissao): string | null {
-  if (modo === "planejamento") {
-    return MOTIVO_SKILL_NO_PLANEJAMENTO;
-  }
-  return nivel === "leitura" ? MOTIVO_SKILL_SEM_EDICAO : null;
+  const codigo = codigoDoMotivoDaSkill(modo, nivel);
+  return codigo === null ? null : MOTIVOS[codigo];
 }
 
 /**
@@ -211,23 +249,40 @@ export function listaDoClaude(entrada: EntradaDaListaDoClaude): ComandoDoPrompt[
         {
           nome,
           descricao: embutido.descricao,
+          chaveDaDescricao: `claude.${nome}`,
           grupo: "motor",
           acao: "turno",
           disponivel: true,
           ...(embutido.dicaDeArgumento === undefined ? {} : { dicaDeArgumento: embutido.dicaDeArgumento }),
         },
-        embutido.gravaArquivos === true && gravacaoBloqueada ? MOTIVO_GRAVA_ARQUIVOS : null,
+        embutido.gravaArquivos === true && gravacaoBloqueada ? "grava-arquivos" : null,
       ),
     );
   }
   for (const [nome, bloqueado] of Object.entries(BLOQUEADOS_DO_CLAUDE)) {
-    incluir({ nome, descricao: bloqueado.descricao, grupo: "motor", acao: "turno", disponivel: false, motivo: bloqueado.motivo });
+    incluir({
+      nome,
+      descricao: bloqueado.descricao,
+      chaveDaDescricao: `claude.${nome}`,
+      grupo: "motor",
+      acao: "turno",
+      ...motivoPeloCodigo(bloqueado.motivo),
+      disponivel: false,
+    });
   }
   for (const nome of init?.terminal ?? []) {
-    incluir({ nome, descricao: "Comando do terminal do Claude Code", grupo: "motor", acao: "turno", disponivel: false, motivo: MOTIVO_SO_NO_TERMINAL });
+    incluir({
+      nome,
+      descricao: "Comando do terminal do Claude Code",
+      chaveDaDescricao: "claude.terminal",
+      grupo: "motor",
+      acao: "turno",
+      disponivel: false,
+      ...motivoPeloCodigo("so-no-terminal"),
+    });
   }
 
-  const motivoDaSkill = motivoDaSkillIndisponivel(modo, nivelDePermissao);
+  const motivoDaSkill = codigoDoMotivoDaSkill(modo, nivelDePermissao);
   // O primeiro de cada nome vale (o do projeto vence o do usuário).
   const porNome = new Map<string, ComandoDescoberto>();
   for (const descoberto of descobertos) {
@@ -303,10 +358,11 @@ export function listaDoCodex(skills: readonly ComandoDescoberto[]): ComandoDoPro
       lista.set(nome, {
         nome,
         descricao: EMBUTIDOS_DO_CLAUDE[nome]?.descricao ?? "",
+        chaveDaDescricao: `claude.${nome}`,
         grupo: "motor",
         acao: "turno",
         disponivel: false,
-        motivo: MOTIVO_NAO_EXISTE_NO_CODEX,
+        ...motivoPeloCodigo("nao-existe-no-codex"),
       });
     }
   }

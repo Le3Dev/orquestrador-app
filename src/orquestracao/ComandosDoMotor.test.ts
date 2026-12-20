@@ -118,6 +118,42 @@ describe("listaDoClaude", () => {
   });
 });
 
+describe("códigos para a tela traduzir", () => {
+  it("manda o código do motivo e a chave da descrição dos embutidos, bloqueados e do app, mantendo o texto", () => {
+    const lista = listaDoClaude({ init: INIT, descobertos: DESCOBERTOS, modo: "planejamento", nivelDePermissao: "leitura" });
+    const achar = (nome: string) => lista.find((comando) => comando.nome === nome);
+
+    expect(achar("clear")).toMatchObject({ chaveDaDescricao: "app.clear", descricao: "Começa uma conversa nova (arquiva a atual)" });
+    expect(achar("btw")).toMatchObject({ chaveDaDescricao: "app.btw" });
+    expect(achar("compact")).toMatchObject({ chaveDaDescricao: "claude.compact" });
+    expect(achar("init")).toMatchObject({ chaveDaDescricao: "claude.init", motivo: MOTIVO_GRAVA_ARQUIVOS, codigoDoMotivo: "grava-arquivos" });
+    expect(achar("config")).toMatchObject({
+      chaveDaDescricao: "claude.config",
+      motivo: "Altera a configuração global do Claude Code",
+      codigoDoMotivo: "altera-configuracao",
+    });
+    expect(achar("doctor")).toMatchObject({ chaveDaDescricao: "claude.terminal", codigoDoMotivo: "so-no-terminal" });
+    expect(achar("revisar-pr")).toMatchObject({ motivo: MOTIVO_SKILL_NO_PLANEJAMENTO, codigoDoMotivo: "skill-no-planejamento" });
+    // A descrição de skill, personalizado e plugin é do autor: sem chave.
+    expect(achar("revisar-pr")?.chaveDaDescricao).toBeUndefined();
+    expect(achar("deploy")?.chaveDaDescricao).toBeUndefined();
+    expect(achar("superpowers:brainstorming")?.chaveDaDescricao).toBeUndefined();
+
+    const leitura = listaDoClaude({ init: null, descobertos: DESCOBERTOS, modo: "execucao", nivelDePermissao: "leitura" });
+    expect(leitura.find((comando) => comando.nome === "deploy")).toMatchObject({ motivo: MOTIVO_SKILL_SEM_EDICAO, codigoDoMotivo: "skill-sem-edicao" });
+  });
+
+  it("manda os códigos na lista do Codex", () => {
+    const lista = listaDoCodex([{ nome: "pdf", descricao: "Lê PDFs", tipo: "skill" }]);
+    const achar = (nome: string) => lista.find((comando) => comando.nome === nome);
+
+    expect(achar("review")).toMatchObject({ chaveDaDescricao: "codex.review" });
+    expect(achar("new")).toMatchObject({ chaveDaDescricao: "codex.new" });
+    expect(achar("context")).toMatchObject({ chaveDaDescricao: "claude.context", codigoDoMotivo: "nao-existe-no-codex" });
+    expect(achar("pdf")?.chaveDaDescricao).toBeUndefined();
+  });
+});
+
 describe("listaDoCodex", () => {
   it("monta os do app, o btw, os do protocolo e as skills", () => {
     const lista = listaDoCodex([{ nome: "pdf", descricao: "Lê PDFs", tipo: "skill" }]);

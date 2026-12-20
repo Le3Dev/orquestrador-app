@@ -889,6 +889,13 @@ export interface ComandoDoPrompt {
   disponivel: boolean;
   /** Por que está indisponível (só com `disponivel: false`). */
   motivo?: string;
+  /** O código estável do `motivo` (ex.: "skill-sem-edicao"): a tela traduz por ele e cai no `motivo` sem a chave. */
+  codigoDoMotivo?: string;
+  /**
+   * A chave estável da `descricao` dos comandos do app, embutidos e do Codex (ex.: "claude.compact"): a tela traduz
+   * por ela e cai na `descricao` sem a chave. Ausente nas skills, personalizados e plugins (texto do autor).
+   */
+  chaveDaDescricao?: string;
   /** O que vai depois do nome, em texto puro (sem colchetes nem sinais de menor e maior). Ex.: "pergunta". */
   dicaDeArgumento?: string;
   /** Sem o argumento o comando não roda (a pergunta do /btw). Ausente: o argumento é opcional. */

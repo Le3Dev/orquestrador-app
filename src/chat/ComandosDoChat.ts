@@ -3,6 +3,7 @@ import { ComandoDoPrompt, comandoBloqueadoNoChatDoClaude } from "../orquestracao
 /** O comando do próprio chat rápido: a tela o trata (arquiva a conversa e começa outra). */
 export const COMANDO_CLEAR_DO_CHAT: ComandoDoPrompt = {
   nome: "clear",
+  chaveDaDescricao: "app.clear",
   descricao: "Começa uma conversa nova (arquiva a atual)",
   grupo: "app",
   acao: "app",

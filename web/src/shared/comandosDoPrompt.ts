@@ -1,4 +1,5 @@
-import { t } from "../i18n";
+import { t, type ChaveDeTexto } from "../i18n";
+import { DICIONARIO_PT } from "../i18n/dicionarios";
 import type { ComandoDoPrompt, GrupoDoComando, ModoDoTurno } from "./api/tipos";
 
 /** O comando que o Chat rápido entende sozinho (o prompt do Orquestrador usa a lista do servidor). */
@@ -207,7 +208,10 @@ export function juntarComandos(
     if (local === undefined || local.disponivel) {
       return comando;
     }
-    return { ...comando, disponivel: false, motivo: local.motivo };
+    // O motivo é o da tela: o código do servidor não vale mais para ele.
+    const semCodigo: ComandoDoPrompt = { ...comando, disponivel: false, motivo: local.motivo };
+    delete semCodigo.codigoDoMotivo;
+    return semCodigo;
   });
   for (const local of doApp) {
     if (acharComando(juntos, local.nome) === undefined) {
@@ -242,6 +246,26 @@ export function formatarDicaDeArgumento(comando: ComandoDoPrompt): string | null
   return pedeArgumento(comando) ? `<${dica}>` : `[${dica}]`;
 }
 
+/** O texto do dicionário pela chave vinda do servidor; sem a chave no dicionário, o texto do servidor. */
+function traduzirDoServidor(chave: string, textoDoServidor: string): string {
+  return Object.hasOwn(DICIONARIO_PT, chave) ? t(chave as ChaveDeTexto) : textoDoServidor;
+}
+
+/** A descrição no idioma da tela: os do app, embutidos e do Codex pela chave; skills e afins como o autor escreveu. */
+export function descricaoDoComando(comando: ComandoDoPrompt): string {
+  return comando.chaveDaDescricao === undefined
+    ? comando.descricao
+    : traduzirDoServidor(`chatETelas.comandosDeBarra.descricao.${comando.chaveDaDescricao}`, comando.descricao);
+}
+
+/** Por que o comando está indisponível, no idioma da tela (pelo código do servidor, senão o texto dele). */
+export function motivoDoComando(comando: ComandoDoPrompt): string {
+  const motivo = comando.motivo ?? t("chatETelas.comandosDeBarra.indisponivelAgora");
+  return comando.codigoDoMotivo === undefined
+    ? motivo
+    : traduzirDoServidor(`chatETelas.comandosDeBarra.motivo.${comando.codigoDoMotivo}`, motivo);
+}
+
 export const DICA_DO_BTW = t("chatETelas.comandosDeBarra.dicaDoBtw");
 export const ATALHO_DE_TEXTO = t("chatETelas.comandosDeBarra.atalhoDeTexto");
 
@@ -251,7 +275,7 @@ export const ATALHO_DE_TEXTO = t("chatETelas.comandosDeBarra.atalhoDeTexto");
  */
 export function dicaDoComando(comando: ComandoDoPrompt, comArgumento: boolean, nomeExato = true): string {
   if (!comando.disponivel) {
-    return `/${comando.nome} · ${comando.motivo ?? t("chatETelas.comandosDeBarra.indisponivelAgora")}`;
+    return `/${comando.nome} · ${motivoDoComando(comando)}`;
   }
   if (comando.acao === "btw" && comArgumento) {
     return DICA_DO_BTW;
@@ -259,7 +283,7 @@ export function dicaDoComando(comando: ComandoDoPrompt, comArgumento: boolean, n
   const dica = formatarDicaDeArgumento(comando);
   const argumento = dica === null ? "" : ` ${dica}`;
   const atalho = (pedeArgumento(comando) && !comArgumento) || !nomeExato ? t("chatETelas.comandosDoPrompt.tabToComplete") : "enter";
-  return `/${comando.nome}${argumento} · ${comando.descricao} · ${atalho}`;
+  return `/${comando.nome}${argumento} · ${descricaoDoComando(comando)} · ${atalho}`;
 }
 
 /** O aviso de um texto com cara de comando que não está na lista. */

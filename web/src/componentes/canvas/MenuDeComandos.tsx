@@ -2,7 +2,13 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { t } from "../../i18n";
 import type { ComandoDoPrompt } from "../../shared/api/tipos";
-import { formatarDicaDeArgumento, idDoItemDeComando, rotuloDoGrupo } from "../../shared/comandosDoPrompt";
+import {
+  descricaoDoComando,
+  formatarDicaDeArgumento,
+  idDoItemDeComando,
+  motivoDoComando,
+  rotuloDoGrupo,
+} from "../../shared/comandosDoPrompt";
 
 interface Props {
   id: string;
@@ -62,7 +68,7 @@ export function MenuDeComandos({ id, comandos, ativo, carregando, aoEscolher, ao
               role="option"
               aria-selected={indice === ativo}
               aria-disabled={!comando.disponivel || undefined}
-              title={comando.disponivel ? `/${comando.nome} · ${comando.descricao}` : comando.motivo}
+              title={comando.disponivel ? `/${comando.nome} · ${descricaoDoComando(comando)}` : motivoDoComando(comando)}
               className="menu-de-comandos-item"
               // O foco não sai do campo: o clique só escolhe.
               onMouseDown={(evento) => evento.preventDefault()}
@@ -76,7 +82,7 @@ export function MenuDeComandos({ id, comandos, ativo, carregando, aoEscolher, ao
                 )}
               </span>
               <span className="menu-de-comandos-descricao">
-                {comando.disponivel ? comando.descricao : (comando.motivo ?? t("chatETelas.comandosDeBarra.indisponivelAgora"))}
+                {comando.disponivel ? descricaoDoComando(comando) : motivoDoComando(comando)}
               </span>
             </div>
           ))}
