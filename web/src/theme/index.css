@@ -94,6 +94,7 @@
    * colado na borda. */
   --no-fundo: color-mix(in srgb, var(--surface) 90%, transparent);
   /* Barra de título: lisa, um véu claro sobre o fundo da própria janela (sem degradê, em todos os tipos). */
+  --no-barra-altura: 44px;
   --no-barra-fundo: color-mix(in srgb, var(--claude-claro) 4%, transparent);
   --no-borda: color-mix(in srgb, var(--claude-claro) 12%, transparent);
   --no-borda-ativa: color-mix(in srgb, var(--ambar) 80%, transparent);
@@ -998,7 +999,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: var(--raio-no);
   /* Vidro fosco sem desfoque: 90% opaco. O `backdrop-filter` ficou de fora das janelas porque o
    * desfoque do que passa por baixo seria refeito a cada quadro de pan, zoom e arraste. */
-  background: var(--no-fundo);
+  background: linear-gradient(var(--no-fundo), var(--no-fundo)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid var(--no-borda);
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -1039,13 +1040,39 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 }
 .canvas-desconectado .janela-terminal-entrega { animation: none; }
 
+/* Barra de título das janelas do canvas: vidro fosco como as ilhas. O contêiner não pinta fundo atrás
+ * dela (o fundo começa abaixo de --no-barra-altura), então o desfoque pega o canvas. Fundo e
+ * `backdrop-filter` ficam no ::before: direto na barra, o filtro viraria bloco de contenção de
+ * `fixed` (menus e dicas). Só esta faixa desfoca; o corpo continua sem `backdrop-filter`. */
+.barra-do-terminal, .barra-da-nota, .barra-do-artefato, .barra-da-previa, .barra-do-shell, .barra-do-navegador {
+  position: relative;
+  isolation: isolate;
+}
+.barra-do-terminal::before, .barra-da-nota::before, .barra-do-artefato::before,
+.barra-da-previa::before, .barra-do-shell::before, .barra-do-navegador::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(var(--barra-tinta, var(--no-barra-fundo)), var(--barra-tinta, var(--no-barra-fundo))), var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+/* Modo invisível: sem canvas atrás, o fundo volta a ser cheio e sem desfoque. */
+html.modo-invisivel :is(.barra-do-terminal, .barra-da-nota, .barra-do-artefato, .barra-da-previa, .barra-do-shell, .barra-do-navegador)::before {
+  background: linear-gradient(var(--barra-tinta, var(--no-barra-fundo)), var(--barra-tinta, var(--no-barra-fundo))), var(--surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .barra-do-terminal {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
   padding: 0 10px 0 var(--no-espaco);
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid var(--no-borda);
   cursor: grab;
 }
@@ -1495,7 +1522,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   overflow: hidden;
   border-radius: var(--raio-no);
-  background: color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface));
+  background: linear-gradient(color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface)), color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface))) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   /* Sem borda externa: transparente (o tamanho não muda); a seleção a pinta de dourado. */
   border: 1px solid transparent;
   box-shadow: var(--no-sombra);
@@ -1523,7 +1550,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-shrink: 0;
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-da-nota) 20%, var(--no-borda));
   cursor: grab;
 }
@@ -1678,7 +1704,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   overflow: hidden;
   border-radius: var(--raio-no);
-  background: var(--surface);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-do-artefato) 28%, var(--no-borda));
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -1695,7 +1721,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-shrink: 0;
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-do-artefato) 20%, var(--no-borda));
   cursor: grab;
 }
@@ -1963,7 +1988,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   /* Sem `overflow: hidden` aqui: o balão da dica sai da barra. Quem corta os cantos é o corpo. */
   border-radius: var(--raio-no);
-  background: var(--surface);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-da-previa) 28%, var(--no-borda));
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -1982,7 +2007,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
   border-radius: calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px) 0 0;
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-da-previa) 20%, var(--no-borda));
   cursor: grab;
 }
@@ -2217,7 +2241,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 100%;
   height: 100%;
   border-radius: var(--raio-no);
-  background: var(--surface);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-do-shell) 26%, var(--no-borda));
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -2235,7 +2259,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
   border-radius: calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px) 0 0;
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-do-shell) 18%, var(--no-borda));
   cursor: grab;
 }
