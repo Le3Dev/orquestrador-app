@@ -35,6 +35,7 @@
 //      abertura normal.
 
 const { compararVersoes } = require("./atualizacaoDoMac");
+const { obterIdioma, t } = require("./textos");
 
 // Tempo para a verificação e a conferência do instalador em cache ficarem
 // prontas; passou disso, o app abre na versão atual.
@@ -371,7 +372,7 @@ function paginaDoAvisoDeAtualizacao({ versao, nomeDoApp = "" }) {
     .join(" ");
   const titulo = escaparHtml(nomeDoApp);
   return `<!doctype html>
-<html lang="pt-BR">
+<html lang="${obterIdioma()}">
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
@@ -428,7 +429,7 @@ function paginaDoAvisoDeAtualizacao({ versao, nomeDoApp = "" }) {
       <span class="icone">${ICONE_DO_AVISO}</span>
       <div class="textos">
         <h1>${titulo}</h1>
-        <p class="estado" role="status">Atualizando para a versão ${escaparHtml(versao)}…</p>
+        <p class="estado" role="status">${escaparHtml(t("atualizacao.atualizando", { versao }))}</p>
       </div>
     </div>
     <div class="medidor" aria-hidden="true"><span></span></div>

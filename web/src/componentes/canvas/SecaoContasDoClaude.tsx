@@ -12,6 +12,7 @@ import {
 import { formatarMomento } from "../../shared/formatacao";
 import "../../theme/motores.css";
 import { Dica } from "../Dica";
+import { t } from "../../i18n";
 
 /*
  * "Contas do Claude": um subgrupo dentro do cartão do Claude Code (aba Motores das Configurações). A principal e a
@@ -20,19 +21,19 @@ import { Dica } from "../Dica";
  */
 
 const CONTAS_VAZIAS: readonly SituacaoDaContaDoClaude[] = [
-  { id: "principal", rotulo: "Principal", conectada: false, email: null, plano: null, esgotadaAte: null },
-  { id: "secundaria", rotulo: "Secundária", conectada: false, email: null, plano: null, esgotadaAte: null },
+  { id: "principal", rotulo: t("canvasNos.contas.principal"), conectada: false, email: null, plano: null, esgotadaAte: null },
+  { id: "secundaria", rotulo: t("canvasNos.contas.secundaria"), conectada: false, email: null, plano: null, esgotadaAte: null },
 ];
 
 function textoDoPlano(plano: string | null): string | null {
-  return plano === null || plano === "" ? null : `plano ${plano.charAt(0).toUpperCase()}${plano.slice(1)}`;
+  return plano === null || plano === "" ? null : t("canvasNos.contas.plano", { plano: `${plano.charAt(0).toUpperCase()}${plano.slice(1)}` });
 }
 
 function falhaDasContas(falha: unknown): string {
   if (falha instanceof ErroDaApi && falha.status === 404) {
-    return "Este servidor ainda não conhece as contas do Claude. Atualize o app.";
+    return t("canvasNos.contas.servidorAntigo");
   }
-  return `Não deu para ler as contas do Claude: ${mensagemDeErro(falha)}`;
+  return t("canvasNos.contas.lerFalhou", { erro: mensagemDeErro(falha) });
 }
 
 interface Resultado {
@@ -69,7 +70,7 @@ export function SecaoContasDoClaude() {
       }
       const lidas = Array.isArray(listagem?.contas) ? listagem.contas : null;
       if (lidas === null) {
-        setErroDeLeitura("O servidor mandou as contas num formato que a tela não entende.");
+        setErroDeLeitura(t("canvasNos.contas.formato"));
         return null;
       }
       setContas(lidas);
@@ -103,7 +104,7 @@ export function SecaoContasDoClaude() {
       if (Date.now() - inicio >= LIMITE_DO_LOGIN_MS) {
         clearInterval(relogio);
         setAguardando(null);
-        dizer(conta, { nivel: "aviso", texto: "O login passou de 3 minutos e foi cancelado." });
+        dizer(conta, { nivel: "aviso", texto: t("canvasNos.contas.loginExpirou") });
         return;
       }
       if (consultando) {
@@ -116,7 +117,7 @@ export function SecaoContasDoClaude() {
           if (lida?.conectada === true) {
             clearInterval(relogio);
             setAguardando(null);
-            dizer(conta, { nivel: "ok", texto: `Conectada${lida.email === null ? "" : ` como ${lida.email}`}.` });
+            dizer(conta, { nivel: "ok", texto: lida.email === null ? t("canvasNos.contas.conectada") : t("canvasNos.contas.conectadaComo", { email: lida.email }) });
           }
         })
         .finally(() => {
@@ -135,7 +136,7 @@ export function SecaoContasDoClaude() {
       await api.entrarNaContaDoClaude(conta);
       setAguardando(conta);
     } catch (falha) {
-      dizer(conta, { nivel: "erro", texto: `Não deu para abrir o login: ${mensagemDeErro(falha)}` });
+      dizer(conta, { nivel: "erro", texto: t("canvasNos.contas.loginFalhou", { erro: mensagemDeErro(falha) }) });
     }
   };
 
@@ -148,9 +149,9 @@ export function SecaoContasDoClaude() {
     try {
       const { conta: nova } = await api.sairDaContaDoClaude(conta);
       setContas((atuais) => (atuais ?? CONTAS_VAZIAS).map((item) => (item.id === conta ? nova : item)));
-      dizer(conta, { nivel: "info", texto: "Desconectada." });
+      dizer(conta, { nivel: "info", texto: t("canvasNos.contas.desconectada") });
     } catch (falha) {
-      dizer(conta, { nivel: "erro", texto: `Não deu para sair: ${mensagemDeErro(falha)}` });
+      dizer(conta, { nivel: "erro", texto: t("canvasNos.contas.sairFalhou", { erro: mensagemDeErro(falha) }) });
     } finally {
       setSaindo(null);
     }
@@ -162,8 +163,8 @@ export function SecaoContasDoClaude() {
   return (
     <section className="contas-do-claude" aria-labelledby={`${id}-titulo`}>
       <div className="contas-do-claude-topo">
-        <h5 id={`${id}-titulo`}>Contas do Claude</h5>
-        <Dica sobre="as contas do Claude" titulo="Contas do Claude">
+        <h5 id={`${id}-titulo`}>{t("canvasNos.contas.titulo")}</h5>
+        <Dica sobre={t("canvasNos.contas.sobre")} titulo={t("canvasNos.contas.titulo")}>
           {EXPLICACAO_DAS_CONTAS}
         </Dica>
       </div>
@@ -172,7 +173,7 @@ export function SecaoContasDoClaude() {
         <div className="alert alert-error agentes-de-ia-falha" role="alert">
           <span>{erroDeLeitura}</span>
           <button type="button" className="btn btn-sm btn-outline" onClick={() => void ler()}>
-            Tentar de novo
+            {t("canvasNos.contas.tentarDeNovo")}
           </button>
         </div>
       )}
@@ -183,28 +184,28 @@ export function SecaoContasDoClaude() {
           const esperando = aguardando === conta.id;
           const estado = esperando ? "esperando" : !conta.conectada ? "sem-login" : esgotada !== null ? "no-limite" : "conectada";
           const selo = esperando
-            ? "Aguardando login…"
+            ? t("canvasNos.contas.aguardando")
             : !conta.conectada
-              ? "Sem login"
+              ? t("canvasNos.contas.semLogin")
               : esgotada !== null
-                ? `No limite até ${formatarMomento(esgotada, agora)}`
-                : "Conectada";
+                ? t("canvasNos.contas.noLimite", { ate: formatarMomento(esgotada, agora) })
+                : t("canvasNos.contas.conectada");
           const detalhe = conta.conectada
             ? [conta.email, textoDoPlano(conta.plano)].filter((parte): parte is string => parte !== null && parte !== "").join(" · ")
             : (PAPEL_DA_CONTA[conta.id] ?? "");
           const resultado = resultados[conta.id];
-          const nome = conta.rotulo.toLowerCase();
+          const nome = (conta.id === "principal" ? t("canvasNos.contas.principal") : conta.id === "secundaria" ? t("canvasNos.contas.secundaria") : conta.rotulo).toLowerCase();
           return (
             <li key={conta.id}>
               <article
                 className="linha-da-conta"
                 data-estado={estado}
-                aria-label={`Conta ${nome} do Claude`}
+                aria-label={t("canvasNos.contas.contaAria", { nome })}
                 aria-busy={esperando}
                 data-conta={conta.id}
               >
                 <div className="linha-da-conta-texto">
-                  <b>Conta {nome}</b>
+                  <b>{t("canvasNos.contas.conta", { nome })}</b>
                   {detalhe !== "" && (
                     <span className={conta.conectada ? "mono" : undefined} title={detalhe}>
                       {detalhe}
@@ -217,29 +218,29 @@ export function SecaoContasDoClaude() {
                 </span>
                 {esperando ? (
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAguardando(null)}>
-                    Cancelar
+                    {t("canvasNos.contas.cancelar")}
                   </button>
                 ) : conta.conectada ? (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
-                    aria-label={`Sair da conta ${nome}`}
+                    aria-label={t("canvasNos.contas.sairAria", { nome })}
                     aria-busy={saindo === conta.id}
                     disabled={saindo !== null}
                     onClick={() => void sair(conta.id)}
                   >
-                    {saindo === conta.id ? "Saindo…" : "Sair"}
+                    {saindo === conta.id ? t("canvasNos.contas.saindo") : t("canvasNos.contas.sair")}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="btn btn-sm btn-cta"
-                    aria-label={`Entrar na conta ${nome}`}
-                    title="Abre o login da Anthropic no navegador"
+                    aria-label={t("canvasNos.contas.entrarAria", { nome })}
+                    title={t("canvasNos.contas.entrarTitle")}
                     disabled={aguardando !== null}
                     onClick={() => void entrar(conta.id)}
                   >
-                    Entrar
+                    {t("canvasNos.contas.entrar")}
                   </button>
                 )}
                 <p
@@ -247,7 +248,7 @@ export function SecaoContasDoClaude() {
                   role="status"
                   aria-live="polite"
                 >
-                  {esperando ? "Termine o login no navegador." : resultado?.texto}
+                  {esperando ? t("canvasNos.contas.terminarLogin") : resultado?.texto}
                 </p>
               </article>
             </li>

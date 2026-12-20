@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { t } from "../../i18n";
 import type { EsforcoDeRaciocinio, Motor } from "../../shared/api/tipos";
 import { aceitaEsforco, esforcoQueValeNoMotor, esforcosDoMotor } from "../../shared/esforcoDosMotores";
 import {
@@ -65,7 +66,7 @@ export function MenuDeModelo(props: Props) {
   const botao = useRef<HTMLButtonElement>(null);
   const lista = useRef<HTMLDivElement>(null);
   const idDoMenu = useId();
-  const nome = nomeDoModeloDoMotor(motor, modelo) || "Outro modelo…";
+  const nome = nomeDoModeloDoMotor(motor, modelo) || t("canvasConfiguracoes.menuDeModelo.outroModelo");
   const nomeDoEsforco = rotuloDoEsforco(esforco);
   const esforcos = esforcosDoMotor(motor, comUltracode ? "orquestrador" : "subagentes");
   const invalido = !claude && !PADRAO_DO_ID_DE_MODELO.test(modelo);
@@ -198,12 +199,12 @@ export function MenuDeModelo(props: Props) {
         aria-controls={aberto ? idDoMenu : undefined}
         aria-invalid={invalido || undefined}
         title={nome}
-        aria-label={rotulo + ": " + nome + (comEsforco ? ", esforço " + nomeDoEsforco.toLowerCase() : "")}
+        aria-label={rotulo + ": " + nome + (comEsforco ? ", " + t("canvasConfiguracoes.menuDeModelo.esforcoMin") + " " + nomeDoEsforco.toLowerCase() : "")}
         onClick={() => (aberto ? fechar() : abrir())}
       >
         <span className="menu-de-modelo-nome">{nome}</span>
         {comEsforco && <span className={`menu-de-modelo-detalhe ${esforco !== "padrao" ? "menu-de-modelo-detalhe-personalizado" : ""}`}>
-          · esforço {nomeDoEsforco.toLowerCase()}
+          · {t("canvasConfiguracoes.menuDeModelo.esforcoMin")} {nomeDoEsforco.toLowerCase()}
         </span>}
         <svg
           className="menu-de-modelo-seta"
@@ -227,14 +228,14 @@ export function MenuDeModelo(props: Props) {
             ref={lista}
             id={idDoMenu}
             role={vista === "id" ? "dialog" : "menu"}
-            aria-label={vista === "esforco" ? "Esforço" : rotulo}
+            aria-label={vista === "esforco" ? t("canvasConfiguracoes.menuDeModelo.esforco") : rotulo}
             className={`menu-de-modelo-lista nodrag nowheel ${folha ? "menu-de-modelo-folha" : ""}`}
             style={estiloFinal}
             onKeyDown={aoTeclarNaLista}
           >
             {vista === "id" ? (
               <div className="flex flex-col gap-2 p-2">
-                <label htmlFor={idDoMenu + "-id"} className="menu-de-modelo-titulo">Id do {rotulo.toLowerCase()}</label>
+                <label htmlFor={idDoMenu + "-id"} className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.idDo", { rotulo: rotulo.toLowerCase() })}</label>
                 <input
                   id={idDoMenu + "-id"}
                   className="input campo-escuro campo-do-id-do-modelo mono"
@@ -242,7 +243,7 @@ export function MenuDeModelo(props: Props) {
                   aria-describedby={idDoMenu + "-ajuda"}
                   value={modelo}
                   maxLength={64}
-                  placeholder="Ex.: gpt-5"
+                  placeholder={t("canvasConfiguracoes.menuDeModelo.exemplo")}
                   spellCheck={false}
                   autoComplete="off"
                   onChange={(evento) => aoEscolherModelo(evento.target.value.trim())}
@@ -254,8 +255,8 @@ export function MenuDeModelo(props: Props) {
                     }
                   }}
                 />
-                <span className="hint" id={idDoMenu + "-ajuda"}>Use até 64 letras, números ou sinais . _ : - sem espaços.</span>
-                <button type="button" className="menu-de-modelo-item" onClick={() => setVista("raiz")}>Voltar</button>
+                <span className="hint" id={idDoMenu + "-ajuda"}>{t("canvasConfiguracoes.menuDeModelo.ajudaId")}</span>
+                <button type="button" className="menu-de-modelo-item" onClick={() => setVista("raiz")}>{t("canvasConfiguracoes.menuDeModelo.voltar")}</button>
               </div>
             ) : vista === "raiz" ? (
               <>
@@ -302,7 +303,7 @@ export function MenuDeModelo(props: Props) {
                         setVista("id");
                       }}>
                       <span className="menu-de-modelo-texto">
-                        <span className="menu-de-modelo-titulo">Outro modelo…</span>
+                        <span className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.outroModelo")}</span>
                         {personalizado && <span className="menu-de-modelo-descricao mono break-all">{modelo}</span>}
                       </span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">{personalizado && <IconeMarcado tamanho={13} />}</span>
@@ -319,7 +320,7 @@ export function MenuDeModelo(props: Props) {
                       className="menu-de-modelo-item"
                       onClick={() => setVista("esforco")}
                     >
-                      <span className="menu-de-modelo-titulo">Esforço</span>
+                      <span className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.esforco")}</span>
                       <span className="menu-de-modelo-valor">
                         {nomeDoEsforco} <span aria-hidden="true">›</span>
                       </span>
@@ -330,10 +331,10 @@ export function MenuDeModelo(props: Props) {
             ) : (
               <>
                 <div className="menu-de-modelo-cabecalho">
-                  <button type="button" className="menu-de-modelo-voltar" aria-label="Voltar" onClick={() => setVista("raiz")}>
+                  <button type="button" className="menu-de-modelo-voltar" aria-label={t("canvasConfiguracoes.menuDeModelo.voltar")} onClick={() => setVista("raiz")}>
                     <span aria-hidden="true">‹</span>
                   </button>
-                  <span className="menu-de-modelo-titulo">Esforço</span>
+                  <span className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.esforco")}</span>
                 </div>
                 {esforcos.map((nivel) => {
                   const escolhido = nivel === esforco;
@@ -351,7 +352,7 @@ export function MenuDeModelo(props: Props) {
                         else setVista("raiz");
                       }}
                     >
-                      <span className="menu-de-modelo-titulo">{!claude && nivel === "padrao" ? "Padrão do CLI" : rotuloDoEsforco(nivel)}</span>
+                      <span className="menu-de-modelo-titulo">{!claude && nivel === "padrao" ? t("canvasConfiguracoes.menuDeModelo.padraoDoCli") : rotuloDoEsforco(nivel)}</span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
                         {escolhido && <IconeMarcado tamanho={13} />}
                       </span>

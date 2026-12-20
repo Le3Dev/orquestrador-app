@@ -43,7 +43,7 @@
   gap: 10px;
   padding: 14px 12px 16px;
   background:
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--claude-claro) 5%, transparent) 1px, transparent 0) 0 0 / 18px 18px,
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--veu) 5%, transparent) 1px, transparent 0) 0 0 / 18px 18px,
     var(--screen-bg);
 }
 

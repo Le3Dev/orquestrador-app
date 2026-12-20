@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { DadosDoSubagentePronto, ModeloDoSubagentePronto, Motor } from "./api/tipos";
 import { aceitaModelosClaude, descricaoDoMotor, nomeCurtoDoMotor } from "./catalogoDosMotores";
 import { MODELOS_DO_CHAT, nomeDoModeloDoMotor, PADRAO_DO_ID_DE_MODELO } from "./modelos";
@@ -46,15 +47,15 @@ export function problemaDoModeloDoSubagente(subagente: Pick<DadosDoSubagentePron
   switch (familiaDoMotorDoSubagente(subagente.motor)) {
     case "cli":
       if (modelo.trim() === "") {
-        return "informe o id do modelo (ou escolha o padrão do CLI).";
+        return t("chatETelas.subagentesProntos.enterAModelIDOr");
       }
       return PADRAO_DO_ID_DE_MODELO.test(modelo)
         ? null
-        : "use no id do modelo só letras, números, ponto, hífen, sublinhado e dois-pontos (até 64).";
+        : t("chatETelas.subagentesProntos.useOnlyLettersNumbersDots");
     case "acp":
-      return "deixe o modelo em herdar: o agente usa o modelo configurado nele.";
+      return t("chatETelas.subagentesProntos.selectInheritToUseThe");
     default:
-      return MODELOS_CLAUDE_DO_SUBAGENTE.some((item) => item.valor === modelo) ? null : "escolha um modelo da lista.";
+      return MODELOS_CLAUDE_DO_SUBAGENTE.some((item) => item.valor === modelo) ? null : t("chatETelas.subagentesProntos.chooseAModelFromThe");
   }
 }
 

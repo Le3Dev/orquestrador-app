@@ -184,11 +184,10 @@ describe("AbaDePadroesDasConfiguracoes — Funcionamento", () => {
     expect(doDesktop.abrir).toHaveBeenCalledTimes(1);
   });
 
-  it("a nota do topo não usa o alerta com faixa lateral", async () => {
+  it("não exibe a nota do topo nem o aviso de quem já existe", async () => {
     render(<AbaDePadroesDasConfiguracoes />);
     await esperar();
-    const nota = screen.getByText(/Valem para todo orquestrador/);
-    expect(nota).toHaveClass("cfgapp-nota");
-    expect(nota).not.toHaveClass("alert");
+    expect(screen.queryByText(/Valem para todo orquestrador/)).toBeNull();
+    expect(screen.queryByText(/Quem já existe não muda/)).toBeNull();
   });
 });

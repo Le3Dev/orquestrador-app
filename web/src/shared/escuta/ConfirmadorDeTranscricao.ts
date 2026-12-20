@@ -1,3 +1,5 @@
+import { localeAtual } from "../../i18n";
+
 /**
  * Quantas palavras do fim do texto confirmado servem para achar, na frente de
  * uma hipótese nova, o pedaço que só repete o que já foi confirmado.
@@ -23,7 +25,7 @@ const NENHUMA_PALAVRA: readonly Palavra[] = Object.freeze([]);
 export function normalizarPalavra(palavra: string): string {
   return palavra
     .normalize("NFC")
-    .toLocaleLowerCase("pt-BR")
+    .toLocaleLowerCase(localeAtual())
     .replace(/^\p{P}+|\p{P}+$/gu, "");
 }
 

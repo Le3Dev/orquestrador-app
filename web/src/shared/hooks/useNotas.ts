@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type AlteracaoDaNota, api, mensagemDeErro } from "../api/cliente";
@@ -97,7 +98,7 @@ export function useNotas(
         return [...anteriores, { ...novaNota(nota.id, onde), selected: true }];
       });
     } catch (falha) {
-      setErro(`Não foi possível criar a nota: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.useNotas.couldNotCreateTheNote", { 0: mensagemDeErro(falha) }));
     }
   }, [centroDaTela, loja, setNos]);
 

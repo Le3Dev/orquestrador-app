@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import { iniciaisDe } from "./dadosDoPlugin";
 import { IconeSeloOficial } from "./IconesDoMarketplace";
+import { t } from "../../i18n";
 
 /** As quatro cores do avatar: só tokens do tema, e o laranja fica para as ações. */
 const CORES_DO_AVATAR = ["--info", "--success", "--warning", "--claude-cinza-claro"] as const;
@@ -28,9 +29,9 @@ export function AvatarDePlugin({ nome, tamanho = 40 }: { nome: string; tamanho?:
 /** O selo de plugin do marketplace oficial da Anthropic. */
 export function SeloOficial() {
   return (
-    <span className="mk-selo" title="Do marketplace oficial da Anthropic">
+    <span className="mk-selo" title={t("canvasNos.plugin.oficialTitle")}>
       <IconeSeloOficial />
-      Oficial
+      {t("canvasNos.plugin.oficial")}
     </span>
   );
 }

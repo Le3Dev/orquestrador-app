@@ -28,6 +28,7 @@ import {
   textoDosCommitsNaBranch,
   type TipoDaLinhaDoDiff,
 } from "../../shared/api/alteracoes";
+import { t } from "../../i18n";
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { IconeBranch, IconeFechar } from "../Icones";
 
@@ -43,11 +44,11 @@ interface PropsDoPainel {
 }
 
 const SITUACOES: Readonly<Record<SituacaoDoArquivo, { rotulo: string; letra: string; cor: string }>> = {
-  adicionado: { rotulo: "adicionado", letra: "A", cor: "text-success" },
-  modificado: { rotulo: "modificado", letra: "M", cor: "text-warning" },
-  removido: { rotulo: "removido", letra: "D", cor: "text-error" },
-  renomeado: { rotulo: "renomeado", letra: "R", cor: "text-info" },
-  nao_rastreado: { rotulo: "não rastreado", letra: "?", cor: "text-success" },
+  adicionado: { rotulo: t("canvasConfiguracoes.alteracoes.adicionado"), letra: "A", cor: "text-success" },
+  modificado: { rotulo: t("canvasConfiguracoes.alteracoes.modificado"), letra: "M", cor: "text-warning" },
+  removido: { rotulo: t("canvasConfiguracoes.alteracoes.removido"), letra: "D", cor: "text-error" },
+  renomeado: { rotulo: t("canvasConfiguracoes.alteracoes.renomeado"), letra: "R", cor: "text-info" },
+  nao_rastreado: { rotulo: t("canvasConfiguracoes.alteracoes.naoRastreado"), letra: "?", cor: "text-success" },
 };
 
 const CLASSES_DA_LINHA: Readonly<Record<TipoDaLinhaDoDiff, string>> = {
@@ -72,7 +73,7 @@ function ignorarArquivoSolto(evento: SyntheticEvent): void {
 
 function ContagemDeLinhas({ arquivo }: { arquivo: ArquivoAlterado }) {
   if (arquivo.binario) {
-    return <span>binário</span>;
+    return <span>{t("chatETelas.painelDeAlteracoes.binary")}</span>;
   }
   if (arquivo.adicoes === null && arquivo.remocoes === null) {
     return null;
@@ -159,13 +160,13 @@ function DiffDoArquivoEscolhido({ orquestradorId, arquivo }: { orquestradorId: s
           {arquivo.caminho}
         </span>
         {arquivo.caminhoAnterior !== null && (
-          <span className="mono truncate text-muted">renomeado de {arquivo.caminhoAnterior}</span>
+          <span className="mono truncate text-muted">{t("canvasConfiguracoes.alteracoes.renomeadoDe", { de: arquivo.caminhoAnterior })}</span>
         )}
       </div>
 
       {leitura.estado === "carregando" && (
         <p role="status" className="text-support px-4 py-3">
-          Lendo o diff…
+          {t("canvasConfiguracoes.alteracoes.lendoDiff")}
         </p>
       )}
 
@@ -173,7 +174,7 @@ function DiffDoArquivoEscolhido({ orquestradorId, arquivo }: { orquestradorId: s
         <div className="alert alert-error m-4 flex items-center justify-between gap-3">
           <span>{leitura.mensagem}</span>
           <button type="button" className="btn btn-sm btn-outline" onClick={() => setTentativa((atual) => atual + 1)}>
-            tentar de novo
+            {t("canvasConfiguracoes.alteracoes.tentarDeNovo")}
           </button>
         </div>
       )}
@@ -188,7 +189,7 @@ function DiffDoArquivoEscolhido({ orquestradorId, arquivo }: { orquestradorId: s
           )}
           {!leitura.diff.binario && linhas.length === 0 && <p className="text-support px-4 py-3">{TEXTO_DIFF_VAZIO}</p>}
           {linhas.length > 0 && (
-            <pre className="mono m-0 min-w-max py-2 leading-[1.6]" aria-label={`Diff de ${arquivo.caminho}`}>
+            <pre className="mono m-0 min-w-max py-2 leading-[1.6]" aria-label={t("canvasConfiguracoes.alteracoes.diffDe", { caminho: arquivo.caminho })}>
               {linhas.map((linha, indice) => (
                 <div key={indice} data-tipo={linha.tipo} className={`whitespace-pre px-4 ${CLASSES_DA_LINHA[linha.tipo]}`}>
                   {linha.texto === "" ? " " : linha.texto}
@@ -211,7 +212,7 @@ function ListaDeAlteracoes({ orquestradorId, alteracoes }: { orquestradorId: str
   return (
     <div className="flex min-h-0 flex-1">
       <ul
-        aria-label="Arquivos alterados"
+        aria-label={t("canvasConfiguracoes.alteracoes.arquivosAlterados")}
         className="custom-scrollbar m-0 flex w-[300px] shrink-0 list-none flex-col gap-0.5 overflow-y-auto border-r border-border p-1.5"
       >
         {alteracoes.arquivos.map((arquivo) => (
@@ -224,7 +225,7 @@ function ListaDeAlteracoes({ orquestradorId, alteracoes }: { orquestradorId: str
         ))}
       </ul>
       {arquivoEscolhido === null ? (
-        <p className="text-support m-0 flex-1 px-4 py-3">Escolha um arquivo para ver o diff.</p>
+        <p className="text-support m-0 flex-1 px-4 py-3">{t("canvasConfiguracoes.alteracoes.escolhaArquivo")}</p>
       ) : (
         <DiffDoArquivoEscolhido orquestradorId={orquestradorId} arquivo={arquivoEscolhido} />
       )}
@@ -249,7 +250,7 @@ function ConteudoDoPainel({
         <div className="alert alert-error flex items-center justify-between gap-3">
           <span>{erro}</span>
           <button type="button" className="btn btn-sm btn-outline" onClick={aoAtualizar} disabled={carregando}>
-            tentar de novo
+            {t("canvasConfiguracoes.alteracoes.tentarDeNovo")}
           </button>
         </div>
       </div>
@@ -259,7 +260,7 @@ function ConteudoDoPainel({
   if (alteracoes === null) {
     return (
       <p role="status" className="text-support m-0 p-4">
-        Lendo as alterações…
+        {t("canvasConfiguracoes.alteracoes.lendoAlteracoes")}
       </p>
     );
   }
@@ -360,11 +361,11 @@ export const PainelDeAlteracoes = memo(function PainelDeAlteracoes({
         aria-modal="true"
         aria-labelledby={idDoTitulo}
         tabIndex={-1}
-        className="painel-flutuante surgir flex h-full max-h-[760px] w-full max-w-[1100px] flex-col overflow-hidden outline-none"
+        className="painel-flutuante vidro-modal surgir flex h-full max-h-[760px] w-full max-w-[1100px] flex-col overflow-hidden outline-none"
       >
         <div className="flex items-center gap-2.5 border-b border-border px-4 py-2.5">
           <h2 id={idDoTitulo} className="shrink-0">
-            Alterações do worktree
+            {t("canvasConfiguracoes.alteracoes.titulo")}
           </h2>
           {nomeDoOrquestrador !== undefined && <span className="truncate text-secondary">{nomeDoOrquestrador}</span>}
           {alteracoes !== null && alteracoes.branch !== null && (
@@ -374,11 +375,11 @@ export const PainelDeAlteracoes = memo(function PainelDeAlteracoes({
             </span>
           )}
           <span className="flex-1" />
-          <span className="text-support shrink-0">só leitura</span>
+          <span className="text-support shrink-0">{t("canvasConfiguracoes.alteracoes.soLeitura")}</span>
           <button type="button" className="btn btn-sm btn-ghost" onClick={aoAtualizar} disabled={carregando}>
-            {carregando ? "atualizando…" : "atualizar"}
+            {carregando ? t("canvasConfiguracoes.alteracoes.atualizando") : t("canvasConfiguracoes.alteracoes.atualizar")}
           </button>
-          <button type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
+          <button type="button" className="botao-icone" title={t("canvasConfiguracoes.app.fecharEsc")} aria-label={t("canvasConfiguracoes.controles.fechar")} onClick={aoFechar}>
             <IconeFechar tamanho={14} />
           </button>
         </div>

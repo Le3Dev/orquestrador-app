@@ -3,18 +3,19 @@ import { type KeyboardEvent as EventoDeTeclado, useCallback, useEffect, useId, u
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { apiDeIntegracoes, type ConfirmacaoDeIntegracao, ouvirConfirmacoes } from "../../shared/api/integracoes";
 import "../../theme/integracoes.css";
+import { t } from "../../i18n";
 
 export const INTERVALO_DA_BUSCA_DE_CONFIRMACOES_MS = 20_000;
 
 const NOME_DA_INTEGRACAO: Record<string, string> = {
   github: "GitHub",
   gmail: "Gmail",
-  agenda: "Google Agenda",
+  agenda: t("canvasNos.integracao.agenda"),
   slack: "Slack",
   notion: "Notion",
-  drive: "Google Drive",
-  docs: "Google Docs",
-  planilhas: "Google Planilhas",
+  drive: t("canvasNos.integracao.drive"),
+  docs: t("canvasNos.integracao.docs"),
+  planilhas: t("canvasNos.integracao.planilhas"),
   outlook: "Outlook",
   jira: "Jira",
   confluence: "Confluence",
@@ -57,14 +58,14 @@ export function CartaoDeConfirmacaoDeIntegracao({ confirmacao, outras, ocupado, 
       aria-describedby={`${idBase}-detalhes`}
       onKeyDown={aoTeclar}
     >
-      <span className="confirmacao-integ-rotulo mono">{nome} pede o seu ok para escrever</span>
+      <span className="confirmacao-integ-rotulo mono">{t("canvasNos.integracao.pedeOk", { nome })}</span>
       <h3 id={`${idBase}-titulo`}>{confirmacao.titulo}</h3>
       <pre className="confirmacao-integ-detalhes custom-scrollbar" id={`${idBase}-detalhes`} tabIndex={0}>
         {confirmacao.detalhes}
       </pre>
       {outras > 0 && (
         <span className="confirmacao-integ-mais">
-          {outras === 1 ? "Mais 1 pedido espera depois deste." : `Mais ${outras} pedidos esperam depois deste.`}
+          {outras === 1 ? t("canvasNos.integracao.mais1") : t("canvasNos.integracao.maisN", { n: outras })}
         </span>
       )}
       {erro !== null && (
@@ -74,10 +75,10 @@ export function CartaoDeConfirmacaoDeIntegracao({ confirmacao, outras, ocupado, 
       )}
       <div className="confirmacao-integ-botoes">
         <button ref={recusar} type="button" className="btn btn-outline" disabled={ocupado} onClick={aoRecusar}>
-          Recusar
+          {t("canvasNos.integracao.recusar")}
         </button>
         <button type="button" className="btn btn-cta" disabled={ocupado} aria-busy={ocupado} onClick={aoConfirmar}>
-          {ocupado ? "Enviando…" : "Confirmar"}
+          {ocupado ? t("canvasNos.integracao.enviando") : t("canvasNos.integracao.confirmar")}
         </button>
       </div>
     </div>

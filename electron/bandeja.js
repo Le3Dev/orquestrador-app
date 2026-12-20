@@ -22,6 +22,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { t } = require("./textos");
+
 /** O argumento com que o Windows abre o app no login: janela escondida, só o ícone na bandeja. */
 const ARGUMENTO_DE_INICIO_NA_BANDEJA = "--na-bandeja";
 
@@ -95,16 +97,16 @@ function normalizarSituacao(dados) {
 function textoDaAprovacao(quantidade, nomes) {
   if (quantidade === 1) {
     const nome = nomes[0];
-    return nome ? `Rotina ${nome} aguarda sua aprovação` : "Uma rotina aguarda sua aprovação";
+    return nome ? t("bandeja.rotinaAguarda", { nome }) : t("bandeja.umaRotinaAguarda");
   }
-  return `${quantidade} rotinas aguardam sua aprovação`;
+  return t("bandeja.rotinasAguardam", { n: quantidade });
 }
 
 /** ["2 rotinas ativas", "1 aguardando aprovação"]; vazio sem nenhuma rotina ativa nem pendência. */
 function resumoDasRotinas({ ativas, aguardandoAprovacao }) {
   const partes = [];
-  if (ativas > 0) partes.push(ativas === 1 ? "1 rotina ativa" : `${ativas} rotinas ativas`);
-  if (aguardandoAprovacao > 0) partes.push(`${aguardandoAprovacao} aguardando aprovação`);
+  if (ativas > 0) partes.push(ativas === 1 ? t("bandeja.umaRotinaAtiva") : t("bandeja.rotinasAtivas", { n: ativas }));
+  if (aguardandoAprovacao > 0) partes.push(t("bandeja.aguardandoAprovacao", { n: aguardandoAprovacao }));
   return partes;
 }
 
@@ -277,7 +279,7 @@ function criarBandeja({
 
   /** O modelo do menu do ícone (sem `Menu` aqui dentro, para o teste conferir os itens). */
   function modeloDoMenu() {
-    const itens = [{ label: "Abrir", click: () => abrir() }];
+    const itens = [{ label: t("bandeja.abrir"), click: () => abrir() }];
     const resumo = resumoDasRotinas(situacao);
     if (resumo.length > 0) {
       itens.push({ label: resumo.join(" · "), enabled: false });
@@ -285,14 +287,14 @@ function criarBandeja({
     itens.push(
       { type: "separator" },
       {
-        label: inicioComOWindowsDisponivel ? "Iniciar com o Windows" : "Iniciar com o Windows (só no app instalado)",
+        label: inicioComOWindowsDisponivel ? t("bandeja.iniciarComWindows") : t("bandeja.iniciarComWindowsSoInstalado"),
         type: "checkbox",
         checked: iniciarComOWindows(),
         enabled: inicioComOWindowsDisponivel,
         click: (item) => definirIniciarComOWindows(item.checked),
       },
       { type: "separator" },
-      { label: "Sair", click: () => sair() },
+      { label: t("bandeja.sair"), click: () => sair() },
     );
     return itens;
   }
@@ -330,8 +332,8 @@ function criarBandeja({
     const estado = lerEstado();
     if (estado.avisoDeSegundoPlanoMostrado === true) return;
     const mostrou = notificar({
-      titulo: `${nomeDoApp} continua aberto`,
-      texto: MENSAGEM_DO_AVISO_DE_SEGUNDO_PLANO,
+      titulo: t("bandeja.continuaAberto", { app: nomeDoApp }),
+      texto: t("bandeja.avisoSegundoPlano"),
       aoClicar: abrir,
     });
     if (mostrou) gravarEstado({ ...estado, avisoDeSegundoPlanoMostrado: true });
@@ -356,6 +358,7 @@ function criarBandeja({
   }
 
   return {
+    atualizarIcone,
     /** A bandeja existe nesta plataforma (Windows). */
     ativa,
 

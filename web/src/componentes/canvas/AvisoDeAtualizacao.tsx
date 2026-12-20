@@ -9,6 +9,7 @@ import {
   textoDaEtapa,
 } from "../../shared/atualizacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
+import { t } from "../../i18n";
 
 interface PropsDoAviso {
   /** Pedidos rodando agora (Orquestradores trabalhando e o chat respondendo): reiniciar os cancela. */
@@ -52,7 +53,7 @@ export function ErroCompacto({ mensagem, className = "hint-error" }: PropsDoErro
 export function DetalhesDoErro({ texto }: { texto: string }) {
   return (
     <details className="detalhes-do-erro">
-      <summary>Ver detalhes</summary>
+      <summary>{t("canvasNos.atualizacao.verDetalhes")}</summary>
       <pre className="custom-scrollbar mono">{texto}</pre>
     </details>
   );
@@ -107,12 +108,14 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento, aoDispensar }: PropsDoA
 
   if (estado.situacao === "baixando") {
     const percentual = percentualDoDownload(estado.progresso);
-    const versao = estado.versaoNova === null ? "A nova versão" : `A versão ${semPrefixo(estado.versaoNova)}`;
+    const versao = estado.versaoNova === null
+        ? t("canvasNos.atualizacao.novaVersao")
+        : t("canvasNos.atualizacao.aVersao", { versao: semPrefixo(estado.versaoNova) });
     const etapa = textoDaEtapa(estado.etapa);
     if (etapa !== null) {
       // Mac: a etapa ("Gerando o app…") e a barra, indeterminada sem percentual.
       return (
-        <span className="aviso-de-atualizacao no-drag" role="status" title={`${versao} está sendo preparada.`}>
+        <span className="aviso-de-atualizacao no-drag" role="status" title={t("canvasNos.atualizacao.preparandoTitle", { versao })}>
           {percentual === null ? etapa : `${etapa} ${percentual}%`}
           <span
             className={`medidor medidor-curto${percentual === null ? " medidor-indeterminado" : ""}`}
@@ -127,9 +130,9 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento, aoDispensar }: PropsDoA
       <span
         className="aviso-de-atualizacao no-drag"
         role="status"
-        title={`${versao} está sendo baixada; ela será instalada quando você fechar o app.`}
+        title={t("canvasNos.atualizacao.baixandoTitle", { versao })}
       >
-        {percentual === null ? "Baixando atualização…" : `Baixando atualização ${percentual}%`}
+        {percentual === null ? t("canvasNos.atualizacao.baixando") : t("canvasNos.atualizacao.baixandoPct", { pct: percentual })}
         {percentual !== null && (
           <span className="medidor medidor-curto" aria-hidden="true">
             <span style={{ width: `${percentual}%` }} />
@@ -147,7 +150,7 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento, aoDispensar }: PropsDoA
         </p>
         <div className="acoes-da-notificacao">
           <button type="button" className="botao-da-notificacao" onClick={() => void atualizacao.cancelarEspera()}>
-            Cancelar espera
+            {t("canvasNos.atualizacao.cancelarEspera")}
           </button>
         </div>
         {erroAoInstalar !== null && <ErroCompacto mensagem={erroAoInstalar} />}
@@ -207,14 +210,14 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento, aoDispensar }: PropsDoA
               className="botao-da-notificacao botao-da-notificacao-principal"
               onClick={reiniciarQuandoTerminarem}
             >
-              Reiniciar quando terminarem
+              {t("canvasNos.atualizacao.reiniciarQuandoTerminarem")}
             </button>
             <button
               type="button"
               className="botao-da-notificacao botao-da-notificacao-perigo"
               onClick={() => void instalarAgora({ forcar: true })}
             >
-              Reiniciar mesmo assim
+              {t("canvasNos.atualizacao.reiniciarMesmoAssim")}
             </button>
           </div>
         </>
@@ -223,37 +226,40 @@ export function AvisoDeAtualizacao({ pedidosEmAndamento, aoDispensar }: PropsDoA
           <p role="alert">{avisoDosPedidosEmAndamento(pedidosEmAndamento)}</p>
           <div className="acoes-da-notificacao">
             <button type="button" className="botao-da-notificacao" onClick={voltarAoConvite}>
-              Voltar
+              {t("canvasNos.atualizacao.voltar")}
             </button>
             <button
               type="button"
               className="botao-da-notificacao botao-da-notificacao-perigo"
               onClick={() => void instalarAgora()}
             >
-              Reiniciar mesmo assim
+              {t("canvasNos.atualizacao.reiniciarMesmoAssim")}
             </button>
           </div>
         </>
       ) : (
         <>
           <p role="status">
-            {versaoNova === null ? "Nova versão pronta." : `Versão ${versaoNova} pronta.`} Instala ao fechar o app.
+            {versaoNova === null
+              ? t("canvasNos.atualizacao.prontaSem")
+              : t("canvasNos.atualizacao.prontaCom", { versao: versaoNova })}{" "}
+            {t("canvasNos.atualizacao.instalaAoFechar")}
           </p>
           <div className="acoes-da-notificacao">
             <button
               type="button"
               className="botao-da-notificacao"
-              title="Instala quando você fechar o app"
+              title={t("canvasNos.atualizacao.depoisTitle")}
               onClick={aoDispensar ?? atualizacao.dispensarAviso}
             >
-              Depois
+              {t("canvasNos.atualizacao.depois")}
             </button>
             <button
               type="button"
               className="botao-da-notificacao botao-da-notificacao-principal"
               onClick={() => void reiniciarAgora()}
             >
-              Reiniciar agora
+              {t("canvasNos.atualizacao.reiniciarAgora")}
             </button>
           </div>
         </>

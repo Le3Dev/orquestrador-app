@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { TurnoNaTela } from "./aplicarEvento";
 
 export type Fase = "planejar" | "delegar" | "executar" | "sintetizar";
@@ -42,7 +43,7 @@ function faseOndeParou(turno: TurnoNaTela): Fase {
 export function faseDoTurno(turno: TurnoNaTela): SituacaoDaFase {
   const total = turno.subagentes.length;
   const rodando = turno.subagentes.filter((subagente) => subagente.situacao === "executando").length;
-  const plural = total === 1 ? "agente" : "agentes";
+  const plural = total === 1 ? t("chatETelas.estado.agente") : t("chatETelas.estado.agentes");
   // No Plan Mode o pedido só investiga: o que sai dele é um plano, não o trabalho feito.
   const planejamento = turno.modo === "planejamento";
 
@@ -52,11 +53,11 @@ export function faseDoTurno(turno: TurnoNaTela): SituacaoDaFase {
       const descricao =
         atual === "planejar"
           ? planejamento
-            ? "Investigando para montar o plano…"
-            : "Planejando as subtarefas…"
+            ? t("chatETelas.faseDoTurno.researchingThePlan")
+            : t("chatETelas.faseDoTurno.planningSubtasks")
           : atual === "executar"
-            ? `${rodando} ${rodando === 1 ? "agente" : "agentes"} em execução`
-            : "Sintetizando a resposta…";
+            ? t("chatETelas.faseDoTurno.running", { 0: rodando, 1: rodando === 1 ? t("chatETelas.estado.agente") : t("chatETelas.estado.agentes") })
+            : t("chatETelas.faseDoTurno.preparingTheResponse");
       return { atual, parado: false, descricao, direto: false };
     }
     case "concluido": {
@@ -66,21 +67,21 @@ export function faseDoTurno(turno: TurnoNaTela): SituacaoDaFase {
         atual: null,
         parado: false,
         descricao: entregouPlano
-          ? "Plano entregue"
+          ? t("chatETelas.faseDoTurno.planDelivered")
           : total === 0
-            ? "Respondeu diretamente"
-            : `Concluído com ${total} ${plural}`,
+            ? t("chatETelas.faseDoTurno.answeredDirectly")
+            : t("chatETelas.faseDoTurno.completedWith", { 0: total, 1: plural }),
         direto: total === 0,
       };
     }
     case "cancelado":
-      return { atual: faseOndeParou(turno), parado: true, descricao: "Cancelado", direto: false };
+      return { atual: faseOndeParou(turno), parado: true, descricao: t("chatETelas.faseDoTurno.canceled"), direto: false };
     case "falhou":
-      return { atual: faseOndeParou(turno), parado: true, descricao: "Falhou", direto: false };
+      return { atual: faseOndeParou(turno), parado: true, descricao: t("chatETelas.faseDoTurno.failed"), direto: false };
     case "interrompido":
-      return { atual: faseOndeParou(turno), parado: true, descricao: "Interrompido", direto: false };
+      return { atual: faseOndeParou(turno), parado: true, descricao: t("chatETelas.faseDoTurno.interrupted"), direto: false };
     // Pausa no modo "retomada": o Continuar segue numa mensagem nova da mesma conversa.
     case "pausado":
-      return { atual: faseOndeParou(turno), parado: true, descricao: "Pausado", direto: false };
+      return { atual: faseOndeParou(turno), parado: true, descricao: t("chatETelas.faseDoTurno.paused"), direto: false };
   }
 }

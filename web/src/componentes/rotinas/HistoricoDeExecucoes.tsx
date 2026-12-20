@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { t } from "../../i18n";
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { apiDasRotinas, type DadosDaExecucao, type EventoDaExecucao } from "../../shared/api/rotinas";
 import { formatarDecorrido, formatarMomento } from "../../shared/formatacao";
@@ -8,23 +9,25 @@ import { descreverEtapa, resumirTexto, ROTULOS_CURTOS_DOS_EVENTOS, ROTULOS_DAS_O
 
 /** O evento que disparou a execução: título, autor, onde aconteceu e o link. */
 function EventoQueDisparou({ evento }: { evento: EventoDaExecucao }) {
-  const onde = evento.repositorio ?? (evento.canal === null ? null : `canal ${evento.canal}`);
+  const onde = evento.repositorio ?? (evento.canal === null ? null : t("chatETelas.rotinas.hist.canal", { canal: evento.canal }));
   const titulo = evento.titulo ?? (evento.texto === null ? null : resumirTexto(evento.texto, 140));
   const url = evento.url !== null && /^https?:\/\//i.test(evento.url) ? evento.url : null;
   return (
     <div className="flex flex-col gap-0.5 rounded-[var(--radius-input)] border border-border bg-surface-3 px-2.5 py-2 text-[12px]">
       <span className="text-muted">
-        Disparada por {ROTULOS_CURTOS_DOS_EVENTOS[evento.tipo]?.toLowerCase() ?? evento.tipo} (
-        {evento.fonte === "github" ? "GitHub" : "Slack"})
+        {t("chatETelas.rotinas.hist.disparada", {
+          evento: ROTULOS_CURTOS_DOS_EVENTOS[evento.tipo]?.toLowerCase() ?? evento.tipo,
+          fonte: evento.fonte === "github" ? "GitHub" : "Slack",
+        })}
       </span>
       {titulo !== null && <span className="break-words text-primary">{titulo}</span>}
       <span className="flex flex-wrap items-center gap-x-3 text-support">
-        {evento.autor !== null && <span>por {evento.autor}</span>}
+        {evento.autor !== null && <span>{t("chatETelas.rotinas.hist.por", { autor: evento.autor })}</span>}
         {onde !== null && <span className="mono">{onde}</span>}
         {evento.ocorridoEm !== null && <span>{formatarMomento(evento.ocorridoEm)}</span>}
         {url !== null && (
           <a href={url} target="_blank" rel="noreferrer noopener" className="underline">
-            Abrir origem
+            {t("chatETelas.rotinas.hist.abrirOrigem")}
           </a>
         )}
       </span>
@@ -55,10 +58,10 @@ function ItemDoHistorico({ execucao, nomeDoOrquestrador }: PropsDaExecucao) {
         <div className="mt-2 flex flex-col gap-2">
           {execucao.evento != null && <EventoQueDisparou evento={execucao.evento} />}
           {execucao.motivo !== null && (
-            <div className="alert alert-warning">{execucao.situacao === "pulada" ? `Pulada: ${execucao.motivo}` : execucao.motivo}</div>
+            <div className="alert alert-warning">{execucao.situacao === "pulada" ? t("chatETelas.rotinas.hist.pulada", { motivo: execucao.motivo }) : execucao.motivo}</div>
           )}
           {execucao.etapas.length > 0 && execucao.situacao !== "pulada" && (
-            <ol className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Resultado de cada etapa">
+            <ol className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("chatETelas.rotinas.hist.resultadoDeCada")}>
               {execucao.etapas.map((etapa, indice) => {
                 const resultado = execucao.resultados[indice];
                 return (
@@ -70,7 +73,7 @@ function ItemDoHistorico({ execucao, nomeDoOrquestrador }: PropsDaExecucao) {
                       {resultado !== undefined ? (
                         <EtiquetaDaSituacao situacao={resultado.situacao} />
                       ) : (
-                        <span className="text-support">não chegou a rodar</span>
+                        <span className="text-support">{t("chatETelas.rotinas.hist.naoRodou")}</span>
                       )}
                     </span>
                     <span className="text-support">{descreverEtapa(etapa, nomeDoOrquestrador)}</span>
@@ -128,17 +131,17 @@ export function HistoricoDeExecucoes({ rotinaId, execucaoAtiva, ultimaExecucaoEm
   }, [rotinaId, andamento, ultimaExecucaoEm]);
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Histórico de execuções">
-      <h3 className="font-titulo text-[12.5px] font-medium text-primary">Histórico</h3>
+    <section className="flex flex-col gap-2" aria-label={t("chatETelas.rotinas.hist.aria")}>
+      <h3 className="font-titulo text-[12.5px] font-medium text-primary">{t("chatETelas.rotinas.hist.titulo")}</h3>
       {erro !== null && (
         <div className="alert alert-error" role="alert">
-          Não foi possível carregar o histórico: {erro}
+          {t("chatETelas.rotinas.hist.erro", { erro })}
         </div>
       )}
       {execucoes === null ? (
-        erro === null && <span className="hint">carregando…</span>
+        erro === null && <span className="hint">{t("chatETelas.rotinas.carregando")}</span>
       ) : execucoes.length === 0 ? (
-        <span className="hint">Esta rotina ainda não rodou.</span>
+        <span className="hint">{t("chatETelas.rotinas.hist.semExecucoes")}</span>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {execucoes.map((execucao) => (

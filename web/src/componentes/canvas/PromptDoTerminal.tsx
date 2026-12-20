@@ -50,6 +50,7 @@ import { LinhaDeDica } from "./LinhaDeDica";
 import { MenuDeComandos } from "./MenuDeComandos";
 import "../../theme/animacao-fila.css";
 import "../../theme/comandos-de-barra.css";
+import { t } from "../../i18n";
 
 const ALTURA_MAXIMA = 140;
 const AVISO_DA_LISTA_QUE_FALHOU = `não foi possível carregar os comandos do motor · ${ATALHO_DE_TEXTO}`;
@@ -100,22 +101,22 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
   }
   const proximo = itens.find((item) => !item.saindo);
   return (
-    <section className="fila-de-pedidos flex flex-col gap-0.5 px-3 pt-2" aria-label="Fila de pedidos">
+    <section className="fila-de-pedidos flex flex-col gap-0.5 px-3 pt-2" aria-label={t("canvasNos.prompt.filaAria")}>
       <p className="mono flex items-center gap-1.5 text-muted">
         {pausada ? (
-          <span className="text-warning">fila pausada</span>
+          <span className="text-warning">{t("canvasNos.prompt.filaPausada")}</span>
         ) : (
-          <span>{enviandoProximo ? "enviando o próximo…" : "na fila"}</span>
+          <span>{enviandoProximo ? t("canvasNos.prompt.enviandoProximo") : t("canvasNos.prompt.naFila")}</span>
         )}
         <span>
           · {fila.length}/{LIMITE_DA_FILA}
         </span>
         <span className="truncate">
           {pausada
-            ? "· nenhum pedido rodando: envie o próximo ou remova"
+            ? t("canvasNos.prompt.filaSemPedido")
             : enviandoProximo
-              ? "· o pedido anterior terminou bem"
-              : "· sai sozinha quando o pedido atual terminar bem"}
+              ? t("canvasNos.prompt.anteriorOk")
+              : t("canvasNos.prompt.saiSozinha")}
         </span>
       </p>
       <ol className="custom-scrollbar flex max-h-24 flex-col overflow-y-auto">
@@ -130,7 +131,7 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
             >
               <span className="w-4 shrink-0 text-right text-muted">{numero}</span>
               {pedido.modo === "planejamento" && (
-                <span className="shrink-0 rounded border border-border px-1 text-[10px] text-info">plan mode</span>
+                <span className="shrink-0 rounded border border-border px-1 text-[10px] text-info">{t("canvasNos.prompt.planMode")}</span>
               )}
               <span className="min-w-0 flex-1 truncate" title={pedido.texto}>
                 {trechoDoPedido(pedido.texto)}
@@ -139,29 +140,29 @@ function FilaDePedidos({ fila, pausada, enviandoProximo, desconectado, aoRemover
                 <span
                   className="shrink-0 text-[10px] text-muted"
                   title={pedido.anexos.map((anexo) => anexo.nome).join(", ")}
-                  aria-label={`${pedido.anexos.length} anexo(s)`}
+                  aria-label={t("canvasNos.prompt.anexosAria", { n: pedido.anexos.length })}
                 >
                   {`📎 ${pedido.anexos.length}`}
                 </span>
               )}
-              {primeiro && !pausada && <span className="fila-selo-proximo shrink-0 text-[10px] uppercase text-active">próximo</span>}
+              {primeiro && !pausada && <span className="fila-selo-proximo shrink-0 text-[10px] uppercase text-active">{t("canvasNos.prompt.proximo")}</span>}
               {pausada && primeiro && (
                 <button
                   type="button"
                   className="shrink-0 rounded px-1.5 text-active hover:bg-surface-3 disabled:opacity-50"
                   disabled={desconectado || saindo}
-                  title="Tira o pedido da fila e o envia agora"
+                  title={t("canvasNos.prompt.enviarAgoraTitle")}
                   onClick={() => aoEnviarAgora(pedido.id)}
                 >
-                  enviar agora
+                  {t("canvasNos.prompt.enviarAgora")}
                 </button>
               )}
               <button
                 type="button"
                 className="grid h-5 w-5 shrink-0 place-items-center rounded text-muted hover:bg-surface-3 hover:text-error disabled:opacity-50"
                 disabled={desconectado || saindo}
-                aria-label={`Remover da fila o pedido ${numero}`}
-                title="Remover da fila"
+                aria-label={t("canvasNos.prompt.removerAria", { numero })}
+                title={t("canvasNos.prompt.removerTitle")}
                 onClick={() => aoRemover(pedido.id)}
               >
                 <IconeFechar tamanho={11} />
@@ -277,6 +278,9 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
   aoEnviarDaFila,
   aoLimparConversa,
   aoCancelar,
+  aoPausar,
+  aoContinuar,
+  alternandoPausa = false,
   pausado = false,
   textoInicial = "",
   chaveDoDitado,
@@ -677,7 +681,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
                 <button
                   type="button"
                   className="miniatura-remover"
-                  aria-label={`Remover ${anexo.nome}`}
+                  aria-label={t("canvasNos.prompt.removerAnexoAria", { nome: anexo.nome })}
                   onClick={() => aoRemoverAnexo(anexo.id)}
                 >
                   <IconeFechar tamanho={11} />
@@ -712,16 +716,16 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           onPaste={aoColar}
           placeholder={
             desconectado
-              ? "servidor desconectado — dá para escrever, o envio volta quando ele voltar"
+              ? t("canvasNos.prompt.phDesconectado")
               : pausado
-                ? "Orquestrador pausado: enviar continua e manda a mensagem junto · esc cancela"
+                ? t("canvasNos.prompt.phPausado")
                 : trabalhando
-                ? "trabalhando… escreva o próximo e enter põe na fila · esc cancela"
+                ? t("canvasNos.prompt.phTrabalhando")
                 : planejando
-                  ? "descreva o que planejar — nada é alterado até você aprovar"
-                  : "peça algo e pressione enter · cole ou arraste imagens e arquivos"
+                  ? t("canvasNos.prompt.phPlano")
+                  : t("canvasNos.prompt.phPadrao")
           }
-          aria-label="Mensagem para o orquestrador"
+          aria-label={t("canvasNos.prompt.mensagemAria")}
           aria-autocomplete="list"
           aria-controls={menuAberto ? idDoMenu : undefined}
           aria-activedescendant={destacado !== undefined ? idDoItemDeComando(idDoMenu, ativo) : undefined}
@@ -741,12 +745,12 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           melhoria={melhoria}
           desabilitado={texto.trim() === "" || desconectado || rodando || enviando}
         />
-        <BotaoDeDitado destino="a mensagem" aoTranscrever={receberDitado} chave={chaveDoDitado} />
+        <BotaoDeDitado destino={t("canvasNos.prompt.destinoDitado")} aoTranscrever={receberDitado} chave={chaveDoDitado} />
         <button
           type="button"
           className="botao-icone"
-          title="Anexar arquivos (também dá para colar com Ctrl+V ou arrastar para o terminal)"
-          aria-label="Anexar arquivos"
+          title={t("canvasNos.prompt.anexarTitle")}
+          aria-label={t("canvasNos.prompt.anexarAria")}
           onClick={() => seletor.current?.click()}
         >
           <IconeAnexo />
@@ -764,11 +768,22 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
         ) : comPedido && (
           <button
             type="button"
+            className="btn btn-sm btn-outline"
+            onClick={pausado ? aoContinuar : aoPausar}
+            disabled={alternandoPausa || cancelando || desconectado}
+            aria-label={pausado ? t("chatETelas.pausa.tituloContinuar") : t("chatETelas.pausa.tituloPausar")}
+          >
+            {pausado ? t("chatETelas.terminal.continuar") : t("chatETelas.terminal.pausar")}
+          </button>
+        )}
+        {comPedido && !perguntaDeLado && (
+          <button
+            type="button"
             className="btn btn-sm btn-danger"
             onClick={aoCancelar}
             disabled={cancelando || desconectado}
           >
-            {cancelando ? "cancelando…" : "cancelar"}
+            {cancelando ? t("chatETelas.terminal.cancelando") : t("chatETelas.terminal.cancelar")}
           </button>
         )}
         {!rodando && !perguntaDeLado && (
@@ -778,7 +793,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
             onClick={() => void enviar()}
             disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
           >
-            {enviando ? "…" : <>enviar<IconeEnter /></>}
+            {enviando ? "…" : <>{t("canvasNos.prompt.enviar")}<IconeEnter /></>}
           </button>
         )}
       </div>
@@ -790,11 +805,11 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
         type="button"
         className={`selo-de-modo ${planejando ? "selo-de-modo-ativo" : ""}`}
         aria-pressed={planejando}
-        title="Alterna o modo do próximo pedido (Shift+Tab)"
+        title={t("canvasNos.prompt.modoTitle")}
         onClick={aoAlternarModo}
       >
-        {planejando ? "‖ plan mode ligado · só investiga e propõe um plano" : "› execução"}
-        <span className="text-muted"> · shift+tab alterna</span>
+        {planejando ? t("canvasNos.prompt.planoLigado") : t("canvasNos.prompt.execucao")}
+        <span className="text-muted">{t("canvasNos.prompt.shiftTab")}</span>
       </button>
     </div>
   );

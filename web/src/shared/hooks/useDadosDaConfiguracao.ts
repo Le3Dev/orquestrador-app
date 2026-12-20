@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useState } from "react";
 
 import { api } from "../api/cliente";
@@ -88,7 +89,7 @@ export function motivoDoMotorIndisponivel(situacao: SituacaoDosMotores, motor: M
   if (estado === null || estado.instalado) {
     return null;
   }
-  return estado.mensagem ?? `${estado.rotulo || rotuloDoMotor(motor)} não está instalado neste computador.`;
+  return estado.mensagem ?? t("chatETelas.useDadosDaConfiguracao.isNotInstalledOnThis", { 0: estado.rotulo || rotuloDoMotor(motor) });
 }
 
 /**
@@ -100,7 +101,7 @@ export function avisoDoMotor(situacao: SituacaoDosMotores, motor: Motor): string
     return null;
   }
   if (estado.logado === false) {
-    return estado.mensagem ?? `Faça login no ${estado.rotulo || rotuloDoMotor(motor)} antes de usar.`;
+    return estado.mensagem ?? t("chatETelas.useDadosDaConfiguracao.signInToBeforeUsing", { 0: estado.rotulo || rotuloDoMotor(motor) });
   }
   return null;
 }

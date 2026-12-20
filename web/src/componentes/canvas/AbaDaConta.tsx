@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { formatarData, t } from "../../i18n";
 import {
   mascararCodigoDeAtivacao,
   obterPonteDaLicenca,
@@ -7,7 +8,41 @@ import {
   type StatusDaLicencaParaOApp,
 } from "../../shared/ponteDaLicenca";
 
-const formatoDaData = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+function PrazoDoTeste({ status, ponte }: { status: StatusDaLicencaParaOApp; ponte: PonteDaLicenca }) {
+  const [falha, setFalha] = useState(false);
+  const { testeAte, diasRestantesDoTeste: dias, cancelamentoAgendado } = status;
+  if (!testeAte) return null;
+  const prazo = new Date(testeAte);
+  const gerenciar = async () => {
+    try {
+      setFalha(!(await ponte.abrirLink?.("portal")));
+    } catch {
+      setFalha(true);
+    }
+  };
+
+  return (
+    <div className="cfgapp-linha cfgapp-linha-segmentada">
+      <div className="cfgapp-linha-texto">
+        <b>
+          {t("canvasConfiguracoes.conta.teste")}
+          {dias !== undefined && ` · ${t(dias === 1 ? "canvasConfiguracoes.conta.testeUmDia" : "canvasConfiguracoes.conta.testeDias", { dias })}`}
+        </b>
+        <span>
+          {t(cancelamentoAgendado ? "canvasConfiguracoes.conta.testeCancelamento" : "canvasConfiguracoes.conta.testeCobranca")}{" "}
+          <time dateTime={prazo.toISOString()}>{formatarData(prazo, { dateStyle: "long", timeStyle: "short" })}</time> {t("canvasConfiguracoes.conta.testeHorarioLocal")}
+        </span>
+        {!cancelamentoAgendado && (
+          <span>{t("canvasConfiguracoes.conta.testeEvitar")}</span>
+        )}
+        {falha && <span className="cfgapp-erro" role="alert">{t("canvasConfiguracoes.conta.testePortalErro")}</span>}
+      </div>
+      <button type="button" className="btn btn-outline" style={{ minHeight: 44 }} onClick={() => void gerenciar()}>
+        {t("canvasConfiguracoes.conta.testeGerenciar")}
+      </button>
+    </div>
+  );
+}
 
 function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
   const [status, setStatus] = useState<StatusDaLicencaParaOApp | null>(null);
@@ -38,7 +73,7 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
 
   if (status === null || status.email === null) return null;
   const codigo = status.codigoDeAtivacao;
-  const validade = status.pagaAte ?? status.expiraEm;
+  const validade = status.testeAte ? null : status.pagaAte ?? status.expiraEm;
 
   const copiar = async () => {
     if (codigo === null) return;
@@ -53,7 +88,7 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
 
   return (
     <>
-      <h3 className="cfgapp-titulo">Licença</h3>
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.conta.licenca")}</h3>
       <div className="cfgapp-cartao" data-testid="cartao-da-licenca">
         <div className="cfgapp-linha">
           <div className="cfgapp-linha-texto">
@@ -62,19 +97,20 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
               <span>
                 {status.plano !== null && (
                   <>
-                    Plano <span className="cfgapp-plano">{status.plano}</span>
+                    {t("canvasConfiguracoes.conta.plano")} <span className="cfgapp-plano">{status.plano}</span>
                   </>
                 )}
-                {validade !== null && `${status.plano !== null ? " · " : ""}válida até ${formatoDaData.format(new Date(validade))}`}
+                {validade !== null && `${status.plano !== null ? " · " : ""}${t("canvasConfiguracoes.conta.validaAte", { data: formatarData(new Date(validade), { day: "2-digit", month: "long", year: "numeric" }) })}`}
               </span>
             )}
           </div>
         </div>
+        <PrazoDoTeste status={status} ponte={ponte} />
         <div className="cfgapp-linha cfgapp-linha-segmentada">
           <div className="cfgapp-linha-texto">
-            <b>Código de ativação</b>
+            <b>{t("canvasConfiguracoes.conta.codigo")}</b>
             {codigo === null ? (
-              <span>Reative a licença para ver o código.</span>
+              <span>{t("canvasConfiguracoes.conta.reative")}</span>
             ) : (
               <span className="cfgapp-codigo" data-testid="codigo-de-ativacao">
                 {revelado ? codigo : mascararCodigoDeAtivacao(codigo)}
@@ -82,7 +118,7 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
             )}
             {falhaAoCopiar && (
               <span className="cfgapp-erro" role="alert">
-                Não deu para copiar. Revele e copie à mão.
+                {t("canvasConfiguracoes.conta.naoCopiou")}
               </span>
             )}
           </div>
@@ -94,13 +130,13 @@ function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
                 aria-pressed={revelado}
                 onClick={() => setRevelado((v) => !v)}
               >
-                {revelado ? "Ocultar" : "Revelar"}
+                {revelado ? t("canvasConfiguracoes.conta.ocultar") : t("canvasConfiguracoes.conta.revelar")}
               </button>
               <button type="button" className="btn btn-sm btn-outline" onClick={() => void copiar()}>
-                {copiado ? "Copiado" : "Copiar"}
+                {copiado ? t("canvasConfiguracoes.conta.copiado") : t("canvasConfiguracoes.conta.copiar")}
               </button>
               <span className="sr-only" role="status">
-                {copiado ? "Código copiado" : ""}
+                {copiado ? t("canvasConfiguracoes.conta.codigoCopiado") : ""}
               </span>
             </div>
           )}
@@ -129,9 +165,9 @@ export function AbaDaConta({ ponteDaLicenca }: Props) {
   }
   return (
     <>
-      <h3 className="cfgapp-titulo">Licença</h3>
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.conta.licenca")}</h3>
       <div className="cfgapp-cartao">
-        <p className="cfgapp-vazio">A licença aparece no app instalado.</p>
+        <p className="cfgapp-vazio">{t("canvasConfiguracoes.conta.soNoApp")}</p>
       </div>
     </>
   );

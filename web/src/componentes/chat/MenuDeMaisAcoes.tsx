@@ -1,5 +1,7 @@
 import { type KeyboardEvent as EventoDeTecla, type RefObject, useEffect, useId, useRef, useState } from "react";
 
+import { t } from "../../i18n";
+
 /** Uma ação secundária da barra do chat (melhorar o pedido, fixar ao lado…). */
 export interface ItemDoMenuDeMaisAcoes {
   readonly id: string;
@@ -106,8 +108,8 @@ export function MenuDeMaisAcoes({ itens, campo }: Props) {
         ref={botao}
         type="button"
         className="botao-icone botao-de-mais-acoes"
-        aria-label="Mais ações"
-        title="Mais ações"
+        aria-label={t("chatETelas.maisAcoes")}
+        title={t("chatETelas.maisAcoes")}
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
@@ -125,7 +127,7 @@ export function MenuDeMaisAcoes({ itens, campo }: Props) {
         <div
           id={idDoMenu}
           role="menu"
-          aria-label="Mais ações"
+          aria-label={t("chatETelas.maisAcoes")}
           className="lista-de-mais-acoes menu-do-seletor painel-flutuante"
           onKeyDown={andarPelosItens}
         >

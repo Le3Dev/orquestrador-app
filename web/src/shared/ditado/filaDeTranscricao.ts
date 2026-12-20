@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 /**
  * A fila serial de transcrição, com as regras de prioridade entre o ditado e a
  * escuta. Uma só implementação para os dois motores: a reserva no navegador
@@ -22,7 +23,7 @@ export const TEMPO_PARA_DESCARREGAR_O_DITADO_MS = 3 * 60_000;
  */
 export class TranscricaoDescartada extends Error {
   constructor() {
-    super("A transcrição foi descartada: chegaram trechos mais novos da escuta.");
+    super(t("chatETelas.erro.transcricaoDescartada"));
     this.name = "TranscricaoDescartada";
   }
 }

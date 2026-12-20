@@ -2,8 +2,8 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-    <title>Configurar o Go subagents</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'" />
+    <title data-texto="inicio.titulo">Configurar o Go subagents</title>
     <style>
       :root {
         --bg: #141413;
@@ -102,74 +102,75 @@
   <body>
     <div class="barra"></div>
     <div class="conteudo">
-      <h1 id="titulo" tabindex="-1">Bem-vindo ao Go subagents</h1>
-      <p class="sub" id="subtitulo">Antes de começar, diga onde ficam os seus projetos e quais IAs você vai usar. Você pode mudar isso depois em Ajustes.</p>
+      <h1 id="titulo" tabindex="-1" data-texto="inicio.bemVindo">Bem-vindo ao Go subagents</h1>
+      <p class="sub" id="subtitulo" data-texto="inicio.sub">Antes de começar, diga onde ficam os seus projetos e quais IAs você vai usar. Você pode mudar isso depois em Ajustes.</p>
 
       <div class="campo">
-        <label for="pasta">Pasta raiz dos projetos</label>
+        <label for="pasta" data-texto="inicio.pasta">Pasta raiz dos projetos</label>
         <div class="linha">
           <input id="pasta" type="text" autocomplete="off" spellcheck="false" />
-          <button id="escolherPasta" class="secundario" type="button">Escolher…</button>
+          <button id="escolherPasta" class="secundario" type="button" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div class="dica">Os Orquestradores trabalham nas pastas dentro desta.</div>
+        <div class="dica" data-texto="inicio.dica">Os Orquestradores trabalham nas pastas dentro desta.</div>
       </div>
 
-      <h2 id="tituloMotores" style="font-size: 14px; margin: 22px 0 4px; font-weight: 600">Motores de IA</h2>
-      <p class="sub" style="margin-bottom: 14px">Escolha pelo menos um. O Claude Code é o padrão; os outros são opcionais.</p>
+      <h2 id="tituloMotores" style="font-size: 14px; margin: 22px 0 4px; font-weight: 600" data-texto="inicio.motores">Motores de IA</h2>
+      <p class="sub" style="margin-bottom: 14px" data-texto="inicio.padrao">Escolha pelo menos um. O Claude Code é o padrão; os outros são opcionais.</p>
 
       <div class="campo">
         <label for="claude">Claude Code (claude.exe)</label>
         <div class="linha">
-          <input id="claude" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherClaude" class="secundario" type="button" aria-label="Escolher o Claude Code">Escolher…</button>
+          <input id="claude" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherClaude" class="secundario" type="button" aria-label="Escolher o Claude Code" data-aria-label="inicio.escolherClaude" data-texto="inicio.escolher">Escolher…</button>
         </div>
         <div id="dicaClaude" class="dica">
-          Instale e faça login no Claude Code — <a href="https://code.claude.com/docs" target="_blank" rel="noreferrer">https://code.claude.com/docs</a>
+          <span data-texto="inicio.claude">Instale e faça login no Claude Code — </span><a href="https://code.claude.com/docs" target="_blank" rel="noreferrer">https://code.claude.com/docs</a>
         </div>
       </div>
 
       <div class="campo">
         <label for="codex">Codex</label>
         <div class="linha">
-          <input id="codex" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherCodex" class="secundario" type="button" aria-label="Escolher o Codex">Escolher…</button>
+          <input id="codex" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherCodex" class="secundario" type="button" aria-label="Escolher o Codex" data-aria-label="inicio.escolherCodex" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaCodex" class="dica">Instale com <code>npm i -g @openai/codex</code> e depois rode <code>codex login</code>.</div>
+        <div id="dicaCodex" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>npm i -g @openai/codex</code><span data-texto="inicio.rode"> e depois rode </span><code>codex login</code>.</div>
       </div>
 
       <div class="campo">
         <label for="copilot">GitHub Copilot CLI</label>
         <div class="linha">
-          <input id="copilot" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherCopilot" class="secundario" type="button" aria-label="Escolher o GitHub Copilot CLI">Escolher…</button>
+          <input id="copilot" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherCopilot" class="secundario" type="button" aria-label="Escolher o GitHub Copilot CLI" data-aria-label="inicio.escolherGitHub" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaCopilot" class="dica">Instale com <code>npm i -g @github/copilot</code> e depois rode <code>copilot login</code>.</div>
+        <div id="dicaCopilot" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>npm i -g @github/copilot</code><span data-texto="inicio.rode"> e depois rode </span><code>copilot login</code>.</div>
       </div>
 
       <div class="campo">
         <label for="gemini">Gemini CLI</label>
         <div class="linha">
-          <input id="gemini" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherGemini" class="secundario" type="button" aria-label="Escolher o Gemini CLI">Escolher…</button>
+          <input id="gemini" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherGemini" class="secundario" type="button" aria-label="Escolher o Gemini CLI" data-aria-label="inicio.escolherGemini" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaGemini" class="dica">Instale com <code>npm i -g @google/gemini-cli</code> e depois rode <code>gemini</code> para entrar.</div>
+        <div id="dicaGemini" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>npm i -g @google/gemini-cli</code><span data-texto="inicio.rode"> e depois rode </span><code>gemini</code><span data-texto="inicio.entrar"> para entrar.</span></div>
       </div>
 
       <label id="caixaImportar" class="importar oculto">
         <input id="importar" type="checkbox" />
         <span>
-          Importar o histórico de <span id="origemHistorico" class="caminho"></span><br />
-          <span class="dica">Copia orquestradores, notas e anexos; o chat rápido antigo fica só para consulta no histórico do chat. A pasta antiga não é apagada.</span>
+          <span data-texto="inicio.importar">Importar o histórico de</span> <span id="origemHistorico" class="caminho"></span><br />
+          <span class="dica" data-texto="inicio.historico">Copia orquestradores, notas e anexos; o chat rápido antigo fica só para consulta no histórico do chat. A pasta antiga não é apagada.</span>
         </span>
       </label>
 
       <div class="acoes">
-        <button id="cancelar" class="secundario oculto" type="button">Cancelar</button>
-        <button id="salvar" class="principal" type="button">Salvar e abrir</button>
+        <button id="cancelar" class="secundario oculto" type="button" data-texto="inicio.cancelar">Cancelar</button>
+        <button id="salvar" class="principal" type="button" data-texto="inicio.abrir">Salvar e abrir</button>
       </div>
       <div id="msg" class="msg"></div>
     </div>
 
+    <script src="textos.js"></script>
     <script>
       const ponte = window.electron;
       const campoPasta = document.getElementById("pasta");
@@ -213,7 +214,7 @@
           campoGemini.value = dados.caminhoDoGemini || "";
           // Campo vazio = motor não usado: tom neutro; só vira erro ao salvar sem nenhum.
           if (!dados.caminhoDoClaudeCode) {
-            dicaClaude.firstChild.textContent = "Não encontrado. Instale e faça login no Claude Code — ";
+            dicaClaude.firstElementChild.textContent = t("inicio.semClaude");
           }
           for (const [id, campo] of [
             ["dicaCodex", campoCodex],
@@ -222,7 +223,7 @@
           ]) {
             if (!campo.value) {
               const dica = document.getElementById(id);
-              dica.insertBefore(document.createTextNode("Não encontrado. "), dica.firstChild);
+              dica.insertBefore(document.createTextNode(t("inicio.ausente")), dica.firstChild);
             }
           }
           historicoAntigo = dados.historicoAntigo || null;
@@ -232,15 +233,15 @@
             caixaImportar.classList.remove("oculto");
           }
           if (dados.modo === "ajustes") {
-            document.getElementById("titulo").textContent = "Ajustes";
+            document.getElementById("titulo").textContent = t("inicio.ajustes");
             document.getElementById("subtitulo").textContent =
-              "Ao salvar, o servidor local é reiniciado com os novos valores. Pedidos em andamento são interrompidos.";
-            botaoSalvar.textContent = "Salvar";
+              t("inicio.reiniciar");
+            botaoSalvar.textContent = t("inicio.salvar");
             botaoCancelar.classList.remove("oculto");
           }
           if (dados.aviso) mostrar(dados.aviso, "erro");
         } catch (e) {
-          mostrar("Não foi possível carregar a configuração: " + erroEmTexto(e), "erro");
+          mostrar(t("inicio.erroCarregar") + erroEmTexto(e), "erro");
         }
       }
 
@@ -249,7 +250,7 @@
           const escolhido = await funcao(campo.value.trim());
           if (escolhido) campo.value = escolhido;
         } catch (e) {
-          mostrar("Não foi possível abrir a escolha: " + erroEmTexto(e), "erro");
+          mostrar(t("inicio.erroEscolher") + erroEmTexto(e), "erro");
         }
       }
 
@@ -263,18 +264,18 @@
           importarHistorico: Boolean(historicoAntigo) && marcarImportar.checked,
         };
         botaoSalvar.disabled = true;
-        mostrar("Salvando…", "");
+        mostrar(t("inicio.salvando"), "");
         try {
           const r = await ponte.primeiraAbertura.salvar(dados);
           if (r && r.ok) {
-            mostrar(r.mensagem || "Pronto. Abrindo o app…", "ok");
+            mostrar(r.mensagem || t("inicio.pronto"), "ok");
             // O main abre/recarrega a janela principal e fecha esta.
           } else {
-            mostrar((r && r.erros && r.erros.join("\n")) || "Não foi possível salvar.", "erro");
+            mostrar((r && r.erros && r.erros.join("\n")) || t("inicio.falha"), "erro");
             botaoSalvar.disabled = false;
           }
         } catch (e) {
-          mostrar("Erro ao salvar: " + erroEmTexto(e), "erro");
+          mostrar(t("inicio.erroSalvar") + erroEmTexto(e), "erro");
           botaoSalvar.disabled = false;
         }
       }

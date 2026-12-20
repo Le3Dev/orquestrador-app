@@ -112,6 +112,7 @@ import { MenuDeModelo } from "./MenuDeModelo";
 import { PerguntaDeLado } from "./PerguntaDeLado";
 import { type ControleDoPrompt, PromptDoTerminal, type VistaDoModelo } from "./PromptDoTerminal";
 import { TranscricaoDoTerminal } from "./TranscricaoDoTerminal";
+import { t } from "../../i18n";
 
 /** Distância do fim (px) em que o terminal ainda acompanha as novidades sozinho. */
 const MARGEM_DE_ACOMPANHAMENTO = 120;
@@ -229,7 +230,7 @@ function CampoDoNome({ nome, aoConcluir }: { nome: string; aoConcluir: (novo: st
     <input
       ref={campo}
       className="campo-do-titulo-do-artefato nodrag"
-      aria-label="Nome do orquestrador"
+      aria-label={t("canvasNos.terminal.nomeAria")}
       defaultValue={nome}
       maxLength={TAMANHO_MAXIMO_DO_NOME}
       onKeyDown={(evento) => {
@@ -499,7 +500,7 @@ export function PainelDeConfiguracao({
       try {
         await api.renomearOrquestrador(orquestradorId, nomeAparado);
       } catch (falha) {
-        throw new Error(`Não foi possível renomear: ${mensagemDeErro(falha)}`, { cause: falha });
+        throw new Error(t("canvasNos.terminal.renomearFalhou", { erro: mensagemDeErro(falha) }), { cause: falha });
       }
       setNomeDeOrigem(nomeAparado);
     }
@@ -532,7 +533,7 @@ export function PainelDeConfiguracao({
   }
 
   async function excluir(): Promise<void> {
-    if (!window.confirm(`Excluir "${orquestrador.nome}" e todo o histórico desta conversa?`)) {
+    if (!window.confirm(t("canvasNos.terminal.confirmarExcluir", { nome: orquestrador.nome }))) {
       return;
     }
     try {
@@ -547,7 +548,7 @@ export function PainelDeConfiguracao({
   }
 
   async function novaConversa(): Promise<void> {
-    if (!window.confirm("Começar uma conversa nova? A conversa atual será arquivada.")) {
+    if (!window.confirm(t("canvasNos.terminal.confirmarNovaConversa"))) {
       return;
     }
     setErro(null);
@@ -564,7 +565,7 @@ export function PainelDeConfiguracao({
    * Nova conversa (confirmação antes de tudo; recusada, nada é salvo).
    */
   async function salvarEComecarConversaNova(): Promise<void> {
-    if (nomeVazio || !window.confirm("Salvar e começar uma conversa nova? A conversa atual será arquivada.")) {
+    if (nomeVazio || !window.confirm(t("canvasNos.terminal.confirmarSalvarNovaConversa"))) {
       return;
     }
     setErro(null);
@@ -591,14 +592,14 @@ export function PainelDeConfiguracao({
   return (
     <div className="painel-da-configuracao nodrag">
       <div className="corpo-do-terminal corpo-da-criacao corpo-da-configuracao custom-scrollbar nodrag nowheel">
-        <span className="rotulo-tecnico">configuração · vale a partir do próximo pedido</span>
+        <span className="rotulo-tecnico">{t("canvasNos.terminal.configVale")}</span>
         <div className="linhas-da-configuracao mt-2.5">
           <div className="linha-da-criacao">
             <Rotulo
               htmlFor={idDoNome}
-              titulo="Nome"
-              dica="Como ele aparece no canvas."
-              explicacao={`Até ${TAMANHO_MAXIMO_DO_NOME} caracteres. Muda na barra, na doca e nos avisos; a conversa e a pasta continuam as mesmas. Também dá para renomear com clique duplo no nome da barra.`}
+              titulo={t("canvasNos.terminal.nome")}
+              dica={t("canvasNos.terminal.nomeDica")}
+              explicacao={t("canvasNos.terminal.nomeExplicacao", { max: TAMANHO_MAXIMO_DO_NOME })}
             />
             <input
               id={idDoNome}
@@ -606,7 +607,7 @@ export function PainelDeConfiguracao({
               value={nome}
               maxLength={TAMANHO_MAXIMO_DO_NOME}
               onChange={(evento) => setNome(evento.target.value)}
-              placeholder="Ex.: Painel de salas"
+              placeholder={t("canvasNos.terminal.nomeExemplo")}
               spellCheck={false}
             />
           </div>
@@ -621,9 +622,9 @@ export function PainelDeConfiguracao({
           />
           <div className="linha-da-criacao">
             <Rotulo
-              titulo="Conversa"
-              dica="Começar de novo ou excluir."
-              explicacao="Nova conversa arquiva a conversa atual e começa outra do zero (o mesmo que /clear no prompt). Excluir apaga o orquestrador e todo o histórico. Os dois pedem confirmação e esperam o pedido em andamento acabar."
+              titulo={t("canvasNos.terminal.conversa")}
+              dica={t("canvasNos.terminal.conversaDica")}
+              explicacao={t("canvasNos.terminal.conversaExplicacao")}
             />
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <button
@@ -633,20 +634,20 @@ export function PainelDeConfiguracao({
                 disabled={trabalhando}
                 title={
                   trabalhando
-                    ? "Cancele o pedido em andamento antes de começar uma conversa nova."
-                    : "Arquiva a conversa atual e começa outra do zero (o mesmo que /clear no prompt)."
+                    ? t("canvasNos.terminal.cancelarAntesNova")
+                    : t("canvasNos.terminal.novaConversaTitle")
                 }
               >
-                Nova conversa
+                {t("canvasNos.terminal.novaConversa")}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={() => void excluir()}
                 disabled={trabalhando}
-                title={trabalhando ? "Cancele o pedido em andamento antes de excluir." : undefined}
+                title={trabalhando ? t("canvasNos.terminal.cancelarAntesExcluir") : undefined}
               >
-                Excluir orquestrador
+                {t("canvasNos.terminal.excluir")}
               </button>
             </div>
           </div>
@@ -663,12 +664,12 @@ export function PainelDeConfiguracao({
           ) : nomeVazio ? (
             <span className="flex items-center gap-2 text-[12.5px] text-warning">
               <IconeAlerta tamanho={15} className="shrink-0" />
-              Dê um nome ao orquestrador para salvar.
+              {t("canvasNos.terminal.nomeObrigatorio")}
             </span>
           ) : passouDoLimite ? (
             <span className="flex items-center gap-2 text-[12.5px] text-warning">
               <IconeAlerta tamanho={15} className="shrink-0" />
-              Encurte as instruções para salvar.
+              {t("canvasNos.terminal.encurtarInstrucoes")}
             </span>
           ) : problemaDoModelo !== null ? (
             <span className="flex items-center gap-2 text-[12.5px] text-warning">
@@ -679,10 +680,10 @@ export function PainelDeConfiguracao({
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span
                 className="flex min-w-0 items-center gap-1.5 text-[12px] text-warning"
-                title="O Claude ainda vê no histórico desta conversa as instruções de antes. Numa conversa nova, só valem as novas."
+                title={t("canvasNos.terminal.instrucoesAntigasTitle")}
               >
                 <IconeAlerta tamanho={14} className="shrink-0" />
-                <span className="truncate">As instruções antigas seguem no histórico.</span>
+                <span className="truncate">{t("canvasNos.terminal.instrucoesAntigas")}</span>
               </span>
               <button
                 type="button"
@@ -691,11 +692,11 @@ export function PainelDeConfiguracao({
                 disabled={salvando || trabalhando}
                 title={
                   trabalhando
-                    ? "Cancele o pedido em andamento antes de começar uma conversa nova."
-                    : "Salva a configuração e arquiva a conversa atual (o mesmo que /clear no prompt)."
+                    ? t("canvasNos.terminal.cancelarAntesNova")
+                    : t("canvasNos.terminal.salvarENovaTitle")
                 }
               >
-                Salvar e começar conversa nova
+                {t("canvasNos.terminal.salvarENova")}
               </button>
             </div>
           ) : (
@@ -705,7 +706,7 @@ export function PainelDeConfiguracao({
           )}
         </div>
         <button type="button" className="btn btn-ghost shrink-0" onClick={aoFechar}>
-          Voltar
+          {t("canvasNos.terminal.voltar")}
         </button>
         <button
           type="button"
@@ -713,7 +714,7 @@ export function PainelDeConfiguracao({
           onClick={() => void salvar()}
           disabled={salvando || passouDoLimite || problemaDoModelo !== null || nomeVazio}
         >
-          {salvando ? "Salvando…" : "Salvar"}
+          {salvando ? t("canvasNos.terminal.salvando") : t("canvasNos.terminal.salvar")}
         </button>
       </div>
     </div>
@@ -824,9 +825,9 @@ const AncorasDoTerminal = memo(function AncorasDoTerminal() {
 type TipoDoItemLigado = "nota" | "previa" | "artefato";
 
 const ROTULO_DO_ITEM_LIGADO: Readonly<Record<TipoDoItemLigado, string>> = {
-  nota: "a nota",
-  previa: "a prévia",
-  artefato: "o artefato",
+  nota: t("canvasNos.terminal.itemNota"),
+  previa: t("canvasNos.terminal.itemPrevia"),
+  artefato: t("canvasNos.terminal.itemArtefato"),
 };
 
 /** O ícone do chip: a folha da nota, o navegador da prévia e o documento do artefato. */
@@ -875,8 +876,8 @@ function ChipDoItemLigado({
       <button
         type="button"
         className="desligar-item-ligado nodrag"
-        aria-label={`Desligar ${ROTULO_DO_ITEM_LIGADO[tipo]} ${titulo}`}
-        title="Desligar deste orquestrador"
+        aria-label={t("canvasNos.terminal.desligarItem", { item: ROTULO_DO_ITEM_LIGADO[tipo], titulo })}
+        title={t("canvasNos.terminal.desligarTitle")}
         onClick={aoDesligar}
       >
         <IconeFechar tamanho={10} />
@@ -892,7 +893,7 @@ function ChipDaNotaLigada({ notaId, aoDesligar }: { notaId: string; aoDesligar: 
     <ChipDoItemLigado
       tipo="nota"
       titulo={titulo}
-      dica={`Nota "${titulo}": o texto vai como contexto no próximo pedido`}
+      dica={t("canvasNos.terminal.dicaNota", { titulo })}
       aoDesligar={aoDesligar}
     />
   );
@@ -903,8 +904,8 @@ function ChipDaPreviaLigada({ itemId, aoDesligar }: { itemId: string; aoDesligar
   return (
     <ChipDoItemLigado
       tipo="previa"
-      titulo={url === "" ? "prévia sem endereço" : enderecoCurto(url).replace(/\/$/, "")}
-      dica={url === "" ? "Prévia sem endereço: não vai no pedido" : `Prévia ${url}: o endereço vai no próximo pedido`}
+      titulo={url === "" ? t("canvasNos.terminal.previaSemEndereco") : enderecoCurto(url).replace(/\/$/, "")}
+      dica={url === "" ? t("canvasNos.terminal.dicaPreviaVazia") : t("canvasNos.terminal.dicaPrevia", { url })}
       aoDesligar={aoDesligar}
     />
   );
@@ -917,7 +918,7 @@ function ChipDoArtefatoLigado({ artefatoId, aoDesligar }: { artefatoId: string; 
     <ChipDoItemLigado
       tipo="artefato"
       titulo={titulo}
-      dica={`Artefato "${titulo}": o caminho do arquivo vai no próximo pedido`}
+      dica={t("canvasNos.terminal.dicaArtefato", { titulo })}
       aoDesligar={aoDesligar}
     />
   );
@@ -939,8 +940,8 @@ const ItensLigados = memo(function ItensLigados({
     return null;
   }
   return (
-    <div className="itens-ligados nodrag" role="group" aria-label="Itens ligados a este orquestrador">
-      <span className="text-muted">ligados</span>
+    <div className="itens-ligados nodrag" role="group" aria-label={t("canvasNos.terminal.itensLigadosAria")}>
+      <span className="text-muted">{t("canvasNos.terminal.ligados")}</span>
       {ligados.map((itemId) => {
         const desligar = () => aoDesligar(itemId);
         if (itemId.startsWith("nota:")) {
@@ -1049,17 +1050,17 @@ function MaisDaBarra({ itens }: { itens: readonly ItemDaBarra[] }) {
       <button
         type="button"
         className="botao-icone nodrag"
-        aria-label="Mais da barra"
+        aria-label={t("canvasNos.terminal.maisBarraAria")}
         aria-haspopup="true"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        title="O que não coube na barra deste terminal"
+        title={t("canvasNos.terminal.maisBarraTitle")}
         onClick={() => setAberto((anterior) => !anterior)}
       >
         ⋯
       </button>
       {aberto && (
-        <div id={idDoMenu} role="group" aria-label="O que não coube na barra" className="menu-da-barra-do-terminal painel-flutuante">
+        <div id={idDoMenu} role="group" aria-label={t("canvasNos.terminal.maisBarraGrupoAria")} className="menu-da-barra-do-terminal painel-flutuante">
           {itens.map((item) => (
             <div key={item.id} className="item-da-barra-no-menu">
               {item.elemento}
@@ -1138,7 +1139,7 @@ function TerminalEmTelaCheia({
       onKeyDown={aoTeclar}
       onKeyUp={naoPropagar}
     >
-      <div role="dialog" aria-label={`${nome} em tela cheia`} className="painel-flutuante surgir terminal-em-tela-cheia">
+      <div role="dialog" aria-label={t("canvasNos.terminal.telaCheiaAria", { nome })} className="painel-flutuante surgir terminal-em-tela-cheia">
         {children}
       </div>
     </div>,
@@ -1164,7 +1165,7 @@ export function NoTerminal({ id, data, selected }: NodeProps<TipoDoNo>) {
     return (
       <>
         <AncorasDoTerminal />
-        <div className="janela-terminal grid place-items-center mono text-muted">carregando orquestrador…</div>
+        <div className="janela-terminal grid place-items-center mono text-muted">{t("canvasNos.terminal.carregando")}</div>
       </>
     );
   }
@@ -1695,7 +1696,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
       await api.renomearOrquestrador(orquestradorId, aparado);
       await recarregar();
     } catch (falha) {
-      setErro(`Não foi possível renomear: ${mensagemDeErro(falha)}`);
+      setErro(t("canvasNos.terminal.renomearFalhou", { erro: mensagemDeErro(falha) }));
     } finally {
       setNomePendente(null);
     }
@@ -1819,8 +1820,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     chipsDaDireita.push({
       id: "reconectando",
       elemento: (
-        <span className="min-w-0 truncate mono text-error" title="Reconectando à conversa deste orquestrador">
-          reconectando…
+        <span className="min-w-0 truncate mono text-error" title={t("canvasNos.terminal.reconectandoTitle")}>
+          {t("canvasNos.terminal.reconectando")}
         </span>
       ),
     });
@@ -1841,9 +1842,9 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   };
 
   const controlesDaJanela = {
-    objeto: "o terminal",
+    objeto: t("canvasNos.terminal.objetoJanela"),
     aoFechar: () => acoes.fecharTerminal(orquestradorId),
-    dicaDoFechar: "Fechar o terminal (o orquestrador e o histórico continuam salvos)",
+    dicaDoFechar: t("canvasNos.terminal.fecharDica"),
     aoMinimizar: minimizarOuRestaurar,
     minimizada,
     aoAmpliar: alternarTelaCheia,
@@ -1889,10 +1890,10 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     >
       <ConfirmacaoDeIntegracaoDoOrquestrador orquestradorId={orquestradorId} />
       {arraste === "anexos" && (
-        <div className="soltar-imagens">solte para anexar os arquivos a este orquestrador</div>
+        <div className="soltar-imagens">{t("canvasNos.terminal.soltarAnexar")}</div>
       )}
       {arraste === "pedido" && (
-        <div className="soltar-imagens">solte para escrever no prompt — nada é enviado até você apertar enter</div>
+        <div className="soltar-imagens">{t("canvasNos.terminal.soltarPrompt")}</div>
       )}
       <div
         ref={barra}
@@ -1908,7 +1909,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           // Minimizado, o clique duplo é da barra (restaurar), e não do renomear.
           <strong
             className="truncate font-titulo text-[12.5px] font-semibold"
-            title={escondido ? `${nome} · clique duplo para restaurar` : `${nome} · clique duplo para renomear`}
+            title={escondido ? t("canvasNos.terminal.nomeRestaurarTitle", { nome }) : t("canvasNos.terminal.nomeRenomearTitle", { nome })}
             onDoubleClick={escondido ? undefined : () => setEditandoNome(true)}
           >
             {nome}
@@ -1933,8 +1934,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             <button
               type="button"
               className="botao-icone nodrag"
-              title="Abrir um terminal na pasta deste orquestrador"
-              aria-label="Abrir terminal"
+              title={t("canvasNos.terminal.abrirShellTitle")}
+              aria-label={t("canvasNos.terminal.abrirShellAria")}
               onClick={() => acoesDosShells.abrirShell({ orquestradorId })}
             >
               <IconeShell tamanho={16} />
@@ -1945,8 +1946,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             <button
               type="button"
               className="botao-icone nodrag"
-              title="Abrir o navegador do agente (abre ou leva até o bloco dele no canvas)"
-              aria-label="Abrir o navegador do agente"
+              title={t("canvasNos.terminal.abrirNavegadorTitle")}
+              aria-label={t("canvasNos.terminal.abrirNavegadorAria")}
               onClick={() => acoes.abrirNavegador?.(orquestradorId)}
             >
               <IconeNavegador tamanho={16} />
@@ -1955,8 +1956,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           <button
             type="button"
             className="botao-icone nodrag"
-            title="Configurar"
-            aria-label="Configurar"
+            title={t("canvasNos.terminal.configurar")}
+            aria-label={t("canvasNos.terminal.configurar")}
             aria-pressed={configurando}
             onClick={() => {
               // Minimizado, o ⚙ restaura o terminal e já abre a configuração.
@@ -2116,7 +2117,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   // Em tela cheia, o nó fica no canvas só como o lugar para onde a janela volta.
   return (
     <>
-      <div className="janela-terminal grid place-items-center mono text-muted">em tela cheia · Esc volta</div>
+      <div className="janela-terminal grid place-items-center mono text-muted">{t("canvasNos.terminal.telaCheiaEsc")}</div>
       <TerminalEmTelaCheia nome={nome} alvo={telaCheiaEm} aoSair={sairDaTelaCheia}>
         {janela}
       </TerminalEmTelaCheia>

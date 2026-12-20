@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { AgenteAcp, DadosDoAgenteAcp, ModeloProntoDeAgente, SituacaoDoMotor } from "./api/tipos";
 import { type DescricaoDoMotor, MOTORES_EMBUTIDOS } from "./catalogoDosMotores";
 
@@ -8,7 +9,7 @@ import { type DescricaoDoMotor, MOTORES_EMBUTIDOS } from "./catalogoDosMotores";
 
 /** O aviso que acompanha todo cadastro: o app só barra o que o agente pede antes de fazer. */
 export const AVISO_DE_SEGURANCA_DO_AGENTE =
-  "A segurança deste agente depende de ele pedir permissão pelo ACP: o app só consegue barrar o que o agente pergunta antes de fazer.";
+  t("chatETelas.agentesAcp.thisAgentMustRequestPermission");
 
 /** Os limites do servidor (`src/agentes/AgenteAcp.ts`): a tela avisa antes, o servidor confere de novo. */
 export const LIMITE_DO_NOME_DO_AGENTE = 40;
@@ -140,34 +141,34 @@ export function validarAgente(rascunho: RascunhoDoAgente, nomesEmUso: readonly s
   const comando = rascunho.comando.trim();
   const embutido = embutidoDeMesmoNome(nome);
   if (nome === "") {
-    erros.nome = "Dê um nome ao agente (ex.: Qwen Code).";
+    erros.nome = t("chatETelas.agentesAcp.nameTheAgentExampleQwen");
   } else if (nome.length > LIMITE_DO_NOME_DO_AGENTE) {
-    erros.nome = `Use até ${LIMITE_DO_NOME_DO_AGENTE} caracteres no nome.`;
+    erros.nome = t("chatETelas.agentesAcp.useUpToCharactersFor", { 0: LIMITE_DO_NOME_DO_AGENTE });
   } else if (embutido !== null) {
-    erros.nome = `"${nome}" é o nome de um motor que já vem com o app (${embutido.rotulo}). Escolha outro nome.`;
+    erros.nome = t("chatETelas.agentesAcp.isTheNameOfA", { 0: nome, 1: embutido.rotulo });
   } else if (nomesEmUso.some((emUso) => nomeNormalizado(emUso) === nomeNormalizado(nome))) {
-    erros.nome = `Já existe um motor chamado "${nome}". Escolha outro nome.`;
+    erros.nome = t("chatETelas.agentesAcp.anEngineNamedAlreadyExists", { 0: nome });
   }
   if (comando === "") {
-    erros.comando = "Informe o programa que abre o agente (ex.: qwen).";
+    erros.comando = t("chatETelas.agentesAcp.enterTheProgramThatStarts");
   } else if (/[\r\n]/.test(comando)) {
-    erros.comando = "O comando fica numa linha só.";
+    erros.comando = t("chatETelas.agentesAcp.keepTheCommandOnOne");
   } else if (/\s/.test(comando) && !/[\\/]/.test(comando)) {
     // Um espaço só faz sentido num caminho ("C:\Program Files\..."); "qwen --acp" é programa e argumento.
-    erros.comando = "Aqui vai só o programa; o resto vai em Argumentos.";
+    erros.comando = t("chatETelas.agentesAcp.enterOnlyTheProgramHere");
   }
   if (/[\r\n]/.test(rascunho.argumentos)) {
-    erros.argumentos = "Os argumentos ficam numa linha só.";
+    erros.argumentos = t("chatETelas.agentesAcp.keepTheArgumentsOnOne");
   } else {
     const argumentos = separarArgumentos(rascunho.argumentos);
     if (argumentos === null) {
-      erros.argumentos = "Feche as aspas dos argumentos.";
+      erros.argumentos = t("chatETelas.agentesAcp.closeTheQuotesInThe");
     } else if (argumentos.length > LIMITE_DE_ARGUMENTOS_DO_AGENTE) {
-      erros.argumentos = `Use no máximo ${LIMITE_DE_ARGUMENTOS_DO_AGENTE} argumentos.`;
+      erros.argumentos = t("chatETelas.agentesAcp.useUpToArguments", { 0: LIMITE_DE_ARGUMENTOS_DO_AGENTE });
     }
   }
   if (/[\r\n]/.test(rascunho.comoEntrar)) {
-    erros.comoEntrar = "O comando de entrar fica numa linha só.";
+    erros.comoEntrar = t("chatETelas.agentesAcp.keepTheSigninCommandOn");
   }
   return erros;
 }
@@ -227,8 +228,8 @@ export function lerSituacaoDoMotor(
   if (situacao === null) {
     return {
       nivel: "desconhecido",
-      selo: "Sem verificação",
-      orientacao: "Ainda não deu para verificar este motor. Clique em Testar conexão.",
+      selo: t("chatETelas.agentesAcp.unchecked"),
+      orientacao: t("chatETelas.agentesAcp.thisEngineHasNotBeen"),
     };
   }
   const mensagem = situacao.mensagem?.trim() || null;
@@ -237,23 +238,23 @@ export function lerSituacaoDoMotor(
       comoInstalar !== null && comoInstalar.trim() !== ""
         ? `Instale com ${comoInstalar.trim()} e teste de novo.`
         : `Instale o ${rotulo} neste computador e teste de novo.`;
-    return { nivel: "nao-instalado", selo: "Não instalado", orientacao: mensagem ?? padrao };
+    return { nivel: "nao-instalado", selo: t("chatETelas.agentesAcp.notInstalled"), orientacao: mensagem ?? padrao };
   }
   if (situacao.logado === false) {
     const padrao =
       situacao.comandoDeLogin !== null && situacao.comandoDeLogin.trim() !== ""
         ? `Clique em Entrar para rodar ${situacao.comandoDeLogin.trim()} num terminal.`
-        : `Faça login no ${rotulo} antes de usar.`;
-    return { nivel: "sem-login", selo: "Falta entrar", orientacao: mensagem ?? padrao };
+        : t("chatETelas.agentesAcp.signInToBeforeUsing", { 0: rotulo });
+    return { nivel: "sem-login", selo: t("chatETelas.agentesAcp.signinRequired"), orientacao: mensagem ?? padrao };
   }
   if (situacao.logado === null) {
     return {
       nivel: "instalado",
       selo: "Instalado",
-      orientacao: mensagem ?? "Instalado. Não deu para confirmar o login: se um pedido falhar, clique em Entrar.",
+      orientacao: mensagem ?? t("chatETelas.agentesAcp.installedCouldNotConfirmSignin"),
     };
   }
-  return { nivel: "pronto", selo: "Pronto", orientacao: mensagem ?? "Instalado e com login: pronto para usar." };
+  return { nivel: "pronto", selo: t("chatETelas.agentesAcp.pronto"), orientacao: mensagem ?? t("chatETelas.agentesAcp.installedAndSignedInReady") };
 }
 
 /** A versão como o cartão mostra: "v2.1.0"; um texto que não começa com número fica como veio. */
@@ -273,18 +274,18 @@ export function textoDoTeste(situacao: SituacaoDoMotor): string {
   const { nivel, orientacao } = lerSituacaoDoMotor(situacao, rotulo);
   switch (nivel) {
     case "pronto":
-      return `Conexão ok: ${comVersao} respondeu e o login está feito.`;
+      return t("chatETelas.agentesAcp.connectedRespondedAndIsSigned", { 0: comVersao });
     case "sem-login":
-      return `${comVersao} respondeu, mas falta entrar. ${orientacao}`;
+      return t("chatETelas.agentesAcp.login", { comVersao, orientacao });
     case "instalado":
-      return `${comVersao} respondeu. Não deu para confirmar o login.`;
+      return t("chatETelas.agentesAcp.respondedCouldNotConfirmSignin", { 0: comVersao });
     case "nao-instalado":
       // Sem caminho, o CLI não foi achado: não é que não respondeu. Com caminho, ele existe mas não rodou.
       return situacao.caminho === null
-        ? `${rotulo} não está instalado neste computador. ${orientacao}`
-        : `${rotulo} não respondeu. ${orientacao}`;
+        ? t("chatETelas.agentesAcp.isNotInstalledOnThis", { 0: rotulo, 1: orientacao })
+        : t("chatETelas.agentesAcp.didNotRespond", { 0: rotulo, 1: orientacao });
     default:
-      return `${rotulo} não respondeu. ${orientacao}`;
+      return t("chatETelas.agentesAcp.didNotRespond", { 0: rotulo, 1: orientacao });
   }
 }
 

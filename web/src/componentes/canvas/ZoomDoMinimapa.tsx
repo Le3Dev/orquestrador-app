@@ -1,4 +1,5 @@
 import { type ReactFlowState, useStore } from "@xyflow/react";
+import { t } from "../../i18n";
 
 /** O zoom do canvas em porcentagem inteira (0.75 → 75). */
 const zoomEmPorcento = (estado: ReactFlowState): number => Math.round(estado.transform[2] * 100);
@@ -11,7 +12,7 @@ const zoomEmPorcento = (estado: ReactFlowState): number => Math.round(estado.tra
 export function ZoomDoMinimapa() {
   const percentual = useStore(zoomEmPorcento);
   return (
-    <span className="zoom-do-minimapa" title="Zoom do canvas" data-testid="zoom-do-minimapa">
+    <span className="zoom-do-minimapa" title={t("canvasNos.zoom.title")} data-testid="zoom-do-minimapa">
       {percentual}%
     </span>
   );

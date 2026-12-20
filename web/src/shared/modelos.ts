@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type {
   DadosDaConfiguracao,
   EsforcoDeRaciocinio,
@@ -18,19 +19,19 @@ export interface ModeloNoSeletor {
 }
 
 export const MODELOS_DO_CHAT: readonly ModeloNoSeletor[] = [
-  { modelo: "fable", nome: "Fable", versao: "5.2", descricao: "Para seus desafios mais difíceis" },
-  { modelo: "opus", nome: "Opus", versao: "5.5", descricao: "Para trabalhos complexos e tarefas do dia a dia" },
-  { modelo: "sonnet", nome: "Sonnet", versao: "5.5", descricao: "Mais eficiente para tarefas mais simples" },
-  { modelo: "haiku", nome: "Haiku", versao: "5.5", descricao: "Mais rápido para respostas rápidas" },
+  { modelo: "fable", nome: "Fable", versao: "5.2", descricao: t("chatETelas.modelos.fable") },
+  { modelo: "opus", nome: "Opus", versao: "5.5", descricao: t("chatETelas.modelos.opus") },
+  { modelo: "sonnet", nome: "Sonnet", versao: "5.5", descricao: t("chatETelas.modelos.sonnet") },
+  { modelo: "haiku", nome: "Haiku", versao: "5.5", descricao: t("chatETelas.modelos.haiku") },
 ];
 
 export const ESFORCOS_DO_CHAT: readonly { esforco: EsforcoDeRaciocinio; rotulo: string }[] = [
-  { esforco: "padrao", rotulo: "Padrão" },
-  { esforco: "baixo", rotulo: "Baixo" },
-  { esforco: "medio", rotulo: "Médio" },
-  { esforco: "alto", rotulo: "Alto" },
-  { esforco: "extra_alto", rotulo: "Extra alto" },
-  { esforco: "maximo", rotulo: "Máximo" },
+  { esforco: "padrao", rotulo: t("chatETelas.modelos.esforcoPadrao") },
+  { esforco: "baixo", rotulo: t("chatETelas.modelos.esforcoBaixo") },
+  { esforco: "medio", rotulo: t("chatETelas.modelos.esforcoMedio") },
+  { esforco: "alto", rotulo: t("chatETelas.modelos.esforcoAlto") },
+  { esforco: "extra_alto", rotulo: t("chatETelas.modelos.esforcoExtraAlto") },
+  { esforco: "maximo", rotulo: t("chatETelas.modelos.esforcoMaximo") },
   { esforco: "ultracode", rotulo: "Ultracode" },
 ];
 
@@ -80,7 +81,7 @@ export {
 
 /** O modelo que o próprio CLI usa quando nenhum é pedido (todos os motores menos o Claude Code). */
 export const MODELO_PADRAO_DO_CLI = "padrao";
-export const ROTULO_DO_MODELO_PADRAO_DO_CLI = "Padrão do CLI";
+export const ROTULO_DO_MODELO_PADRAO_DO_CLI = t("chatETelas.modelos.padraoDoCli");
 
 interface ModeloDoCli {
   modelo: string;
@@ -154,14 +155,14 @@ export function modeloServeAoMotor(motor: Motor, modelo: string): boolean {
  */
 export function problemaDoModeloDoMotor(configuracao: DadosDaConfiguracao): string | null {
   const papeis: readonly { nome: string; motor: Motor; modelo: string }[] = [
-    { nome: "do orquestrador", motor: motorDoOrquestradorDe(configuracao), modelo: configuracao.modeloDoOrquestrador },
-    { nome: "dos subagentes", motor: motorDosSubagentesDe(configuracao), modelo: configuracao.modeloDosSubagentes },
+    { nome: t("chatETelas.modelos.doOrquestrador"), motor: motorDoOrquestradorDe(configuracao), modelo: configuracao.modeloDoOrquestrador },
+    { nome: t("chatETelas.modelos.dosSubagentes"), motor: motorDosSubagentesDe(configuracao), modelo: configuracao.modeloDosSubagentes },
   ];
   for (const { nome, motor, modelo } of papeis) {
     if (!aceitaModelosClaude(motor) && !PADRAO_DO_ID_DE_MODELO.test(modelo)) {
       return modelo.trim() === ""
-        ? `Informe o modelo ${nome} (ou escolha o padrão do CLI).`
-        : `O modelo ${nome} só aceita letras, números, ponto, hífen, sublinhado e dois-pontos (até 64 caracteres).`;
+        ? t("chatETelas.modelos.informeModelo", { nome })
+        : t("chatETelas.modelos.modeloInvalido", { nome });
     }
   }
   return null;

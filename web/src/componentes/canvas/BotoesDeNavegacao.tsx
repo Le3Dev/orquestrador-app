@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 /**
  * ← e → como num navegador, no cabeçalho do artefato e da prévia. Desabilitados
  * quando não há para onde ir. `nodrag`: clicar neles não arrasta o nó.
@@ -33,8 +34,8 @@ export function BotoesDeNavegacao({
       <button
         type="button"
         className="botao-icone nodrag"
-        title="Voltar"
-        aria-label="Voltar"
+        title={t("canvasNos.navegacao.voltar")}
+        aria-label={t("canvasNos.navegacao.voltar")}
         disabled={!podeVoltar}
         onClick={aoVoltar}
       >
@@ -43,8 +44,8 @@ export function BotoesDeNavegacao({
       <button
         type="button"
         className="botao-icone nodrag"
-        title="Avançar"
-        aria-label="Avançar"
+        title={t("canvasNos.navegacao.avancar")}
+        aria-label={t("canvasNos.navegacao.avancar")}
         disabled={!podeAvancar}
         onClick={aoAvancar}
       >

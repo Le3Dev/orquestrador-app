@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { AVISO_DO_FORMATO_ANTIGO, formatoDoDocumento } from "../shared/anexos";
 import { formatarBytes } from "../shared/formatacao";
 import { IconeDocumento, IconeFechar } from "./Icones";
@@ -18,11 +19,11 @@ interface Props {
 /** Etiqueta de um documento anexado (PDF, Word, Excel, texto...): ícone, nome, formato e tamanho. */
 export function ChipDeAnexo({ nome, rotulo, legado, tamanhoEmBytes, href, aoRemover }: Props) {
   const formato = formatoDoDocumento(nome);
-  const rotuloDoFormato = rotulo ?? formato?.rotulo ?? "Documento";
+  const rotuloDoFormato = rotulo ?? formato?.rotulo ?? t("chatETelas.chipDeAnexo.document");
   const formatoAntigo = legado ?? formato?.legado ?? false;
   const tamanho = tamanhoEmBytes === undefined ? null : tamanhoLegivel(tamanhoEmBytes);
   const descricao = [rotuloDoFormato, tamanho].filter((parte) => parte !== null).join(" · ");
-  const titulo = [`${nome} (${descricao})`, formatoAntigo ? AVISO_DO_FORMATO_ANTIGO : null, href !== undefined ? "Clique para baixar." : null]
+  const titulo = [`${nome} (${descricao})`, formatoAntigo ? AVISO_DO_FORMATO_ANTIGO : null, href !== undefined ? t("chatETelas.chipDeAnexo.clickToDownload") : null]
     .filter((parte) => parte !== null)
     .join(" ");
 

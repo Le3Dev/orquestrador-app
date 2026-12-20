@@ -1,8 +1,10 @@
+import { obterIdiomaDoApp, textoDoApp } from "../idioma/IdiomaDoApp";
 import path from "node:path";
 
 import { z } from "zod";
 
 import { linhasDosDocumentosAnexados } from "../orquestracao/ArquivosAnexados";
+import { regraDeIdioma } from "../orquestracao/RegraDeIdiomaDasInstrucoes";
 import { ehMotor, Motor, MOTOR_PADRAO, rotuloDoMotor } from "../orquestracao/Motor";
 import {
   MAXIMO_DE_SUBAGENTES_PRONTOS,
@@ -157,12 +159,20 @@ const esquemaDaAcao = z.discriminatedUnion("tipo", [
   esquemaDeContinuarOrquestrador,
 ]);
 
-const AVISO_DE_FORMATO_INVALIDO = "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.";
+function avisoDeFormatoInvalido(): string {
+  return textoDoApp(
+    "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.",
+    "Claude suggested an app action in an invalid format. The action was ignored.",
+  );
+}
 
 /** O aviso de um subagente sugerido com motor ou modelo inválido: a mensagem da validação. */
 function avisoDoSubagente(erro: unknown): string {
   const motivo = erro instanceof Error ? erro.message : String(erro);
-  return `O Claude sugeriu um subagente que não pode ser gravado; a ação foi ignorada. ${motivo}`;
+  return textoDoApp(
+    `O Claude sugeriu um subagente que não pode ser gravado; a ação foi ignorada. ${motivo}`,
+    `Claude suggested a subagent that could not be saved. The action was ignored. ${motivo}`,
+  );
 }
 
 /** Até quantos caracteres do pedido em andamento entram no bloco de contexto. */
@@ -262,7 +272,7 @@ export function instrucoesDoChat(motor: Motor = MOTOR_PADRAO): string {
       : 'Você é o assistente do chat rápido do app "Orquestrador de agentes", que o usuário usa para conversar com Orquestradores de agentes de IA em seus projetos.',
     "",
     "Regras:",
-    "1. Responda sempre em português, de forma direta e curta; use Markdown quando ajudar.",
+    `1. ${regraDeIdioma()} Seja direto e breve; use Markdown quando ajudar.`,
     noClaudeCode
       ? "2. Você pode pesquisar na web (WebSearch, WebFetch), ler (Read, Glob, Grep), editar arquivos (Edit, Write, NotebookEdit) e rodar comandos (PowerShell, Bash), mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9)."
       : "2. Você pode pesquisar na web, ler e editar arquivos e rodar comandos com as suas ferramentas, mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9). Cada edição e cada comando passa pela aprovação do app.",
@@ -314,7 +324,7 @@ function regrasDePermissao(contexto: ContextoDoApp): string[] {
 
 function descreverData(agora: Date): string {
   try {
-    return agora.toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" });
+    return agora.toLocaleString(obterIdiomaDoApp(), { dateStyle: "full", timeStyle: "short" });
   } catch {
     return agora.toISOString();
   }
@@ -546,7 +556,10 @@ function orquestradorIndicado(
   const projeto = projetos.find((candidato) => candidato.nome.toLocaleLowerCase("pt-BR") === chaveDaPasta);
   const naPasta = (candidato: OrquestradorExistente) =>
     mesmaPasta(candidato.pasta, pasta) || (projeto !== undefined && mesmaPasta(candidato.pasta, projeto.caminho));
-  const naoExiste = { aviso: `O orquestrador "${nome}" não existe em ${pasta}; a ação foi ignorada.` };
+  const naoExiste = { aviso: textoDoApp(
+    `O orquestrador "${nome}" não existe em ${pasta}; a ação foi ignorada.`,
+    `Orchestrator "${nome}" does not exist in ${pasta}. The action was ignored.`,
+  ) };
 
   if (id !== null) {
     const achado = orquestradores.find((candidato) => candidato.id === id);
@@ -554,7 +567,10 @@ function orquestradorIndicado(
   }
   const candidatos = orquestradores.filter((candidato) => candidato.nome === nome && naPasta(candidato));
   if (candidatos.length > 1) {
-    return { aviso: `Há mais de um orquestrador chamado "${nome}" em ${pasta}; a ação foi ignorada.` };
+    return { aviso: textoDoApp(
+      `Há mais de um orquestrador chamado "${nome}" em ${pasta}; a ação foi ignorada.`,
+      `Multiple orchestrators are named "${nome}" in ${pasta}. The action was ignored.`,
+    ) };
   }
   const [achado] = candidatos;
   return achado === undefined ? naoExiste : { orquestrador: achado };
@@ -586,12 +602,12 @@ export function separarAcoesDoApp(
     try {
       dados = JSON.parse(json);
     } catch {
-      avisos.push(AVISO_DE_FORMATO_INVALIDO);
+      avisos.push(avisoDeFormatoInvalido());
       return "";
     }
     const lida = esquemaDaAcao.safeParse(dados);
     if (!lida.success) {
-      avisos.push(AVISO_DE_FORMATO_INVALIDO);
+      avisos.push(avisoDeFormatoInvalido());
       return "";
     }
     if (lida.data.tipo === "criar_subagente") {
@@ -610,7 +626,7 @@ export function separarAcoesDoApp(
     if (lida.data.tipo === "editar_subagente") {
       const { nome, descricao, prompt, motor, modelo } = lida.data;
       if (descricao === null && prompt === null && motor === null && modelo === null) {
-        avisos.push(AVISO_DE_FORMATO_INVALIDO);
+        avisos.push(avisoDeFormatoInvalido());
         return "";
       }
       try {
@@ -633,7 +649,10 @@ export function separarAcoesDoApp(
     const nome = lida.data.projeto.toLocaleLowerCase("pt-BR");
     const projeto = projetos.find((candidato) => candidato.nome.toLocaleLowerCase("pt-BR") === nome);
     if (projeto === undefined) {
-      avisos.push(`O projeto "${lida.data.projeto}" não existe na pasta raiz; a ação foi ignorada.`);
+      avisos.push(textoDoApp(
+        `O projeto "${lida.data.projeto}" não existe na pasta raiz; a ação foi ignorada.`,
+        `Project "${lida.data.projeto}" does not exist in the root folder. The action was ignored.`,
+      ));
       return "";
     }
     const novo = lida.data.novo ?? false;

@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { type KeyboardEvent as TeclaNoCampo, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -75,7 +76,7 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
   /** Navega para o caminho digitado no campo. */
   function irParaODigitado(): Promise<NavegacaoDePastas | null> {
     if (texto.trim() === "") {
-      setErroDoCaminho("Digite o caminho de uma pasta.");
+      setErroDoCaminho(t("canvasNos.pastas.informe"));
       campo.current?.focus();
       return Promise.resolve(null);
     }
@@ -133,16 +134,16 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
       role="presentation"
     >
       <div
-        className="surgir flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-border-forte bg-surface shadow-2xl"
+        className="vidro-modal surgir flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border"
         onClick={(evento) => evento.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Escolher pasta do computador"
+        aria-label={t("canvasNos.pastas.aria")}
       >
-        <div className="flex items-center gap-2 border-b border-border bg-surface-2 px-4 py-3">
-          <strong className="font-titulo text-[12.5px] font-semibold">escolher pasta do computador</strong>
+        <div className="flex items-center gap-2 border-b border-border bg-surface-3/40 px-4 py-3">
+          <strong className="font-titulo text-[12.5px] font-semibold">{t("canvasNos.pastas.titulo")}</strong>
           <span className="flex-1" />
-          <button type="button" className="botao-icone" title="Fechar" aria-label="Fechar" onClick={aoFechar}>
+          <button type="button" className="botao-icone" title={t("canvasNos.pastas.fechar")} aria-label={t("canvasNos.pastas.fechar")} onClick={aoFechar}>
             <IconeFechar tamanho={16} />
           </button>
         </div>
@@ -154,9 +155,9 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
               className="btn btn-sm btn-outline"
               disabled={carregando || navegacao?.pai == null}
               onClick={() => navegacao?.pai != null && void abrir(navegacao.pai)}
-              title="Subir uma pasta"
+              title={t("canvasNos.pastas.subir")}
             >
-              <IconeSetaAcima tamanho={14} /> acima
+              <IconeSetaAcima tamanho={14} /> {t("canvasNos.pastas.acima")}
             </button>
             <input
               ref={campo}
@@ -164,11 +165,11 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
               className={`mono h-7 min-w-0 flex-1 rounded-md border bg-transparent px-2 text-[12px] text-secondary outline-none transition-colors focus:bg-surface-2 focus:text-primary ${
                 erroDoCaminho !== null ? "border-error" : "border-transparent hover:border-border-forte focus:border-active"
               }`}
-              aria-label="Caminho da pasta"
+              aria-label={t("canvasNos.pastas.caminho")}
               aria-invalid={erroDoCaminho !== null}
               aria-describedby={erroDoCaminho !== null ? idDoErro : undefined}
               title={texto}
-              placeholder={navegacao === null && carregando ? "…" : "/caminho/da/pasta"}
+              placeholder={navegacao === null && carregando ? "…" : t("canvasNos.pastas.exemplo")}
               value={texto}
               spellCheck={false}
               autoCapitalize="off"
@@ -190,13 +191,13 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
         </div>
 
         <div className="custom-scrollbar min-h-32 flex-1 overflow-y-auto p-1.5">
-          {carregando && <p className="mono px-2 py-2 text-caption text-muted">carregando pastas…</p>}
+          {carregando && <p className="mono px-2 py-2 text-caption text-muted">{t("chatETelas.navegadorDePastas.loadingFolders")}</p>}
           {erro !== null && <p className="mono texto-longo px-2 py-2 text-error">
               <IconeFalha className="mr-1.5" />
               {erro}
             </p>}
           {!carregando && erro === null && navegacao !== null && navegacao.pastas.length === 0 && (
-            <p className="mono px-2 py-2 text-caption text-muted">nenhuma subpasta aqui.</p>
+            <p className="mono px-2 py-2 text-caption text-muted">{t("canvasNos.pastas.vazia")}</p>
           )}
           {!carregando &&
             erro === null &&
@@ -205,7 +206,7 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
                 key={pasta.caminho}
                 type="button"
                 className="mono flex w-full items-center gap-2 truncate rounded px-2 py-1.5 text-left text-[12.5px] text-primary hover:bg-surface-3"
-                title={`Abrir ${pasta.nome} (duplo clique escolhe)`}
+                title={t("canvasNos.pastas.abrir", { nome: pasta.nome })}
                 onClick={() => void abrir(pasta.caminho)}
                 onDoubleClick={() => aoEscolher(pasta.caminho)}
               >
@@ -216,10 +217,10 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t border-border bg-surface-2 px-4 py-3">
-          <span className="hint">Digite o caminho ou navegue pela lista.</span>
+          <span className="hint">{t("canvasNos.pastas.dica")}</span>
           <div className="flex shrink-0 gap-2">
             <button type="button" className="btn btn-sm btn-ghost" onClick={aoFechar}>
-              cancelar
+              {t("canvasNos.pastas.cancelar")}
             </button>
             <button
               type="button"
@@ -227,7 +228,7 @@ export function NavegadorDePastas({ caminhoInicial, aoEscolher, aoFechar }: Prop
               disabled={navegacao === null && !alterado}
               onClick={() => void usarEstaPasta()}
             >
-              usar esta pasta
+              {t("canvasNos.pastas.usar")}
               <IconeEnter />
             </button>
           </div>

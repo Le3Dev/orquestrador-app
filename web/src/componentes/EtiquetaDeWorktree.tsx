@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { DadosDoWorktree } from "../shared/api/tipos";
 import { IconeBranch } from "./Icones";
 
@@ -25,7 +26,11 @@ export function EtiquetaDeWorktree({
   return (
     <span
       className={`chip ${ativo ? "chip-ativo" : "chip-inativo"} min-w-0 overflow-hidden ${className}`}
-      title={`Branch: ${branch}\nWorktree: ${caminho}${ativo ? " · em uso agora" : " · inativo"}`}
+      title={t("chatETelas.worktree.titulo", {
+        branch,
+        caminho,
+        estado: ativo ? t("chatETelas.worktree.emUso") : t("chatETelas.worktree.inativo"),
+      })}
     >
       <IconeBranch tamanho={11} className="mr-1 shrink-0" />
       <span className="min-w-0 truncate">{branch}</span>

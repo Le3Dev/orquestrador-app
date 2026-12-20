@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { t } from "../../i18n";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { AutorizacaoPendente } from "../../shared/api/tipos";
 import { IconeAlerta } from "../Icones";
@@ -58,21 +59,20 @@ export function CartaoDeAutorizacao({ autorizacao, autorizado, desabilitado, aoE
   }
 
   const autorizando = etapa.tipo === "autorizando";
-  const verbo = autorizacao.acao === "editar" ? "editar" : "rodar";
+  const verbo = autorizacao.acao === "editar" ? t("chatETelas.autorizacao.editar") : t("chatETelas.autorizacao.rodar");
 
   return (
-    <div className="cartao-de-autorizacao" role="group" aria-label="Pedido de autorização do chat">
+    <div className="cartao-de-autorizacao" role="group" aria-label={t("chatETelas.autorizacao.aria")}>
       <div className="flex min-w-0 items-start gap-2.5">
         <span className="icone-do-cartao" aria-hidden="true">
           <IconeAlerta tamanho={15} />
         </span>
         <div className="flex min-w-0 flex-col gap-1">
           <span className="titulo-do-cartao">
-            O chat quer {verbo} <code className="detalhe-da-autorizacao">{autorizacao.detalhe}</code>
+            {t("chatETelas.autorizacao.quer", { verbo })} <code className="detalhe-da-autorizacao">{autorizacao.detalhe}</code>
           </span>
           <span className="texto-longo text-[12px] text-secondary">
-            Autorizando, ele poderá editar arquivos e rodar comandos nos projetos sem perguntar de novo, até o próximo
-            /clear.
+            {t("chatETelas.autorizacao.explicacao")}
           </span>
           {etapa.tipo === "erro" && (
             <span className="hint-error texto-longo" role="alert">
@@ -89,10 +89,10 @@ export function CartaoDeAutorizacao({ autorizacao, autorizado, desabilitado, aoE
           onClick={() => void autorizar()}
         >
           {autorizando
-            ? "autorizando…"
+            ? t("chatETelas.autorizacao.autorizando")
             : etapa.tipo === "erro"
-              ? "tentar de novo"
-              : "Autorizar até o /clear e continuar"}
+              ? t("comum.tentarDeNovo")
+              : t("chatETelas.autorizacao.autorizar")}
         </button>
         <button
           type="button"
@@ -100,7 +100,7 @@ export function CartaoDeAutorizacao({ autorizacao, autorizado, desabilitado, aoE
           disabled={autorizando}
           onClick={() => setEtapa({ tipo: "dispensado" })}
         >
-          Agora não
+          {t("chatETelas.autorizacao.agoraNao")}
         </button>
       </div>
     </div>

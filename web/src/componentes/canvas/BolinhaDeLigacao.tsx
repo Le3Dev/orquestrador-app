@@ -7,6 +7,7 @@ import { ALCA_DE_LIGACAO, MAXIMO_DE_ITENS_LIGADOS, SAIDA_DA_LIGACAO_DO_TERMINAL 
 import { candidatosAoVinculo, useVinculosSeHouver } from "../../shared/canvas/vinculos";
 
 import "./bolinhaDeLigacao.css";
+import { t } from "../../i18n";
 
 /** As janelas do canvas que têm a bolinha de ligação. */
 export type TipoDoNoComBolinha = "terminal" | TipoDoItemLigavel;
@@ -29,12 +30,12 @@ interface Destino {
 }
 
 const ROTULO_DO_DESTINO: Readonly<Record<TipoDoDestino, string>> = {
-  orquestrador: "orquestrador",
-  nota: "nota",
-  artefato: "artefato",
-  shell: "terminal",
-  previa: "prévia",
-  navegador: "navegador",
+  orquestrador: t("canvasNos.ligacao.dOrquestrador"),
+  nota: t("canvasNos.ligacao.dNota"),
+  artefato: t("canvasNos.ligacao.dArtefato"),
+  shell: t("canvasNos.ligacao.dTerminal"),
+  previa: t("canvasNos.ligacao.dPrevia"),
+  navegador: t("canvasNos.ligacao.dNavegador"),
 };
 
 /** A linha está se recolhendo depois de desligada: já não conta. */
@@ -180,17 +181,17 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
   };
 
   const descrever = (destino: Destino, posicao: number, total: number): string =>
-    `Destino ${posicao} de ${total}: ${ROTULO_DO_DESTINO[destino.tipo]} ${destino.titulo}. Enter liga, Esc cancela.`;
+    t("canvasNos.ligacao.destino", { posicao, total, tipo: ROTULO_DO_DESTINO[destino.tipo], titulo: destino.titulo });
 
   const abrir = (): void => {
     const possiveis = destinosPossiveis();
     if (possiveis.length === 0) {
-      setAnuncio("Nenhum destino disponível para ligar.");
+      setAnuncio(t("canvasNos.ligacao.nenhumDestino"));
       return;
     }
     setDestinos(possiveis);
     setIndice(0);
-    setAnuncio(`Escolha o destino da ligação. ${descrever(possiveis[0] as Destino, 1, possiveis.length)}`);
+    setAnuncio(t("canvasNos.ligacao.escolha", { destino: descrever(possiveis[0] as Destino, 1, possiveis.length) }));
   };
 
   const fechar = (aviso: string): void => {
@@ -215,11 +216,11 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
       // Daqui só se chega a orquestradores: liga esta janela a ele.
       ligarItem?.(atual.id, noId);
     } else if (atual.tipo === "orquestrador") {
-      vinculos?.criar(noId, atual.id).catch((falha: unknown) => setAnuncio(`Não foi possível vincular: ${mensagemDeErro(falha)}`));
+      vinculos?.criar(noId, atual.id).catch((falha: unknown) => setAnuncio(t("canvasNos.ligacao.vincularFalhou", { erro: mensagemDeErro(falha) })));
     } else {
       ligarItem?.(noId, atual.id);
     }
-    fechar(`Ligado a ${ROTULO_DO_DESTINO[atual.tipo]} ${atual.titulo}.`);
+    fechar(t("canvasNos.ligacao.ligadoA", { tipo: ROTULO_DO_DESTINO[atual.tipo], titulo: atual.titulo }));
   };
 
   const aoTeclar = (evento: EventoDeTeclado<HTMLDivElement>): void => {
@@ -249,15 +250,15 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
         break;
       case "Escape":
         evento.preventDefault();
-        fechar("Ligação cancelada.");
+        fechar(t("canvasNos.ligacao.cancelada"));
         break;
       default:
     }
   };
 
-  const rotulo = ehTerminal ? "Ligar a outro orquestrador, nota ou artefato" : "Ligar a um orquestrador";
-  const contagem = ligacoes === 0 ? "" : ` (${ligacoes} ${ligacoes === 1 ? "ligação" : "ligações"})`;
-  const avisoDoTeto = passouDoTeto ? `. Só os ${MAXIMO_DE_ITENS_LIGADOS} primeiros vão no pedido` : "";
+  const rotulo = ehTerminal ? t("canvasNos.ligacao.orquestradorOuNotaOuArtefato") : t("canvasNos.ligacao.aUmOrquestrador");
+  const contagem = ligacoes === 0 ? "" : t(ligacoes === 1 ? "canvasNos.ligacao.ligacoes1" : "canvasNos.ligacao.ligacoesN", { n: ligacoes });
+  const avisoDoTeto = passouDoTeto ? t("canvasNos.ligacao.tetoAviso", { max: MAXIMO_DE_ITENS_LIGADOS }) : "";
 
   return (
     <>
@@ -270,7 +271,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
         role="button"
         tabIndex={0}
         aria-label={`${rotulo}${contagem}${avisoDoTeto}`}
-        title={passouDoTeto ? `Só os ${MAXIMO_DE_ITENS_LIGADOS} primeiros vão no pedido` : undefined}
+        title={passouDoTeto ? t("canvasNos.ligacao.tetoTitle", { max: MAXIMO_DE_ITENS_LIGADOS }) : undefined}
         aria-haspopup="listbox"
         aria-expanded={aberto}
         aria-controls={aberto ? idDaLista : undefined}
@@ -279,7 +280,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
         onKeyDown={aoTeclar}
         onBlur={() => {
           if (aberto) {
-            fechar("Ligação cancelada.");
+            fechar(t("canvasNos.ligacao.cancelada"));
           }
         }}
       >
@@ -297,7 +298,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
           </span>
         )}
         <span className="bolinha-de-ligacao-dica" aria-hidden="true">
-          {ehTerminal ? "Arraste até um orquestrador, nota ou artefato para ligar" : "Arraste até um orquestrador para ligar"}
+          {ehTerminal ? t("canvasNos.ligacao.arrasteTerminal") : t("canvasNos.ligacao.arraste")}
         </span>
       </Handle>
       {aberto && (
@@ -305,7 +306,7 @@ export const BolinhaDeLigacao = memo(function BolinhaDeLigacao({
           ref={lista}
           id={idDaLista}
           role="listbox"
-          aria-label="Destinos da ligação"
+          aria-label={t("canvasNos.ligacao.destinosAria")}
           className="bolinha-de-ligacao-escolha nodrag nopan nowheel"
         >
           {destinos.map((destino, posicao) => (

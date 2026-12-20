@@ -3,6 +3,7 @@ import { memo, type ReactNode } from "react";
 import type { Alinhamento, EixoDaDistribuicao } from "../../shared/canvas/layout";
 import type { ResumoDoGrupo } from "../../shared/canvas/nos";
 import { IconeFechar, IconeGrade, IconeMinimizar, IconeRestaurar } from "../Icones";
+import { t } from "../../i18n";
 
 /** Um ícone de 24 × 24 em traço, na cor do botão. */
 function Quadro({ children }: { children: ReactNode }) {
@@ -85,24 +86,24 @@ const ICONES_DA_DISTRIBUICAO: Readonly<Record<EixoDaDistribuicao, ReactNode>> = 
 };
 
 const ROTULOS_DO_ALINHAMENTO: Readonly<Record<Alinhamento, string>> = {
-  esquerda: "Alinhar à esquerda",
-  centro: "Alinhar ao centro",
-  direita: "Alinhar à direita",
-  topo: "Alinhar ao topo",
-  meio: "Alinhar ao meio",
-  base: "Alinhar à base",
+  esquerda: t("canvasNos.grupo.alinharEsquerda"),
+  centro: t("canvasNos.grupo.alinharCentro"),
+  direita: t("canvasNos.grupo.alinharDireita"),
+  topo: t("canvasNos.grupo.alinharTopo"),
+  meio: t("canvasNos.grupo.alinharMeio"),
+  base: t("canvasNos.grupo.alinharBase"),
 };
 
 const ROTULOS_DA_DISTRIBUICAO: Readonly<Record<EixoDaDistribuicao, string>> = {
-  horizontal: "Distribuir na horizontal",
-  vertical: "Distribuir na vertical",
+  horizontal: t("canvasNos.grupo.distribuirH"),
+  vertical: t("canvasNos.grupo.distribuirV"),
 };
 
 const ALINHAMENTOS_NA_HORIZONTAL: readonly Alinhamento[] = ["esquerda", "centro", "direita"];
 const ALINHAMENTOS_NA_VERTICAL: readonly Alinhamento[] = ["topo", "meio", "base"];
 
-function plural(quantidade: number, singular: string, varias: string): string {
-  return `${quantidade} ${quantidade === 1 ? singular : varias}`;
+function plural(quantidade: number): string {
+  return t(quantidade === 1 ? "canvasNos.grupo.umaTela" : "canvasNos.grupo.nTelas", { n: quantidade });
 }
 
 /**
@@ -111,15 +112,15 @@ function plural(quantidade: number, singular: string, varias: string): string {
  */
 function textoParaFecharOGrupo(resumo: ResumoDoGrupo): string {
   const partes = [
-    `Fechar ${plural(resumo.fechaveis, "tela", "telas")}? Os orquestradores continuam salvos e voltam pela Doca.`,
+    t("canvasNos.grupo.fecharPergunta", { telas: plural(resumo.fechaveis) }),
   ];
   if (resumo.shells > 0) {
     partes.push(
-      resumo.shells === 1 ? "O terminal de shell é encerrado." : `Os ${resumo.shells} terminais de shell são encerrados.`,
+      resumo.shells === 1 ? t("canvasNos.grupo.shellEncerrado") : t("canvasNos.grupo.shellsEncerrados", { n: resumo.shells }),
     );
   }
   if (resumo.fechaveis < resumo.ids.length) {
-    partes.push("Notas e rascunhos ficam no canvas.");
+    partes.push(t("canvasNos.grupo.notasFicam"));
   }
   return partes.join(" ");
 }
@@ -183,15 +184,15 @@ export const BarraDoGrupo = memo(function BarraDoGrupo({
     }
     aoFechar();
   };
-  const rotuloDoMinimizar = resumo.todasMinimizadas ? "Restaurar" : "Minimizar";
+  const rotuloDoMinimizar = resumo.todasMinimizadas ? t("canvasNos.grupo.restaurar") : t("canvasNos.grupo.minimizar");
 
   return (
     <div
       role="toolbar"
-      aria-label="Ações do grupo"
+      aria-label={t("canvasNos.grupo.acoesAria")}
       className="barra-do-grupo painel-flutuante nodrag nopan nowheel"
     >
-      <span className="contagem-do-grupo mono">{plural(quantidade, "tela", "telas")}</span>
+      <span className="contagem-do-grupo mono">{plural(quantidade)}</span>
       <span className="separador-da-barra" aria-hidden="true" />
       {ALINHAMENTOS_NA_HORIZONTAL.map((como) => (
         <BotaoDoGrupo key={como} rotulo={ROTULOS_DO_ALINHAMENTO[como]} aoClicar={() => aoAlinhar(como)}>
@@ -208,14 +209,14 @@ export const BarraDoGrupo = memo(function BarraDoGrupo({
         <BotaoDoGrupo
           key={eixo}
           rotulo={ROTULOS_DA_DISTRIBUICAO[eixo]}
-          dica={quantidade < 3 ? `${ROTULOS_DA_DISTRIBUICAO[eixo]}: selecione 3 ou mais telas` : undefined}
+          dica={quantidade < 3 ? t("canvasNos.grupo.distribuirMin", { rotulo: ROTULOS_DA_DISTRIBUICAO[eixo] }) : undefined}
           desabilitado={quantidade < 3}
           aoClicar={() => aoDistribuir(eixo)}
         >
           {ICONES_DA_DISTRIBUICAO[eixo]}
         </BotaoDoGrupo>
       ))}
-      <BotaoDoGrupo rotulo="Lado a lado" dica="Lado a lado: as telas numa grade, com margem" aoClicar={aoPorLadoALado}>
+      <BotaoDoGrupo rotulo={t("canvasNos.grupo.ladoALado")} dica={t("canvasNos.grupo.ladoALadoDica")} aoClicar={aoPorLadoALado}>
         <IconeGrade tamanho={13} />
       </BotaoDoGrupo>
       <span className="separador-da-barra" aria-hidden="true" />
@@ -223,8 +224,8 @@ export const BarraDoGrupo = memo(function BarraDoGrupo({
         rotulo={rotuloDoMinimizar}
         dica={
           resumo.minimizaveis === 0
-            ? "Minimizar: só notas, prévias e terminais se minimizam"
-            : `${rotuloDoMinimizar} ${plural(resumo.minimizaveis, "tela", "telas")} (notas, prévias e terminais)`
+            ? t("canvasNos.grupo.minimizarDica0")
+            : t("canvasNos.grupo.minimizarDica", { acao: rotuloDoMinimizar, telas: plural(resumo.minimizaveis) })
         }
         desabilitado={resumo.minimizaveis === 0}
         aoClicar={aoMinimizar}
@@ -232,11 +233,11 @@ export const BarraDoGrupo = memo(function BarraDoGrupo({
         {resumo.todasMinimizadas ? <IconeRestaurar tamanho={13} /> : <IconeMinimizar tamanho={14} />}
       </BotaoDoGrupo>
       <BotaoDoGrupo
-        rotulo="Fechar"
+        rotulo={t("canvasNos.grupo.fechar")}
         dica={
           resumo.fechaveis === 0
-            ? "Fechar: notas e rascunhos não fecham em grupo"
-            : `Fechar ${plural(resumo.fechaveis, "tela", "telas")} (notas e rascunhos ficam)`
+            ? t("canvasNos.grupo.fecharDica0")
+            : t("canvasNos.grupo.fecharDica", { telas: plural(resumo.fechaveis) })
         }
         desabilitado={resumo.fechaveis === 0}
         perigo
