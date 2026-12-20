@@ -120,14 +120,63 @@ function sha256Hex(texto) {
 // ──────────────────────────────────────────────────────────────────────────
 // Identidade da máquina (leituras reais, trocáveis nos testes).
 // ──────────────────────────────────────────────────────────────────────────
-function primeiroMacFisico() {
-  const interfaces = os.networkInterfaces();
-  for (const nome of Object.keys(interfaces)) {
+const INTERFACES_IGNORADAS = /^(awdl|llw|ap|utun|bridge|vnic|lo|gif|stf|anpi|veth|docker|br-|virbr)/i;
+
+// MAC "localmente administrado" (bit 0x02 do 1º octeto) = aleatório/virtual.
+function macLocalmenteAdministrado(mac) {
+  const primeiro = parseInt(String(mac).split(":")[0], 16);
+  return Number.isFinite(primeiro) && (primeiro & 0x02) !== 0;
+}
+
+// Último recurso: só o MAC de uma interface física estável (sem hostname, que
+// muda). Prefere en0; depois a primeira por ordem de nome.
+function escolherMacFisico(interfaces) {
+  const candidatas = [];
+  for (const nome of Object.keys(interfaces || {}).sort()) {
+    if (INTERFACES_IGNORADAS.test(nome)) continue;
     for (const rede of interfaces[nome] || []) {
-      if (!rede.internal && rede.mac && rede.mac !== "00:00:00:00:00:00") return rede.mac;
+      if (rede.internal || !rede.mac || rede.mac === "00:00:00:00:00:00") continue;
+      candidatas.push({ nome, mac: rede.mac, aleatorio: macLocalmenteAdministrado(rede.mac) });
+      break;
     }
   }
-  return "sem-mac";
+  const en0 = candidatas.find((c) => c.nome === "en0");
+  if (en0) return en0.mac;
+  const estavel = candidatas.find((c) => !c.aleatorio) || candidatas[0];
+  return estavel ? estavel.mac : "sem-mac";
+}
+
+function primeiroMacFisico() {
+  return escolherMacFisico(os.networkInterfaces());
+}
+
+function extrairIdDoIoreg(saida) {
+  const m = String(saida || "").match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
+  return m ? m[1] : "";
+}
+
+function lerIdDoSistema() {
+  try {
+    if (process.platform === "win32") return lerMachineGuidDoWindows();
+    if (process.platform === "darwin") {
+      return extrairIdDoIoreg(
+        execSync("ioreg -rd1 -c IOPlatformExpertDevice", { encoding: "utf8", timeout: 4000 }),
+      );
+    }
+    if (process.platform === "linux") {
+      for (const arquivo of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
+        try {
+          const conteudo = fs.readFileSync(arquivo, "utf8").trim();
+          if (conteudo) return conteudo;
+        } catch {
+          // tenta o próximo
+        }
+      }
+    }
+  } catch {
+    // sem id do sistema: cai no MAC físico
+  }
+  return "";
 }
 
 function lerMachineGuidDoWindows() {
@@ -155,7 +204,7 @@ function criarServicoDeLicenca({
   chavePublicaDaLicenca,
   cifrar = (texto) => texto,
   decifrar = (texto) => texto,
-  lerMachineGuid = lerMachineGuidDoWindows,
+  lerMachineGuid = lerIdDoSistema,
   nomeDoComputador = () => os.hostname(),
   lerMacFisico = primeiroMacFisico,
   tempoLimiteDaChamadaMs = 15000,
@@ -188,7 +237,11 @@ function criarServicoDeLicenca({
     return { ok: false, motivo: "sem-configuracao", online: false, mensagem: mensagemLocal("sem-configuracao") };
   }
 
-  // id = sha256 do MachineGuid; sem ele (Mac/erro), sha256 de hostname::MAC.
+  // id = sha256 do id do sistema (Windows: MachineGuid; Mac: IOPlatformUUID;
+  // Linux: machine-id); sem ele, sha256 só do MAC físico (nunca o hostname,
+  // que o macOS altera após o repouso). Nota: o id de Mac/Linux mudou nesta
+  // versão; na primeira abertura o usuário reentra a chave uma vez e o
+  // servidor troca a vaga normalmente. O id do Windows não mudou.
   function idDaMaquina() {
     if (idDaMaquinaEmCache) return idDaMaquinaEmCache;
     let guid = "";
@@ -199,7 +252,7 @@ function criarServicoDeLicenca({
     }
     idDaMaquinaEmCache = guid
       ? sha256Hex(guid)
-      : sha256Hex(`${nomeDoComputador()}::${lerMacFisico()}`);
+      : sha256Hex(String(lerMacFisico()));
     return idDaMaquinaEmCache;
   }
 
@@ -706,6 +759,8 @@ function usar() {
 
 module.exports = {
   criarServicoDeLicenca,
+  escolherMacFisico,
+  extrairIdDoIoreg,
   conferirAssinatura,
   mensagemDoMotivo,
   normalizarCodigoDeAtivacao,

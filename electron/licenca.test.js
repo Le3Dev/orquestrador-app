@@ -7,7 +7,14 @@ const path = require("node:path");
 // O vitest não pode ser carregado por require(); o resto do arquivo segue em CommonJS.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { criarServicoDeLicenca, normalizarCodigoDeAtivacao, ENTRADA_POR_EMAIL, TESTE_GRATIS } = require("./licenca");
+const {
+  criarServicoDeLicenca,
+  normalizarCodigoDeAtivacao,
+  escolherMacFisico,
+  extrairIdDoIoreg,
+  ENTRADA_POR_EMAIL,
+  TESTE_GRATIS,
+} = require("./licenca");
 
 const CODIGO = "ORQ-AB12-CD34-EF56";
 
@@ -63,6 +70,58 @@ describe("config.js (só valores públicos)", () => {
     expect(config.urlParaAssinar).toMatch(/^https:\/\//);
     expect(config.urlDoPortalDoCliente).toMatch(/^https:\/\/billing\.stripe\.com\//);
     expect(config.exigirLicenca).toBe(true);
+  });
+});
+
+describe("id da máquina", () => {
+  const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
+  const UUID = "A1B2C3D4-0000-1111-2222-333344445555";
+  const rede = (mac) => [{ mac, internal: false, family: "IPv4" }];
+  const criar = (extra) => criarServicoDeLicenca({ pastaDoUsuario: os.tmpdir(), ...extra });
+
+  it("com id do sistema, hostname e interfaces não mudam o id", () => {
+    const a = criar({ lerMachineGuid: () => UUID, nomeDoComputador: () => "MacBook-Air.local", lerMacFisico: () => "aa:aa:aa:aa:aa:01" });
+    const b = criar({ lerMachineGuid: () => UUID, nomeDoComputador: () => "MacBook-Air-5.local", lerMacFisico: () => "bb:bb:bb:bb:bb:02" });
+    expect(a.idDaMaquina()).toBe(sha(UUID));
+    expect(b.idDaMaquina()).toBe(a.idDaMaquina());
+  });
+
+  it("Windows com MachineGuid mantém o id do jeito antigo", () => {
+    const guid = "guid-desta-maquina";
+    expect(criar({ lerMachineGuid: () => guid }).idDaMaquina()).toBe(sha(guid));
+  });
+
+  it("sem id do sistema usa só o MAC, sem hostname", () => {
+    const mac = "3c:22:fb:11:22:33";
+    const a = criar({ lerMachineGuid: () => "", nomeDoComputador: () => "X", lerMacFisico: () => mac });
+    const b = criar({ lerMachineGuid: () => "", nomeDoComputador: () => "Y", lerMacFisico: () => mac });
+    expect(a.idDaMaquina()).toBe(sha(mac));
+    expect(b.idDaMaquina()).toBe(a.idDaMaquina());
+  });
+
+  it("extrai o IOPlatformUUID da saída do ioreg", () => {
+    const saida = `+-o Root  <class IORegistryEntry>\n  +-o MacBookAir  <class IOPlatformExpertDevice>\n    {\n      "IOPlatformSerialNumber" = "C02XXXX"\n      "IOPlatformUUID" = "${UUID}"\n    }\n`;
+    expect(extrairIdDoIoreg(saida)).toBe(UUID);
+    expect(extrairIdDoIoreg("nada")).toBe("");
+  });
+
+  it("fallback por MAC prefere en0 e ignora awdl0, llw0 e ap1", () => {
+    const interfaces = {
+      awdl0: rede("0a:11:22:33:44:55"),
+      ap1: rede("0a:11:22:33:44:56"),
+      llw0: rede("0a:11:22:33:44:57"),
+      en5: rede("3c:00:00:00:00:05"),
+      en0: rede("3c:00:00:00:00:00"),
+    };
+    expect(escolherMacFisico(interfaces)).toBe("3c:00:00:00:00:00");
+    const { en0, ...semEn0 } = interfaces;
+    expect(escolherMacFisico(semEn0)).toBe("3c:00:00:00:00:05");
+    expect(escolherMacFisico({ awdl0: rede("0a:11:22:33:44:55"), lo0: [] })).toBe("sem-mac");
+  });
+
+  it("sem en0, prefere MAC universal ao localmente administrado", () => {
+    const interfaces = { en1: rede("02:aa:bb:cc:dd:ee"), en2: rede("3c:00:00:00:00:09") };
+    expect(escolherMacFisico(interfaces)).toBe("3c:00:00:00:00:09");
   });
 });
 
