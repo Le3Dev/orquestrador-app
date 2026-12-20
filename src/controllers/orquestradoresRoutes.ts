@@ -230,6 +230,10 @@ const objetoDaConfiguracao = z.object({
   navegadorDoAgente: z
     .boolean({ error: 'A opção "Navegador do agente" deve ser verdadeira ou falsa.' })
     .optional(),
+  // Opcional também na criação: ausente vale `false` (sem controle do computador).
+  controleDoComputador: z
+    .boolean({ error: 'A opção "Controle do computador" deve ser verdadeira ou falsa.' })
+    .optional(),
   // Opcional também na criação: ausente vale `false` (janela de 1 milhão, sem compactar antes).
   compactarConversasLongas: z
     .boolean({ error: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' })

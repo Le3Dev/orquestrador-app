@@ -151,6 +151,8 @@ export interface DadosDaConfiguracao {
    * canvas), sem pedir aprovação a cada ação. Desligado por padrão; ausente: desligado.
    */
   navegadorDoAgente?: boolean;
+  /** O orquestrador vê a tela e usa mouse e teclado (só Windows). Desligado por padrão; ausente: desligado. */
+  controleDoComputador?: boolean;
   /**
    * O Claude Code resume o histórico do Orquestrador ao chegar a ~400 mil tokens. Desligado por padrão;
    * ausente: desligado.
@@ -329,6 +331,9 @@ export type CausaDaRecuperacao = "silencio" | "limite_de_uso" | "sobrecarga" | "
 export type EtapaDaRecuperacao = "encerrado" | "aguardando" | "retomando" | "cancelada" | "desistiu";
 
 /** O turno novo que retoma sozinho um turno que travou ou falhou. */
+/** Quem originou o turno: o usuário (padrão, se ausente) ou a continuação automática após uma decisão dele. */
+export type OrigemDoTurno = "usuario" | "continuacao";
+
 export interface DadosDaRetomada {
   deTurnoId: string;
   tentativa: number;
@@ -678,7 +683,16 @@ export interface PerguntaDoApp {
 }
 
 /** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
-export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao;
+export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao | PedidoDePermissaoDeAplicativo;
+
+/** Pedido para controlar um aplicativo aberto (vale até o fim do pedido). `aplicativo` é o nome do processo. */
+export interface PedidoDePermissaoDeAplicativo {
+  id: string;
+  tipo: "aplicativo";
+  aplicativo: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
+}
 
 export type EstadoDoPedidoDePermissao = "pendente" | "permitida" | "recusada";
 
@@ -696,7 +710,7 @@ export interface PedidoDePermissaoDeIntegracao {
 export interface PedidoDePermissaoDeOpcao {
   id: string;
   tipo: "opcao";
-  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online";
+  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online" | "computador";
   nomeDaOpcao: string;
   motivo: string;
   estado: EstadoDoPedidoDePermissao;
@@ -771,6 +785,8 @@ type EventoDeTurno =
       modo?: ModoDoTurno;
       // Só nos turnos que o app abriu sozinho para retomar um que travou ou falhou; `texto` é a mensagem de retomada.
       retomada?: DadosDaRetomada;
+      // "continuacao": o app retomou o pedido depois de uma decisão do usuário (permissão); `texto` é automático.
+      origem?: OrigemDoTurno;
       // O motor que executa o turno; ausente nos eventos gravados antes dos outros motores (vale "claude-code").
       motor?: Motor;
       // A conta do Claude (principal ou secundária) que atende o turno; ausente: o login padrão da máquina.

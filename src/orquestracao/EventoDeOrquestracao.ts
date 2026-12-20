@@ -141,6 +141,8 @@ export type EventoDeTurno =
        * há contas conectadas. Ausente: o login padrão da máquina, ou outro motor.
        */
       contaDoClaude?: ContaDoClaude;
+      /** "continuacao": mensagem automática do app que retoma o pedido após um cartão de permissão. Ausente: do usuário. */
+      origem?: "usuario" | "continuacao";
       /**
        * O turno executa um comando de barra (nome sem a barra, ex.: "compact"):
        * o texto foi ao motor cru, sem o bloco de configuração. Ausente nos

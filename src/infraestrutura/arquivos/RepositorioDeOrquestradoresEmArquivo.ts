@@ -58,6 +58,7 @@ const esquemaDoArquivo = z.object({
     permitirCommitEPush: z.boolean().optional(),
     permitirArtefatosOnline: z.boolean().optional(),
     navegadorDoAgente: z.boolean().optional(),
+    controleDoComputador: z.boolean().optional(),
     compactarConversasLongas: z.boolean().optional(),
     modelosAutomaticos: z.boolean().optional(),
     esforcoDoOrquestrador: z.enum(ESFORCOS_DE_RACIOCINIO).optional(),
@@ -116,6 +117,8 @@ const esquemaDoArquivo = z.object({
       decisaoDoPlano: z.enum(["pendente", "aprovado", "descartado"]).nullable().default(null),
       // Turnos gravados antes da marca da sessão: não se sabe se o motor viu o pedido.
       sessaoIniciada: z.boolean().nullable().default(null),
+      // Ausente: turno do usuário.
+      origem: z.enum(["usuario", "continuacao"]).optional(),
       // Só nos turnos de comando de barra.
       comando: z.string().optional(),
       perguntas: z
@@ -163,6 +166,8 @@ const esquemaDoArquivo = z.object({
         origem: z
           .object({ orquestradorId: z.string(), nome: z.string(), saltos: z.number().int().min(0) })
           .optional(),
+        // Verdadeiro nas mensagens automáticas de continuação de um cartão de permissão.
+        continuacao: z.boolean().optional(),
       }),
     )
     .default([]),

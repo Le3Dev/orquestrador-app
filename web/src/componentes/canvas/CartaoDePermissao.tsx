@@ -21,6 +21,7 @@ const NOME_DA_OPCAO: Record<PedidoDePermissaoDeOpcao["opcao"], ChaveDeTexto> = {
   commit_e_push: "canvasNos.permissao.nomeDaOpcao.commit_e_push",
   navegador: "canvasNos.permissao.nomeDaOpcao.navegador",
   artefatos_online: "canvasNos.permissao.nomeDaOpcao.artefatos_online",
+  computador: "canvasNos.permissao.nomeDaOpcao.computador",
 };
 
 /** Interruptor: o pedido muda uma opção da configuração, não conecta nada. */
@@ -31,6 +32,23 @@ function IconeDeOpcao() {
       <circle cx="16.5" cy="12" r="2.5" fill="currentColor" stroke="none" />
     </svg>
   );
+}
+
+/** Monitor com cursor: o pedido libera o controle de um aplicativo na tela. */
+function IconeDeAplicativo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="4" width="19" height="13" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+      <path d="M10 8l5 2.2-2.1.8-.8 2.1z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** "chrome.exe" ou "chrome" vira "Chrome". */
+function nomeDoAplicativo(processo: string): string {
+  const limpo = processo.replace(/\.exe$/i, "").trim();
+  return limpo.charAt(0).toUpperCase() + limpo.slice(1);
 }
 
 /**
@@ -61,38 +79,51 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
   };
 
   const opcao = atual.tipo === "opcao";
-  const nome = !opcao
-    ? atual.nomeDaIntegracao
-    : Object.hasOwn(NOME_DA_OPCAO, atual.opcao)
-      ? t(NOME_DA_OPCAO[atual.opcao])
-      : atual.nomeDaOpcao;
+  const aplicativo = atual.tipo === "aplicativo";
+  const nome =
+    atual.tipo === "aplicativo"
+      ? nomeDoAplicativo(atual.aplicativo)
+      : atual.tipo !== "opcao"
+        ? atual.nomeDaIntegracao
+        : Object.hasOwn(NOME_DA_OPCAO, atual.opcao)
+          ? t(NOME_DA_OPCAO[atual.opcao])
+          : atual.nomeDaOpcao;
   const sufixoDoEstado =
     atual.estado === "pendente"
       ? ""
       : t(
-          opcao
+          aplicativo
             ? atual.estado === "permitida"
-              ? "canvasNos.permissao.opcaoAtivadaSufixo"
-              : "canvasNos.permissao.opcaoNaoAtivadaSufixo"
-            : atual.estado === "permitida"
-              ? "canvasNos.permissao.permitidaSufixo"
-              : "canvasNos.permissao.recusadaSufixo",
+              ? "canvasNos.permissao.aplicativoPermitidoSufixo"
+              : "canvasNos.permissao.aplicativoNaoPermitidoSufixo"
+            : opcao
+              ? atual.estado === "permitida"
+                ? "canvasNos.permissao.opcaoAtivadaSufixo"
+                : "canvasNos.permissao.opcaoNaoAtivadaSufixo"
+              : atual.estado === "permitida"
+                ? "canvasNos.permissao.permitidaSufixo"
+                : "canvasNos.permissao.recusadaSufixo",
         );
 
   return (
     <div
       className={`cartao-de-pergunta ${pendente ? "cartao-de-pergunta-pendente" : "cartao-de-pergunta-respondida"}`}
       role="group"
-      aria-label={t(opcao ? "canvasNos.permissao.opcaoAria" : "canvasNos.permissao.aria", { nome })}
+      aria-label={t(
+        aplicativo ? "canvasNos.permissao.aplicativoAria" : opcao ? "canvasNos.permissao.opcaoAria" : "canvasNos.permissao.aria",
+        { nome },
+      )}
     >
       <div className="cabecalho-do-cartao">
         <span className="icone-do-cartao" aria-hidden="true">
-          {atual.tipo === "opcao" ? <IconeDeOpcao /> : <IconeDeIntegracao id={atual.integracao} />}
+          {atual.tipo === "aplicativo" ? <IconeDeAplicativo /> : atual.tipo === "opcao" ? <IconeDeOpcao /> : <IconeDeIntegracao id={atual.integracao} />}
         </span>
         <span className="rotulo-tecnico">
-          {opcao
-            ? t("canvasNos.permissao.opcaoTitulo", { nome })
-            : t("canvasNos.permissao.querUsar", { orquestrador: nomeDoOrquestrador, nome })}
+          {aplicativo
+            ? t("canvasNos.permissao.aplicativoTitulo", { nome })
+            : opcao
+              ? t("canvasNos.permissao.opcaoTitulo", { nome })
+              : t("canvasNos.permissao.querUsar", { orquestrador: nomeDoOrquestrador, nome })}
           {sufixoDoEstado}
         </span>
       </div>
@@ -100,7 +131,11 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
       {pendente ? (
         <>
           <p className="texto-longo">
-            {opcao ? t("canvasNos.permissao.opcaoAviso", { orquestrador: nomeDoOrquestrador }) : t("canvasNos.permissao.acessoVale")}
+            {aplicativo
+              ? t("canvasNos.permissao.aplicativoAviso")
+              : opcao
+                ? t("canvasNos.permissao.opcaoAviso", { orquestrador: nomeDoOrquestrador })
+                : t("canvasNos.permissao.acessoVale")}
           </p>
           <div className="flex gap-2">
             <button
@@ -110,7 +145,7 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
               aria-busy={enviando === "permitida"}
               onClick={() => void resolver("permitida")}
             >
-              {t(opcao ? "canvasNos.permissao.opcaoAtivar" : "canvasNos.permissao.permitir")}
+              {t(aplicativo || !opcao ? "canvasNos.permissao.permitir" : "canvasNos.permissao.opcaoAtivar")}
             </button>
             <button
               type="button"
@@ -119,19 +154,23 @@ export function CartaoDePermissao({ orquestradorId, nomeDoOrquestrador, pedido, 
               aria-busy={enviando === "recusada"}
               onClick={() => void resolver("recusada")}
             >
-              {t(opcao ? "canvasNos.permissao.opcaoAgoraNao" : "canvasNos.permissao.recusar")}
+              {t(aplicativo ? "canvasNos.permissao.aplicativoAgoraNao" : opcao ? "canvasNos.permissao.opcaoAgoraNao" : "canvasNos.permissao.recusar")}
             </button>
           </div>
         </>
       ) : (
         <p className="texto-longo" role="status">
-          {opcao
+          {aplicativo
             ? atual.estado === "permitida"
-              ? t("canvasNos.permissao.opcaoAtivada", { nome })
-              : t("canvasNos.permissao.opcaoNaoAtivada")
-            : atual.estado === "permitida"
-              ? t("canvasNos.permissao.vocePermitiu", { nome })
-              : t("canvasNos.permissao.voceRecusou")}
+              ? t("canvasNos.permissao.aplicativoPermitido", { nome })
+              : t("canvasNos.permissao.aplicativoNaoPermitido")
+            : opcao
+              ? atual.estado === "permitida"
+                ? t("canvasNos.permissao.opcaoAtivada", { nome })
+                : t("canvasNos.permissao.opcaoNaoAtivada")
+              : atual.estado === "permitida"
+                ? t("canvasNos.permissao.vocePermitiu", { nome })
+                : t("canvasNos.permissao.voceRecusou")}
         </p>
       )}
       {erro !== null && (

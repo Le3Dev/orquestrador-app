@@ -4,6 +4,8 @@ import { CausaDaTrocaDeConta, ContaDoClaude, ContaEscolhida } from "../contas-do
 import { ErroDeIntegracao, IdDaIntegracao, integracoesParaPedir, liberarIntegracao } from "../integracoes";
 import {
   alteracoesParaAtivar,
+  ehOProprioApp,
+  normalizarAplicativo,
   NOMES_DAS_OPCOES,
   opcoesParaPedir,
   PedidoDePermissao,
@@ -62,6 +64,7 @@ import { RepositorioDeOrquestradores } from "./RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "./RepositorioDePreferencias";
 import { ServicoDoMotorPadrao } from "./ServicoDoMotorPadrao";
 import { DadosDoSubagentePronto, subagentesProntosSelecionados } from "./SubagentesProntos";
+import { OrigemDoTurno } from "./Turno";
 import { AgendadorDeTarefas, agendadorDoRelogio, VigiaDoTurno } from "./VigiaDoTurno";
 import { VinculosDoOrquestrador } from "./VinculosDoOrquestrador";
 
@@ -513,12 +516,32 @@ export class ServicoDeOrquestracao {
     itensLigados: readonly ItemLigado[] = [],
     previasAbertas: readonly string[] = [],
   ): Promise<MensagemEnviada> {
+    // Mensagem do usuário: encerra o pedido anterior, e com ele os aplicativos liberados ao controle do computador.
+    this.buscar(id).limparAplicativosLiberados();
+    return this.enviarMensagemInterna(id, texto, anexosRecebidos, modo, itensLigados, previasAbertas);
+  }
+
+  /** O app liberado ao controle do computador neste pedido (nome normalizado)? Usado pelas ferramentas `computador_*`. */
+  aplicativoPermitido(orquestradorId: string, aplicativo: string): boolean {
+    const nome = normalizarAplicativo(aplicativo);
+    return !ehOProprioApp(nome) && this.buscar(orquestradorId).aplicativoLiberado(nome);
+  }
+
+  private async enviarMensagemInterna(
+    id: string,
+    texto: string,
+    anexosRecebidos: readonly AnexoRecebido[] = [],
+    modo: ModoDoTurno = "execucao",
+    itensLigados: readonly ItemLigado[] = [],
+    previasAbertas: readonly string[] = [],
+    origemDoTurno: OrigemDoTurno = "usuario",
+  ): Promise<MensagemEnviada> {
     const orquestrador = this.buscar(id);
     const itens = this.itensComCaminhos(orquestrador, itensLigados);
     if (orquestrador.pausa !== null) {
       return this.enviarDuranteAPausa(orquestrador, { texto, anexosRecebidos, modo, itensLigados: itens, previasAbertas, pedidoDaFila: null });
     }
-    return this.iniciarTurno(orquestrador, texto, anexosRecebidos, modo, null, null, itens, previasAbertas);
+    return this.iniciarTurno(orquestrador, texto, anexosRecebidos, modo, null, null, itens, previasAbertas, null, null, null, origemDoTurno);
   }
 
   /**
@@ -580,6 +603,21 @@ export class ServicoDeOrquestracao {
     origem: OrigemDoPedido | null = null,
     anexosRecebidos: readonly AnexoRecebido[] = [],
   ): Promise<PedidoEnfileirado> {
+    // Pedido do usuário (ou de vínculo/agenda): também encerra o pedido anterior.
+    this.buscar(id).limparAplicativosLiberados();
+    return this.enfileirarPedidoInterno(id, texto, modo, itensLigados, previasAbertas, origem, anexosRecebidos);
+  }
+
+  private async enfileirarPedidoInterno(
+    id: string,
+    texto: string,
+    modo: ModoDoTurno = "execucao",
+    itensLigados: readonly ItemLigado[] = [],
+    previasAbertas: readonly string[] = [],
+    origem: OrigemDoPedido | null = null,
+    anexosRecebidos: readonly AnexoRecebido[] = [],
+    continuacao = false,
+  ): Promise<PedidoEnfileirado> {
     const { repositorio, gerarId, agora } = this.dependencias;
     const orquestrador = this.buscar(id);
     // Os arquivos vão para o disco já ao enfileirar: o pedido sai mais tarde com eles.
@@ -593,6 +631,7 @@ export class ServicoDeOrquestracao {
         itensLigados: this.itensComCaminhos(orquestrador, itensLigados),
         previasAbertas,
         origem,
+        continuacao,
       },
       anexosRecebidos,
     );
@@ -947,8 +986,10 @@ export class ServicoDeOrquestracao {
     destinoEscolhido: DestinoDoTurno | null = null,
     pausaContinuada: DadosDaPausa | null = null,
     comando: ComandoDoTurno | null = null,
+    origemSolicitada: OrigemDoTurno = "usuario",
   ): Promise<MensagemEnviada> {
     const { repositorio, execucoes, anexos, gerarId, agora } = this.dependencias;
+    const origemDoTurno: OrigemDoTurno = pedidoDaFila?.continuacao === true ? "continuacao" : origemSolicitada;
     const turnoId = gerarId();
     const destino = destinoEscolhido ?? (await this.destinoDoPedidoNovo(orquestrador));
 
@@ -971,6 +1012,7 @@ export class ServicoDeOrquestracao {
       pausaContinuada !== null,
       destino.conta?.id ?? null,
       comando?.nome ?? null,
+      origemDoTurno,
     );
     // De quem veio o pedido (uma mensagem de vínculo): na fila, ou, no pedido reenviado a outro motor, a do original.
     const origemDoPedido = pedidoDaFila?.origem ?? destino.origem ?? null;
@@ -1251,7 +1293,27 @@ export class ServicoDeOrquestracao {
     // Das opções, só as desligadas na configuração configurada (o nível do turno no planejamento é sempre leitura).
     const opcoesPediveis = opcoesParaPedir(this.buscar(orquestradorId).configuracao);
     const aceitos: PedidoDePermissao[] = [];
+    const orquestrador = this.buscar(orquestradorId);
     for (const pedido of pedidos) {
+      if ("aplicativo" in pedido) {
+        // Só com o controle do computador ligado, e nunca o próprio app nem um já liberado.
+        const aplicativo = normalizarAplicativo(pedido.aplicativo);
+        if (
+          orquestrador.configuracao.controleDoComputador &&
+          !ehOProprioApp(aplicativo) &&
+          !orquestrador.aplicativoLiberado(aplicativo) &&
+          !aceitos.some((aceito) => aceito.tipo === "aplicativo" && aceito.aplicativo === aplicativo)
+        ) {
+          aceitos.push({
+            id: this.dependencias.gerarId(),
+            tipo: "aplicativo",
+            aplicativo,
+            motivo: pedido.motivo,
+            estado: "pendente",
+          });
+        }
+        continue;
+      }
       if ("opcao" in pedido) {
         if (opcoesPediveis.some((candidata) => candidata.id === pedido.opcao)) {
           aceitos.push({
@@ -1297,7 +1359,13 @@ export class ServicoDeOrquestracao {
     if (atual.estado !== "pendente") {
       throw new ErroDeOrquestracao("dados_invalidos", `Este pedido já foi ${atual.estado === "permitida" ? "permitido" : "recusado"}.`);
     }
-    if (resolucao === "permitida" && atual.tipo !== "opcao") {
+    if (resolucao === "permitida" && atual.tipo === "aplicativo") {
+      if (!orquestrador.configuracao.controleDoComputador || ehOProprioApp(atual.aplicativo)) {
+        throw new ErroDeOrquestracao("dados_invalidos", "Não é possível liberar este aplicativo.");
+      }
+      orquestrador.liberarAplicativo(normalizarAplicativo(atual.aplicativo));
+    }
+    if (resolucao === "permitida" && (atual.tipo === undefined || atual.tipo === "integracao")) {
       try {
         await liberarIntegracao(atual.integracao as IdDaIntegracao, orquestrador.id);
       } catch (erro) {
@@ -1309,26 +1377,39 @@ export class ServicoDeOrquestracao {
       // Muda a configuração de vez (publica o evento e grava); nunca rebaixa o nível.
       await this.alterarConfiguracao(id, alteracoesParaAtivar(atual.opcao, orquestrador.configuracao));
     }
+    // O último pedido do usuário, lido antes de qualquer turno novo.
+    const pedidoDoUsuario = (orquestrador.textoDoPedidoDoUsuario(pedidoId) ?? "").replace(/\s+/g, " ").trim();
+    const citado = pedidoDoUsuario.length > 300 ? `${pedidoDoUsuario.slice(0, 300)}…` : pedidoDoUsuario;
     const evento = orquestrador.resolverPermissao(pedidoId, resolucao);
     if (evento.tipo !== "permissao_resolvida") {
       throw new ErroDeOrquestracao("dados_invalidos", "Não foi possível resolver o pedido.");
     }
     const { pedido } = evento;
     this.publicar(orquestrador, evento);
+    const nome =
+      pedido.tipo === "aplicativo"
+        ? `Aplicativo "${pedido.aplicativo}"`
+        : pedido.tipo === "opcao"
+          ? `"${pedido.nomeDaOpcao}"`
+          : `Permissão para ${pedido.nomeDaIntegracao}`;
+    let texto: string;
     if (resolucao === "recusada") {
-      await this.dependencias.repositorio.salvar(orquestrador);
-      return pedido;
+      if (pedido.tipo !== "aplicativo" && pedido.tipo !== "opcao") {
+        await this.dependencias.repositorio.salvar(orquestrador);
+        return pedido;
+      }
+      texto = `O usuário não ativou ${nome}. Continue sem isso: faça o que der por outro caminho permitido ou explique em uma frase o que não dá para fazer.`;
+    } else {
+      const ativado = pedido.tipo === "aplicativo" ? `${nome} liberado` : pedido.tipo === "opcao" ? `${nome} ativado` : `${nome} concedida`;
+      texto = citado === "" ? `${ativado}; continue.` : `${ativado}. Retome agora o pedido do usuário: "${citado}".`;
     }
-    const texto =
-      pedido.tipo === "opcao"
-        ? `"${pedido.nomeDaOpcao}" ativado na configuração; continue.`
-        : `Permissão para ${pedido.nomeDaIntegracao} concedida; continue.`;
+    // A continuação automática não zera os aplicativos liberados: só a mensagem do usuário.
     if (orquestrador.turnoEmAndamento !== null) {
       await this.dependencias.repositorio.salvar(orquestrador);
-      await this.enfileirarPedido(id, texto);
+      await this.enfileirarPedidoInterno(id, texto, "execucao", [], [], null, [], true);
     } else {
       // `iniciarTurno` grava o Orquestrador, já com a decisão registrada.
-      await this.enviarMensagem(id, texto);
+      await this.enviarMensagemInterna(id, texto, [], "execucao", [], [], "continuacao");
     }
     return pedido;
   }

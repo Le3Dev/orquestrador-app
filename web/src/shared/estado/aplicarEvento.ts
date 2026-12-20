@@ -7,6 +7,7 @@ import type {
   DadosDaConfiguracao,
   DadosDaPausa,
   DadosDaRetomada,
+  OrigemDoTurno,
   DadosDoAnexo,
   DadosDoConsumoDoTurno,
   DadosDoPedidoNaFila,
@@ -130,6 +131,8 @@ export interface TurnoNaTela {
    * de retomada, não um pedido do usuário. Nula, ou ausente, nos pedidos comuns.
    */
   retomada?: DadosDaRetomada | null;
+  /** "continuacao": o `texto` é a mensagem automática enviada após a decisão do usuário. Ausente = "usuario". */
+  origem?: OrigemDoTurno;
   /**
    * Os endereços locais que o agente citou na resposta deste turno (evento com
    * `origem: "resposta"`). Citado de novo, o endereço mantém a prévia aberta
@@ -915,6 +918,7 @@ function novoTurno(evento: Extract<EventoRegistrado, { tipo: "turno_iniciado" }>
     log: [],
     recuperacao: null,
     retomada: evento.retomada ?? null,
+    ...(evento.origem === undefined ? {} : { origem: evento.origem }),
     // Os pedidos gravados antes dos outros motores rodaram no Claude Code.
     motor: evento.motor ?? MOTOR_PADRAO,
     trocaDeMotor: null,

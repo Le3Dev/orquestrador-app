@@ -17,6 +17,7 @@ import {
   NOME_DO_EXPLORADOR,
   temExplorador,
 } from "../../orquestracao/EscolhaDeModelo";
+import { NOME_DO_GRUPO_DO_COMPUTADOR, NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
 import { NOME_DO_GRUPO_DO_NAVEGADOR, NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
 import { integracoesDoTurno, nomesDasFerramentasDaIntegracao } from "../mcp/integracoes/registro";
 import { FerramentasDoTurno, nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
@@ -309,6 +310,16 @@ export function ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp: Ferramentas
 }
 
 /**
+ * As ferramentas do controle do computador (`mcp__orquestrador__computador_*`), se o turno ligou o grupo.
+ * Só a sessão do Orquestrador as recebe: não entram no `tools` dos subagentes.
+ */
+export function ferramentasDoComputadorNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return ferramentasDoApp[NOME_DO_GRUPO_DO_COMPUTADOR] === true
+    ? NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR.map(nomeDaFerramentaNoClaudeCode)
+    : [];
+}
+
+/**
  * As ferramentas das integrações (`mcp__orquestrador__gmail_*` etc.) dos grupos
  * que o turno ligou: só as integrações ligadas ao Orquestrador. Valem também
  * para os subagentes, que têm uma lista fechada de ferramentas.
@@ -336,6 +347,7 @@ export function delegaPeloApp(ferramentasDoApp: FerramentasDoTurno): boolean {
 export function ferramentasDoAppNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
   return [
     ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDoComputadorNoClaudeCode(ferramentasDoApp),
     ...ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp),
     ...(delegaPeloApp(ferramentasDoApp) ? [nomeDaFerramentaNoClaudeCode(FERRAMENTA_DE_DELEGACAO)] : []),
   ];
