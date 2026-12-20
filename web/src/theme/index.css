@@ -3145,7 +3145,10 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-direction: column;
   max-height: 36vh;
   overflow: hidden;
-  animation: subir .2s ease-out both;
+  /* `backwards`, e não `both`: com o fim da animação retido, a opacidade e o transform continuam
+   * aplicados e a conversa vira raiz do fundo, e o vidro do ::before (ver abaixo) só desfocaria o
+   * que está dentro dela, sem pegar o canvas. */
+  animation: subir .2s ease-out backwards;
 }
 .conversa-do-chat[hidden] { display: none; }
 /* Flutuante, a conversa tem a pele das ilhas do canvas: fundo, borda, raio 14 e a mesma sombra.
