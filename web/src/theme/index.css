@@ -3687,6 +3687,30 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .moldura-do-composer::before
 .alca-da-altura-da-conversa:focus-visible::before,
 .alca-da-altura-da-conversa.alca-arrastando::before { background: var(--active); transition-delay: 0ms; }
 .conversa-do-chat.painel-flutuante { position: relative; }
+/* Visual Aurora: a conversa flutuante é do mesmo vidro fosco da barra de pedido (ver
+ * .moldura-do-composer acima). O fundo e o desfoque ficam num pseudo-elemento atrás do conteúdo,
+ * pelo mesmo motivo: com `backdrop-filter` na própria conversa, ela viraria o bloco de contenção
+ * dos `fixed` de dentro dela. */
+.chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante {
+  isolation: isolate;
+  background: none;
+}
+.chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface-2) calc(var(--opacidade-do-chat, 1) * 78%), transparent);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+html.modo-invisivel .chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante::before {
+  background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 .canvas-desconectado .chat-rapido *,
 .canvas-desconectado .chat-rapido *::before,
