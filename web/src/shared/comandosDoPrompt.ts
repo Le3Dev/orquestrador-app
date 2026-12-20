@@ -80,10 +80,10 @@ export function dicaDePedidoGrande(texto: string, modo: ModoDoTurno): string | n
 
 /** Os grupos do menu, nesta ordem; skills e personalizados dividem o mesmo grupo. */
 export const GRUPOS_DO_MENU: readonly { rotulo: string; grupos: readonly GrupoDoComando[] }[] = [
-  { rotulo: "Do app", grupos: ["app"] },
-  { rotulo: "Do motor", grupos: ["motor"] },
-  { rotulo: "Skills e personalizados", grupos: ["skill", "personalizado"] },
-  { rotulo: "Plugins", grupos: ["plugin"] },
+  { rotulo: t("chatETelas.comandosDeBarra.grupoApp"), grupos: ["app"] },
+  { rotulo: t("chatETelas.comandosDeBarra.grupoMotor"), grupos: ["motor"] },
+  { rotulo: t("chatETelas.comandosDeBarra.grupoSkills"), grupos: ["skill", "personalizado"] },
+  { rotulo: t("chatETelas.comandosDeBarra.grupoPlugins"), grupos: ["plugin"] },
 ];
 
 function ordemDoGrupo(grupo: GrupoDoComando): number {
@@ -157,34 +157,34 @@ export interface OpcoesDosComandosDoApp {
   comBtw: boolean;
 }
 
-export const MOTIVO_DO_CLEAR_DURANTE_PEDIDO = "indisponível durante um pedido";
+export const MOTIVO_DO_CLEAR_DURANTE_PEDIDO = t("chatETelas.comandosDeBarra.clearDurantePedido");
 
 export function comandosDoApp({ comPedido, comModelo, comBtw }: OpcoesDosComandosDoApp): ComandoDoPrompt[] {
   const comandos: ComandoDoPrompt[] = [
     {
       nome: "clear",
-      descricao: "começar uma conversa nova",
+      descricao: t("chatETelas.comandosDeBarra.descClear"),
       grupo: "app",
       acao: "app",
       disponivel: !comPedido,
       ...(comPedido ? { motivo: MOTIVO_DO_CLEAR_DURANTE_PEDIDO } : {}),
     },
-    { nome: "plan", descricao: "ligar ou desligar o plan mode", grupo: "app", acao: "app", disponivel: true },
+    { nome: "plan", descricao: t("chatETelas.comandosDeBarra.descPlan"), grupo: "app", acao: "app", disponivel: true },
   ];
   if (comModelo) {
     comandos.push(
-      { nome: "model", descricao: "escolher o modelo do orquestrador", grupo: "app", acao: "app", disponivel: true },
-      { nome: "effort", descricao: "escolher o esforço do orquestrador", grupo: "app", acao: "app", disponivel: true },
+      { nome: "model", descricao: t("chatETelas.comandosDeBarra.descModel"), grupo: "app", acao: "app", disponivel: true },
+      { nome: "effort", descricao: t("chatETelas.comandosDeBarra.descEffort"), grupo: "app", acao: "app", disponivel: true },
     );
   }
   if (comBtw) {
     comandos.push({
       nome: "btw",
-      descricao: "pergunta de lado, não entra na conversa",
+      descricao: t("chatETelas.comandosDeBarra.descBtw"),
       grupo: "app",
       acao: "btw",
       disponivel: true,
-      dicaDeArgumento: "pergunta",
+      dicaDeArgumento: t("chatETelas.comandosDeBarra.argBtw"),
       argumentoObrigatorio: true,
     });
   }
@@ -242,8 +242,8 @@ export function formatarDicaDeArgumento(comando: ComandoDoPrompt): string | null
   return pedeArgumento(comando) ? `<${dica}>` : `[${dica}]`;
 }
 
-export const DICA_DO_BTW = "pergunta de lado · não entra na conversa · enter pergunta";
-export const ATALHO_DE_TEXTO = "alt+enter envia como texto";
+export const DICA_DO_BTW = t("chatETelas.comandosDeBarra.dicaDoBtw");
+export const ATALHO_DE_TEXTO = t("chatETelas.comandosDeBarra.atalhoDeTexto");
 
 /**
  * A linha de dica do comando escolhido no menu (ou já digitado com o argumento). `nomeExato` falso: o nome no campo
@@ -251,20 +251,20 @@ export const ATALHO_DE_TEXTO = "alt+enter envia como texto";
  */
 export function dicaDoComando(comando: ComandoDoPrompt, comArgumento: boolean, nomeExato = true): string {
   if (!comando.disponivel) {
-    return `/${comando.nome} · ${comando.motivo ?? "indisponível agora"}`;
+    return `/${comando.nome} · ${comando.motivo ?? t("chatETelas.comandosDeBarra.indisponivelAgora")}`;
   }
   if (comando.acao === "btw" && comArgumento) {
     return DICA_DO_BTW;
   }
   const dica = formatarDicaDeArgumento(comando);
   const argumento = dica === null ? "" : ` ${dica}`;
-  const atalho = (pedeArgumento(comando) && !comArgumento) || !nomeExato ? "tab completa" : "enter";
+  const atalho = (pedeArgumento(comando) && !comArgumento) || !nomeExato ? t("chatETelas.comandosDoPrompt.tabToComplete") : "enter";
   return `/${comando.nome}${argumento} · ${comando.descricao} · ${atalho}`;
 }
 
 /** O aviso de um texto com cara de comando que não está na lista. */
 export function avisoDeComandoDesconhecido(nome: string): string {
-  return `/${nome} não é um comando deste motor · ${ATALHO_DE_TEXTO}`;
+  return t("chatETelas.comandosDeBarra.naoEComandoDoMotor", { nome, atalho: ATALHO_DE_TEXTO });
 }
 
 /** O id do item no menu de comandos, para o `aria-activedescendant` do campo. */

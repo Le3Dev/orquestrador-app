@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useId, useState } from "react";
 
+import { t } from "../../i18n";
 import type { EstadoDaPerguntaDeLado } from "../../shared/api/btw";
 import { useRelogio } from "../../shared/hooks/useRelogio";
 import { IconeAlerta, IconeBalao, IconeCopiar, IconeDivisa, IconeFechar, IconeLevar, IconeMarcado } from "../Icones";
@@ -51,31 +52,31 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
   const cabecalho = (
     <div className="lado-cabecalho">
       <IconeBalao tamanho={14} className="lado-marca" />
-      <strong className="lado-titulo">Pergunta de lado</strong>
+      <strong className="lado-titulo">{t("chatETelas.perguntaDeLado.titulo")}</strong>
       {gaveta && recolhida ? (
         <span className="lado-pergunta-curta mono" title={estado.pergunta}>
           {estado.pergunta}
         </span>
       ) : (
-        <span className="lado-nota mono">não entra na conversa</span>
+        <span className="lado-nota mono">{t("chatETelas.perguntaDeLado.nota")}</span>
       )}
       {gaveta && recolhida && estado.situacao === "pronta" && (
         <span className="lado-pronta mono">
-          <IconeMarcado tamanho={11} /> pronta
+          <IconeMarcado tamanho={11} /> {t("chatETelas.perguntaDeLado.pronta")}
         </span>
       )}
       {gaveta && (
         <button
           type="button"
           className="botao-icone lado-botao"
-          aria-label={recolhida ? "Abrir pergunta de lado" : "Recolher pergunta de lado"}
+          aria-label={recolhida ? t("chatETelas.perguntaDeLado.abrir") : t("chatETelas.perguntaDeLado.recolher")}
           aria-expanded={!recolhida}
           onClick={() => setRecolhida((atual) => !atual)}
         >
           <IconeDivisa tamanho={14} paraCima={recolhida} />
         </button>
       )}
-      <button type="button" className="botao-icone lado-botao" aria-label="Fechar pergunta de lado" onClick={aoFechar}>
+      <button type="button" className="botao-icone lado-botao" aria-label={t("chatETelas.perguntaDeLado.fechar")} onClick={aoFechar}>
         <IconeFechar tamanho={13} />
       </button>
     </div>
@@ -84,7 +85,7 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
   const corpo = (
     <>
       <p className="lado-pergunta mono">
-        <span className="sr-only">Pergunta: </span>
+        <span className="sr-only">{t("chatETelas.perguntaDeLado.perguntaSr")}</span>
         {estado.pergunta}
       </p>
       <div className="lado-corpo custom-scrollbar nowheel" aria-busy={carregando} aria-live="polite">
@@ -92,14 +93,14 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
           <p className="lado-erro mono">
             <IconeAlerta tamanho={14} className="lado-erro-icone" />
             <span>
-              <b>Não deu para responder.</b> {estado.motivo ?? "Tente de novo."}
+              <b>{t("chatETelas.perguntaDeLado.erro")}</b> {estado.motivo ?? t("chatETelas.perguntaDeLado.tenteDeNovo")}
             </span>
           </p>
         ) : (
           <>
             {carregando && (
               <p className="lado-carregando mono">
-                <span className="lado-girador" aria-hidden="true" /> pensando · {segundos}s
+                <span className="lado-girador" aria-hidden="true" /> {t("chatETelas.perguntaDeLado.pensando", { segundos })}
               </p>
             )}
             {estado.texto === "" ? (
@@ -118,7 +119,7 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
       <div className="lado-rodape">
         {estado.situacao === "erro" ? (
           <button type="button" className="btn btn-sm btn-outline" onClick={aoTentarDeNovo}>
-            Tentar de novo
+            {t("chatETelas.perguntaDeLado.tentarDeNovo")}
           </button>
         ) : (
           <>
@@ -128,15 +129,15 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
               disabled={estado.texto === ""}
               onClick={() => void copiar()}
             >
-              <IconeCopiar tamanho={13} /> {copiada ? "Copiada" : "Copiar"}
+              <IconeCopiar tamanho={13} /> {copiada ? t("chatETelas.perguntaDeLado.copiada") : t("chatETelas.perguntaDeLado.copiar")}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-outline"
-              title="Envia a pergunta como um pedido comum: aí ela entra na conversa"
+              title={t("chatETelas.perguntaDeLado.levarTitle")}
               onClick={aoLevarParaConversa}
             >
-              <IconeLevar tamanho={13} /> Levar para a conversa
+              <IconeLevar tamanho={13} /> {t("chatETelas.perguntaDeLado.levar")}
             </button>
           </>
         )}
@@ -148,7 +149,7 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
     return (
       <section
         className={`gaveta-do-lado nodrag nowheel ${recolhida ? "gaveta-do-lado-recolhida" : ""}`}
-        aria-label="Pergunta de lado"
+        aria-label={t("chatETelas.perguntaDeLado.titulo")}
         onKeyDown={aoTeclar}
       >
         {cabecalho}
@@ -169,7 +170,7 @@ export function PerguntaDeLado({ estado, forma, aoFechar, aoTentarDeNovo, aoLeva
         </defs>
         <line x1="0" y1="2" x2="40" y2="2" stroke={`url(#${idDaCor})`} strokeWidth="1.5" strokeDasharray="2 4" strokeLinecap="round" />
       </svg>
-      <section className="cartao-do-lado nodrag nowheel" aria-label="Pergunta de lado" onKeyDown={aoTeclar}>
+      <section className="cartao-do-lado nodrag nowheel" aria-label={t("chatETelas.perguntaDeLado.titulo")} onKeyDown={aoTeclar}>
         {cabecalho}
         {corpo}
       </section>

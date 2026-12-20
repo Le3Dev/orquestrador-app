@@ -2075,7 +2075,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         />
         {vistaDoModelo !== null && (
           <MenuDeModelo
-            rotulo="Modelo do orquestrador"
+            rotulo={t("canvasConfiguracoes.motores.modeloDoOrquestrador")}
             motor={motorDoOrquestradorDe(configuracao)}
             modelo={ajusteNaTela.modeloDoOrquestrador ?? configuracao.modeloDoOrquestrador}
             esforco={ajusteNaTela.esforcoDoOrquestrador ?? configuracao.esforcoDoOrquestrador}

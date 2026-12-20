@@ -123,7 +123,7 @@ const ALTURA_MAXIMA_DO_CAMPO = 140;
 
 /** Antes da lista do servidor (ou se ela falhar), o chat ainda conhece o /clear. */
 const COMANDOS_LOCAIS_DO_CHAT: readonly ComandoDoPrompt[] = [
-  { nome: "clear", descricao: "Começa uma conversa nova (arquiva a atual)", grupo: "app", acao: "app", disponivel: true },
+  { nome: "clear", descricao: t("chatETelas.comandosDeBarra.chatDescClear"), grupo: "app", acao: "app", disponivel: true },
 ];
 /** A altura (px) que o chat móvel assume ao ser movido pela primeira vez, sem conversa à vista. */
 const ALTURA_PADRAO_DO_CHAT_MOVEL = 420;
@@ -905,7 +905,7 @@ export function ChatRapido({
   const dica =
     (avisoDeComando?.para === texto ? avisoDeComando.texto : null) ??
     (comandoEmFoco !== undefined && respondendo
-      ? `/${comandoEmFoco.nome} — indisponível durante a resposta · esc cancela`
+      ? t("chatETelas.comandosDeBarra.chatIndisponivelNaResposta", { nome: comandoEmFoco.nome })
       : destacado !== undefined
         ? dicaDoComando(destacado, false, destacadoExato)
         : comandoDigitado !== undefined && digitado !== null
@@ -1525,7 +1525,7 @@ export function ChatRapido({
     if (comando === undefined) {
       // A lista ainda está chegando: o Enter espera por ela.
       if (!servidorDeComandos.carregando) {
-        setAvisoDeComando({ texto: `/${nome} não é um comando do chat rápido · ${ATALHO_DE_TEXTO}`, para: texto });
+        setAvisoDeComando({ texto: t("chatETelas.comandosDeBarra.naoEComandoDoChat", { nome, atalho: ATALHO_DE_TEXTO }), para: texto });
       }
       return false;
     }
@@ -1538,7 +1538,7 @@ export function ChatRapido({
     }
     if (comando.acao === "app") {
       if (!aceitaArgumento(comando) && argumento !== "") {
-        setAvisoDeComando({ texto: `/${comando.nome} não recebe texto depois · ${ATALHO_DE_TEXTO}`, para: texto });
+        setAvisoDeComando({ texto: t("chatETelas.comandosDeBarra.naoRecebeTexto", { nome: comando.nome, atalho: ATALHO_DE_TEXTO }), para: texto });
       } else if (comando.nome === "clear") {
         void limparConversa();
       }

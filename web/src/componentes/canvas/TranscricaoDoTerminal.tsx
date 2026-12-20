@@ -707,7 +707,7 @@ function PedidoDeComando({ comando, texto }: { comando: string; texto: string })
   const resto = aparado.toLowerCase().startsWith(prefixo.toLowerCase()) ? aparado.slice(prefixo.length).trim() : aparado;
   return (
     <span className="texto-longo">
-      <span className="chip-de-comando" title="Comando de barra">
+      <span className="chip-de-comando" title={t("chatETelas.comandosDeBarra.chipTitle")}>
         {prefixo}
       </span>
       {resto !== "" && <> {resto}</>}

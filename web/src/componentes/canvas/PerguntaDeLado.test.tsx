@@ -1,4 +1,6 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+
+import { fixarIdiomaParaTestes } from "../../i18n";
 
 import type { EstadoDaPerguntaDeLado } from "../../shared/api/btw";
 import { PerguntaDeLado } from "./PerguntaDeLado";
@@ -41,5 +43,19 @@ describe("PerguntaDeLado", () => {
     const ids = [...container.querySelectorAll("linearGradient")].map((gradiente) => gradiente.id);
 
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it("em inglês, o cartão fala inglês", () => {
+    fixarIdiomaParaTestes("en");
+    try {
+      renderizar();
+      expect(screen.getByRole("region", { name: "Side question" })).toBeInTheDocument();
+      expect(screen.getByText("stays out of the conversation")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Move to the conversation/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Close side question" })).toBeInTheDocument();
+    } finally {
+      fixarIdiomaParaTestes("pt-BR");
+    }
   });
 });

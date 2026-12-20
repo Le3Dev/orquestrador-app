@@ -53,7 +53,7 @@ import "../../theme/comandos-de-barra.css";
 import { t } from "../../i18n";
 
 const ALTURA_MAXIMA = 140;
-const AVISO_DA_LISTA_QUE_FALHOU = `não foi possível carregar os comandos do motor · ${ATALHO_DE_TEXTO}`;
+const AVISO_DA_LISTA_QUE_FALHOU = t("chatETelas.comandosDeBarra.listaFalhou", { atalho: ATALHO_DE_TEXTO });
 
 /** Onde o /model e o /effort abrem o menu de modelo da janela. */
 export type VistaDoModelo = "raiz" | "esforco";
@@ -471,7 +471,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     }
     if (comando.acao === "turno" || comando.acao === "protocolo") {
       if (aoEnviarComando === undefined) {
-        setAviso({ texto: `/${comando.nome} não roda nesta janela`, para: texto });
+        setAviso({ texto: t("chatETelas.comandosDeBarra.naoRodaNestaJanela", { nome: comando.nome }), para: texto });
         return;
       }
       const completo = `/${comando.nome}${argumento === "" ? "" : ` ${argumento}`}`;
@@ -497,7 +497,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       default:
         break;
     }
-    setAviso({ texto: `/${comando.nome} não roda nesta janela`, para: texto });
+    setAviso({ texto: t("chatETelas.comandosDeBarra.naoRodaNestaJanela", { nome: comando.nome }), para: texto });
   }
 
   /** O item do menu: indisponível só avisa; o clique e o Tab só completam o comando no campo; o Enter roda. */
@@ -533,7 +533,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       return;
     }
     if (comando.acao === "app" && !aceitaArgumento(comando) && argumento !== "") {
-      setAviso({ texto: `/${comando.nome} não recebe texto depois · ${ATALHO_DE_TEXTO}`, para: texto });
+      setAviso({ texto: t("chatETelas.comandosDeBarra.naoRecebeTexto", { nome: comando.nome, atalho: ATALHO_DE_TEXTO }), para: texto });
       return;
     }
     await executar(comando, argumento);
@@ -759,11 +759,11 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           <button
             type="button"
             className="btn btn-sm btn-cta"
-            title="Pergunta de lado: não entra na conversa"
+            title={t("chatETelas.comandosDeBarra.perguntarTitle")}
             onClick={() => void enviar()}
             disabled={digitado?.argumento === "" || enviando || desconectado}
           >
-            {enviando ? "…" : <>perguntar<IconeEnter /></>}
+            {enviando ? "…" : <>{t("chatETelas.comandosDeBarra.perguntar")}<IconeEnter /></>}
           </button>
         ) : comPedido && (
           <button

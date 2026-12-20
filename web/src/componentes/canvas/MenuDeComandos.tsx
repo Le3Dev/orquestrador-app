@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { t } from "../../i18n";
 import type { ComandoDoPrompt } from "../../shared/api/tipos";
 import { formatarDicaDeArgumento, idDoItemDeComando, rotuloDoGrupo } from "../../shared/comandosDoPrompt";
 
@@ -48,7 +49,7 @@ export function MenuDeComandos({ id, comandos, ativo, carregando, aoEscolher, ao
   });
 
   return (
-    <div ref={lista} id={id} role="listbox" aria-label="Comandos" className="menu-de-comandos custom-scrollbar nodrag nowheel">
+    <div ref={lista} id={id} role="listbox" aria-label={t("chatETelas.comandosDeBarra.menuAria")} className="menu-de-comandos custom-scrollbar nodrag nowheel">
       {grupos.map((grupo) => (
         <div key={`${grupo.rotulo}-${grupo.itens[0]?.indice}`} role="group" aria-label={grupo.rotulo} className="menu-de-comandos-grupo">
           <span aria-hidden="true" className="menu-de-comandos-rotulo">
@@ -75,7 +76,7 @@ export function MenuDeComandos({ id, comandos, ativo, carregando, aoEscolher, ao
                 )}
               </span>
               <span className="menu-de-comandos-descricao">
-                {comando.disponivel ? comando.descricao : (comando.motivo ?? "indisponível agora")}
+                {comando.disponivel ? comando.descricao : (comando.motivo ?? t("chatETelas.comandosDeBarra.indisponivelAgora"))}
               </span>
             </div>
           ))}
@@ -83,7 +84,7 @@ export function MenuDeComandos({ id, comandos, ativo, carregando, aoEscolher, ao
       ))}
       {carregando && (
         <p className="menu-de-comandos-rodape mono">
-          carregando os comandos do motor…
+          {t("chatETelas.comandosDeBarra.carregando")}
         </p>
       )}
     </div>
