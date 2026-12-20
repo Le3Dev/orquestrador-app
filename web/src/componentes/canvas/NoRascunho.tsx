@@ -365,11 +365,13 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     );
                   })}
                 </div>
-                <span className={`text-[12px] ${comandos ? "text-warning" : "text-secondary"}`}>
-                  {comandos
-                    ? t("canvasNos.rascunho.comandosAviso")
-                    : ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].descricao}
-                </span>
+                {(comandos || ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].descricao !== "") && (
+                  <span className={`text-[12px] ${comandos ? "text-warning" : "text-secondary"}`}>
+                    {comandos
+                      ? t("canvasNos.rascunho.comandosAviso")
+                      : ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].descricao}
+                  </span>
+                )}
               </div>
             </div>
 

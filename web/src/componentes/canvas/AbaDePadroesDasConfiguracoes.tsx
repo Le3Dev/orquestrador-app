@@ -88,9 +88,7 @@ function SeletorDoMotorPadrao({ valor, aoMudar }: PropsDoSeletor) {
         <span className="text-[11px] text-warning" role="status">
           {t("canvasConfiguracoes.padroes.caiNoAutomatico", { motor: rotuloDoMotor(valor), hoje: rotuloDoMotor(efetivo) })}
         </span>
-      ) : (
-        <span className="text-support">{t("canvasConfiguracoes.padroes.quemJaExiste")}</span>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -329,8 +327,6 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
 
   return (
     <div ref={raiz} className="cfgapp-padroes">
-      <p className="cfgapp-nota">{t("canvasConfiguracoes.padroes.nota")}</p>
-
       <SeletorDoMotorPadrao valor={motorPadrao} aoMudar={mudarMotorPadrao} />
 
       <CampoDeInstrucoes

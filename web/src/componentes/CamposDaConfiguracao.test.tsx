@@ -153,7 +153,7 @@ describe("CamposDaConfiguracao", () => {
         "edicao_e_comandos",
       ]);
       expect(within(grupo).getByRole("radio", { name: "Somente leitura" })).toBeChecked();
-      expect(screen.getByText(/Não altera nada/)).toHaveClass("text-secondary");
+      expect(screen.queryByText(/Não altera nada/)).toBeNull();
 
       fireEvent.click(within(grupo).getByRole("radio", { name: "Ler e editar arquivos" }));
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, nivelDePermissao: "edicao" });

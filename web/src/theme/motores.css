@@ -244,6 +244,12 @@ details[open] > summary .seta-do-grupo { transform: rotate(90deg); }
 .linha-para-instalar-acoes { display: flex; gap: 6px; }
 .linha-para-instalar > .cartao-do-motor-resultado { flex-basis: 100%; padding-left: 44px; }
 
+/* Dentro do modal de vidro (backdrop-filter sobre o canvas) nada pode animar opacidade nem deslocar: cada quadro
+ * obriga o Chromium a refazer o desfoque do canvas inteiro por trás, e essa disputa de GPU fazia a tela piscar
+ * preta ao abrir a aba Motores. As fichas entram prontas e o fio do teste fica aceso, sem pulsar. */
+.vidro-modal .cartao-do-motor,
+.vidro-modal .cartao-do-motor[aria-busy="true"]::after { animation: none; }
+
 /* O esqueleto: a mesma forma da ficha, sem animar (a entrada já anima quando os dados chegam). */
 .cartao-do-motor-esqueleto { animation: none; }
 .cartao-do-motor-esqueleto .cartao-do-motor-sigla { border-color: var(--border); }

@@ -252,9 +252,6 @@ export function AbaDeIntegracoes() {
 
   return (
     <>
-      <p className="integ-intro">
-        {t("canvasConfiguracoes.integracoes.intro")}
-      </p>
       <ul className="integ-lista" aria-label={t("canvasConfiguracoes.abas.conexoes")}>
         {ordenar(lista).map((item, indice) => {
           const espera = aguardando.has(item.id);

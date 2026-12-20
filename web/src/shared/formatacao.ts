@@ -62,7 +62,7 @@ export function descreverQuantidade({ modo, limite }: DadosDaConfiguracao["quant
 export const ROTULOS_DAS_PERMISSOES: Readonly<Record<NivelDePermissao, { nome: string; descricao: string }>> = {
   leitura: {
     nome: t("chatETelas.fmt.permLeituraNome"),
-    descricao: t("chatETelas.fmt.permLeituraDescricao"),
+    descricao: "",
   },
   edicao: {
     nome: t("chatETelas.fmt.permEdicaoNome"),

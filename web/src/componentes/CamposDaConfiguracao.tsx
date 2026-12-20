@@ -193,11 +193,13 @@ export function CamposDaConfiguracao({
               );
             })}
           </div>
-          <span className={`text-[12px] ${comandos ? "text-warning" : "text-secondary"}`}>
-            {comandos
-              ? t("chatETelas.camposDaConfiguracao.allowsEditingInstallingTestingAnd")
-              : ROTULOS_DAS_PERMISSOES[valor.nivelDePermissao].descricao}
-          </span>
+          {(comandos || ROTULOS_DAS_PERMISSOES[valor.nivelDePermissao].descricao !== "") && (
+            <span className={`text-[12px] ${comandos ? "text-warning" : "text-secondary"}`}>
+              {comandos
+                ? t("chatETelas.camposDaConfiguracao.allowsEditingInstallingTestingAnd")
+                : ROTULOS_DAS_PERMISSOES[valor.nivelDePermissao].descricao}
+            </span>
+          )}
         </div>
       </div>
 
