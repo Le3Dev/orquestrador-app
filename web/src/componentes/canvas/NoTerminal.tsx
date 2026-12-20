@@ -1549,6 +1549,17 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     [orquestradorId],
   );
 
+  /** Repete um pedido que falhou por login expirado: o mesmo texto, no modo em que ele foi feito. Não mexe no rascunho. */
+  const repetirPedido = useCallback(
+    async (texto: string, modo: ModoDoTurno): Promise<void> => {
+      setErro(null);
+      await api.enviarMensagem(orquestradorId, texto, [], modo);
+      acompanharOFim(orquestradorId);
+      setCancelamentoPedido(false);
+    },
+    [orquestradorId],
+  );
+
   /** O ajuste vai como um novo pedido de planejamento, escrito no prompt. */
   const ajustarPlano = useCallback((): void => {
     setModo("planejamento");
@@ -1884,6 +1895,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             desconectado={!conectado}
             acoesDoPlano={acoesDoPlano}
             aoResponderPergunta={responderPergunta}
+            aoRepetirPedido={repetirPedido}
             pausado={pausado}
           />
           {erro !== null && (

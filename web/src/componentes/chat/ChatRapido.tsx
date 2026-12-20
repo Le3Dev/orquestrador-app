@@ -83,6 +83,7 @@ import { ChipDeAnexo } from "../ChipDeAnexo";
 import { IconeContinuar, IconeEnter, IconeFechar, IconePausar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import { TextoFormatado } from "../TextoFormatado";
+import { AvisoDeLoginExpirado } from "../AvisoDeLoginExpirado";
 // Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
 // deixaram de ser importados (os componentes continuam existindo, só não são mais usados aqui).
 import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
@@ -552,6 +553,39 @@ function ImagemAmpliada({ imagem, aoFechar }: { imagem: AnexoDaMensagemDoChat; a
   );
 }
 
+/**
+ * Se a pergunta cuja resposta falhou por login expirado pode ser repetida daqui, e por que não. Só a última
+ * resposta da conversa, de uma pergunta sem anexos (a nova tentativa vai só com o texto), e que falhou antes de
+ * produzir qualquer coisa: com texto ou ações, ela já pode ter usado ferramentas, e repetir poderia refazê-las.
+ */
+function repeticaoDaPergunta(
+  mensagens: readonly MensagemDoChatNaTela[],
+  indice: number,
+  enviar: (pergunta: string, anexos?: readonly AnexoParaEnvio[], opcoes?: { origem?: OrigemDaPergunta }) => Promise<void>,
+): { aoTentarDeNovo: (() => Promise<void>) | null; semRepetirPorque: string | null } {
+  const resposta = mensagens[indice];
+  const pergunta = mensagens[indice - 1];
+  if (resposta === undefined || pergunta === undefined || pergunta.papel !== "usuario") {
+    return { aoTentarDeNovo: null, semRepetirPorque: null };
+  }
+  const semRepetirPorque =
+    indice !== mensagens.length - 1
+      ? t("canvasNos.loginExpirado.semRepetirDepois")
+      : pergunta.anexos.length > 0
+        ? t("canvasNos.loginExpirado.semRepetirAnexos")
+        : resposta.texto.trim() !== "" || resposta.acoes.length > 0
+          ? t("canvasNos.loginExpirado.semRepetirParcial")
+          : null;
+  if (semRepetirPorque !== null) {
+    return { aoTentarDeNovo: null, semRepetirPorque };
+  }
+  const origem = pergunta.origem;
+  return {
+    aoTentarDeNovo: () => (origem === undefined ? enviar(pergunta.texto) : enviar(pergunta.texto, [], { origem })),
+    semRepetirPorque: null,
+  };
+}
+
 interface PropsDaMensagem extends PropsDasAcoesDoChat {
   mensagem: MensagemDoChatNaTela;
   atividade: AtividadeDaResposta | null;
@@ -641,7 +675,8 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
           {aviso}
         </div>
       ))}
-      {mensagem.situacao === "falhou" && (
+      {/* No login expirado, o aviso com a ação de entrar fica fora da mensagem memorizada (depende do chat todo). */}
+      {mensagem.situacao === "falhou" && mensagem.causaDaFalha !== "login_expirado" && (
         <div className="alert alert-error" role="alert">
           {mensagem.motivoDaFalha === null
             ? t("chatETelas.chat.respostaFalhou")
@@ -1861,6 +1896,18 @@ export function ChatRapido({
                     mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador" || acao.tipo === "criar_rotina" || ehAcaoDePausaDoOrquestrador(acao)) ? orquestradores : SEM_ORQUESTRADORES
                   }
                 />
+                {mensagem.papel === "claude" && mensagem.situacao === "falhou" && mensagem.causaDaFalha === "login_expirado" && (
+                  <AvisoDeLoginExpirado
+                    variante="chat"
+                    // O chat roda no login padrão do Claude Code: o aviso aponta onde entrar.
+                    conta={null}
+                    ehClaude
+                    rotuloDoMotor="Claude Code"
+                    detalhe={mensagem.motivoDaFalha}
+                    {...repeticaoDaPergunta(chat.mensagens, indice, enviarPergunta)}
+                    desabilitado={respondendo || desconectado}
+                  />
+                )}
                 {/* Fora da mensagem memorizada: o cartão depende do estado do chat, não só da mensagem. */}
                 {pedidoDeAutorizacao?.mensagemId === mensagem.id && (
                   <CartaoDeAutorizacao

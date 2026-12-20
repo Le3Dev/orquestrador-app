@@ -173,7 +173,12 @@ export type EventoDeTurno =
       previasParaFechar?: string[];
     }
   | { tipo: "turno_cancelado" }
-  | { tipo: "turno_falhou"; motivo: string }
+  /**
+   * `causa`: só quando a tela age diferente por ela. "login_expirado": a sessão
+   * da conta expirou ou foi revogada, a tela oferece entrar de novo e repetir o
+   * pedido. Ausente nas demais falhas (e nas gravadas antes do campo).
+   */
+  | { tipo: "turno_falhou"; motivo: string; causa?: "login_expirado" }
   | { tipo: "turno_interrompido" }
   /** A decisão do usuário sobre o Plano pendente de um turno já concluído. */
   | { tipo: "plano_aprovado" }

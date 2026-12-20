@@ -6,7 +6,7 @@ const sintesesJaAnimadas = new Set<string>();
 import { pedirTelaDasContasDoClaude } from "../../shared/abrirContasDoClaude";
 import { ehAnexoDeImagem } from "../../shared/anexos";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
-import type { DadosDaConfiguracao, NomeDaPredefinicao, SinalDeVida } from "../../shared/api/tipos";
+import type { DadosDaConfiguracao, ModoDoTurno, NomeDaPredefinicao, SinalDeVida } from "../../shared/api/tipos";
 import { nomeDoBixinho } from "../../shared/canvas/bixinhos";
 import {
   type AvisosDaConversaNova,
@@ -39,6 +39,7 @@ import {
   idCurto,
 } from "../../shared/formatacao";
 import { useRelogio } from "../../shared/hooks/useRelogio";
+import { AvisoDeLoginExpirado } from "../AvisoDeLoginExpirado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
 import { IconeAlerta, IconeCoracao, IconeOrquestrador, IconePausar } from "../Icones";
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
@@ -317,6 +318,34 @@ function CartaoDeDesistencia({ recuperacao }: { recuperacao: RecuperacaoNaTela }
   );
 }
 
+/**
+ * Se o pedido que falhou por login expirado pode ser repetido daqui, e por que não. Só o último pedido, sem
+ * anexos (a nova tentativa vai só com o texto) e sem efeitos já feitos: nenhuma ferramenta, Subagente ou retomada
+ * automática antes da falha. Com qualquer um deles, repetir poderia refazer o que já aconteceu.
+ */
+function repeticaoDoPedido(
+  turno: TurnoNaTela,
+  ultimo: boolean,
+  aoRepetirPedido: ((texto: string, modo: ModoDoTurno) => Promise<void>) | undefined,
+): { aoTentarDeNovo: (() => Promise<void>) | null; semRepetirPorque: string | null } {
+  const fezAcoes =
+    (turno.retomada ?? null) !== null ||
+    turno.subagentes.length > 0 ||
+    turno.ferramentasDiretas.length > 0 ||
+    turno.log.some((linha) => linha.tipo === "ferramenta");
+  const semRepetirPorque = !ultimo
+    ? t("canvasNos.loginExpirado.semRepetirDepois")
+    : turno.anexos.length > 0
+      ? t("canvasNos.loginExpirado.semRepetirAnexos")
+      : fezAcoes
+        ? t("canvasNos.loginExpirado.semRepetirAcoes")
+        : null;
+  if (semRepetirPorque !== null || aoRepetirPedido === undefined) {
+    return { aoTentarDeNovo: null, semRepetirPorque };
+  }
+  return { aoTentarDeNovo: () => aoRepetirPedido(turno.texto, turno.modo), semRepetirPorque: null };
+}
+
 interface PropsDoTurno {
   turno: TurnoNaTela;
   orquestradorId: string;
@@ -331,6 +360,8 @@ interface PropsDoTurno {
   pausado: boolean;
   acoesDoPlano: AcoesDoPlano;
   aoResponderPergunta: (texto: string) => Promise<void>;
+  /** Repete um pedido que falhou (mesmo texto e modo); ausente, a tela não oferece repetir. */
+  aoRepetirPedido?: (texto: string, modo: ModoDoTurno) => Promise<void>;
   /** Mostra o log linha a linha (formato antigo) no lugar do fio de raciocínio. */
   logTecnico: boolean;
 }
@@ -352,6 +383,7 @@ const Turno = memo(function Turno({
   pausado,
   acoesDoPlano,
   aoResponderPergunta,
+  aoRepetirPedido,
   logTecnico,
 }: PropsDoTurno) {
   const emAndamento = turno.situacao === "em_andamento";
@@ -543,9 +575,20 @@ const Turno = memo(function Turno({
             desabilitado={desconectado}
           />
         ))}
-      {turno.situacao === "falhou" && turno.motivoDaFalha !== null && (
-        <p className="mono texto-longo text-error">{turno.motivoDaFalha}</p>
-      )}
+      {turno.situacao === "falhou" &&
+        (turno.causaDaFalha === "login_expirado" ? (
+          // A sessão da conta expirou: o que fazer em vez da mensagem técnica (que fica recolhida no aviso).
+          <AvisoDeLoginExpirado
+            conta={turno.contaDoClaude ?? null}
+            ehClaude={motor === MOTOR_PADRAO}
+            rotuloDoMotor={rotuloDoMotorDoTurno}
+            detalhe={turno.motivoDaFalha}
+            {...repeticaoDoPedido(turno, ultimo, aoRepetirPedido)}
+            desabilitado={desconectado || trabalhando}
+          />
+        ) : (
+          turno.motivoDaFalha !== null && <p className="mono texto-longo text-error">{turno.motivoDaFalha}</p>
+        ))}
       {/* Só no último pedido: com um pedido depois, a espera já acabou (retomou ou o usuário seguiu). */}
       {ultimo && recuperacao?.etapa === "aguardando" && (
         <CartaoDeRetomada orquestradorId={orquestradorId} recuperacao={recuperacao} desconectado={desconectado} />
@@ -579,6 +622,8 @@ interface Props {
   acoesDoPlano: AcoesDoPlano;
   /** Envia a resposta às perguntas do último pedido como um pedido novo, pelo envio do prompt; lança se recusar. */
   aoResponderPergunta: (texto: string) => Promise<void>;
+  /** Repete um pedido que falhou por login expirado (mesmo texto e modo); lança se recusar. Ausente: não oferece. */
+  aoRepetirPedido?: (texto: string, modo: ModoDoTurno) => Promise<void>;
   /** O Orquestrador está pausado: o pedido em andamento (congelado) não mostra o sinal de vida. Padrão: falso. */
   pausado?: boolean;
 }
@@ -606,6 +651,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
   desconectado,
   acoesDoPlano,
   aoResponderPergunta,
+  aoRepetirPedido,
   pausado = false,
 }: Props) {
   const [quantosTurnos, setQuantosTurnos] = useState(TURNOS_POR_PAGINA);
@@ -687,6 +733,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
           pausado={pausado && turno.situacao === "em_andamento"}
           acoesDoPlano={acoesDoPlano}
           aoResponderPergunta={aoResponderPergunta}
+          aoRepetirPedido={aoRepetirPedido}
           logTecnico={logTecnico}
         />
         );

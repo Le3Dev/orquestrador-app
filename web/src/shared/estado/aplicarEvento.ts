@@ -1,4 +1,5 @@
 import type {
+  CausaDaFalhaNaTela,
   CausaDaRecuperacao,
   CausaDaTrocaDeConta,
   CausaDaTrocaDeMotor,
@@ -104,6 +105,8 @@ export interface TurnoNaTela {
   emDosTextos?: string[];
   resposta: string | null;
   motivoDaFalha: string | null;
+  /** "login_expirado" (`turno_falhou`): a tela oferece entrar de novo e repetir. Nula, ou ausente, nas demais. */
+  causaDaFalha?: CausaDaFalhaNaTela | null;
   uso: UsoDoTurno | null;
   /**
    * Consumo medido do turno (principal e Subagentes), que chega depois do fim.
@@ -583,7 +586,7 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
       return (turno) => encerrar(turno, "interrompido", evento.em);
 
     case "turno_falhou":
-      return (turno) => ({ ...encerrar(turno, "falhou", evento.em), motivoDaFalha: evento.motivo });
+      return (turno) => ({ ...encerrar(turno, "falhou", evento.em), motivoDaFalha: evento.motivo, causaDaFalha: evento.causa ?? null });
 
     // Cada etapa substitui a anterior: a transcrição mostra só onde a recuperação está.
     case "recuperacao_do_turno":

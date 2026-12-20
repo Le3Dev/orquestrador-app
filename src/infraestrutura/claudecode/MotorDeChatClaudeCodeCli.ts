@@ -16,6 +16,7 @@ import { configuracoesDaSessaoDoChat, montarAmbienteDoChat, montarArgumentosDoCh
 import { linhaDeEntrada } from "./ArgumentosDoClaudeCode";
 import { FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
 import { prepararPastaDeArtefatos, sessaoJaGravada } from "./MotorClaudeCodeCli";
+import { ehLoginExpirado } from "../motores/ClassificadorDeFalhasDosMotores";
 
 /** Dono dos processos do chat no registro de processos (não é um Orquestrador). */
 export const DONO_DOS_PROCESSOS_DO_CHAT = "chat";
@@ -108,7 +109,11 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
         return { sucesso: false, motivo: MOTIVO_DO_CANCELAMENTO, uso: resultado?.uso ?? null };
       }
       if (resultado === null) {
-        return { sucesso: false, motivo: descreverSaidaSemResultado(saida), uso: null };
+        // Sem `result`, o motivo está no stderr (ex.: o login que expirou antes de a sessão começar).
+        const motivo = descreverSaidaSemResultado(saida);
+        return ehLoginExpirado(saida.erroPadrao)
+          ? { sucesso: false, motivo, uso: null, causa: "login_expirado" }
+          : { sucesso: false, motivo, uso: null };
       }
       // O tempo que interessa à tela é o de relógio, do início ao fim do processo.
       return resultado.uso === null

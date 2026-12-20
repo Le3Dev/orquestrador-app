@@ -10,6 +10,7 @@ import {
 } from "../../orquestracao/EventoDeOrquestracao";
 import { NOME_DO_SUBAGENTE } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { CausaDaFalha, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
+import { SINAIS_DE_LOGIN_EXPIRADO } from "../motores/ClassificadorDeFalhasDosMotores";
 import { semBlocosDePrevia } from "../../previas/PreviaDoApp";
 
 type Objeto = Record<string, unknown>;
@@ -283,6 +284,9 @@ export function classificarFalha(textos: readonly string[], pistas: PistasDaFalh
   if (pistas.forte !== null) {
     return pistas.forte;
   }
+  if (SINAIS_DE_LOGIN_EXPIRADO.test(junto)) {
+    return { causa: "login_expirado", liberaEm: null };
+  }
   if (SINAIS_DE_LIMITE_DE_USO.test(junto)) {
     const epoch = LIMITE_COM_EPOCH.exec(junto)?.[1];
     const liberaEm = epoch === undefined ? null : epochEmIso(Number(epoch));
@@ -309,6 +313,7 @@ function resumirDetalhe(original: string): string {
 }
 
 const FRASES_DAS_CAUSAS: Readonly<Record<Exclude<CausaDaFalha, "outro" | "silencio">, string>> = {
+  login_expirado: "A sessão da conta do Claude expirou e não pôde ser renovada; entre de novo para continuar",
   limite_de_uso: "Limite de uso da assinatura do Claude atingido",
   sobrecarga: "Os servidores do Claude estão sobrecarregados ou com erro",
   rede: "Falha de conexão com os servidores do Claude",
@@ -338,6 +343,9 @@ export function falhaComCausa(
 
 /** Pista pelo tipo de erro (`error` de uma mensagem do assistente ou de um `api_retry`). */
 function pistaPeloTipoDeErro(tipo: string, status: number | null): FalhaClassificada | null {
+  if (tipo === "authentication_failed") {
+    return { causa: "login_expirado", liberaEm: null };
+  }
   if (tipo === "rate_limit" || status === 429) {
     return { causa: "limite_de_uso", liberaEm: null };
   }

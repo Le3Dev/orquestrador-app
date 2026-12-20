@@ -1,6 +1,7 @@
 import type { AcaoQuePedeAutorizacao, AutorizacaoPendente } from "../../chat/MensagemDoChat";
 import type { EventoDoMotorDeChat, ResultadoDaResposta, UsoDaResposta } from "../../chat/MotorDeChat";
 import { descreverFalha, detalheDaChamada, janelasDaCota, SINAIS_DE_LIMITE_DE_USO } from "./AdaptadorDeEventosDoClaudeCode";
+import { ehLoginExpirado } from "../motores/ClassificadorDeFalhasDosMotores";
 import { FERRAMENTAS_DE_COMANDO_DO_CHAT, FERRAMENTAS_DE_EDICAO_DO_CHAT } from "./ArgumentosDoChat";
 import { FERRAMENTA_DE_SUBAGENTES } from "./ArgumentosDoClaudeCode";
 
@@ -117,6 +118,9 @@ interface Negacao {
  * português com o texto original junto, que costuma dizer quando renova.
  */
 function motivoDaFalha(mensagem: Objeto, resposta: string): string {
+  if (ehLoginExpirado(resposta)) {
+    return `A sessão da conta do Claude expirou e não pôde ser renovada; entre de novo para continuar (${resposta.trim()}).`;
+  }
   if (SINAIS_DE_LIMITE_DE_USO.test(resposta)) {
     return `Limite de uso da assinatura do Claude atingido; tente de novo quando a cota renovar (${resposta.trim()}).`;
   }
@@ -185,7 +189,8 @@ export class AdaptadorDeEventosDoChat {
     const uso = this.extrairUso(mensagem);
     const sucesso = texto(mensagem, "subtype") === "success" && mensagem["is_error"] !== true;
     if (!sucesso) {
-      return { sucesso: false, motivo: motivoDaFalha(mensagem, resposta), uso };
+      const motivo = motivoDaFalha(mensagem, resposta);
+      return ehLoginExpirado(resposta) ? { sucesso: false, motivo, uso, causa: "login_expirado" } : { sucesso: false, motivo, uso };
     }
     return { sucesso: true, resposta, uso, ...this.separarNegacoes() };
   }

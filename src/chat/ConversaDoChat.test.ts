@@ -196,6 +196,24 @@ describe("ConversaDoChat", () => {
     expect(comUso.sessaoIniciada).toBe(true);
   });
 
+  it("a falha por login expirado leva a causa no evento e na mensagem gravada", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    const motivo = "Failed to authenticate: OAuth session expired and could not be refreshed";
+
+    expect(conversa.falhar(motivo, null, "login_expirado")).toEqual({
+      tipo: "resposta_falhou",
+      mensagemId: "c1",
+      motivo,
+      uso: null,
+      causa: "login_expirado",
+    });
+    const reaberta = ConversaDoChat.reconstituir(JSON.parse(JSON.stringify(conversa.paraDados())));
+    // A pergunta continua lá, para repetir, e o motivo técnico fica no aviso.
+    expect(reaberta.mensagens[0]).toMatchObject({ papel: "usuario" });
+    expect(reaberta.paraDados().mensagens[1]).toMatchObject({ situacao: "falhou", avisos: [motivo], causaDaFalha: "login_expirado" });
+  });
+
   it("registrarSessaoIniciada vale uma vez e sobrevive ao cancelamento", () => {
     const conversa = ConversaDoChat.nova("s1");
     conversa.perguntar(pergunta());

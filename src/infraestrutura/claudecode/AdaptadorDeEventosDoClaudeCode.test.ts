@@ -813,6 +813,32 @@ describe("AdaptadorDeEventosDoClaudeCode — causa da falha", () => {
     expect(classificarFalha(["Prompt is too long", ""])).toEqual({ causa: "outro", liberaEm: null });
   });
 
+  it.each([
+    "Failed to authenticate: OAuth session expired and could not be refreshed",
+    "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
+  ])("login expirado (mensagem real do Claude Code): %s", (texto) => {
+    const falha = falhaCom(texto);
+    // A frase simples vem primeiro; a mensagem técnica original continua no motivo.
+    expect(falha).toMatchObject({
+      causa: "login_expirado",
+      motivo: expect.stringMatching(/^A sessão da conta do Claude expirou/),
+    });
+    expect(falha).toMatchObject({ motivo: expect.stringContaining(texto.slice(0, 40)) });
+    expect(falha).not.toHaveProperty("liberaEm");
+  });
+
+  it("o login expirado vale sobre o 401 e o tipo authentication_failed é pista dele", () => {
+    const comErro = { type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [] } };
+
+    expect(falhaCom("API Error: 401 · Please run /login")).toMatchObject({ causa: "login_expirado" });
+    expect(falhaCom("Algo deu errado", [comErro])).toMatchObject({ causa: "login_expirado" });
+  });
+
+  it("falhas comuns e o OAuth de um servidor MCP não viram login expirado", () => {
+    expect(classificarFalha(["Prompt is too long"]).causa).toBe("outro");
+    expect(classificarFalha(["MCP server github requires OAuth authorization"]).causa).toBe("outro");
+  });
+
   it("um número 500 qualquer no texto não é sobrecarga", () => {
     expect(classificarFalha(["Arquivo com 500 linhas não pôde ser lido"]).causa).toBe("outro");
   });

@@ -154,6 +154,7 @@ export function aplicarEventoDoChat(estado: EstadoDoChatNaTela, evento: EventoDo
           ...mensagem,
           situacao: "falhou",
           motivoDaFalha: evento.motivo,
+          ...(evento.causa === undefined ? {} : { causaDaFalha: evento.causa }),
           uso: evento.uso ?? mensagem.uso,
         })),
         ultimaSequencia,

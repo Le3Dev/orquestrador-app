@@ -1667,7 +1667,7 @@ export class ServicoDeOrquestracao {
           resultado !== null && !resultado.sucesso
             ? { causa: resultado.causa ?? "outro", liberaEm: resultado.liberaEm ?? null, motivo: resultado.motivo }
             : { causa: "outro", liberaEm: null, motivo: descreverErro(erro) };
-        this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
+        this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora(), encerrado.falha.causa));
       }
       await repositorio.salvar(orquestrador);
     } catch (falha) {

@@ -249,6 +249,19 @@ describe("Orquestrador no modo de planejamento", () => {
     expect(orquestrador.paraDados().turnos[0]).toMatchObject({ modo: "planejamento", decisaoDoPlano: "pendente" });
   });
 
+  it("a falha por login expirado leva a causa no evento; as outras não", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "analise", agora);
+    expect(orquestrador.falharTurno("t1", "sessão expirou", agora, "login_expirado")).toEqual({
+      tipo: "turno_falhou",
+      turnoId: "t1",
+      motivo: "sessão expirou",
+      causa: "login_expirado",
+    });
+    orquestrador.iniciarTurno("t2", "de novo", agora);
+    expect(orquestrador.falharTurno("t2", "sem cota", agora, "limite_de_uso")).toEqual({ tipo: "turno_falhou", turnoId: "t2", motivo: "sem cota" });
+  });
+
   it("um planejamento que falha não deixa plano pendente", () => {
     const orquestrador = novoOrquestrador();
     orquestrador.iniciarTurno("t1", "planeje", agora, [], "planejamento");
