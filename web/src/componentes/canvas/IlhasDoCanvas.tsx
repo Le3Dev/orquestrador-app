@@ -15,6 +15,7 @@ import {
 } from "../../shared/memoria";
 import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
 import urlDoLogotipo from "../../assets/marca/logotipo-escuro.svg?url";
+import urlDoLogotipoClaro from "../../assets/marca/logotipo-claro.svg?url";
 import urlDoMascote from "../../assets/marca/mascote.svg?url";
 import { IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
@@ -82,9 +83,10 @@ export function FaixaDeArrasto() {
 export function IlhaDoNome(menu: PropsDoMenuNovo) {
   return (
     <header className="ilha ilha-arrasta ilha-do-nome nodrag nopan nowheel" data-testid="ilha-do-nome">
-      {/* O app só tem tema escuro: o logotipo é o de fundo escuro (texto claro). Em janela estreita fica só o mascote. */}
+      {/* Duas versões do logotipo (texto claro p/ tema escuro, texto escuro p/ tema claro), alternadas por CSS. Em janela estreita fica só o mascote. */}
       <h1 className="nome-do-app">
-        <img className="logotipo-do-app" src={urlDoLogotipo} alt="" width={164} height={24} draggable={false} />
+        <img className="logotipo-do-app logotipo-no-escuro" src={urlDoLogotipo} alt="" width={164} height={24} draggable={false} />
+        <img className="logotipo-do-app logotipo-no-claro" src={urlDoLogotipoClaro} alt="" width={164} height={24} draggable={false} />
         <img className="mascote-do-app" src={urlDoMascote} alt="" width={32} height={24} draggable={false} />
         <span className="sr-only">{NOME_DO_PRODUTO}</span>
       </h1>
