@@ -1540,7 +1540,7 @@ export function ChatRapido({
     return true;
   }
 
-  /** O item do menu: com texto obrigatório (ou pelo Tab), completa; senão, roda. */
+  /** O item do menu: o clique e o Tab só completam o comando no campo; o Enter (sem Tab) roda o que é exato. */
   function escolherComando(comando: ComandoDoPrompt, soCompletar = false): void {
     if (pedeArgumento(comando) || soCompletar) {
       setTexto(textoCompletado(comando));
@@ -2126,7 +2126,7 @@ export function ChatRapido({
               comandos={filtrados}
               ativo={ativo}
               carregando={servidorDeComandos.carregando}
-              aoEscolher={(comando) => escolherComando(comando)}
+              aoEscolher={(comando) => escolherComando(comando, true)}
               aoApontar={(indice) => parcial !== null && setDestaque({ parcial, indice })}
             />
           )}

@@ -984,6 +984,24 @@ describe("ChatRapido", () => {
       expect(listar).toHaveBeenCalledTimes(2);
     });
 
+    it("clicar no item do menu só completa o comando no campo (como o Tab), sem enviar nem limpar", async () => {
+      servidorDeComandos(() => false);
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+      const limpar = vi.spyOn(api, "limparChat").mockResolvedValue({});
+      const { campo } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const menu = await screen.findByRole("listbox", { name: "Comandos" });
+      const item = await within(menu).findByText("/clear");
+      fireEvent.mouseDown(item);
+      fireEvent.click(item);
+
+      expect(campo).toHaveValue("/clear");
+      expect(campo).toHaveFocus();
+      expect(perguntar).not.toHaveBeenCalled();
+      expect(limpar).not.toHaveBeenCalled();
+    });
+
     it("Enter num comando do motor o manda como pergunta; fora da lista avisa e Alt+Enter manda como texto", async () => {
       servidorDeComandos(() => false);
       const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });

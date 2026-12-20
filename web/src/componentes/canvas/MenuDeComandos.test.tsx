@@ -217,13 +217,14 @@ describe("Menu de comandos de barra", () => {
     expect(aoAbrirModelo).toHaveBeenLastCalledWith("esforco");
   });
 
-  it("o clique num item também escolhe", async () => {
+  it("o clique num item só completa o comando no campo, como o Tab, sem rodar", async () => {
     const { campo, aoEnviarComando } = renderizar();
     digitar(campo, "/");
 
     fireEvent.click(await screen.findByRole("option", { name: /deploy-check/ }));
 
-    await waitFor(() => expect(aoEnviarComando).toHaveBeenCalledWith("/deploy-check"));
+    expect(campo).toHaveValue("/deploy-check");
+    expect(aoEnviarComando).not.toHaveBeenCalled();
   });
 
   it("comando do motor com argumento vai inteiro ao servidor; recusado, o texto fica", async () => {
@@ -371,13 +372,14 @@ describe("Menu de comandos de barra", () => {
       expect(aoEnviar).not.toHaveBeenCalled();
     });
 
-    it("o clique no item continua escolhendo, mesmo com o nome incompleto", async () => {
+    it("o clique no item completa, mesmo com o nome incompleto, e não roda", async () => {
       const { campo, aoEnviarComando } = renderizar();
       digitar(campo, "/context");
 
       fireEvent.click(await screen.findByRole("option", { name: /context7-mcp/ }));
 
-      await waitFor(() => expect(aoEnviarComando).toHaveBeenCalledWith("/context7-mcp"));
+      expect(campo).toHaveValue("/context7-mcp");
+      expect(aoEnviarComando).not.toHaveBeenCalled();
     });
   });
 });

@@ -274,6 +274,20 @@ describe("PromptDoTerminal", () => {
       expect(aoLimparConversa).not.toHaveBeenCalled();
     });
 
+    it("clicar no item do menu só completa o comando no campo (como o Tab), sem rodar nem enviar", () => {
+      const { aoEnviar, aoLimparConversa, campo } = renderizar();
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const item = within(screen.getByRole("listbox", { name: "Comandos" })).getByText("/clear");
+      fireEvent.mouseDown(item);
+      fireEvent.click(item);
+
+      expect(campo).toHaveValue("/clear");
+      expect(aoLimparConversa).not.toHaveBeenCalled();
+      expect(aoEnviar).not.toHaveBeenCalled();
+      expect(campo).toHaveFocus();
+    });
+
     it("mostra a dica enquanto o texto é o começo do comando e o Tab completa", () => {
       const { campo } = renderizar();
 

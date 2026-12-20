@@ -496,7 +496,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
     setAviso({ texto: `/${comando.nome} não roda nesta janela`, para: texto });
   }
 
-  /** O item do menu: indisponível só avisa; com texto obrigatório, completa; senão, roda (o Tab só completa). */
+  /** O item do menu: indisponível só avisa; o clique e o Tab só completam o comando no campo; o Enter roda. */
   function escolher(comando: ComandoDoPrompt, soCompletar = false): void {
     if (!comando.disponivel) {
       setAviso({ texto: dicaDoComando(comando, false), para: texto });
@@ -656,7 +656,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
           comandos={filtrados}
           ativo={ativo}
           carregando={servidor.carregando}
-          aoEscolher={(comando) => escolher(comando)}
+          aoEscolher={(comando) => escolher(comando, true)}
           aoApontar={(indice) => parcial !== null && setDestaque({ parcial, indice })}
         />
       )}
