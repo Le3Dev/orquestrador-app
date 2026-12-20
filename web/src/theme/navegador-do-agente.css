@@ -21,13 +21,13 @@
   border-radius: 12px;
   background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-do-navegador) 35%, var(--border-forte));
-  box-shadow: 0 18px 44px -22px rgba(0, 0, 0, .85);
+  box-shadow: 0 18px 44px -22px color-mix(in srgb, var(--sombra-cor) 85%, transparent);
   transition: border-color .2s, box-shadow .25s ease-out;
 }
 .react-flow__node.selected .janela-navegador {
   border-color: var(--cor-do-navegador);
   box-shadow:
-    0 18px 44px -22px rgba(0, 0, 0, .85),
+    0 18px 44px -22px color-mix(in srgb, var(--sombra-cor) 85%, transparent),
     0 0 0 2px color-mix(in srgb, var(--cor-do-navegador) 75%, transparent),
     0 0 28px 2px color-mix(in srgb, var(--cor-do-navegador) 55%, transparent),
     0 0 70px -6px color-mix(in srgb, var(--cor-do-navegador) 35%, transparent);

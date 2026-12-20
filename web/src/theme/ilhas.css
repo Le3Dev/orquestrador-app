@@ -213,7 +213,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 }
 .item-do-menu-novo:hover,
 .item-do-menu-novo:focus-visible,
-.item-do-menu-novo[aria-expanded="true"] { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); outline: none; }
+.item-do-menu-novo[aria-expanded="true"] { background: color-mix(in srgb, var(--veu) 9%, transparent); outline: none; }
 .item-do-menu-novo:focus-visible { box-shadow: inset 0 0 0 2px var(--active); }
 .icone-do-menu-novo { display: inline-flex; align-items: center; justify-content: center; width: 18px; flex-shrink: 0; color: var(--secondary); }
 .glifo-do-menu { font-size: 15px; line-height: 1; }
@@ -242,7 +242,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   text-align: left;
   cursor: pointer;
 }
-.item-de-lista-do-menu:hover, .item-de-lista-do-menu:focus-visible { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); outline: none; }
+.item-de-lista-do-menu:hover, .item-de-lista-do-menu:focus-visible { background: color-mix(in srgb, var(--veu) 9%, transparent); outline: none; }
 .item-de-lista-do-menu:focus-visible { box-shadow: inset 0 0 0 2px var(--active); }
 .selo-do-item {
   display: inline-flex;
@@ -329,8 +329,8 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
     transform var(--tempo-de-surgir) var(--curva-de-mola);
 }
 :is(.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela):active:not(:disabled) { transform: scale(.92); }
-.botao-da-ilha:hover { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
-.botao-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--claude-claro) 12%, transparent); color: var(--primary); }
+.botao-da-ilha:hover { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
+.botao-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--veu) 12%, transparent); color: var(--primary); }
 .botao-da-ilha:focus-visible, .anel-da-ilha:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .botao-novo, .icone-do-botao-novo,
@@ -372,7 +372,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   white-space: nowrap;
   cursor: pointer;
 }
-.anel-da-ilha:hover, .anel-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.anel-da-ilha:hover, .anel-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
 .anel-da-ilha-baixa, .anel-da-ilha-alta { color: var(--warning); padding-right: 9px; }
 .anel-da-ilha-critica {
   color: var(--error);
@@ -410,7 +410,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .ilha-da-direita .controles-da-janela { gap: 2px; }
 .ilha-da-direita .botao-da-janela { width: 36px; height: 36px; border-radius: var(--raio-controle); }
 .ilha-da-direita .botao-da-janela > svg { width: 14px; height: 14px; }
-.ilha-da-direita .botao-da-janela:hover { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.ilha-da-direita .botao-da-janela:hover { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
 .ilha-da-direita .botao-da-janela-fechar:hover { background: color-mix(in srgb, var(--claude-vermelho) 65%, transparent); color: var(--claude-claro); }
 
 /* ---------- Canto inferior esquerdo: a ilha vertical de ferramentas ---------- */
@@ -448,10 +448,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   height: 1px;
   background: var(--border);
 }
-.botao-da-ilha-vertical:hover { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.botao-da-ilha-vertical:hover { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
 .botao-da-ilha-vertical:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
 .botao-da-ilha-vertical:disabled { color: var(--muted); background: none; cursor: not-allowed; }
-.botao-da-ilha-vertical[aria-pressed="true"] { background: color-mix(in srgb, var(--claude-claro) 12%, transparent); color: var(--primary); }
+.botao-da-ilha-vertical[aria-pressed="true"] { background: color-mix(in srgb, var(--veu) 12%, transparent); color: var(--primary); }
 .botao-da-ilha-vertical[aria-pressed="true"]::before,
 .botao-da-ilha-vertical[aria-pressed="true"] + .botao-da-ilha-vertical::before { opacity: 0; }
 
@@ -515,7 +515,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 /* Vidro translúcido como as ilhas: o tom vira um rótulo curto com ponto de cor (sem ícone). */
 .notificacao, .notificacao-da-atualizacao {
   --cor-da-notificacao: var(--error);
-  --texto-do-tom: color-mix(in srgb, var(--cor-da-notificacao) 55%, var(--claude-claro));
+  --texto-do-tom: color-mix(in srgb, var(--cor-da-notificacao) 55%, var(--realce));
   position: relative;
   isolation: isolate;
   display: flex;
@@ -581,7 +581,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   cursor: pointer;
   transition: background-color .15s ease, color .15s ease;
 }
-.fechar-da-notificacao:hover { background: color-mix(in srgb, var(--claude-claro) 10%, transparent); color: var(--primary); }
+.fechar-da-notificacao:hover { background: color-mix(in srgb, var(--veu) 10%, transparent); color: var(--primary); }
 .fechar-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
 .notificacao-saindo { animation: sumir-notificacao 200ms ease-in forwards; pointer-events: none; }
 @keyframes sumir-notificacao { to { opacity: 0; transform: translateX(12px) scale(.98); } }
@@ -605,7 +605,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   transition: background-color .15s ease, border-color .15s ease, transform .2s var(--curva-de-mola);
 }
 .botao-da-notificacao:hover {
-  background: color-mix(in srgb, var(--claude-claro) 9%, transparent);
+  background: color-mix(in srgb, var(--veu) 9%, transparent);
   border-color: color-mix(in srgb, var(--cor-da-notificacao) 60%, transparent);
 }
 .botao-da-notificacao:active { transform: scale(.96); }
@@ -616,7 +616,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 /* "Reiniciar mesmo assim": o que interrompe trabalho fica no vermelho, sem fundo cheio. */
 .botao-da-notificacao-perigo {
   border-color: color-mix(in srgb, var(--error) 55%, transparent);
-  color: color-mix(in srgb, var(--error) 55%, var(--claude-claro));
+  color: color-mix(in srgb, var(--error) 55%, var(--realce));
 }
 .botao-da-notificacao-perigo:hover { border-color: color-mix(in srgb, var(--error) 75%, transparent); }
 .botao-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
