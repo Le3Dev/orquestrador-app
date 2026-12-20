@@ -100,7 +100,7 @@ describe("Orquestrador", () => {
     const comum = orquestrador.iniciarTurno("t1", "oi", agora);
     expect(comum).not.toHaveProperty("origem");
     orquestrador.concluirTurno("t1", "pronto", uso, agora);
-    const evento = orquestrador.iniciarTurno("t2", "Retome", agora, [], "execucao", undefined, false, null, "continuacao");
+    const evento = orquestrador.iniciarTurno("t2", "Retome", agora, [], "execucao", undefined, false, null, null, "continuacao");
     expect(evento).toMatchObject({ tipo: "turno_iniciado", origem: "continuacao" });
 
     const dados = orquestrador.paraDados();

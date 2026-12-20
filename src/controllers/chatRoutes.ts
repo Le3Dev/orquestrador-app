@@ -146,6 +146,14 @@ export function criarChatRoutes({ servico, canal, anexos, motorExiste = ehMotorE
     }),
   );
 
+  /** Os comandos de barra que rodam no chat rápido agora (o /clear e os do motor que vão crus, pela autorização). */
+  rotas.get(
+    "/chat/comandos",
+    rota(async (_requisicao, resposta) => {
+      resposta.json(await servico.comandos());
+    }),
+  );
+
   rotas.post(
     "/chat/mensagens",
     rota(async (requisicao, resposta) => {

@@ -119,6 +119,8 @@ const esquemaDoArquivo = z.object({
       sessaoIniciada: z.boolean().nullable().default(null),
       // Ausente: turno do usuário.
       origem: z.enum(["usuario", "continuacao"]).optional(),
+      // Só nos turnos de comando de barra.
+      comando: z.string().optional(),
       perguntas: z
         .array(
           z.object({

@@ -58,6 +58,8 @@ export interface DadosDoTurno {
   conta?: ContaDoClaude | null;
   /** Ausente (turnos antigos e os do usuário): vale "usuario". */
   origem?: OrigemDoTurno | undefined;
+  /** O comando de barra que o turno executou (nome sem a barra). Ausente nos turnos normais. */
+  comando?: string | undefined;
 }
 
 /**
@@ -91,6 +93,8 @@ export class Turno {
     public readonly conta: ContaDoClaude | null = null,
     private pedidosDePermissao: PedidoDePermissao[] = [],
     public readonly origem: OrigemDoTurno = "usuario",
+    /** O comando de barra que o turno executa (nome sem a barra); nulo nos turnos normais. */
+    public readonly comando: string | null = null,
   ) {}
 
   static iniciar(
@@ -102,8 +106,9 @@ export class Turno {
     motor: Motor = MOTOR_PADRAO,
     conta: ContaDoClaude | null = null,
     origem: OrigemDoTurno = "usuario",
+    comando: string | null = null,
   ): Turno {
-    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta, [], origem);
+    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta, [], origem, comando);
   }
 
   static reconstituir(dados: DadosDoTurno): Turno {
@@ -134,6 +139,7 @@ export class Turno {
       dados.conta ?? null,
       (dados.permissoes ?? []).map(copiarPedidoDePermissao),
       dados.origem === "continuacao" ? "continuacao" : "usuario",
+      dados.comando ?? null,
     );
   }
 
@@ -305,6 +311,7 @@ export class Turno {
       sessaoIniciada: this.sessaoAnunciada,
       ...(this.conta === null ? {} : { conta: this.conta }),
       ...(this.origem === "continuacao" ? { origem: this.origem } : {}),
+      ...(this.comando === null ? {} : { comando: this.comando }),
     };
   }
 

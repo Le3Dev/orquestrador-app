@@ -17,6 +17,7 @@ import { separarPreviasDoApp } from "../previas/PreviaDoApp";
 import { separarBlocosDeVinculo, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
 import { Anexo } from "./Anexo";
 import { ArmazemDeAnexos } from "./ArmazemDeAnexos";
+import type { ComandoDoTurno } from "./ComandosDoMotor";
 import {
   AlteracoesDaConfiguracao,
   ConfiguracaoDoOrquestrador,
@@ -161,6 +162,8 @@ interface PedidoEnviado {
   previasAbertas: readonly string[];
   /** De quem veio, se for uma mensagem de vínculo: a reserva a reenvia com a mesma origem (e os mesmos saltos). */
   origem: OrigemDoPedido | null;
+  /** O comando de barra do turno (texto cru ao motor); ausente ou nulo nos pedidos normais. Nunca é retomado. */
+  comando?: ComandoDoTurno | null;
 }
 
 /** O motor que executa um turno e por onde o pedido já passou. */
@@ -538,7 +541,51 @@ export class ServicoDeOrquestracao {
     if (orquestrador.pausa !== null) {
       return this.enviarDuranteAPausa(orquestrador, { texto, anexosRecebidos, modo, itensLigados: itens, previasAbertas, pedidoDaFila: null });
     }
-    return this.iniciarTurno(orquestrador, texto, anexosRecebidos, modo, null, null, itens, previasAbertas, null, null, origemDoTurno);
+    return this.iniciarTurno(orquestrador, texto, anexosRecebidos, modo, null, null, itens, previasAbertas, null, null, null, origemDoTurno);
+  }
+
+  /**
+   * Executa um comando de barra (`/compact`, `/context`, uma skill...) num
+   * turno próprio, no motor principal do Orquestrador: o texto vai cru ao
+   * motor (ou vira a chamada do protocolo, no Codex), sem o bloco de
+   * configuração e sem mexer no estado dele nem nas instruções já enviadas.
+   *
+   * Comandos não entram na fila: com um turno em andamento, o Orquestrador
+   * pausado ou uma retomada marcada, são recusados (409) e o usuário manda de
+   * novo quando ele estiver livre. Um turno de comando nunca é retomado nem
+   * passa para outra conta ou motor, e não conta como conversa para o
+   * contexto da troca de motor.
+   */
+  async enviarComando(
+    id: string,
+    texto: string,
+    comando: ComandoDoTurno,
+    modo: ModoDoTurno = "execucao",
+  ): Promise<MensagemEnviada> {
+    const orquestrador = this.buscar(id);
+    if (orquestrador.retomadaPendente !== null) {
+      throw new ErroDeOrquestracao(
+        "turno_em_andamento",
+        `"${orquestrador.nome}" vai retomar o pedido anterior em instantes. Aguarde ou cancele a retomada antes do comando.`,
+      );
+    }
+    const destino = await this.destinoDoComando(orquestrador);
+    return this.iniciarTurno(orquestrador, texto, [], modo, null, null, [], [], destino, null, comando);
+  }
+
+  /**
+   * O destino de um comando: sempre o motor principal (o comando é dele), sem
+   * reserva. No Claude Code, a conta que um pedido novo usaria (a sessão é a
+   * dela), sem anunciar troca de conta: o comando não leva contexto.
+   */
+  private async destinoDoComando(orquestrador: Orquestrador): Promise<DestinoDoTurno> {
+    const principal = orquestrador.configuracao.motorDoOrquestrador;
+    const destino: DestinoDoTurno = { motor: principal, motoresTentados: [principal] };
+    if (principal !== "claude-code") {
+      return destino;
+    }
+    const { trocaDeConta: _ignorada, ...comConta } = await this.comAContaDoPedidoNovo(orquestrador, destino, this.dependencias.agora());
+    return comConta;
   }
 
   /**
@@ -938,6 +985,7 @@ export class ServicoDeOrquestracao {
     previasAbertas: readonly string[] = [],
     destinoEscolhido: DestinoDoTurno | null = null,
     pausaContinuada: DadosDaPausa | null = null,
+    comando: ComandoDoTurno | null = null,
     origemSolicitada: OrigemDoTurno = "usuario",
   ): Promise<MensagemEnviada> {
     const { repositorio, execucoes, anexos, gerarId, agora } = this.dependencias;
@@ -963,6 +1011,7 @@ export class ServicoDeOrquestracao {
       destino.motor,
       pausaContinuada !== null,
       destino.conta?.id ?? null,
+      comando?.nome ?? null,
       origemDoTurno,
     );
     // De quem veio o pedido (uma mensagem de vínculo): na fila, ou, no pedido reenviado a outro motor, a do original.
@@ -984,7 +1033,9 @@ export class ServicoDeOrquestracao {
     // Resolvidas agora, junto com a configuração: mudar o padrão global com o
     // turno rodando também só vale a partir do próximo.
     const instrucoesDoTurno = this.instrucoesPara(configuracaoDoTurno);
-    const { revogarAnteriores } = orquestrador.registrarInstrucoesDoPedido(instrucoesDoTurno !== null);
+    // O comando vai cru: não leva instruções, nem conta como pedido que as levou.
+    const { revogarAnteriores } =
+      comando === null ? orquestrador.registrarInstrucoesDoPedido(instrucoesDoTurno !== null) : { revogarAnteriores: false };
     // O sinal nasce antes de qualquer espera: um cancelamento que chegue
     // enquanto o turno é gravado já encontra a execução registrada.
     const sinal = execucoes.iniciar(orquestrador.id);
@@ -1044,6 +1095,7 @@ export class ServicoDeOrquestracao {
       itensLigados,
       previasAbertas,
       origem: origemDoPedido,
+      comando,
     };
     const execucao = this.executar(
       orquestrador,
@@ -1596,6 +1648,7 @@ export class ServicoDeOrquestracao {
           contextoDaTroca,
           blocoDaSessao: motorDoTurno === "claude-code" ? orquestrador.blocoDaSessao : null,
           aoEnviarBloco: (estado) => orquestrador.registrarBlocoDaSessao(estado),
+          comando: pedidoEnviado.comando ?? null,
           pastaDeConfiguracaoDoClaude: contaDoTurno?.pastaDeConfiguracao ?? null,
           texto: turno?.texto ?? "",
           configuracao: configuracaoDoTurno,
@@ -1698,6 +1751,16 @@ export class ServicoDeOrquestracao {
           motivo: `O app encerrou o turno porque o ${nomeCurtoDoMotor(motorDoTurno)} ficou sem dar notícias (${diagnostico}).`,
         };
         this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
+      } else if (resultado !== null && resultado.sucesso && (pedidoEnviado.comando ?? null) !== null) {
+        // A saída de um comando de barra é do motor, não do Orquestrador: vai como veio, sem blocos do app nem Plano.
+        this.publicar(orquestrador, orquestrador.concluirTurno(turnoId, resultado.resposta, resultado.uso, agora()));
+        if (concluiuNaPausa) {
+          this.dependencias.execucoes.descongelar(orquestrador.id);
+          const saida = orquestrador.limparPausa(false);
+          if (saida !== null) {
+            this.publicar(orquestrador, saida);
+          }
+        }
       } else if (resultado !== null && resultado.sucesso) {
         // Só a resposta final do Orquestrador: o texto dos Subagentes nunca
         // chega aqui. Os blocos de pergunta saem do texto e viram perguntas;
@@ -1873,6 +1936,10 @@ export class ServicoDeOrquestracao {
    * autorrecuperação de sempre (`decidirRecuperacao`). Nunca rejeita.
    */
   private async recuperar(orquestradorId: string, encerrado: TurnoEncerrado): Promise<void> {
+    // Um comando de barra que falhou não é retomado nem reenviado: o usuário manda de novo se quiser.
+    if ((encerrado.pedido.comando ?? null) !== null) {
+      return;
+    }
     if (await this.passarParaAOutraConta(orquestradorId, encerrado)) {
       return;
     }

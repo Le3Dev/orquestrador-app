@@ -153,6 +153,8 @@ export interface TurnoNaTela {
   contaDoClaude?: ContaDoClaude;
   /** A última troca de conta do Claude do turno (`conta_do_claude_trocada`). Nula, ou ausente, sem troca. */
   trocaDeConta?: TrocaDeContaNaTela | null;
+  /** O turno nasceu de um comando de barra (`turno_iniciado.comando`): o nome, sem a barra. Ausente nos pedidos comuns. */
+  comando?: string;
 }
 
 /** O evento `conta_do_claude_trocada` do turno, como a tela o mostra (`em` é a hora do evento). */
@@ -923,6 +925,7 @@ function novoTurno(evento: Extract<EventoRegistrado, { tipo: "turno_iniciado" }>
     // Os pedidos gravados antes das contas do Claude rodaram no login padrão da máquina.
     ...(evento.contaDoClaude === undefined ? {} : { contaDoClaude: evento.contaDoClaude }),
     trocaDeConta: null,
+    ...(evento.comando === undefined ? {} : { comando: evento.comando }),
   };
 }
 

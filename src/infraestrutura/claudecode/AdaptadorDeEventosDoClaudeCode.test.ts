@@ -119,6 +119,33 @@ describe("AdaptadorDeEventosDoClaudeCode — turno retomado com permissão negad
   });
 });
 
+describe("AdaptadorDeEventosDoClaudeCode — comando local sem chamada ao modelo", () => {
+  // `/context` retomado (2.1.322): `model_usage_since_last_result` vem vazio e o `modelUsage` traz a sessão inteira.
+  const resultadoDoComando = (extra: Record<string, unknown>) => ({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "## Context Usage\n\n**Tokens:** 21.1k / 200k",
+    duration_ms: 437,
+    total_cost_usd: 0.0012,
+    modelUsage: { "claude-haiku-5-5": { inputTokens: 2, outputTokens: 4, cacheReadInputTokens: 80000, cacheCreationInputTokens: 3600 } },
+    ...extra,
+  });
+
+  it("não herda o modelUsage dos turnos anteriores: o turno sai sem tokens", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir({ type: "system", subtype: "init", session_id: "s" });
+    adaptador.traduzir(resultadoDoComando({ model_usage_since_last_result: {} }));
+    expect(adaptador.resultado).toMatchObject({ sucesso: true, uso: { tokensDeEntrada: 0, tokensDeSaida: 0, duracaoMs: 437 } });
+  });
+
+  it("um CLI antigo, sem o campo, ainda usa o modelUsage", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir(resultadoDoComando({}));
+    expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 83602, tokensDeSaida: 4 } });
+  });
+});
+
 describe("AdaptadorDeEventosDoClaudeCode — subagente em segundo plano", () => {
   // Sequência observada no teste ponta a ponta: o Orquestrador lança o
   // Subagente em segundo plano, recebe um retorno vazio na hora e é retomado
@@ -378,6 +405,43 @@ describe("AdaptadorDeEventosDoClaudeCode — lista de tarefas (TodoWrite)", () =
 
     expect(doTipo(eventos, "tarefas_atualizadas")).toEqual([]);
     expect(doTipo(eventos, "ferramenta_do_orquestrador").map((evento) => evento.ferramenta)).toEqual(["TodoWrite"]);
+  });
+});
+
+describe("AdaptadorDeEventosDoClaudeCode: /compact depois de um /context", () => {
+  // Formato real do `stream-json` do `/compact` (Claude Code 2.1.322), encurtado: depois da
+  // fronteira, o CLI reemite as mensagens preservadas, com o mesmo uuid do turno do `/context`.
+  const FRONTEIRA = {
+    type: "system",
+    subtype: "compact_boundary",
+    compact_metadata: {
+      trigger: "manual",
+      preserved_messages: { anchor_uuid: "ancora", uuids: ["pergunta-antiga", "saida-do-context"], all_uuids: ["pergunta-antiga", "saida-do-context"] },
+    },
+  };
+  const SAIDA_DO_CONTEXT = {
+    type: "assistant",
+    uuid: "saida-do-context",
+    parent_tool_use_id: null,
+    local_command_source: "<local-command-stdout>## Context Usage</local-command-stdout>",
+    message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "## Context Usage\n\n| Category | Tokens |" }] },
+  };
+  const RESUMO = { type: "user", uuid: "ancora", isSynthetic: true, message: { role: "user", content: "This session is being continued..." } };
+  const CONFIRMACAO = { type: "user", uuid: "confirmacao", isReplay: true, message: { role: "user", content: "<local-command-stdout>Compacted </local-command-stdout>" } };
+  const RESULTADO = { type: "result", subtype: "success", is_error: false, result: "", usage: { input_tokens: 0, output_tokens: 0 } };
+
+  it("não reemite a saída do /context preservada na compactação, e a resposta fica vazia", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const eventos = [FRONTEIRA, RESUMO, SAIDA_DO_CONTEXT, CONFIRMACAO, RESULTADO].flatMap((linha) => adaptador.traduzir(linha));
+
+    expect(JSON.stringify(eventos)).not.toContain("Context Usage");
+    expect(adaptador.resultado).toMatchObject({ sucesso: true, resposta: "" });
+  });
+
+  it("sem a fronteira, a mesma mensagem é traduzida (o filtro vale só para as preservadas)", () => {
+    const eventos = new AdaptadorDeEventosDoClaudeCode().traduzir(SAIDA_DO_CONTEXT);
+
+    expect(JSON.stringify(eventos)).toContain("Context Usage");
   });
 });
 

@@ -16,6 +16,7 @@ import { criarAlteracoesRoutes } from "./controllers/alteracoesRoutes";
 import { criarArquivosRoutes } from "./controllers/arquivosRoutes";
 import { temCorpoComLimiteProprio } from "./controllers/artefatosRoutes";
 import { CanalDoChat, criarChatRoutes } from "./controllers/chatRoutes";
+import { criarComandosRoutes } from "./controllers/comandosRoutes";
 import { criarContasDoClaudeRoutes } from "./controllers/contasDoClaudeRoutes";
 import { AgendadorDoUsoDaConta } from "./infraestrutura/claudecode/AgendadorDoUsoDaConta";
 import { ConsultorDeUsoDaConta, leitorDoTokenDoClaudeCode } from "./infraestrutura/claudecode/ConsultorDeUsoDaConta";
@@ -68,6 +69,9 @@ import { ConfiguracoesDeEsforcoDoClaudeCode } from "./infraestrutura/claudecode/
 import { FachadaClaudeCodeCli } from "./infraestrutura/claudecode/FachadaClaudeCodeCli";
 import { MedidorDeConsumoPorTranscricoes } from "./infraestrutura/claudecode/MedidorDeConsumoPorTranscricoes";
 import { MotorClaudeCodeCli } from "./infraestrutura/claudecode/MotorClaudeCodeCli";
+import { PerguntaDeLadoNoClaudeCode } from "./infraestrutura/claudecode/PerguntaDeLadoNoClaudeCode";
+import { listarSkillsDoCodex, PerguntaDeLadoNoCodex } from "./infraestrutura/codex/PerguntaDeLadoNoCodex";
+import { CatalogoDeComandosDoMotor } from "./infraestrutura/comandos/CatalogoDeComandosDoMotor";
 import { MotorDeChatClaudeCodeCli } from "./infraestrutura/claudecode/MotorDeChatClaudeCodeCli";
 import { MotorDeMelhoriaDePromptClaudeCodeCli } from "./infraestrutura/claudecode/MotorDeMelhoriaDePromptClaudeCodeCli";
 import { sondarEnderecoLocal } from "./infraestrutura/claudecode/SondaDeEnderecoLocal";
@@ -108,6 +112,7 @@ import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "./orquestracao/InstrucoesDo
 import { Motor, MotorEmbutido } from "./orquestracao/Motor";
 import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
+import { ServicoDeComandos } from "./orquestracao/ServicoDeComandos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
 import { ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
 import { subagenteProntoDesligado, subagentesProntosAtivos } from "./orquestracao/SubagentesProntos";
@@ -353,6 +358,18 @@ async function iniciar(): Promise<void> {
   const fachadaDoClaudeCode = new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador);
   const caminhosDosMotores = caminhosDosMotoresDoAmbiente(process.env, configuracao.caminhoDoClaudeCode);
   const ferramentasDoApp = [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR];
+  // Comandos de barra do prompt: o que o Claude Code anuncia no `init` de cada turno, o disco e as skills do Codex.
+  const codexDosComandos = {
+    executavel: () => procurarExecutavel(caminhosDosMotores.codex, { ambiente: process.env }) ?? caminhosDosMotores.codex,
+    registro,
+    plataforma,
+  };
+  const catalogoDeComandos = new CatalogoDeComandosDoMotor({
+    pastaDoClaude: pastaDoClaude(),
+    leitorDeSkills: new LeitorDeSkills({ pastaDoClaude: pastaDoClaude() }),
+    listarSkillsDoCodex: (cwd) => listarSkillsDoCodex(codexDosComandos, cwd),
+    pastaDoOrquestrador: (id) => repositorio.buscarPorId(id)?.pastaDeTrabalho.caminho ?? null,
+  });
   const motores = montarMotores({
     motorClaudeCode: new MotorClaudeCodeCli(
       fachadaDoClaudeCode,
@@ -361,6 +378,7 @@ async function iniciar(): Promise<void> {
       navegador.servidorMcp,
       // Só o Claude Code recebe o controle do computador (aceita imagem no resultado da ferramenta).
       FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE,
+      (orquestradorId, comandos) => catalogoDeComandos.registrarInit(orquestradorId, comandos),
     ),
     servidorMcp: navegador.servidorMcp,
     fachadaClaudeCode: fachadaDoClaudeCode,
@@ -441,6 +459,20 @@ async function iniciar(): Promise<void> {
         console.log(`[orquestracao] Removido ${orquestradorId}: ${fechados} terminal(is) e ${encerrados} processo(s) encerrados.`);
       }
     },
+  });
+
+  // Comandos de barra e a pergunta de lado (`/btw`): os eventos dela vão como avisos passageiros do canal.
+  const servicoDeComandos = new ServicoDeComandos({
+    repositorio,
+    orquestracao: servico,
+    fonte: catalogoDeComandos,
+    perguntaDeLado: {
+      "claude-code": new PerguntaDeLadoNoClaudeCode(new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro)),
+      codex: new PerguntaDeLadoNoCodex(codexDosComandos),
+    },
+    avisos: canal,
+    contasDoClaude,
+    gerarId: randomUUID,
   });
 
   const interrompidos = await servico.interromperTurnosPendentes();
@@ -566,6 +598,7 @@ async function iniciar(): Promise<void> {
     // O Automático do chat: o motor padrão efetivo, lido a cada pergunta (ADR-55).
     motorPadrao: () => motorPadraoDoChat.efetivo(),
     motorInstalado,
+    comandos: catalogoDeComandos,
     projetos: projetosDoChat,
     subagentes: subagentesDoChat,
     // dados/anexos/chat/: o mesmo armazém dos Orquestradores, com a chave "chat".
@@ -682,6 +715,7 @@ async function iniciar(): Promise<void> {
         plataforma,
         motorExiste: (motor) => agentes.existe(motor),
         motorPadrao: () => motorPadrao.efetivo(),
+        comandos: servicoDeComandos,
         aoDesligarSubagentesProntos: (nomes) => {
           const cancelados = motores.cancelarSubagentesProntos(nomes);
           if (cancelados > 0) {
@@ -690,6 +724,7 @@ async function iniciar(): Promise<void> {
         },
       }),
     );
+    rotas.use("/api", criarComandosRoutes({ comandos: servicoDeComandos }));
     // Painel de alterações do worktree: só leitura, sobre o mesmo repositório dos Orquestradores.
     rotas.use(
       "/api",

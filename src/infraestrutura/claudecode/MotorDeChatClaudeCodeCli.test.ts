@@ -147,6 +147,24 @@ describe("MotorDeChatClaudeCodeCli", () => {
     expect(fachada.execucao?.argumentos).toContain(pastaDoTeste);
   });
 
+  it("comando personalizado sem as alterações autorizadas vai como texto, com um espaço na frente", async () => {
+    const textoEnviado = async (alteracoesAutorizadas: boolean): Promise<unknown[]> => {
+      const fachada = new FachadaFalsa(async (_execucao, aoReceber) => {
+        aoReceber(RESULTADO);
+        return { codigoDeSaida: 0, erroPadrao: "" };
+      });
+      await new MotorDeChatClaudeCodeCli(fachada, { PATH: "x" }).responder(
+        pergunta({ mensagem: "/deploy homolog", alteracoesAutorizadas }),
+        () => undefined,
+        new AbortController().signal,
+      );
+      return (JSON.parse(fachada.execucao?.entrada ?? "{}") as { message: { content: unknown[] } }).message.content;
+    };
+
+    expect(await textoEnviado(false)).toEqual([{ type: "text", text: " /deploy homolog" }]);
+    expect(await textoEnviado(true)).toEqual([{ type: "text", text: "/deploy homolog" }]);
+  });
+
   it("com artefatos online ligados, leva as ferramentas e as variáveis que os habilitam; desligado, não", async () => {
     const fachada = new FachadaFalsa(async (_execucao, aoReceber) => {
       aoReceber(RESULTADO);

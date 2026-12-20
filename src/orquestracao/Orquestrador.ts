@@ -395,8 +395,9 @@ export class Orquestrador {
    * é o pedido que vai rodar agora.
    */
   contextoDaTroca(motor: Motor, conta: ContaDoClaude | null = null): string | null {
+    // Os turnos de comando de barra não são conversa: nem entram no contexto, nem contam como participação.
     return montarContextoDaTroca(
-      this.turnos.map((turno) => ({
+      this.turnos.filter((turno) => turno.comando === null).map((turno) => ({
         texto: turno.texto,
         resposta: turno.resposta,
         situacao: turno.situacao,
@@ -711,6 +712,8 @@ export class Orquestrador {
     continuandoPausa = false,
     /** A conta do Claude que atende o turno (só vale no Claude Code); `null`: o login padrão da máquina. */
     conta: ContaDoClaude | null = null,
+    /** O comando de barra que o turno executa (nome sem a barra); nulo nos pedidos normais. */
+    comando: string | null = null,
     /** "continuacao": mensagem automática do app (retomada após um cartão de permissão). */
     origem: OrigemDoTurno = "usuario",
   ): EventoDeOrquestracao {
@@ -746,7 +749,7 @@ export class Orquestrador {
     }
     const dadosDosAnexos = anexos.map((anexo) => anexo.paraDados());
     const contaDoTurno = motor === "claude-code" ? conta : null;
-    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno, origem));
+    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno, origem, comando));
     // Seja a própria retomada ou um pedido do usuário, a marcada deixa de valer.
     this.retomadaAtual = null;
     return {
@@ -759,6 +762,7 @@ export class Orquestrador {
       motor,
       ...(contaDoTurno === null ? {} : { contaDoClaude: contaDoTurno }),
       ...(origem === "continuacao" ? { origem } : {}),
+      ...(comando === null ? {} : { comando }),
     };
   }
 

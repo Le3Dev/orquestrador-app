@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { ComandoDoTurno } from "../../orquestracao/ComandosDoMotor";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
@@ -7,7 +8,13 @@ import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
-import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, motivoDoSilencio, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
+import {
+  INTERVALO_DOS_AVISOS_DE_LINHA_MS,
+  limitarAvisos,
+  motivoDoSilencio,
+  prepararPastaDeArtefatos,
+  RESPOSTA_DA_COMPACTACAO,
+} from "../claudecode/MotorClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "../claudecode/SondaDeEnderecoLocal";
 import { RegistroDoTurnoMcp } from "../mcp/ServidorMcpDoApp";
 import {
@@ -52,6 +59,14 @@ import { FachadaCodex, ParametrosDaThread, ThreadDoCodex } from "./FachadaCodex"
 /** Quanto esperar o Codex reagir ao `turn/interrupt` antes de derrubar o processo. */
 export const ESPERA_DA_INTERRUPCAO_MS = 3_000;
 
+/** Quanto esperar o turno que o `thread/goal/set` abre sozinho antes de dar o objetivo só por definido. */
+export const ESPERA_DO_TURNO_DO_OBJETIVO_MS = 10_000;
+
+/** O texto de um comando que vira turno no Codex (uma skill): `$nome` e o argumento. */
+export function textoDoComandoNoCodex(comando: ComandoDoTurno): string {
+  return comando.argumento === "" ? `$${comando.nome}` : `$${comando.nome} ${comando.argumento}`;
+}
+
 const MOTIVO_DO_SILENCIO_DO_CODEX = motivoDoSilencio("Codex");
 
 export interface DependenciasDoMotorCodex {
@@ -86,6 +101,8 @@ interface ParametrosDaSessao {
   caminhosDeImagens: readonly string[];
   /** A thread a retomar; nulo abre uma nova. */
   threadParaRetomar: string | null;
+  /** O comando de barra do turno do Orquestrador; nulo nos pedidos normais e nas subtarefas. */
+  comando?: ComandoDoTurno | null;
   servidorMcp: RegistroDoTurnoMcp | null;
   dono: { orquestradorId: string; sessaoId: string };
   aoObservar: (evento: EventoDoMotor) => void;
@@ -154,6 +171,7 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
       return { sucesso: false, motivo: `Não foi possível preparar a pasta de artefatos: ${mensagemDoErro(erro)}`, uso: null };
     }
 
+    const comando = pedido.comando ?? null;
     let registroMcp: RegistroDoTurnoMcp | null = null;
     try {
       registroMcp = abrirTurnoNoServidorMcp(
@@ -168,7 +186,9 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         modelo: pedido.configuracao.modeloDoOrquestrador,
         esforco: pedido.configuracao.esforcoDoOrquestradorNo("codex"),
         regras: regrasDoOrquestrador(pedido),
-        texto: mensagemDoTurno(pedido, this.plataforma),
+        // Comando de barra: sem o bloco de configuração (o texto da skill; nos do protocolo, nenhum).
+        texto: comando === null ? mensagemDoTurno(pedido, this.plataforma) : textoDoComandoNoCodex(comando),
+        comando,
         caminhosDeImagens: pedido.anexos.filter((anexo) => anexo.categoria === "imagem").map((anexo) => anexo.caminho),
         threadParaRetomar: pedido.sessaoIniciada && pedido.sessaoId !== "" ? pedido.sessaoId : null,
         servidorMcp: registroMcp,
@@ -261,6 +281,8 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
     let threadId: string | null = null;
     let turnoId: string | null = null;
     const fim = resolver<void>();
+    // O turno que o próprio Codex abre (o resumo do `/compact`, o do objetivo): o id chega no `turn/started`.
+    const comecouUmTurno = resolver<void>();
 
     const ambiente = ambienteSemSessaoPai(process.env);
     if (parametros.servidorMcp !== null) {
@@ -287,6 +309,10 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
             return;
           }
           emitir(adaptador.traduzir(metodo, parametrosDaNotificacao));
+          if (metodo === "turn/started" && threadId !== null) {
+            turnoId ??= texto(objeto(parametrosDaNotificacao, "turn"), "id") || null;
+            comecouUmTurno.resolver();
+          }
           if (metodo === "turn/completed") {
             fim.resolver();
           }
@@ -355,19 +381,37 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
       sessaoDoMotor = thread.threadId;
       parametros.aoObservar({ tipo: "sessao_iniciada", sessaoDoMotor: thread.threadId });
 
-      turnoId = await fachada.iniciarTurno(thread.threadId, {
-        texto: aviso === "" ? parametros.texto : `(${aviso})\n\n${parametros.texto}`,
-        caminhosDeImagens: parametros.caminhosDeImagens,
-        cwd: pedido.pastaDeTrabalho.caminho,
-        approvalPolicy: POLITICA_DE_APROVACAO_DO_CODEX,
-        sandboxPolicy: politicaDeSandboxDoTurno(contexto),
-        ...modelo,
-      });
+      const comando = parametros.comando ?? null;
+      // A resposta de um comando que não abre turno (`/goal` sem texto, ou objetivo que não abriu turno).
+      let respostaSemTurno: string | null = null;
+      if (comando !== null && comando.acao === "protocolo") {
+        respostaSemTurno = await this.comandoDoProtocolo(fachada, thread.threadId, comando, comecouUmTurno.promessa, (id) => {
+          turnoId ??= id;
+        });
+        if (respostaSemTurno !== null) {
+          fim.resolver();
+        }
+      } else {
+        const skill = comando === null ? undefined : await this.skillDoComando(fachada, comando, pedido.pastaDeTrabalho.caminho);
+        turnoId = await fachada.iniciarTurno(thread.threadId, {
+          texto: aviso === "" ? parametros.texto : `(${aviso})\n\n${parametros.texto}`,
+          caminhosDeImagens: parametros.caminhosDeImagens,
+          cwd: pedido.pastaDeTrabalho.caminho,
+          approvalPolicy: POLITICA_DE_APROVACAO_DO_CODEX,
+          sandboxPolicy: politicaDeSandboxDoTurno(contexto),
+          ...modelo,
+          ...(skill === undefined ? {} : { skill }),
+        });
+      }
       if (sinal.aborted) {
         aoAbortar();
       }
       await fim.promessa;
       fachada.resultadoChegou();
+      if (respostaSemTurno !== null && !sinal.aborted) {
+        parametros.aoObservar({ tipo: "texto_do_orquestrador", texto: respostaSemTurno });
+        return { sucesso: true, resposta: respostaSemTurno, uso: uso(), ...comSessao() };
+      }
 
       const respostaFinal = adaptador.respostaFinal;
       detector.citar(respostaFinal, "resposta");
@@ -391,7 +435,9 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         return this.falhaDoProcesso(fachada.erroPadrao, usoDoTurno, sessaoDoMotor);
       }
       if (desfecho.status === "completed") {
-        return { sucesso: true, resposta: respostaFinal, uso: usoDoTurno, ...comSessao() };
+        // O resumo do `/compact` não fala nada: a resposta é a confirmação.
+        const resposta = respostaFinal === "" && comando?.nome === "compact" ? RESPOSTA_DA_COMPACTACAO : respostaFinal;
+        return { sucesso: true, resposta, uso: usoDoTurno, ...comSessao() };
       }
       if (desfecho.status === "interrupted") {
         return { sucesso: false, motivo: "Turno cancelado.", uso: usoDoTurno, ...comSessao() };
@@ -419,6 +465,71 @@ export class MotorCodex implements MotorDeAgentes, ExecutorDeSubtarefa {
         clearTimeout(temporizadorDaInterrupcao);
       }
       await fachada.encerrarComCalma();
+    }
+  }
+
+  /**
+   * Traduz um comando do protocolo (`/compact`, `/review`, `/goal`) para a
+   * chamada do `app-server`. Os que abrem turno devolvem nulo (o fim vem no
+   * `turn/completed`, como num turno normal); os que não abrem devolvem a
+   * resposta pronta.
+   */
+  private async comandoDoProtocolo(
+    fachada: FachadaCodex,
+    threadId: string,
+    comando: ComandoDoTurno,
+    comecouUmTurno: Promise<void>,
+    registrarTurno: (turnoId: string) => void,
+  ): Promise<string | null> {
+    switch (comando.nome) {
+      case "compact":
+        await fachada.compactar(threadId);
+        return null;
+      case "review": {
+        const turno = await fachada.revisar(
+          threadId,
+          comando.argumento === "" ? { type: "uncommittedChanges" } : { type: "custom", instructions: comando.argumento },
+        );
+        if (turno !== "") {
+          registrarTurno(turno);
+        }
+        return null;
+      }
+      case "goal": {
+        if (comando.argumento === "") {
+          const atual = await fachada.lerObjetivo(threadId);
+          return atual === null ? "Esta conversa não tem objetivo definido." : `Objetivo atual (${atual.situacao}): ${atual.objetivo}`;
+        }
+        await fachada.definirObjetivo(threadId, comando.argumento);
+        // O Codex abre um turno sozinho para perseguir o objetivo (testado no 0.179); sem ele, o objetivo fica só definido.
+        let espera: NodeJS.Timeout | undefined;
+        const abriu = await Promise.race([
+          comecouUmTurno.then(() => true),
+          new Promise<boolean>((aoResolver) => {
+            espera = setTimeout(() => aoResolver(false), ESPERA_DO_TURNO_DO_OBJETIVO_MS);
+            espera.unref();
+          }),
+        ]);
+        clearTimeout(espera);
+        return abriu ? null : `Objetivo definido: ${comando.argumento}`;
+      }
+      default:
+        throw new Error(`O comando /${comando.nome} não existe no Codex.`);
+    }
+  }
+
+  /** A skill de um comando que vira turno, pelo `skills/list` do Codex; sem ela, só o `$nome` no texto. */
+  private async skillDoComando(
+    fachada: FachadaCodex,
+    comando: ComandoDoTurno,
+    cwd: string,
+  ): Promise<{ nome: string; caminho: string } | undefined> {
+    try {
+      const skill = (await fachada.listarSkills(cwd)).find((candidata) => candidata.nome === comando.nome);
+      return skill === undefined || skill.caminho === "" ? undefined : { nome: skill.nome, caminho: skill.caminho };
+    } catch (erro) {
+      console.warn(`[codex] Não foi possível listar as skills para /${comando.nome}:`, mensagemDoErro(erro));
+      return undefined;
     }
   }
 
