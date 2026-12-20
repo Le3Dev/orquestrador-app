@@ -43,6 +43,35 @@ describe("pedido de ativação de opções no bloco <configuracao-do-pedido>", (
     expect(bloco("edicao", "planejamento")).not.toContain("desligadas: edicao,");
   });
 
+  it("a regra manda pedir mesmo após recusa, sem citar o id nem repetir o motivo no texto", () => {
+    const texto = bloco("leitura");
+    expect(texto).toContain("Após “Agora não”, não insista");
+    expect(texto).toContain("novo pedido explícito");
+    expect(texto).toContain("nunca no motivo ou em outro texto visível");
+    expect(texto).toContain("Não repita o motivo fora do cartão");
+    expect(texto).toContain('use "edicao" para apenas editar arquivos');
+    expect(bloco("edicao")).not.toContain('"edicao"');
+    expect(bloco("edicao")).toContain('"opcao":"edicao_e_comandos"');
+  });
+
+  it("para ‘rode git status’ aponta para o bloco só quando edicao_e_comandos é pedível", () => {
+    const aponta = 'peça "edicao_e_comandos" pelo bloco de permissão';
+    expect(bloco("leitura")).toContain(`consultas de estado do Git, ${aponta} antes de executar ou delegar`);
+    expect(bloco("leitura")).not.toContain("git diff --stat");
+    expect(bloco("edicao")).not.toContain("rodar comandos demorados");
+    expect(bloco("leitura", "planejamento")).not.toContain(aponta);
+    expect(bloco("edicao")).toContain(aponta);
+    expect(bloco("edicao_e_comandos")).not.toContain(aponta);
+    // No planejamento o nível do pedido é leitura, mas com edicao_e_comandos já ligado não há o que pedir.
+    const ligado = ConfiguracaoDoOrquestrador.de({
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "edicao_e_comandos",
+    });
+    expect(mensagemParaOOrquestrador("oi", ligado, [], "planejamento", PASTA_DE_ARTEFATOS)).not.toContain(aponta);
+  });
+
   it("nada a pedir quando tudo está ligado", () => {
     const configuracao = ConfiguracaoDoOrquestrador.de({
       modeloDoOrquestrador: "opus",
