@@ -115,6 +115,42 @@ describe("Menu de comandos de barra", () => {
     expect(api.listarComandos).toHaveBeenCalledTimes(1);
   });
 
+  it("quem começa pelo texto vem antes, mesmo de outro grupo, e o grupo volta numa faixa nova", async () => {
+    vi.mocked(api.listarComandos).mockResolvedValue(
+      lista([
+        ...DO_SERVIDOR,
+        { nome: "anthropic-skills:android-widget-builder", descricao: "widget", grupo: "skill", acao: "turno", disponivel: true },
+        { nome: "anthropic-skills:built-in-browser", descricao: "navegador", grupo: "skill", acao: "turno", disponivel: true },
+        { nome: "debug", descricao: "depurar", grupo: "motor", acao: "turno", disponivel: true },
+      ]),
+    );
+    const { campo } = renderizar();
+    digitar(campo, "/b");
+
+    await waitFor(() => expect(nomes()).toContain("/anthropic-skills:built-in-browser"));
+    expect(nomes()).toEqual(["/btw", "/anthropic-skills:built-in-browser", "/debug", "/anthropic-skills:android-widget-builder"]);
+    const menu = screen.getByRole("listbox", { name: "Comandos" });
+    expect(within(menu).getAllByRole("group").map((grupo) => grupo.getAttribute("aria-label"))).toEqual([
+      "Do app",
+      "Skills e personalizados",
+      "Do motor",
+      "Skills e personalizados",
+    ]);
+    expect(opcoes()[0]).toHaveAttribute("title", "/btw · pergunta de lado");
+  });
+
+  it("a dica fica numa linha: o comando, a descrição que pode cortar e o atalho à parte, o texto inteiro no title", async () => {
+    const { campo } = renderizar();
+    digitar(campo, "/rel");
+
+    await waitFor(() => expect(nomes()).toEqual(["/relatorio"]));
+    const dica = screen.getByRole("status");
+    expect(dica).toHaveAttribute("title", "/relatorio [tema] · gera o relatório · tab completa");
+    expect(dica.querySelector(".linha-de-dica-inicio")).toHaveTextContent("/relatorio [tema]");
+    expect(dica.querySelector(".linha-de-dica-meio")).toHaveTextContent("gera o relatório");
+    expect(dica.querySelector(".linha-de-dica-fim")).toHaveTextContent("tab completa");
+  });
+
   it("setas movem o destaque, Enter completa o destacado, roda o nome exato e Esc fecha só o menu", async () => {
     const { campo, aoEnviarComando, aoCancelar } = renderizar({ trabalhando: true });
     digitar(campo, "/re");

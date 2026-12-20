@@ -57,6 +57,7 @@ import {
   type ComandoDigitado,
 } from "../../shared/comandosDoPrompt";
 import { useComandosDoChatRapido } from "../../shared/hooks/useComandosDoPrompt";
+import { LinhaDeDica } from "../canvas/LinhaDeDica";
 import { MenuDeComandos } from "../canvas/MenuDeComandos";
 import "../../theme/comandos-de-barra.css";
 import { juntarDitado } from "../../shared/ditado/texto";
@@ -2270,9 +2271,7 @@ export function ChatRapido({
           {/* Logo abaixo da barra do ▶: o risco de continuar depois de uma pausa longa. */}
           {pausadaDesde !== null && <AvisoDePausaLonga desde={pausadaDesde} />}
           {dica !== null && (
-            <p className="mono hint px-3" role="status">
-              {dica}
-            </p>
+            <LinhaDeDica texto={dica} className="mono hint px-3" />
           )}
           {/* Escuta/transcrição desativada temporariamente: a nota "Pergunta da escuta" deixou de ser montada. */}
           <AvisoDaMelhoria melhoria={melhoria} className="px-3" nomeDoMotor={nomeDasChamadasCurtas} />

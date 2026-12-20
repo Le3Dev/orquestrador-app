@@ -44,10 +44,16 @@
 .menu-de-comandos-item:hover, .menu-de-comandos-item[aria-selected="true"] { background: var(--surface-3); }
 .menu-de-comandos-item[aria-selected="true"] { outline: 2px solid var(--active); outline-offset: -2px; }
 .menu-de-comandos-item[aria-disabled="true"] { cursor: default; opacity: .5; }
-.menu-de-comandos-nome { flex: none; font-size: 12px; color: var(--primary); }
+.menu-de-comandos-nome { flex: 0 1 auto; min-width: 0; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--primary); }
 .menu-de-comandos-argumento { color: var(--muted); }
-.menu-de-comandos-descricao { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--secondary); }
+.menu-de-comandos-descricao { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--secondary); }
 .menu-de-comandos-rodape { padding: 6px 10px 2px; color: var(--muted); }
+
+/* ---- A linha de dica embaixo do prompt: uma linha só, a descrição cortada e o atalho sempre à vista ---- */
+.linha-de-dica { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; }
+.linha-de-dica-inicio { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.linha-de-dica-meio { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.linha-de-dica-separador, .linha-de-dica-fim { flex: none; white-space: pre; }
 
 /* ---- O pedido de um turno que nasceu de um comando ---- */
 .chip-de-comando {

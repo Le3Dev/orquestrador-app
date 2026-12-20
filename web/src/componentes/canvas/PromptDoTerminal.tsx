@@ -46,6 +46,7 @@ import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
 import { IconeAnexo, IconeEnter, IconeFechar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
+import { LinhaDeDica } from "./LinhaDeDica";
 import { MenuDeComandos } from "./MenuDeComandos";
 import "../../theme/animacao-fila.css";
 import "../../theme/comandos-de-barra.css";
@@ -783,9 +784,7 @@ export const PromptDoTerminal = memo(function PromptDoTerminal({
       </div>
       <AvisoDaMelhoria melhoria={melhoria} className="px-[14px] pb-0.5" />
       {dica !== null && (
-        <p className={`mono ${dicaDeAviso ? "hint-warning" : "hint"} px-[14px] pb-0.5`} role="status">
-          {dica}
-        </p>
+        <LinhaDeDica texto={dica} className={`mono ${dicaDeAviso ? "hint-warning" : "hint"} px-[14px] pb-0.5`} />
       )}
       <button
         type="button"

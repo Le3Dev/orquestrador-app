@@ -120,14 +120,15 @@ export function acharComando(comandos: readonly ComandoDoPrompt[], nome: string)
 }
 
 /**
- * Os comandos que combinam com o que foi digitado, na ordem dos grupos: primeiro os que começam com o texto,
- * depois os que só o contêm.
+ * Os comandos que combinam com o que foi digitado: primeiro os que começam com o texto (no nome inteiro ou no nome
+ * sem o prefixo do plugin, "anthropic-skills:"), depois os que só o contêm; em cada faixa, na ordem dos grupos.
  */
 export function filtrarComandos(comandos: readonly ComandoDoPrompt[], parcial: string): ComandoDoPrompt[] {
   const procurado = parcial.toLowerCase();
   const peso = (comando: ComandoDoPrompt): number => {
     const nome = comando.nome.toLowerCase();
-    if (nome.startsWith(procurado)) return 0;
+    const semPrefixo = nome.slice(nome.lastIndexOf(":") + 1);
+    if (nome.startsWith(procurado) || semPrefixo.startsWith(procurado)) return 0;
     return nome.includes(procurado) ? 1 : -1;
   };
   return comandos
@@ -135,9 +136,14 @@ export function filtrarComandos(comandos: readonly ComandoDoPrompt[], parcial: s
     .filter((item) => item.peso >= 0)
     .sort(
       (a, b) =>
-        ordemDoGrupo(a.comando.grupo) - ordemDoGrupo(b.comando.grupo) || a.peso - b.peso || a.indice - b.indice,
+        a.peso - b.peso || ordemDoGrupo(a.comando.grupo) - ordemDoGrupo(b.comando.grupo) || a.indice - b.indice,
     )
     .map((item) => item.comando);
+}
+
+/** O rótulo do grupo do menu em que o comando aparece. */
+export function rotuloDoGrupo(grupo: GrupoDoComando): string {
+  return GRUPOS_DO_MENU[ordemDoGrupo(grupo)]?.rotulo ?? "";
 }
 
 /** O que a tela oferece por conta própria, mesmo antes (ou sem) a lista do servidor. */

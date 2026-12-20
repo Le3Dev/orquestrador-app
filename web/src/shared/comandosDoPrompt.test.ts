@@ -92,10 +92,26 @@ describe("comandos de barra", () => {
     expect(nomeSendoDigitado("/review agora")).toBeNull();
   });
 
-  it("filtra na ordem dos grupos, com quem começa pelo texto antes de quem só o contém", () => {
+  it("filtra com quem começa pelo texto antes de quem só o contém, na ordem dos grupos em cada faixa", () => {
     const lista = [comando("deploy-review", "plugin"), comando("prereview", "motor"), comando("review", "skill"), comando("revisar", "motor")];
 
-    expect(filtrarComandos(lista, "rev").map((item) => item.nome)).toEqual(["revisar", "prereview", "review", "deploy-review"]);
+    expect(filtrarComandos(lista, "rev").map((item) => item.nome)).toEqual(["revisar", "review", "prereview", "deploy-review"]);
+  });
+
+  it("o começo vale também no nome sem o prefixo do plugin; no meio da palavra fica para depois", () => {
+    const lista = [
+      comando("anthropic-skills:android-widget-builder", "skill"),
+      comando("anthropic-skills:built-in-browser", "skill"),
+      comando("debug", "motor"),
+      comando("btw", "app"),
+    ];
+
+    expect(filtrarComandos(lista, "b").map((item) => item.nome)).toEqual([
+      "btw",
+      "anthropic-skills:built-in-browser",
+      "debug",
+      "anthropic-skills:android-widget-builder",
+    ]);
   });
 
   it("a lista do servidor vale, mas o /clear segue indisponível durante um pedido", () => {
