@@ -12,7 +12,7 @@ export interface ProcessoFilho {
 
 /**
  * Retrato do motor de um turno que ficou em silêncio (o Claude Code, o Codex,
- * o Copilot, o Gemini ou um agente ACP cadastrado): se o processo dele ainda
+ * o Copilot, o Antigravity ou um agente ACP cadastrado): se o processo dele ainda
  * vive, se está ocupado (ele ou um comando que lançou) e, no Claude Code, se
  * as transcrições da sessão continuam crescendo. Com isso o serviço distingue
  * "trabalhando calado" (um `npm test` longo) de "travado".

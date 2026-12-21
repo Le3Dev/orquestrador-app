@@ -82,7 +82,7 @@ function nomeDoModelo(modelo: ModeloDoMotor): string {
 /**
  * Ex.: "Opus" ou, com um esforço escolhido, "Opus (esforço alto)". Nos outros motores (embutidos ou agentes ACP),
  * o motor e o modelo ("Codex" com o modelo do CLI; "Codex gpt-5" com um escolhido) e, nos CLIs que aceitam esforço
- * (Codex, Copilot, Gemini), o nível que vale lá ("Codex (esforço alto)"); num agente cadastrado, sem esforço: vale
+ * (Codex, Copilot, Antigravity), o nível que vale lá ("Codex (esforço alto)"); num agente cadastrado, sem esforço: vale
  * o do agente.
  */
 function descreverModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeRaciocinio): string {

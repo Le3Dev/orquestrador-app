@@ -205,7 +205,7 @@ describe("SeletorDeModelo", () => {
         "Claude Code",
         "Codex",
         "GitHub Copilot CLI",
-        "Gemini CLI",
+        "Antigravity CLI",
       ]);
       expect(opcoes[0]).toHaveAttribute("aria-checked", "true");
 
@@ -253,9 +253,9 @@ describe("SeletorDeModelo", () => {
       const alterar = vi
         .spyOn(api, "alterarPreferenciasDoChat")
         .mockResolvedValue({ motor: null, modelo: "sonnet", esforco: "alto", permitirArtefatosOnline: false });
-      renderizarNoMotor({ motor: "gemini", modelo: "gemini-2.5-pro", esforco: "alto", permitirArtefatosOnline: false });
+      renderizarNoMotor({ motor: "antigravity", modelo: "padrao", esforco: "alto", permitirArtefatosOnline: false });
 
-      expect(botao()).toHaveTextContent("Gemini · Gemini 2.5 Pro");
+      expect(botao()).toHaveTextContent("Antigravity · Padrão do CLI");
       fireEvent.click(botao());
       fireEvent.click(screen.getByRole("menuitem", { name: /Motor/ }));
       fireEvent.click(screen.getByRole("menuitemradio", { name: /Automático/ }));

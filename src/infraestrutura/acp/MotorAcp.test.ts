@@ -10,7 +10,7 @@ import { criarPastasDeTeste, configuracaoDeTeste, pedidoDeTeste, PastasDeTeste }
 import { MotorAcp } from "./MotorAcp";
 import { PerfilAcp } from "./PerfilAcp";
 import { criarPerfilDoCopilot } from "./PerfilDoCopilot";
-import { criarPerfilDoGemini } from "./PerfilDoGemini";
+import { criarPerfilDoAntigravity } from "./PerfilDoAntigravity";
 
 const AGENTE_FALSO = path.join(__dirname, "fixtures", "agenteAcpFalso.cjs");
 
@@ -338,14 +338,22 @@ describe("MotorAcp com um agente ACP falso", () => {
     });
   });
 
-  describe("perfil com configuração por arquivo (Gemini CLI)", () => {
-    function motorDoGemini(servidorMcp?: PonteParaOServidorMcp): MotorAcp {
-      const gemini = criarPerfilDoGemini("gemini");
+  describe("perfil com configuração por arquivo", () => {
+    function motorComArquivo(servidorMcp?: PonteParaOServidorMcp): MotorAcp {
+      const base = criarPerfilDoAntigravity("agy");
       return new MotorAcp({
         perfil: {
-          ...gemini,
+          ...base,
           comando: () => ({ executavel: process.execPath, argumentosIniciais: [AGENTE_FALSO] }),
-          ambiente: (base) => ({ ...gemini.ambiente(base), FALSO_LOG: arquivoDeLog }),
+          ambiente: (ambienteBase) => ({ ...base.ambiente(ambienteBase), FALSO_LOG: arquivoDeLog }),
+          configuracaoPorArquivo: {
+            conteudo: ({ contexto, servidor, esforco }) => ({
+              nivel: contexto.nivel,
+              esforco: esforco ?? "padrao",
+              ...(servidor === null ? {} : { mcpServers: { [servidor.nome]: { url: servidor.url, token: servidor.token } } }),
+            }),
+            ambiente: (caminho) => ({ CONFIGURACAO_FALSA_PATH: caminho }),
+          },
         },
         sondar: async () => false,
         plataforma: "windows",
@@ -353,29 +361,26 @@ describe("MotorAcp com um agente ACP falso", () => {
       });
     }
 
-    it("grava o servidor MCP e as negações num arquivo, não manda o servidor no session/new e apaga o arquivo no fim", async () => {
+    it("grava o servidor MCP num arquivo, não manda o servidor no session/new e apaga o arquivo no fim", async () => {
       const registrarTurno = vi.fn(() => ({ url: "http://127.0.0.1:9999/mcp", token: "tok-123", encerrar: vi.fn() }));
       const configuracao = configuracaoDeTeste({ nivelDePermissao: "edicao" });
 
       const { resultado } = await executar(
-        pedidoDeTeste(pastas, "gemini", { texto: "Oi.", configuracao }),
-        motorDoGemini({ registrarTurno }),
+        pedidoDeTeste(pastas, "antigravity", { texto: "Oi.", configuracao }),
+        motorComArquivo({ registrarTurno }),
       );
 
       expect(resultado.sucesso).toBe(true);
       expect(recebidos("session/new")[0]?.params).toMatchObject({ mcpServers: [] });
       const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: unknown } | undefined;
       expect(lido?.conteudo).toMatchObject({
-        security: { disableYoloMode: true },
-        tools: { exclude: ["run_shell_command"] },
-        mcpServers: {
-          orquestrador: { httpUrl: "http://127.0.0.1:9999/mcp", headers: { Authorization: "Bearer tok-123" }, timeout: 3_600_000 },
-        },
+        nivel: "edicao",
+        mcpServers: { orquestrador: { url: "http://127.0.0.1:9999/mcp", token: "tok-123" } },
       });
     });
 
-    it("numa subtarefa (sem servidor MCP), grava só as negações", async () => {
-      const { resultado } = await executar(pedidoDeTeste(pastas, "gemini", { texto: "Oi." }), motorDoGemini());
+    it("numa subtarefa (sem servidor MCP), não grava mcpServers", async () => {
+      const { resultado } = await executar(pedidoDeTeste(pastas, "antigravity", { texto: "Oi." }), motorComArquivo());
 
       expect(resultado.sucesso).toBe(true);
       const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: Record<string, unknown> } | undefined;
@@ -383,15 +388,13 @@ describe("MotorAcp com um agente ACP falso", () => {
       expect(lido?.conteudo).not.toHaveProperty("mcpServers");
     });
 
-    it("o esforço do Orquestrador vai no arquivo, no apelido chat-base-3", async () => {
-      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "gemini", motorDosSubagentes: "gemini", esforcoDoOrquestrador: "medio" });
+    it("o esforço do Orquestrador chega ao conteúdo do arquivo", async () => {
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "antigravity", motorDosSubagentes: "antigravity", esforcoDoOrquestrador: "medio" });
 
-      await executar(pedidoDeTeste(pastas, "gemini", { texto: "Oi.", configuracao }), motorDoGemini());
+      await executar(pedidoDeTeste(pastas, "antigravity", { texto: "Oi.", configuracao }), motorComArquivo());
 
       const lido = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo") as { conteudo?: unknown } | undefined;
-      expect(lido?.conteudo).toMatchObject({
-        modelConfigs: { customAliases: { "chat-base-3": { modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: "MEDIUM" } } } } } },
-      });
+      expect(lido?.conteudo).toMatchObject({ esforco: "medio" });
     });
   });
 

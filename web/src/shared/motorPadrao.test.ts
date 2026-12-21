@@ -8,17 +8,17 @@ const ausente = (motor: string) => ({ motor, instalado: false, logado: null });
 describe("motor padrão dos novos (a regra do servidor, ADR-55)", () => {
   it("Automático: o primeiro instalado e logado (ou com login desconhecido); sem nenhum, o Claude Code", () => {
     expect(motorAutomatico([ausente("claude-code"), semLogin("codex"), pronto("copilot")])).toBe("copilot");
-    expect(motorAutomatico([ausente("claude-code"), { motor: "gemini", instalado: true, logado: null }])).toBe("gemini");
+    expect(motorAutomatico([ausente("claude-code"), { motor: "antigravity", instalado: true, logado: null }])).toBe("antigravity");
     expect(motorAutomatico([ausente("claude-code")])).toBe("claude-code");
     expect(motorAutomatico(null)).toBe("claude-code");
   });
 
   it("efetivo: a preferência instalada; senão o Automático; sem a lista, a preferência", () => {
-    const lista = [ausente("claude-code"), pronto("codex"), ausente("gemini")];
+    const lista = [ausente("claude-code"), pronto("codex"), ausente("antigravity")];
     expect(motorPadraoEfetivo("codex", lista)).toBe("codex");
-    expect(motorPadraoEfetivo("gemini", lista)).toBe("codex");
+    expect(motorPadraoEfetivo("antigravity", lista)).toBe("codex");
     expect(motorPadraoEfetivo(null, lista)).toBe("codex");
-    expect(motorPadraoEfetivo("gemini", null)).toBe("gemini");
+    expect(motorPadraoEfetivo("antigravity", null)).toBe("antigravity");
     expect(motorPadraoEfetivo(null, null)).toBe("claude-code");
   });
 
@@ -39,7 +39,7 @@ describe("motor padrão dos novos (a regra do servidor, ADR-55)", () => {
     const comPermissao = { ...anterior, nivelDePermissao: "edicao" as const };
 
     expect(comMotorInicial(comPermissao, anterior, nova)).toMatchObject({ motorDoOrquestrador: "codex", nivelDePermissao: "edicao" });
-    const mexido = { ...anterior, motorDosSubagentes: "gemini", modeloDosSubagentes: "padrao" };
+    const mexido = { ...anterior, motorDosSubagentes: "antigravity", modeloDosSubagentes: "padrao" };
     expect(comMotorInicial(mexido, anterior, nova)).toBe(mexido);
   });
 });

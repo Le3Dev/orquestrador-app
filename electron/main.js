@@ -1,4 +1,4 @@
-﻿"use strict";
+"use strict";
 
 // Processo principal do app desktop (Electron).
 //
@@ -316,7 +316,7 @@ function configuracaoCompleta(configuracao) {
       (configuracao.caminhoDoClaudeCode ||
         configuracao.caminhoDoCodex ||
         configuracao.caminhoDoCopilot ||
-        configuracao.caminhoDoGemini),
+        configuracao.caminhoDoAntigravity),
   );
 }
 
@@ -513,7 +513,7 @@ function ambienteDoServidor(configuracao) {
     ["CLAUDE_CODE_BIN", configuracao.caminhoDoClaudeCode],
     ["CODEX_BIN", configuracao.caminhoDoCodex],
     ["COPILOT_BIN", configuracao.caminhoDoCopilot],
-    ["GEMINI_BIN", configuracao.caminhoDoGemini],
+    ["ANTIGRAVITY_BIN", configuracao.caminhoDoAntigravity],
   ]) {
     if (caminho) ambiente[variavel] = caminho;
     else delete ambiente[variavel];
@@ -2082,7 +2082,7 @@ ipcMain.handle("configuracao:obter", () => {
     caminhoDoClaudeCode: atual ? atual.caminhoDoClaudeCode : "",
     caminhoDoCodex: atual ? atual.caminhoDoCodex : "",
     caminhoDoCopilot: atual ? atual.caminhoDoCopilot : "",
-    caminhoDoGemini: atual ? atual.caminhoDoGemini : "",
+    caminhoDoAntigravity: atual ? atual.caminhoDoAntigravity : "",
   };
 });
 ipcMain.handle("configuracao:abrir-ajustes", () => {
@@ -2131,7 +2131,7 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
     // Campo gravado vazio (config.json de antes do motor) também detecta: o servidor usa o CLI do PATH de qualquer jeito.
     caminhoDoCodex: caminhoDoMotor(atual, "caminhoDoCodex", "codex"),
     caminhoDoCopilot: caminhoDoMotor(atual, "caminhoDoCopilot", "copilot"),
-    caminhoDoGemini: caminhoDoMotor(atual, "caminhoDoGemini", "gemini"),
+    caminhoDoAntigravity: caminhoDoMotor(atual, "caminhoDoAntigravity", "agy"),
     historicoAntigo: historicoParaImportar(atual),
   };
 });
@@ -2179,7 +2179,7 @@ registrarEscolhaDeMotor(
   "GitHub Copilot CLI",
   ["exe", "cmd", "bat"],
 );
-registrarEscolhaDeMotor("primeira-abertura:escolher-gemini", "main.ondeEstaGemini", "Gemini CLI", [
+registrarEscolhaDeMotor("primeira-abertura:escolher-antigravity", "main.ondeEstaAntigravity", "Antigravity CLI", [
   "exe",
   "cmd",
   "bat",
@@ -2221,7 +2221,7 @@ ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
       caminhoDoClaudeCode: entrada.caminhoDoClaudeCode,
       caminhoDoCodex: entrada.caminhoDoCodex,
       caminhoDoCopilot: entrada.caminhoDoCopilot,
-      caminhoDoGemini: entrada.caminhoDoGemini,
+      caminhoDoAntigravity: entrada.caminhoDoAntigravity,
       historicoImportadoDe,
       porta: (anterior && anterior.porta) || portaDaInstalacao,
     });

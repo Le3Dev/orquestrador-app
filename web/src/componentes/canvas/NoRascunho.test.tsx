@@ -478,12 +478,12 @@ describe("NoRascunho", () => {
       vi.spyOn(api, "listarMotores").mockResolvedValue([
         situacao("claude-code", "Claude Code", false, null),
         situacao("codex", "Codex", true, false),
-        situacao("gemini", "Gemini CLI", true, null),
+        situacao("antigravity", "Antigravity CLI", true, null),
       ]);
       abrir();
 
-      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("gemini"));
-      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("antigravity"));
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("antigravity");
     });
 
     it("não troca os motores que o usuário já escolheu antes de a resposta chegar", async () => {
@@ -492,12 +492,12 @@ describe("NoRascunho", () => {
       vi.spyOn(api, "listarMotores").mockReturnValue(new Promise((resolver) => (responder = resolver)));
       abrir();
       await screen.findByRole("option", { name: "app" });
-      fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "gemini" } });
+      fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "antigravity" } });
 
       await act(async () => responder([situacao("claude-code", "Claude Code", true, true), situacao("codex", "Codex", true, true)]));
 
       expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
-      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("antigravity");
     });
   });
 

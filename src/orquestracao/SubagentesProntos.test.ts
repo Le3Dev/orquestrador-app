@@ -115,14 +115,14 @@ describe("subagentesProntosValidos", () => {
     const validos = subagentesProntosValidos([
       { ...revisor, nome: "a", motor: "claude-code", modelo: "opus" },
       { ...revisor, nome: "b", motor: "codex", modelo: "gpt-6.2-sol" },
-      { ...revisor, nome: "c", motor: "gemini", modelo: "padrao" },
+      { ...revisor, nome: "c", motor: "antigravity", modelo: "padrao" },
       { ...revisor, nome: "d", motor: "meu-agente", modelo: "herdar" },
       { ...revisor, nome: "e", motor: "copilot", modelo: "herdar" },
     ]);
     expect(validos.map(({ motor, modelo }) => [motor, modelo])).toEqual([
       ["claude-code", "opus"],
       ["codex", "gpt-6.2-sol"],
-      ["gemini", "padrao"],
+      ["antigravity", "padrao"],
       ["meu-agente", "herdar"],
       ["copilot", "herdar"],
     ]);
@@ -142,7 +142,7 @@ describe("motor e modelo efetivos do subagente pronto", () => {
 
   it("motorDoSubagentePronto: o dele ou o dos subagentes do orquestrador", () => {
     expect(motorDoSubagentePronto(revisor, noCodex)).toBe("codex");
-    expect(motorDoSubagentePronto({ ...revisor, motor: "gemini" }, noCodex)).toBe("gemini");
+    expect(motorDoSubagentePronto({ ...revisor, motor: "antigravity" }, noCodex)).toBe("antigravity");
     expect(motorDoSubagentePronto(null, noClaude)).toBe("claude-code");
   });
 
@@ -242,13 +242,13 @@ describe("subagentes prontos no bloco do pedido", () => {
     const mensagem = mensagemParaOOrquestrador("oi", configuracao, [], "execucao", null, null, false, [
       revisor,
       { ...revisor, nome: "cliente-validador", motor: "codex", modelo: "gpt-6.2-sol" },
-      { ...revisor, nome: "outro", motor: "gemini", modelo: "herdar" },
+      { ...revisor, nome: "outro", motor: "antigravity", modelo: "herdar" },
     ]);
     const bloco = mensagem.slice(0, mensagem.indexOf("</configuracao-do-pedido>"));
 
     expect(bloco).toContain('  - "revisor" · Claude Code · sonnet: Revisa código procurando bugs.');
     expect(bloco).toContain('  - "cliente-validador" · Codex · gpt-6.2-sol: Revisa código procurando bugs.');
-    expect(bloco).toContain('  - "outro" · Gemini CLI · modelo padrão: Revisa código procurando bugs.');
+    expect(bloco).toContain('  - "outro" · Antigravity CLI · modelo padrão: Revisa código procurando bugs.');
     expect(bloco).toContain("a quantidade de subagentes acima conta todos juntos");
     expect(bloco.indexOf("- Subagentes:")).toBeLessThan(bloco.indexOf("Subagentes prontos"));
     // O prompt do subagente é dele: não vai para o Orquestrador.

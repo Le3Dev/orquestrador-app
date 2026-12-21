@@ -404,7 +404,7 @@ function regrasDosSubagentes(): string[] {
     "```" + MARCA_DA_ACAO,
     '{"tipo":"editar_subagente","nome":"<nome exato de um subagente da lista>","prompt":"<o prompt novo inteiro>"}',
     "```",
-    'Motor (opcional): omita para herdar o dos subagentes do orquestrador; ou "claude-code", "codex", "copilot", "gemini" ou o id de um agente cadastrado. Ao trocar o motor, mande também o modelo.',
+    'Motor (opcional): omita para herdar o dos subagentes do orquestrador; ou "claude-code", "codex", "copilot", "antigravity" ou o id de um agente cadastrado. Ao trocar o motor, mande também o modelo.',
     `Modelo: "herdar" (o dos subagentes do orquestrador, ou o padrão do motor do subagente); sem motor ou no Claude Code, "opus", "sonnet" ou "haiku"; em outro motor embutido, "padrao" ou o id de um modelo dele; num agente cadastrado, só "herdar". Na dúvida, "herdar". Limites: nome até ${TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE} caracteres, descrição até ${TAMANHO_MAXIMO_DA_DESCRICAO}, prompt até ${TAMANHO_MAXIMO_DO_PROMPT}, no máximo ${MAXIMO_DE_SUBAGENTES_PRONTOS} subagentes. Para criar, use um nome que não está na lista (e que não seja executor, general-purpose, explore nem plan). Diga que o usuário confirma clicando no cartão.`,
   ];
 }

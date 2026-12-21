@@ -117,7 +117,7 @@ describe("ServicoDeAgentes", () => {
     expect(servico.existe("claude-code")).toBe(true);
     expect(servico.existe("qwen-code")).toBe(true);
     expect(servico.existe("grok")).toBe(false);
-    expect(servico.rotuloDe("gemini")).toBe("Gemini CLI");
+    expect(servico.rotuloDe("antigravity")).toBe("Antigravity CLI");
     expect(servico.rotuloDe("qwen-code")).toBe("Qwen Code");
     expect(servico.rotuloDe("grok")).toBe("grok");
     expect(servico.agenteDoMotor("codex")).toBeNull();

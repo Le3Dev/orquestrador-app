@@ -106,7 +106,7 @@ describe("cadastro do agente", () => {
     expect(validarAgente({ ...base, nome: "claude" }, []).nome).toBe(
       '"claude" é o nome de um motor que já vem com o app (Claude Code). Escolha outro nome.',
     );
-    expect(validarAgente({ ...base, nome: "gemini   cli" }, []).nome).toMatch(/já vem com o app \(Gemini CLI\)/);
+    expect(validarAgente({ ...base, nome: "antigravity   cli" }, []).nome).toMatch(/já vem com o app \(Antigravity CLI\)/);
     expect(validarAgente({ ...base, nome: "Copilot Pessoal" }, []).nome).toBeUndefined();
     // Espaços repetidos não escapam da comparação com os nomes em uso.
     expect(validarAgente({ ...base, nome: "Qwen   Code" }, ["Qwen Code"]).nome).toBe('Já existe um motor chamado "Qwen   Code". Escolha outro nome.');
@@ -190,7 +190,7 @@ describe("situação do motor no cartão", () => {
     expect(siglaDoMotor("Claude Code")).toBe("CC");
     expect(siglaDoMotor("Codex")).toBe("Co");
     expect(siglaDoMotor("GitHub Copilot CLI")).toBe("GC");
-    expect(siglaDoMotor("Gemini CLI")).toBe("Ge");
+    expect(siglaDoMotor("Antigravity CLI")).toBe("An");
     expect(siglaDoMotor("")).toBe("?");
   });
 });

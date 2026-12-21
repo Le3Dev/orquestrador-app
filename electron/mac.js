@@ -183,7 +183,7 @@ function claudeCodeDoPath(ehArquivo, ambiente = process.env, plataforma = proces
   return executavelDoPath("claude", ehArquivo, ambiente, plataforma);
 }
 
-/** Mesma busca de `claudeCodeDoPath`, para qualquer CLI (codex, copilot, gemini). */
+/** Mesma busca de `claudeCodeDoPath`, para qualquer CLI (codex, copilot, agy). */
 function executavelDoPath(nome, ehArquivo, ambiente = process.env, plataforma = process.platform) {
   if (plataforma !== "darwin" && plataforma !== "linux") return null;
   const pastas = (ambiente.PATH || "").split(":");

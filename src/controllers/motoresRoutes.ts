@@ -14,7 +14,7 @@ function responderErro(resposta: Response, erro: unknown): void {
 const rota = criarRota<{ motor: string }>(responderErro);
 
 /**
- * Os motores (os embutidos — Claude Code, Codex, GitHub Copilot CLI e Gemini
+ * Os motores (os embutidos — Claude Code, Codex, GitHub Copilot CLI e Antigravity
  * CLI — e os agentes ACP cadastrados) e o estado de cada um nesta máquina,
  * para a tela de configuração e a de "Agentes de IA".
  *

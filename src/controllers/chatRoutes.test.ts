@@ -380,8 +380,8 @@ describe("rotas do chat", () => {
     const lerMotores = async () => (await fetch(`${base}/chat/motores`)).json();
     expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "claude-code", chamadasCurtas: "claude-code" });
 
-    await enviar("/chat/preferencias", "PATCH", { motor: "gemini" });
-    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "gemini", chamadasCurtas: "gemini" });
+    await enviar("/chat/preferencias", "PATCH", { motor: "antigravity" });
+    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "antigravity", chamadasCurtas: "antigravity" });
   });
 
   it("PATCH /chat/preferencias recusa com 400 o motor desconhecido e o modelo que não serve ao motor", async () => {

@@ -24,7 +24,7 @@ export function modeloComEsforco(modelo: ModeloDoMotor, esforco: EsforcoDeRacioc
 
 /**
  * Fora do Claude Code, o motor no lugar do modelo ("Codex", ou "Codex (gpt-5)" com um modelo escolhido) e, nos
- * CLIs que aceitam esforço (Codex, Copilot, Gemini), o nível que vale lá: "Codex (esforço alto)", "Codex (gpt-5,
+ * CLIs que aceitam esforço (Codex, Copilot, Antigravity), o nível que vale lá: "Codex (esforço alto)", "Codex (gpt-5,
  * esforço alto)". Num agente cadastrado o esforço não vale, então não entra.
  */
 function motorComModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeRaciocinio): string {

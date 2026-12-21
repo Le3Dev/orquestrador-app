@@ -190,7 +190,7 @@ describe("liberação do grupo computador", () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     }) as any;
 
-  it.each(["claude-code", "codex", "copilot", "gemini"])("respeita motor, opção e Windows no %s", (motor) => {
+  it.each(["claude-code", "codex", "copilot", "antigravity"])("respeita motor, opção e Windows no %s", (motor) => {
     const ligado = FERRAMENTAS_DO_APP_NO_TURNO(pedido(motor, true))["computador"];
     expect(ligado === true).toBe(process.platform === "win32" && ["claude-code", "codex"].includes(motor));
     expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido(motor, false))["computador"]).not.toBe(true);

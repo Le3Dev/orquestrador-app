@@ -349,7 +349,7 @@ describe("separarAcoesDoApp", () => {
       const { acoes, avisos } = separarAcoesDoApp(
         [
           bloco('{"tipo":"criar_subagente","nome":"revisor","descricao":"d","prompt":"p","motor":"codex","modelo":"gpt-5.5"}'),
-          bloco('{"tipo":"editar_subagente","nome":"testador","motor":"gemini"}'),
+          bloco('{"tipo":"editar_subagente","nome":"testador","motor":"antigravity"}'),
           bloco('{"tipo":"criar_subagente","nome":"rapido","descricao":"d","prompt":"p","modelo":"gpt"}'),
           bloco('{"tipo":"editar_subagente","nome":"revisor","motor":"claude-code","modelo":"gpt-5.5"}'),
           bloco('{"tipo":"editar_subagente","nome":"revisor","motor":"Codex!"}'),
@@ -359,7 +359,7 @@ describe("separarAcoesDoApp", () => {
 
       expect(acoes).toEqual([
         { tipo: "criar_subagente", nome: "revisor", descricao: "d", prompt: "p", motor: "codex", modelo: "gpt-5.5" },
-        { tipo: "editar_subagente", nome: "testador", descricao: null, prompt: null, motor: "gemini", modelo: null },
+        { tipo: "editar_subagente", nome: "testador", descricao: null, prompt: null, motor: "antigravity", modelo: null },
       ]);
       expect(avisos).toHaveLength(3);
       expect(avisos[0]).toContain('Modelo do subagente "rapido" inválido');

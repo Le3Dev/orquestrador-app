@@ -68,7 +68,6 @@ function escolherEsforco(dono: Dono, nivel: string): void {
 it.each([
   ["codex", "GPT-6.3 Astra", "gpt-6.3-astra", 9],
   ["copilot", "Claude Sonnet 5.5", "claude-sonnet-5.5", 10],
-  ["gemini", "Gemini 3.1 Pro Preview", "gemini-3.1-pro-preview", 4],
 ] as const)("seleciona modelos do %s nas duas linhas sem digitar", (motor, nome, id, quantidade) => {
   const { aoMudar } = renderizar({
     motorDoOrquestrador: motor, modeloDoOrquestrador: "padrao",
@@ -600,7 +599,7 @@ describe("CamposDaConfiguracao", () => {
           "Claude Code",
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(menuDoModelo(dono)).toBeInTheDocument();
       }
@@ -635,10 +634,10 @@ describe("CamposDaConfiguracao", () => {
     });
 
     it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
-      renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+      renderizar({ motorDoOrquestrador: "antigravity", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
 
-      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço alto");
-      expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço máximo");
+      expect(screen.getByText("Ultracode não existe no Antigravity CLI: vale máximo.")).toBeInTheDocument();
     });
 
     it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
@@ -736,7 +735,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
         expect(
@@ -757,7 +756,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
@@ -775,7 +774,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" }));
@@ -792,7 +791,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Claude Code",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" })).toBeChecked();
         expect(within(reserva()).getByRole("checkbox", { name: "Claude Code" })).not.toBeChecked();

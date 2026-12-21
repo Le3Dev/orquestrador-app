@@ -1,8 +1,7 @@
 import { FERRAMENTA_DE_DELEGACAO } from "../../orquestracao/InstrucoesDoOrquestrador";
-import { ehFerramentaComONome } from "./AdaptadorDeEventosAcp";
+import { ehFerramentaComONome, tituloTrazAFerramenta } from "./AdaptadorDeEventosAcp";
 import { CODIGO_DE_AUTENTICACAO_ACP } from "./FachadaAcp";
 import { PerfilAcp } from "./PerfilAcp";
-import { tituloTrazAFerramenta } from "./PerfilDoGemini";
 
 /** O que o perfil precisa de um agente cadastrado (o `AgenteAcp` serve). */
 export interface AgenteParaOPerfil {
