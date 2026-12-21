@@ -19,6 +19,7 @@ import { CanalDoChat, criarChatRoutes } from "./controllers/chatRoutes";
 import { criarContasDoClaudeRoutes } from "./controllers/contasDoClaudeRoutes";
 import { AgendadorDoUsoDaConta } from "./infraestrutura/claudecode/AgendadorDoUsoDaConta";
 import { ConsultorDeUsoDaConta, leitorDoTokenDoClaudeCode } from "./infraestrutura/claudecode/ConsultorDeUsoDaConta";
+import { criarEquipeRoutes } from "./controllers/equipeRoutes";
 import { criarEscutaRoutes } from "./controllers/escutaRoutes";
 import { ServicoDeContasDoClaude } from "./contas-do-claude/ServicoDeContasDoClaude";
 import { AutenticacaoDoClaudeCli } from "./infraestrutura/claudecode/AutenticacaoDoClaudeCli";
@@ -37,6 +38,8 @@ import {
   criarTerminaisRoutes,
   origensPermitidas,
 } from "./controllers/terminaisRoutes";
+import { FachadaDoServidorDeEquipes } from "./equipes/FachadaDoServidorDeEquipes";
+import { ServicoDaEquipe } from "./equipes/ServicoDaEquipe";
 import { ClassificadorDePergunta } from "./escuta/ClassificadorDePergunta";
 import { ServicoDeEscuta } from "./escuta/ServicoDeEscuta";
 import { ChamadaCurtaAcp } from "./infraestrutura/acp/ChamadaCurtaAcp";
@@ -616,6 +619,14 @@ async function iniciar(): Promise<void> {
   });
   registrarServicoDeIntegracoes(servicoDeIntegracoes);
 
+  // Minha equipe (venda por assentos): repassa ao serviço de licenças com o token da licença do app.
+  const servicoDaEquipe = new ServicoDaEquipe(
+    new FachadaDoServidorDeEquipes({
+      base: process.env.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS ?? null,
+      licenca: licencaDoArquivo(process.env.ORQUESTRADOR_ARQUIVO_DA_LICENCA),
+    }),
+  );
+
   // Artefatos: coleta o que os agentes gravam na pasta de entrada e serve na tela.
   const artefatos = await montarArtefatos({ pastaDeDados });
 
@@ -683,6 +694,7 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes, confirmacoes: integracoes.confirmacoes }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
+    rotas.use("/api", criarEquipeRoutes({ servico: servicoDaEquipe }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));
     // Faixa de servidores: confere se os endereços locais citados pelos agentes ainda respondem.
     rotas.use("/api", criarServidoresLocaisRoutes({ sondar: sondarEnderecoLocal }));
