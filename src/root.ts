@@ -94,7 +94,6 @@ import { montarRotinas } from "./infraestrutura/montarRotinas";
 import { montarComputador } from "./infraestrutura/montarComputador";
 import {
   FERRAMENTAS_DO_APP_NO_TURNO,
-  FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE,
 } from "./infraestrutura/motores/ApoioDosMotores";
 import { procurarExecutavel } from "./infraestrutura/motores/ExecutavelDoCli";
 import { caminhosDosMotoresDoAmbiente, montarMotores } from "./infraestrutura/motores/montarMotores";
@@ -339,7 +338,7 @@ async function iniciar(): Promise<void> {
   // Integrações: um grupo MCP por integração no mesmo servidor; cada turno liga só as do Orquestrador.
   const integracoes = montarIntegracoes({ servidorMcp: navegador.servidorMcp, avisador: canal });
   // Controle do computador: o Electron vê a tela e usa mouse/teclado; as ferramentas `computador_*` vão só ao
-  // Orquestrador (Claude Code, Windows). `servico` é criado adiante; os callbacks só rodam depois.
+  // Orquestrador (Claude Code e Codex no Windows). `servico` é criado adiante; os callbacks só rodam depois.
   const computador = montarComputador({
     servidorMcp: navegador.servidorMcp,
     portaDoProcessoPai: portaDoProcessoPai(),
@@ -376,8 +375,7 @@ async function iniciar(): Promise<void> {
       sondarEnderecoLocal,
       plataforma,
       navegador.servidorMcp,
-      // Só o Claude Code recebe o controle do computador (aceita imagem no resultado da ferramenta).
-      FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE,
+      FERRAMENTAS_DO_APP_NO_TURNO,
       (orquestradorId, comandos) => catalogoDeComandos.registrarInit(orquestradorId, comandos),
     ),
     servidorMcp: navegador.servidorMcp,

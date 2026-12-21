@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { ComandoDoComputador, ControleDoComputador, ResultadoDoComputador } from "../../computador/ComandoDoComputador";
 import { ferramentasDoComputadorNoClaudeCode } from "../claudecode/ArgumentosDoClaudeCode";
-import { FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE } from "../motores/ApoioDosMotores";
+import { FERRAMENTAS_DO_APP_NO_TURNO } from "../motores/ApoioDosMotores";
 import {
   MENSAGEM_DO_PROPRIO_APP,
   NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR,
@@ -176,8 +176,9 @@ describe("ferramentas do computador", () => {
 });
 
 describe("liberação do grupo computador", () => {
-  const pedido = (permite: boolean): Parameters<typeof FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE>[0] =>
+  const pedido = (motor: string, permite: boolean): Parameters<typeof FERRAMENTAS_DO_APP_NO_TURNO>[0] =>
     ({
+      motor,
       orquestradorId: "orq-1",
       modo: "execucao",
       subagentesProntos: [],
@@ -189,10 +190,10 @@ describe("liberação do grupo computador", () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     }) as any;
 
-  it("só liga com a opção ligada e no Windows", () => {
-    const ligado = FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE(pedido(true))["computador"];
-    expect(ligado).toBe(process.platform === "win32");
-    expect(FERRAMENTAS_DO_APP_NO_TURNO_DO_CLAUDE_CODE(pedido(false))["computador"]).toBe(false);
+  it.each(["claude-code", "codex", "copilot", "gemini"])("respeita motor, opção e Windows no %s", (motor) => {
+    const ligado = FERRAMENTAS_DO_APP_NO_TURNO(pedido(motor, true))["computador"];
+    expect(ligado === true).toBe(process.platform === "win32" && ["claude-code", "codex"].includes(motor));
+    expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido(motor, false))["computador"]).not.toBe(true);
   });
 
   it("libera os nomes mcp__orquestrador__computador_* só com o grupo ligado", () => {

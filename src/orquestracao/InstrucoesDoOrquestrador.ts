@@ -11,7 +11,7 @@ import type { AnexoDoPedido } from "./MotorDeAgentes";
 import { ModeloClaude } from "./ModeloClaude";
 import { comoModeloClaude } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { rotuloDoMotor } from "./Motor";
+import { Motor, rotuloDoMotor } from "./Motor";
 import { obterIdiomaDoApp } from "../idioma/IdiomaDoApp";
 import { regraDeIdioma } from "./RegraDeIdiomaDasInstrucoes";
 import { DESCRICAO_DO_NIVEL, NivelDePermissao, TRABALHO_DIRETO_NO_NIVEL } from "./NivelDePermissao";
@@ -124,6 +124,10 @@ const COMMIT_E_PUSH_POR_FEATURE =
  * comandos ensinados a eles. Quem sabe é a infraestrutura; o domínio só a recebe.
  */
 export type Plataforma = "windows" | "unix";
+
+export function suportaControleDoComputador(motor: Motor, plataforma: Plataforma): boolean {
+  return plataforma === "windows" && (motor === "claude-code" || motor === "codex");
+}
 
 /** O pedido de commit da aprovação com "Commitar ao final" marcado. */
 export const PEDIDO_DE_COMMIT_AO_FINAL =
@@ -571,7 +575,9 @@ export function mensagemParaOOrquestrador(
     ...(pastaDeArtefatos === null ? [] : regrasDeArtefatos(pastaDeArtefatos)),
     ...(configuracao.permitirArtefatosOnline && !planejamento ? [REGRA_DE_ARTEFATOS_ONLINE] : []),
     ...(configuracao.permiteNavegador(modo) ? [regraDoNavegadorDoAgente(configuracao, subagentesProntos)] : []),
-    ...(configuracao.permiteComputador(modo) ? [REGRA_DO_COMPUTADOR] : []),
+    ...(suportaControleDoComputador(configuracao.motorDoOrquestrador, plataforma) && configuracao.permiteComputador(modo)
+      ? [REGRA_DO_COMPUTADOR]
+      : []),
     ...(integracoes.length === 0 ? [] : [regraDasIntegracoes(integracoes)]),
     // Opções pedíveis: as desligadas na configuração (não o nível efetivo do turno, que no planejamento é sempre leitura).
     ...regrasDaPermissao(integracoesParaPedir, opcoes),

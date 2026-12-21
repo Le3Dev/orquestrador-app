@@ -280,17 +280,25 @@ describe("navegador do agente no bloco <configuracao-do-pedido>", () => {
 });
 
 describe("controle do computador no bloco <configuracao-do-pedido>", () => {
-  function blocoComComputador(controleDoComputador: boolean, modo: ModoDoTurno = "execucao"): string {
+  function blocoComComputador(controleDoComputador: boolean, modo: ModoDoTurno = "execucao",
+    motorDoOrquestrador: "claude-code" | "codex" | "copilot" = "claude-code", plataforma: "windows" | "unix" = "windows"): string {
     const configuracao = ConfiguracaoDoOrquestrador.de({
-      modeloDoOrquestrador: "opus",
+      motorDoOrquestrador,
+      modeloDoOrquestrador: motorDoOrquestrador === "claude-code" ? "opus" : "padrao",
       modeloDosSubagentes: "haiku",
       quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
       nivelDePermissao: "leitura",
       controleDoComputador,
     });
-    const texto = mensagemParaOOrquestrador("abra o app", configuracao, [], modo, PASTA_DE_ARTEFATOS);
+    const texto = mensagemParaOOrquestrador("abra o app", configuracao, [], modo, PASTA_DE_ARTEFATOS, null, false, [], plataforma);
     return texto.slice(0, texto.indexOf("</configuracao-do-pedido>"));
   }
+
+  it("anuncia o controle no Codex para Windows e omite no ACP e fora do Windows", () => {
+    expect(blocoComComputador(true, "execucao", "codex")).toContain("computador_*");
+    expect(blocoComComputador(true, "execucao", "copilot")).not.toContain("computador_*");
+    expect(blocoComComputador(true, "execucao", "codex", "unix")).not.toContain("computador_*");
+  });
 
   it("ligado, traz a regra e a opção computador entre as pedíveis só desligado", () => {
     const texto = blocoComComputador(true);
