@@ -35,7 +35,7 @@ describe("SeletorDeModelo", () => {
   it("mostra modelo, versão e esforço; abre a lista com descrições e o visto no escolhido", () => {
     renderizar();
 
-    expect(botao()).toHaveTextContent("Opus 5.5Alto");
+    expect(botao()).toHaveTextContent("Opus 5.6Alto");
     expect(botao()).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(botao());
 
@@ -43,8 +43,8 @@ describe("SeletorDeModelo", () => {
     const itens = within(menu).getAllByRole("menuitemradio");
     expect(itens.map((item) => item.textContent)).toEqual([
       "Fable 5.2Para seus desafios mais difíceis",
-      "Opus 5.5Para trabalhos complexos e tarefas do dia a dia",
-      "Sonnet 5.5Mais eficiente para tarefas mais simples",
+      "Opus 5.6Para trabalhos complexos e tarefas do dia a dia",
+      "Sonnet 5.6Mais eficiente para tarefas mais simples",
       "Haiku 5.5Mais rápido para respostas rápidas",
     ]);
     expect(itens[1]).toHaveAttribute("aria-checked", "true");
@@ -105,7 +105,7 @@ describe("SeletorDeModelo", () => {
   it("com Ultracode escolhido, o botão mostra o nível e o submenu traz o aviso de custo", () => {
     renderizar({ modelo: "opus", esforco: "ultracode", permitirArtefatosOnline: false });
 
-    expect(botao()).toHaveTextContent("Opus 5.5Ultracode");
+    expect(botao()).toHaveTextContent("Opus 5.6Ultracode");
     fireEvent.click(botao());
     fireEvent.click(screen.getByRole("menuitem", { name: /Esforço/ }));
     const submenu = screen.getByRole("menu", { name: "Esforço" });

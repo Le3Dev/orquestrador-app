@@ -188,7 +188,7 @@ describe("CanvasDeOrquestradores · chat rápido", () => {
     const painel = campo.closest(".react-flow__panel");
     expect(painel).toHaveClass("bottom", "center", "painel-do-chat");
     expect(screen.getByTestId("chat-rapido")).toHaveClass("nodrag", "nowheel", "nopan");
-    expect(screen.getByRole("button", { name: /Modelo: Sonnet 5\.5, esforço médio/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Modelo: Sonnet 5\.6, esforço médio/ })).toBeInTheDocument();
   });
 
   it("o quadro do canvas vazio mostra o mascote feliz como decoração, sem nome para o leitor de tela", async () => {

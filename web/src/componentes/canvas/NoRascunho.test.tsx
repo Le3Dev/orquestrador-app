@@ -140,8 +140,8 @@ describe("NoRascunho", () => {
 
     expect(await screen.findByRole("option", { name: "todos os projetos (pasta raiz)" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Somente leitura" })).toBeChecked();
-    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Sonnet 5.5");
-    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.5");
+    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Sonnet 5.6");
+    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.6");
     expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço médio");
     expect(screen.getByRole("radio", { name: /Automática/ })).toBeChecked();
     expect(screen.getByLabelText("Máximo")).toHaveValue(3);
@@ -170,8 +170,8 @@ describe("NoRascunho", () => {
       const itens = screen.getAllByRole("menuitemradio");
       expect(itens.map((item) => item.textContent)).toEqual([
         expect.stringMatching(/^Fable 5\.2/),
-        expect.stringMatching(/^Opus 5\.5/),
-        expect.stringMatching(/^Sonnet 5\.5/),
+        expect.stringMatching(/^Opus 5\.6/),
+        expect.stringMatching(/^Sonnet 5\.6/),
         expect.stringMatching(/^Haiku 5\.5/),
       ]);
       fireEvent.keyDown(document, { key: "Escape" });

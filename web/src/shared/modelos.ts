@@ -20,8 +20,8 @@ export interface ModeloNoSeletor {
 
 export const MODELOS_DO_CHAT: readonly ModeloNoSeletor[] = [
   { modelo: "fable", nome: "Fable", versao: "5.2", descricao: t("chatETelas.modelos.fable") },
-  { modelo: "opus", nome: "Opus", versao: "5.5", descricao: t("chatETelas.modelos.opus") },
-  { modelo: "sonnet", nome: "Sonnet", versao: "5.5", descricao: t("chatETelas.modelos.sonnet") },
+  { modelo: "opus", nome: "Opus", versao: "5.6", descricao: t("chatETelas.modelos.opus") },
+  { modelo: "sonnet", nome: "Sonnet", versao: "5.6", descricao: t("chatETelas.modelos.sonnet") },
   { modelo: "haiku", nome: "Haiku", versao: "5.5", descricao: t("chatETelas.modelos.haiku") },
 ];
 

@@ -124,8 +124,8 @@ describe("CamposDaConfiguracao", () => {
     renderizar();
 
     expect(screen.getByRole("radiogroup", { name: "Permissão" })).toBeInTheDocument();
-    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Opus 5.5");
-    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.5");
+    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Opus 5.6");
+    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.6");
     expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço padrão");
     expect(menuDoModelo("dos subagentes")).toHaveTextContent("esforço padrão");
     expect(screen.getByRole("radiogroup", { name: "Quantidade de subagentes" })).toBeInTheDocument();

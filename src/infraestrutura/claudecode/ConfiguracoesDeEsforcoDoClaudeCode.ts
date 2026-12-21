@@ -53,8 +53,8 @@ const VARIAVEL_DE_ESFORCO = "CLAUDE_CODE_EFFORT_LEVEL";
  */
 const ID_PADRAO_DO_APELIDO: Readonly<Record<ModeloClaude, string>> = {
   fable: "claude-fable-5-2",
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
 };
 
