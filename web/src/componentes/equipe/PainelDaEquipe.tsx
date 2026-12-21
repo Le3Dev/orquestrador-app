@@ -291,7 +291,7 @@ function LinhaDoAssento({ assento, bloquearVinculo, aoTrocarAssento }: PropsDaLi
 
   return (
     <tr data-testid={`assento-${assento.id}`}>
-      <td>
+      <td className="celula-da-pessoa">
         {vago ? (
           <form className="vincular-assento" onSubmit={vincular} noValidate>
             <span className="text-muted">Vago</span>
@@ -338,12 +338,12 @@ function LinhaDoAssento({ assento, bloquearVinculo, aoTrocarAssento }: PropsDaLi
           </div>
         )}
       </td>
-      <td>
+      <td data-rotulo="Código de ativação">
         {assento.codigoDeAtivacao === null ? (
           <span className="text-muted">—</span>
         ) : (
-          <span className="flex items-center gap-2">
-            <code className="mono">{assento.codigoDeAtivacao}</code>
+          <span className="codigo-do-assento">
+            <code className="mono codigo-de-ativacao">{assento.codigoDeAtivacao}</code>
             <button
               type="button"
               className="btn btn-sm btn-outline"
@@ -355,15 +355,15 @@ function LinhaDoAssento({ assento, bloquearVinculo, aoTrocarAssento }: PropsDaLi
           </span>
         )}
       </td>
-      <td>{vago ? <span className="text-muted">—</span> : descreverUltimoUso(assento.ultimoUsoEm)}</td>
-      <td>
+      <td data-rotulo="Último uso">{vago ? <span className="text-muted">—</span> : descreverUltimoUso(assento.ultimoUsoEm)}</td>
+      <td data-rotulo="Consumo do mês">
         {consumo === null ? (
           <span className="text-muted">—</span>
         ) : (
           <span>{formatarConsumoDoMes(consumo)}</span>
         )}
       </td>
-      <td>
+      <td className="celula-das-acoes">
         {!vago && !assento.gestor && !confirmando && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => setConfirmando(true)}>
             Desvincular

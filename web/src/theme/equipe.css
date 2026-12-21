@@ -57,8 +57,51 @@
 .resumo-da-equipe dd { margin: 0; color: var(--primary); }
 
 .tabela-da-equipe { width: 100%; }
+.tabela-da-equipe th { white-space: nowrap; }
 .tabela-da-equipe td { vertical-align: top; }
 .tabela-da-equipe code { color: var(--primary); }
+
+/* Código de ativação numa linha só; o botão Copiar vai ao lado ou desce, sem quebrar o código. */
+.codigo-do-assento { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.codigo-de-ativacao { font-family: var(--fonte-mono); white-space: nowrap; }
+
+/* Janela estreita: cada assento vira um cartão empilhado (rótulo: valor) em vez de linha de tabela. */
+.painel-da-equipe-corpo { container-type: inline-size; }
+@container (max-width: 760px) {
+  .tabela-da-equipe,
+  .tabela-da-equipe tbody,
+  .tabela-da-equipe tr,
+  .tabela-da-equipe td { display: block; width: 100%; }
+  .tabela-da-equipe thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tabela-da-equipe tbody { display: flex; flex-direction: column; gap: 8px; }
+  .tabela-da-equipe tr {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .tabela-da-equipe td { padding: 4px 0; border: 0; }
+  .tabela-da-equipe td[data-rotulo] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .tabela-da-equipe td[data-rotulo]::before {
+    content: attr(data-rotulo) ":";
+    flex: none;
+    min-width: 140px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .tabela-da-equipe .celula-da-pessoa { padding-bottom: 8px; }
+  .tabela-da-equipe .celula-das-acoes:empty { display: none; }
+  .tabela-da-equipe .celula-das-acoes { padding-top: 8px; }
+  .vincular-assento { flex-wrap: wrap; }
+  .vincular-assento .input { max-width: none; }
+}
 
 .vincular-assento { display: flex; align-items: center; gap: 8px; }
 .vincular-assento .input { min-width: 0; flex: 1; max-width: 260px; }
