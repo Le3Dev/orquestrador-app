@@ -40,6 +40,43 @@ export interface MinhaEquipe {
   readonly assentos: readonly Assento[];
 }
 
+/** Totais de um dia de uso de uma pessoa (só contagens; nunca o texto dos pedidos). */
+export interface ConsumoDoDia {
+  /** AAAA-MM-DD */
+  readonly dia: string;
+  readonly pedidos: number;
+  readonly subagentes: number;
+  readonly tokensDeEntrada: number;
+  readonly tokensDeSaida: number;
+}
+
+export interface ConsumoDaPessoa {
+  readonly email: string;
+  readonly assentoId: string | null;
+  readonly dias: readonly ConsumoDoDia[];
+}
+
+/** Consumo da equipe num mês (AAAA-MM), por pessoa e por dia. */
+export interface ConsumoDaEquipe {
+  readonly mes: string;
+  readonly pessoas: readonly ConsumoDaPessoa[];
+}
+
+export type SituacaoDaFatura = "paga" | "aberta" | "falhou" | "cancelada" | "rascunho";
+
+/** Fatura do Stripe da assinatura da equipe; `valor` em centavos. */
+export interface Fatura {
+  readonly id: string;
+  readonly numero: string | null;
+  readonly criadaEm: number;
+  readonly pagaEm: number | null;
+  readonly valor: number;
+  readonly moeda: string;
+  readonly situacao: SituacaoDaFatura;
+  readonly urlDoPdf: string | null;
+  readonly urlDaFatura: string | null;
+}
+
 /** O que a tela precisa saber sem ir à rede: mostrar ou não "Minha equipe". */
 export interface SituacaoNaEquipe {
   readonly ehGestor: boolean;

@@ -5,7 +5,7 @@ import { ServicoDaEquipe } from "../equipes/ServicoDaEquipe";
 import { criarRota, responderErroGenerico } from "./respostasHttp";
 
 interface Dependencias {
-  servico: Pick<ServicoDaEquipe, "situacao" | "minhaEquipe" | "vincular" | "desvincular" | "alterarAssentosContratados">;
+  servico: Pick<ServicoDaEquipe, "situacao" | "minhaEquipe" | "consumo" | "faturas" | "vincular" | "desvincular" | "alterarAssentosContratados">;
 }
 
 function responderErro(resposta: Response, erro: unknown): void {
@@ -27,6 +27,8 @@ function corpoDe(requisicao: Request<{ id: string }>): Record<string, unknown> {
  * Minha equipe (venda por assentos), repassando ao serviço de licenças com o token da licença:
  * - `GET  /equipe/situacao`: `{ ehGestor, equipe: { id, nome } | null }`, do token, sem rede;
  * - `GET  /equipe`: `{ equipe, assentos }`;
+ * - `GET  /equipe/consumo?mes=AAAA-MM`: `{ mes, pessoas: [{ email, assentoId, dias }] }` (400 `mes-invalido`);
+ * - `GET  /equipe/faturas`: `{ faturas }` (502 `stripe-indisponivel` repassado);
  * - `POST /equipe/assentos/:id/vincular` `{ email }` → `{ assento }`;
  * - `POST /equipe/assentos/:id/desvincular` → `{ assento }`;
  * - `PUT  /equipe/assentos-contratados` `{ quantidade }` → `{ equipe }`.
@@ -46,6 +48,21 @@ export function criarEquipeRoutes({ servico }: Dependencias): Router {
     "/equipe",
     rota(async (_requisicao, resposta) => {
       resposta.json(await servico.minhaEquipe());
+    }),
+  );
+
+  rotas.get(
+    "/equipe/consumo",
+    rota(async (requisicao, resposta) => {
+      const mes: unknown = requisicao.query.mes;
+      resposta.json(await servico.consumo(mes === undefined || mes === "" ? undefined : mes));
+    }),
+  );
+
+  rotas.get(
+    "/equipe/faturas",
+    rota(async (_requisicao, resposta) => {
+      resposta.json(await servico.faturas());
     }),
   );
 

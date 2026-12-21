@@ -20,6 +20,8 @@ const MENSAGENS: Readonly<Record<string, string>> = {
   "assento-do-gestor": "O assento do gestor não pode ser desvinculado.",
   "minimo-de-assentos": "A quantidade está abaixo do mínimo de assentos.",
   "assentos-ocupados-demais": "Há mais assentos ocupados do que a nova quantidade. Desvincule membros antes.",
+  "mes-invalido": "Mês inválido: use o formato AAAA-MM.",
+  "stripe-indisponivel": "Não foi possível consultar as faturas no Stripe agora. Tente de novo em instantes.",
 };
 
 export interface DependenciasDaFachada {
@@ -78,8 +80,8 @@ export class FachadaDoServidorDeEquipes {
       typeof bruto.erro === "string" && bruto.erro !== ""
         ? bruto.erro
         : (MENSAGENS[motivo] ?? `O servidor de licenças respondeu com erro (HTTP ${resposta.status}).`);
-    // 5xx do servidor também é indisponibilidade para a tela.
-    if (resposta.status >= 500) throw new ErroDaEquipe(503, "servidor-indisponivel", MENSAGEM_SERVIDOR_INDISPONIVEL);
+    // 5xx sem motivo é indisponibilidade; com motivo (ex.: 502 `stripe-indisponivel`) é repassado.
+    if (resposta.status >= 500 && motivo === "erro-do-servidor") throw new ErroDaEquipe(503, "servidor-indisponivel", MENSAGEM_SERVIDOR_INDISPONIVEL);
     throw new ErroDaEquipe(resposta.status, motivo, mensagem);
   }
 }

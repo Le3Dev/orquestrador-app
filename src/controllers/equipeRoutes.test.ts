@@ -161,6 +161,92 @@ describe("rotas da equipe", () => {
     expect(await resposta.json()).toEqual({ erro: "Só o gestor da equipe pode fazer isto.", motivo: "nao-e-gestor" });
   });
 
+  const consumo = {
+    mes: "2026-12",
+    pessoas: [
+      {
+        email: "membro@acme.com",
+        assentoId: "a1",
+        dias: [{ dia: "2026-12-01", pedidos: 4, subagentes: 2, tokensDeEntrada: 1200, tokensDeSaida: 300 }],
+      },
+      { email: "saiu@acme.com", assentoId: null, dias: [] },
+    ],
+  };
+  const fatura = {
+    id: "in_1",
+    numero: "ACME-0001",
+    criadaEm: 1_765_000_000_000,
+    pagaEm: null,
+    valor: 49_900,
+    moeda: "brl",
+    situacao: "aberta",
+    urlDoPdf: "https://pay.stripe.com/invoice/in_1/pdf",
+    urlDaFatura: null,
+  };
+
+  it("GET /equipe/consumo repassa o mês ao servidor", async () => {
+    const base = await iniciar({ responder: () => json(consumo) });
+    const resposta = await fetch(`${base}/equipe/consumo?mes=2026-12`);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual(consumo);
+    expect(chamadas).toEqual([
+      {
+        url: "https://licencas.exemplo/v1/equipes/consumo?mes=2026-12",
+        metodo: "GET",
+        autorizacao: `Bearer ${tokenDoGestor}`,
+        corpo: undefined,
+      },
+    ]);
+  });
+
+  it("GET /equipe/consumo sem mês não manda a consulta", async () => {
+    const base = await iniciar({ responder: () => json(consumo) });
+    expect((await fetch(`${base}/equipe/consumo`)).status).toBe(200);
+    expect(chamadas[0]?.url).toBe("https://licencas.exemplo/v1/equipes/consumo");
+  });
+
+  it("GET /equipe/consumo com mês inválido responde 400 sem ir à rede", async () => {
+    const base = await iniciar({ responder: () => json(consumo) });
+    const resposta = await fetch(`${base}/equipe/consumo?mes=2026-13`);
+    expect(resposta.status).toBe(400);
+    expect((await resposta.json()).motivo).toBe("mes-invalido");
+    expect(chamadas).toHaveLength(0);
+  });
+
+  it("GET /equipe/consumo fora do contrato responde 502 resposta-invalida", async () => {
+    const base = await iniciar({
+      responder: () => json({ mes: "2026-12", pessoas: [{ email: "x@y.com", assentoId: null, dias: [{ dia: "ontem" }] }] }),
+    });
+    const resposta = await fetch(`${base}/equipe/consumo`);
+    expect(resposta.status).toBe(502);
+    expect((await resposta.json()).motivo).toBe("resposta-invalida");
+  });
+
+  it("GET /equipe/faturas repassa /v1/equipes/faturas", async () => {
+    const base = await iniciar({ responder: () => json({ faturas: [fatura] }) });
+    const resposta = await fetch(`${base}/equipe/faturas`);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual({ faturas: [fatura] });
+    expect(chamadas[0]).toMatchObject({ url: "https://licencas.exemplo/v1/equipes/faturas", metodo: "GET", autorizacao: `Bearer ${tokenDoGestor}` });
+  });
+
+  it("GET /equipe/faturas fora do contrato responde 502 resposta-invalida", async () => {
+    const base = await iniciar({ responder: () => json({ faturas: [{ ...fatura, situacao: "estornada" }] }) });
+    const resposta = await fetch(`${base}/equipe/faturas`);
+    expect(resposta.status).toBe(502);
+    expect((await resposta.json()).motivo).toBe("resposta-invalida");
+  });
+
+  it("GET /equipe/faturas repassa o 502 stripe-indisponivel", async () => {
+    const base = await iniciar({ responder: () => json({ motivo: "stripe-indisponivel" }, 502) });
+    const resposta = await fetch(`${base}/equipe/faturas`);
+    expect(resposta.status).toBe(502);
+    expect(await resposta.json()).toEqual({
+      erro: "Não foi possível consultar as faturas no Stripe agora. Tente de novo em instantes.",
+      motivo: "stripe-indisponivel",
+    });
+  });
+
   it("sem licença responde 401 sem-licenca", async () => {
     const base = await iniciar({ token: null, responder: () => json({}) });
     const resposta = await fetch(`${base}/equipe`);

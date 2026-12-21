@@ -1,4 +1,16 @@
-import { Assento, ConsumoDoMes, Equipe, ErroDaEquipe, MinhaEquipe, SituacaoNaEquipe } from "./Equipe";
+import {
+  Assento,
+  ConsumoDaEquipe,
+  ConsumoDaPessoa,
+  ConsumoDoDia,
+  ConsumoDoMes,
+  Equipe,
+  ErroDaEquipe,
+  Fatura,
+  MinhaEquipe,
+  SituacaoDaFatura,
+  SituacaoNaEquipe,
+} from "./Equipe";
 
 /**
  * Converte o JSON do serviço de licenças (e o payload do token da licença)
@@ -86,6 +98,58 @@ export function minhaEquipeDe(valor: unknown): MinhaEquipe {
   const bruto = objeto(valor);
   if (bruto === null || !Array.isArray(bruto.assentos)) throw invalida("assentos");
   return { equipe: equipeDe(bruto.equipe), assentos: bruto.assentos.map(assentoDe) };
+}
+
+const SITUACOES_DA_FATURA: readonly SituacaoDaFatura[] = ["paga", "aberta", "falhou", "cancelada", "rascunho"];
+
+function consumoDoDiaDe(valor: unknown): ConsumoDoDia {
+  const bruto = objeto(valor);
+  if (bruto === null) throw invalida("dias");
+  const dia = texto(bruto, "dia");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw invalida("dia");
+  return {
+    dia,
+    pedidos: inteiroNaoNegativo(bruto, "pedidos"),
+    subagentes: inteiroNaoNegativo(bruto, "subagentes"),
+    tokensDeEntrada: inteiroNaoNegativo(bruto, "tokensDeEntrada"),
+    tokensDeSaida: inteiroNaoNegativo(bruto, "tokensDeSaida"),
+  };
+}
+
+function consumoDaPessoaDe(valor: unknown): ConsumoDaPessoa {
+  const bruto = objeto(valor);
+  if (bruto === null || !Array.isArray(bruto.dias)) throw invalida("pessoas");
+  return { email: texto(bruto, "email"), assentoId: textoOuNulo(bruto, "assentoId"), dias: bruto.dias.map(consumoDoDiaDe) };
+}
+
+export function consumoDaEquipeDe(valor: unknown): ConsumoDaEquipe {
+  const bruto = objeto(valor);
+  if (bruto === null || !Array.isArray(bruto.pessoas)) throw invalida("pessoas");
+  return { mes: texto(bruto, "mes"), pessoas: bruto.pessoas.map(consumoDaPessoaDe) };
+}
+
+export function faturaDe(valor: unknown): Fatura {
+  const bruto = objeto(valor);
+  if (bruto === null) throw invalida("fatura");
+  const situacao = SITUACOES_DA_FATURA.find((s) => s === bruto.situacao);
+  if (situacao === undefined) throw invalida("situacao");
+  return {
+    id: texto(bruto, "id"),
+    numero: textoOuNulo(bruto, "numero"),
+    criadaEm: numero(bruto, "criadaEm"),
+    pagaEm: numeroOuNulo(bruto, "pagaEm"),
+    valor: inteiroNaoNegativo(bruto, "valor"),
+    moeda: texto(bruto, "moeda"),
+    situacao,
+    urlDoPdf: textoOuNulo(bruto, "urlDoPdf"),
+    urlDaFatura: textoOuNulo(bruto, "urlDaFatura"),
+  };
+}
+
+export function faturasDe(valor: unknown): Fatura[] {
+  const faturas = campoDe(valor, "faturas");
+  if (!Array.isArray(faturas)) throw invalida("faturas");
+  return faturas.map(faturaDe);
 }
 
 /** Lê o campo `campo` de um corpo `{ campo: ... }` do servidor. */

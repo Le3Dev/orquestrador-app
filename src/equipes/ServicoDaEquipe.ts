@@ -1,5 +1,13 @@
-import { assentoDe, campoDe, equipeDe, minhaEquipeDe, situacaoDoToken } from "./AdaptadorDaEquipe";
-import { Assento, Equipe, ErroDaEquipe, MinhaEquipe, SituacaoNaEquipe } from "./Equipe";
+import {
+  assentoDe,
+  campoDe,
+  consumoDaEquipeDe,
+  equipeDe,
+  faturasDe,
+  minhaEquipeDe,
+  situacaoDoToken,
+} from "./AdaptadorDaEquipe";
+import { Assento, ConsumoDaEquipe, Equipe, ErroDaEquipe, Fatura, MinhaEquipe, SituacaoNaEquipe } from "./Equipe";
 import { FachadaDoServidorDeEquipes } from "./FachadaDoServidorDeEquipes";
 
 /** Casos de uso da tela "Minha equipe" (sem estado; o servidor é a fonte da verdade). */
@@ -13,6 +21,20 @@ export class ServicoDaEquipe {
 
   async minhaEquipe(): Promise<MinhaEquipe> {
     return minhaEquipeDe(await this.fachada.chamar("GET", "/equipes/minha"));
+  }
+
+  /** Consumo por pessoa e por dia; `mes` (AAAA-MM) opcional = mês atual no servidor. */
+  async consumo(mes?: unknown): Promise<ConsumoDaEquipe> {
+    if (mes !== undefined && (typeof mes !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes))) {
+      throw new ErroDaEquipe(400, "mes-invalido", "Mês inválido: use o formato AAAA-MM.");
+    }
+    const consulta = mes === undefined ? "" : `?mes=${encodeURIComponent(mes)}`;
+    return consumoDaEquipeDe(await this.fachada.chamar("GET", `/equipes/consumo${consulta}`));
+  }
+
+  /** Faturas do Stripe da assinatura da equipe. */
+  async faturas(): Promise<{ faturas: Fatura[] }> {
+    return { faturas: faturasDe(await this.fachada.chamar("GET", "/equipes/faturas")) };
   }
 
   async vincular(idDoAssento: string, email: unknown): Promise<Assento> {
