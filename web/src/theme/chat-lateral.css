@@ -95,7 +95,16 @@
     var(--border-forte) 74%,
     var(--border-forte) 100%
   );
-  animation: girar-a-borda 8s linear infinite;
+  isolation: isolate;
+}
+/* A sombra fica num pseudo-elemento estático: não é repintada a cada quadro da borda. */
+.chat-rapido.chat-lateral .moldura-do-composer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
 }
 .chat-rapido.chat-lateral.chat-rapido-respondendo .moldura-do-composer {
   background: conic-gradient(
@@ -108,8 +117,11 @@
     color-mix(in srgb, var(--active) 25%, var(--border-forte)) 78%,
     color-mix(in srgb, var(--active) 25%, var(--border-forte)) 100%
   );
+  /* Só gira enquanto o chat responde; parada, a borda fica estática (sem repintar a cada quadro). */
+  animation: girar-a-borda 2s linear infinite;
+}
+.chat-rapido.chat-lateral.chat-rapido-respondendo .moldura-do-composer::before {
   box-shadow: 0 0 28px -10px color-mix(in srgb, var(--active) 60%, transparent);
-  animation-duration: 2s;
 }
 /* Dentro da moldura: o campo em cima (largura toda) e, embaixo, a linha de ícones:
  * + · ✦ · microfone · espaço · olho · modelo · enviar (o .comp do protótipo). */
