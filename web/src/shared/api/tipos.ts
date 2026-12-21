@@ -779,6 +779,9 @@ type EventoDeTurno =
   | { tipo: "uso_da_cota"; janelas: JanelaDaCota[] }
   // A lista de tarefas do Orquestrador (`TodoWrite`), inteira: substitui a anterior. Nunca vem vazia.
   | { tipo: "tarefas_atualizadas"; tarefas: TarefaDoOrquestrador[] }
+  // Um comando do controle do computador falhou por falta de uma permissão do macOS: a conversa mostra o
+  // cartão que leva direto ao painel dos Ajustes (Acessibilidade ou Gravação de Tela).
+  | { tipo: "permissao_do_computador_faltando"; permissao: "acessibilidade" | "gravacaoDeTela" }
   // `anexos` e `modo` faltam nos eventos gravados antes de existirem anexos e o Plan Mode.
   | {
       tipo: "turno_iniciado";

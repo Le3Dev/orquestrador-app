@@ -1,3 +1,4 @@
+import { PermissaoDoComputador } from "../computador/ComandoDoComputador";
 import { Plataforma } from "../orquestracao/InstrucoesDoOrquestrador";
 import { ControleDoComputadorPeloElectron } from "./computador/ControleDoComputadorPeloElectron";
 import { NOME_DO_GRUPO_DO_COMPUTADOR, criarGrupoDeFerramentasDoComputador } from "./mcp/FerramentasDoComputador";
@@ -13,6 +14,8 @@ export interface OpcoesDaMontagemDoComputador {
   aplicativoPermitido: (orquestradorId: string, aplicativo: string) => boolean;
   /** Ctrl+Alt+Esc (no Mac, Ctrl+Option+Esc) no Electron: cancela o turno em andamento do Orquestrador. */
   aoParar: (orquestradorId: string) => void;
+  /** Falta uma permissão do macOS: a conversa do Orquestrador mostra o cartão que leva aos Ajustes. */
+  aoFaltarPermissao?: (orquestradorId: string, permissao: PermissaoDoComputador) => void;
 }
 
 export interface MontagemDoComputador {
@@ -28,6 +31,7 @@ export function montarComputador(opcoes: OpcoesDaMontagemDoComputador): Montagem
       controle,
       aplicativoPermitido: opcoes.aplicativoPermitido,
       plataforma: opcoes.plataforma,
+      ...(opcoes.aoFaltarPermissao === undefined ? {} : { aoFaltarPermissao: opcoes.aoFaltarPermissao }),
     }),
   );
   return { encerrar: () => controle.encerrar() };

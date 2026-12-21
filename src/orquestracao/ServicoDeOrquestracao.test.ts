@@ -1097,6 +1097,25 @@ describe("ServicoDeOrquestracao", () => {
           await servico.alterarConfiguracao(orquestrador.id, { controleDoComputador: false });
           expect(servico.aplicativoPermitido(orquestrador.id, "chrome")).toBe(false);
         });
+
+        it("permissão do macOS faltando vira evento no pedido em andamento; sem pedido, nada", async () => {
+          const orquestrador = await servico.criarOrquestrador({
+            nome: `Painel ${(contador += 1)}`,
+            pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "painel"),
+            configuracao: { ...configuracao, controleDoComputador: true },
+          });
+          motor.resultado = resultadoComResposta("ok");
+          const { turnoId, conclusao } = await servico.enviarMensagem(orquestrador.id, "veja a tela");
+          servico.avisarPermissaoDoComputadorFaltando(orquestrador.id, "gravacaoDeTela");
+          expect(publicados.at(-1)).toMatchObject({ tipo: "permissao_do_computador_faltando", permissao: "gravacaoDeTela", turnoId });
+          motor.terminar();
+          await conclusao;
+
+          const antes = publicados.length;
+          servico.avisarPermissaoDoComputadorFaltando(orquestrador.id, "acessibilidade");
+          servico.avisarPermissaoDoComputadorFaltando("nao-existe", "acessibilidade");
+          expect(publicados).toHaveLength(antes);
+        });
       });
     });
 

@@ -344,6 +344,7 @@ async function iniciar(): Promise<void> {
     plataforma,
     portaDoProcessoPai: portaDoProcessoPai(),
     aplicativoPermitido: (orquestradorId, aplicativo) => servico.aplicativoPermitido(orquestradorId, aplicativo),
+    aoFaltarPermissao: (orquestradorId, permissao) => servico.avisarPermissaoDoComputadorFaltando(orquestradorId, permissao),
     aoParar: (orquestradorId) => {
       servico.cancelar(orquestradorId).catch((erro: unknown) => {
         console.warn("[computador] Não foi possível cancelar o turno após o pedido de parar:", erro);

@@ -6,6 +6,7 @@ import {
   ControleDoComputador,
   DIRECOES_DA_ROLAGEM,
   ErroDoComputador,
+  PermissaoDoComputador,
   ResultadoDoComputador,
 } from "../../computador/ComandoDoComputador";
 import { Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
@@ -266,7 +267,7 @@ export const NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR: readonly string[] = definicoes
  * deve insistir (a ação falharia de novo), e sim pedir ao usuário para liberar.
  */
 export function mensagemDeSemPermissao(mensagem: string): string {
-  return `${mensagem} Não tente de novo: peça ao usuário para ligar essa permissão em Ajustes do Sistema > Privacidade e Segurança (a configuração "Controle do computador" do orquestrador tem o botão "Abrir Ajustes") e encerre a resposta.`;
+  return `${mensagem} Não tente de novo: a conversa já mostra ao usuário um cartão com o botão "Abrir Ajustes", que leva direto a essa permissão em Ajustes do Sistema > Privacidade e Segurança. Diga em uma frase que é preciso ligá-la por esse cartão e encerre a resposta.`;
 }
 
 export interface DependenciasDasFerramentasDoComputador {
@@ -275,6 +276,8 @@ export interface DependenciasDasFerramentasDoComputador {
   aplicativoPermitido: (orquestradorId: string, aplicativo: string) => boolean;
   /** Escolhe os exemplos de apps e atalhos das descrições; padrão "windows". */
   plataforma?: Plataforma;
+  /** Falta uma permissão do macOS: a conversa do Orquestrador mostra o cartão que leva aos Ajustes. */
+  aoFaltarPermissao?: (orquestradorId: string, permissao: PermissaoDoComputador) => void;
 }
 
 function formatarFalha(erro: unknown): ResultadoDaFerramenta {
@@ -328,6 +331,9 @@ export function criarGrupoDeFerramentasDoComputador(dependencias: DependenciasDa
             const resultado = await controle.executar(contexto.orquestradorId, comando, contexto.sinal);
             return definicao.formatar(resultado, argumentos);
           } catch (erro) {
+            if (erro instanceof ErroDoComputador && erro.motivo === "sem_permissao" && erro.permissao !== undefined) {
+              dependencias.aoFaltarPermissao?.(contexto.orquestradorId, erro.permissao);
+            }
             return formatarFalha(erro);
           }
         },

@@ -1,3 +1,4 @@
+import { PermissaoDoComputador } from "../computador/ComandoDoComputador";
 import { CausaDaTrocaDeConta, ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
 import { PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
@@ -106,6 +107,12 @@ export type EventoDoMotor =
    * a lista inteira, que substitui a anterior. Nunca vem vazia.
    */
   | { tipo: "tarefas_atualizadas"; tarefas: TarefaDoOrquestrador[] }
+  /**
+   * Um comando do controle do computador falhou porque falta uma permissão do
+   * macOS: a conversa mostra o cartão que leva direto ao painel dos Ajustes.
+   * Vem do servidor MCP do app (ferramentas `computador_*`), não do motor.
+   */
+  | { tipo: "permissao_do_computador_faltando"; permissao: PermissaoDoComputador }
   /** O Claude está raciocinando: não muda o turno, só mostra que há vida. */
   | { tipo: "sinal_de_vida"; tokensPensando: number };
 

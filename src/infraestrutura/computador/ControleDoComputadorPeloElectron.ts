@@ -5,6 +5,7 @@ import {
   ControleDoComputador,
   ErroDoComputador,
   MotivoDoErroDoComputador,
+  PERMISSOES_DO_COMPUTADOR,
   MENSAGEM_DE_COMANDO_DO_COMPUTADOR_CANCELADO,
   MENSAGEM_DO_COMPUTADOR_SO_NO_DESKTOP,
   ResultadoDoComputador,
@@ -32,7 +33,7 @@ interface ComandoEmEspera {
  * Executa os comandos do computador no Electron. Protocolo pela `parentPort`:
  * servidor -> app `{ tipo: "computador:comando", id, orquestradorId, comando }` (e `computador:cancelar`);
  * app -> servidor `{ tipo: "computador:resposta", id, ok, resultado | erro: { motivo?, mensagem } }`.
- * Do `motivo` do app só passa "sem_permissao" (permissão do macOS faltando); o resto vira "falhou".
+ * Do `motivo` do app só passa "sem_permissao" (permissão do macOS faltando, com a `permissao` que falta); o resto vira "falhou".
  */
 export class ControleDoComputadorPeloElectron implements ControleDoComputador {
   private readonly emEspera = new Map<string, ComandoEmEspera>();
@@ -145,6 +146,13 @@ export class ControleDoComputadorPeloElectron implements ControleDoComputador {
     const erro = typeof mensagem["erro"] === "object" && mensagem["erro"] !== null ? (mensagem["erro"] as Record<string, unknown>) : {};
     const texto = erro["mensagem"];
     const motivo: MotivoDoErroDoComputador = erro["motivo"] === "sem_permissao" ? "sem_permissao" : "falhou";
-    espera.rejeitar(new ErroDoComputador(motivo, typeof texto === "string" && texto !== "" ? texto : "O computador falhou."));
+    const permissao = PERMISSOES_DO_COMPUTADOR.find((tipo) => tipo === erro["permissao"]);
+    espera.rejeitar(
+      new ErroDoComputador(
+        motivo,
+        typeof texto === "string" && texto !== "" ? texto : "O computador falhou.",
+        motivo === "sem_permissao" ? permissao : undefined,
+      ),
+    );
   }
 }

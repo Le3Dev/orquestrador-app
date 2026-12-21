@@ -44,10 +44,10 @@ describe("ControleDoComputadorPeloElectron", () => {
     const controle = new ControleDoComputadorPeloElectron({ porta, gerarId: () => `id-${++proximo}` });
     const semPermissao = controle.executar("orq-1", { acao: "capturar" }, new AbortController().signal);
     const outro = controle.executar("orq-1", { acao: "capturar" }, new AbortController().signal);
-    receber({ tipo: "computador:resposta", id: "id-1", ok: false, erro: { motivo: "sem_permissao", mensagem: "Ligue a Gravação de Tela." } });
-    receber({ tipo: "computador:resposta", id: "id-2", ok: false, erro: { motivo: "cancelado", mensagem: "x" } });
-    await expect(semPermissao).rejects.toMatchObject({ motivo: "sem_permissao", message: "Ligue a Gravação de Tela." });
-    await expect(outro).rejects.toMatchObject({ motivo: "falhou", message: "x" });
+    receber({ tipo: "computador:resposta", id: "id-1", ok: false, erro: { motivo: "sem_permissao", mensagem: "Ligue a Gravação de Tela.", permissao: "gravacaoDeTela" } });
+    receber({ tipo: "computador:resposta", id: "id-2", ok: false, erro: { motivo: "cancelado", mensagem: "x", permissao: "acessibilidade" } });
+    await expect(semPermissao).rejects.toMatchObject({ motivo: "sem_permissao", message: "Ligue a Gravação de Tela.", permissao: "gravacaoDeTela" });
+    await expect(outro).rejects.toMatchObject({ motivo: "falhou", message: "x", permissao: undefined });
   });
 
   it("sem porta, responde que só funciona no desktop; abortar avisa o app", async () => {

@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { PermissaoDoComputador } from "../computador/ComandoDoComputador";
 import { CausaDaTrocaDeConta, ContaDoClaude, ContaEscolhida } from "../contas-do-claude/ContaDoClaude";
 import { ErroDeIntegracao, IdDaIntegracao, integracoesParaPedir, liberarIntegracao } from "../integracoes";
 import {
@@ -525,6 +526,18 @@ export class ServicoDeOrquestracao {
   aplicativoPermitido(orquestradorId: string, aplicativo: string): boolean {
     const nome = normalizarAplicativo(aplicativo);
     return !ehOProprioApp(nome) && this.buscar(orquestradorId).aplicativoLiberado(nome);
+  }
+
+  /**
+   * Um comando do computador falhou por falta de uma permissão do macOS: registra no pedido em andamento o
+   * evento que leva a tela a mostrar o cartão dos Ajustes. Sem pedido em andamento (ou Orquestrador que não
+   * existe mais), não faz nada.
+   */
+  avisarPermissaoDoComputadorFaltando(orquestradorId: string, permissao: PermissaoDoComputador): void {
+    const orquestrador = this.dependencias.repositorio.buscarPorId(orquestradorId);
+    const turno = orquestrador?.turnoEmAndamento ?? null;
+    if (orquestrador === null || turno === null) return;
+    this.registrarDoMotor(orquestrador, turno.id, { tipo: "permissao_do_computador_faltando", permissao });
   }
 
   private async enviarMensagemInterna(

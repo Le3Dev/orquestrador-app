@@ -29,6 +29,7 @@ import { juntarEnderecos, normalizarEndereco } from "../enderecosLocais";
 import { formatarDuracao, formatarMomento, formatarTokens, idCurto, mesclarCota } from "../formatacao";
 import { t } from "../../i18n";
 import { MOTOR_PADRAO, nomeCurtoDoMotor, rotuloDoMotor } from "../modelos";
+import type { PermissaoDoComputador } from "../ponteDoDesktop";
 
 export interface SubagenteNaTela {
   id: string;
@@ -100,6 +101,11 @@ export interface TurnoNaTela {
   perguntas?: PerguntaDoApp[];
   /** Pedidos de permissão para usar integrações, com o estado mais recente. Vazios, ou ausentes, sem pedidos. */
   permissoes?: PedidoDePermissao[];
+  /**
+   * As permissões do macOS que faltaram a um comando do controle do computador neste pedido, sem repetir
+   * (a conversa mostra o cartão que leva aos Ajustes). Vazias, ou ausentes, quando não faltou nenhuma.
+   */
+  permissoesDoComputadorFaltando?: PermissaoDoComputador[];
   /** As falas do Orquestrador, com o texto completo (o log guarda só a primeira linha de cada uma). */
   textosDoOrquestrador: string[];
   /** A hora de cada fala de `textosDoOrquestrador`, na mesma ordem. Ausente nos estados antigos. */
@@ -485,6 +491,12 @@ function alteracaoDoTurno(evento: EventoRegistrado): AlteracaoDeTurno | null {
     // A lista chega inteira a cada atualização: a última vale.
     case "tarefas_atualizadas":
       return (turno) => ({ ...turno, tarefas: evento.tarefas });
+
+    case "permissao_do_computador_faltando":
+      return (turno) =>
+        turno.permissoesDoComputadorFaltando?.includes(evento.permissao) === true
+          ? turno
+          : { ...turno, permissoesDoComputadorFaltando: [...(turno.permissoesDoComputadorFaltando ?? []), evento.permissao] };
 
     case "permissao_negada":
       return (turno) => ({

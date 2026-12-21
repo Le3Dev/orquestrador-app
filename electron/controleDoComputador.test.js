@@ -534,7 +534,7 @@ describe("macOS", () => {
   it("sem Acessibilidade: recusa mouse e teclado com sem_permissao, sem faixa nem nut-js", async () => {
     const { controle, nut, permissoes, globalShortcut } = montarMac();
     permissoes.acessibilidade = false;
-    await expect(cmd(controle, { acao: "clicar", x: 1, y: 1 })).rejects.toMatchObject({ motivo: "sem_permissao", message: MENSAGEM_SEM_ACESSIBILIDADE });
+    await expect(cmd(controle, { acao: "clicar", x: 1, y: 1 })).rejects.toMatchObject({ motivo: "sem_permissao", message: MENSAGEM_SEM_ACESSIBILIDADE, permissao: "acessibilidade" });
     await expect(cmd(controle, { acao: "digitar", texto: "a" })).rejects.toMatchObject({ motivo: "sem_permissao" });
     expect(MENSAGEM_SEM_ACESSIBILIDADE).toContain("Privacidade e Segurança > Acessibilidade");
     expect(nut.mouse.click).not.toHaveBeenCalled();
@@ -544,11 +544,24 @@ describe("macOS", () => {
   it("sem Gravação de Tela: recusa capturar e gravar com sem_permissao", async () => {
     const { controle, permissoes, desktopCapturer } = montarMac();
     permissoes.tela = "denied";
-    await expect(cmd(controle, { acao: "capturar" })).rejects.toMatchObject({ motivo: "sem_permissao", message: MENSAGEM_SEM_GRAVACAO_DE_TELA });
+    await expect(cmd(controle, { acao: "capturar" })).rejects.toMatchObject({ motivo: "sem_permissao", message: MENSAGEM_SEM_GRAVACAO_DE_TELA, permissao: "gravacaoDeTela" });
     permissoes.tela = "not-determined";
     await expect(cmd(controle, { acao: "gravar", operacao: "iniciar" })).rejects.toMatchObject({ motivo: "sem_permissao" });
     expect(MENSAGEM_SEM_GRAVACAO_DE_TELA).toContain("Privacidade e Segurança > Gravação de Tela");
     expect(desktopCapturer.getSources).not.toHaveBeenCalled();
+  });
+  it("a resposta ao servidor leva a permissão que falta", async () => {
+    const { filho, permissoes } = montarMac();
+    permissoes.tela = "denied";
+    const aoReceber = filho.on.mock.calls.find((c) => c[0] === "message")[1];
+    aoReceber({ tipo: "computador:comando", id: "9", orquestradorId: "o", comando: { acao: "capturar" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(filho.postMessage).toHaveBeenCalledWith({
+      tipo: "computador:resposta",
+      id: "9",
+      ok: false,
+      erro: { motivo: "sem_permissao", mensagem: MENSAGEM_SEM_GRAVACAO_DE_TELA, permissao: "gravacaoDeTela" },
+    });
   });
   it("faixa e mensagens citam Ctrl+Option+Esc; o acelerador é o mesmo", async () => {
     const { controle, globalShortcut } = montarMac();

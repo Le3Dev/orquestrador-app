@@ -8,7 +8,8 @@ const { tamanhoReduzido } = require("./capturaDeTela");
 //   servidor -> app: { tipo: "computador:comando", id, orquestradorId, comando }
 //                    { tipo: "computador:cancelar", id }
 //   app -> servidor: { tipo: "computador:resposta", id, ok: true, resultado }
-//                    { tipo: "computador:resposta", id, ok: false, erro: { motivo, mensagem } }
+//                    { tipo: "computador:resposta", id, ok: false, erro: { motivo, mensagem, permissao? } }
+//                    (`permissao` só no "sem_permissao": "acessibilidade" ou "gravacaoDeTela")
 //   app -> servidor (Ctrl+Alt+Esc; no Mac Ctrl+Option+Esc): { tipo: "computador:parar", orquestradorId }
 // Coordenadas dos comandos: espaço da imagem capturada (tela principal, até
 // 1280 px de largura). No Windows o nut-js usa pixels físicos; no Mac, pontos
@@ -46,10 +47,12 @@ const AJUSTES_DA_PERMISSAO = {
 const MENSAGEM_PROPRIO_APP = "Não posso controlar o próprio Go subagents.";
 
 class ErroDoComputador extends Error {
-  constructor(motivo, mensagem) {
+  /** `permissao` ("acessibilidade" | "gravacaoDeTela"): só no "sem_permissao", diz qual permissão do macOS falta. */
+  constructor(motivo, mensagem, permissao) {
     super(mensagem);
     this.name = "ErroDoComputador";
     this.motivo = motivo;
+    if (permissao !== undefined) this.permissao = permissao;
   }
 }
 const invalido = (mensagem) => new ErroDoComputador("comando_invalido", mensagem);
@@ -715,10 +718,10 @@ function criarControleDoComputador(d) {
   const temAcessibilidade = () => !noMac || Boolean(systemPreferences?.isTrustedAccessibilityClient?.(false));
   const temGravacaoDeTela = () => !noMac || systemPreferences?.getMediaAccessStatus?.("screen") === "granted";
   function exigirAcessibilidade() {
-    if (!temAcessibilidade()) throw new ErroDoComputador("sem_permissao", MENSAGEM_SEM_ACESSIBILIDADE);
+    if (!temAcessibilidade()) throw new ErroDoComputador("sem_permissao", MENSAGEM_SEM_ACESSIBILIDADE, "acessibilidade");
   }
   function exigirGravacaoDeTela() {
-    if (!temGravacaoDeTela()) throw new ErroDoComputador("sem_permissao", MENSAGEM_SEM_GRAVACAO_DE_TELA);
+    if (!temGravacaoDeTela()) throw new ErroDoComputador("sem_permissao", MENSAGEM_SEM_GRAVACAO_DE_TELA, "gravacaoDeTela");
   }
 
   /** Para a tela: { plataforma, acessibilidade, gravacaoDeTela } (no Windows tudo liberado). */
@@ -938,7 +941,11 @@ function criarControleDoComputador(d) {
           if (!conhecido) registrar(`Falha inesperada no controle do computador: ${erro?.message ?? erro}`);
           responder(id, {
             ok: false,
-            erro: { motivo: conhecido ? erro.motivo : "falhou", mensagem: conhecido ? erro.message : "O controle do computador falhou." },
+            erro: {
+              motivo: conhecido ? erro.motivo : "falhou",
+              mensagem: conhecido ? erro.message : "O controle do computador falhou.",
+              ...(conhecido && erro.permissao !== undefined ? { permissao: erro.permissao } : {}),
+            },
           });
         },
       );

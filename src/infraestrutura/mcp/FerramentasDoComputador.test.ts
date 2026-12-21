@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { ComandoDoComputador, ControleDoComputador, ErroDoComputador, ResultadoDoComputador } from "../../computador/ComandoDoComputador";
@@ -220,6 +220,28 @@ describe("ferramentas do computador no Mac", () => {
     expect(texto?.tipo === "texto" && texto.texto).toContain("Ligue a Gravação de Tela");
     expect(texto?.tipo === "texto" && texto.texto).toContain("Não tente de novo");
     expect(texto?.tipo === "texto" && texto.texto).toContain("Abrir Ajustes");
+  });
+
+  it("sem_permissao com a permissão avisa a conversa (o cartão dos Ajustes); sem ela, não avisa", async () => {
+    const aoFaltarPermissao = vi.fn();
+    const comPermissao = criarGrupoDeFerramentasDoComputador({
+      controle: controleQueFalha(new ErroDoComputador("sem_permissao", "Ligue a Acessibilidade.", "acessibilidade")),
+      aplicativoPermitido: () => true,
+      plataforma: "mac",
+      aoFaltarPermissao,
+    });
+    await comPermissao.ferramentas.find((f) => f.nome === "computador_mover")?.executar({ x: 1, y: 1 }, CONTEXTO);
+    expect(aoFaltarPermissao).toHaveBeenCalledWith(CONTEXTO.orquestradorId, "acessibilidade");
+
+    aoFaltarPermissao.mockClear();
+    const antigo = criarGrupoDeFerramentasDoComputador({
+      controle: controleQueFalha(new ErroDoComputador("sem_permissao", "Ligue a Gravação de Tela.")),
+      aplicativoPermitido: () => true,
+      plataforma: "mac",
+      aoFaltarPermissao,
+    });
+    await antigo.ferramentas.find((f) => f.nome === "computador_capturar_tela")?.executar({}, CONTEXTO);
+    expect(aoFaltarPermissao).not.toHaveBeenCalled();
   });
 });
 
