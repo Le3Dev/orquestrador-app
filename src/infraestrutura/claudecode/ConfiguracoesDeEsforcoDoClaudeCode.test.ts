@@ -14,7 +14,7 @@ const LOCAL = path.join(PROJETO, ".claude", "settings.local.json");
 /** Exemplo real da máquina do usuário (sintético aqui). */
 const CONFIG_DO_USUARIO = {
   effortLevel: "high",
-  modelSettings: { "claude-opus-5": { effortLevel: "high" }, "claude-opus-5-5": { effortLevel: "xhigh" } },
+  modelSettings: { "claude-opus-5": { effortLevel: "high" }, "claude-opus-5-5": { effortLevel: "xhigh" }, "claude-opus-5-6": { effortLevel: "xhigh" } },
 };
 
 function configuracoes(arquivos: Record<string, unknown>, ambiente: NodeJS.ProcessEnv = {}): ConfiguracoesDeEsforcoDoClaudeCode {
@@ -49,7 +49,7 @@ describe("ConfiguracoesDeEsforcoDoClaudeCode", () => {
       modelo: "claude-opus-5-5",
     };
     expect(await herdado({ [DO_USUARIO]: CONFIG_DO_USUARIO }, "opus", "claude-opus-5-5")).toEqual(esperado);
-    expect(await herdado({ [DO_USUARIO]: CONFIG_DO_USUARIO }, "opus")).toEqual(esperado);
+    expect(await herdado({ [DO_USUARIO]: CONFIG_DO_USUARIO }, "opus")).toEqual({\n      nivel: "extra_alto",\n      origem: "~/.claude/settings.json (modelSettings › claude-opus-5-6)",\n      modelo: "claude-opus-5-6",\n    });
     const resultado = await configuracoes({ [DO_USUARIO]: CONFIG_DO_USUARIO }).herdadoPara({
       modelo: "opus",
       pastaDoProjeto: PROJETO,
@@ -134,12 +134,12 @@ describe("ConfiguracoesDeEsforcoDoClaudeCode", () => {
   it("respeita CLAUDE_CONFIG_DIR para o arquivo do usuário", async () => {
     const pasta = path.join("D:", "claude");
     const resultado = await herdado(
-      { [path.join(pasta, "settings.json")]: { modelSettings: { "claude-sonnet-5-5": { effortLevel: "low" } } } },
+      { [path.join(pasta, "settings.json")]: { modelSettings: { "claude-sonnet-5-6": { effortLevel: "low" } } } },
       "sonnet",
       null,
       { CLAUDE_CONFIG_DIR: pasta },
     );
-    expect(resultado?.origem).toBe(`${path.join(pasta, "settings.json")} (modelSettings › claude-sonnet-5-5)`);
+    expect(resultado?.origem).toBe(`${path.join(pasta, "settings.json")} (modelSettings › claude-sonnet-5-6)`);
   });
 });
 
@@ -153,7 +153,7 @@ describe("IDs de modelo", () => {
 
   it("sem modelo real, usa a versão mais alta da família (chaves do modelSettings ou o padrão do apelido)", () => {
     expect(modeloEfetivo("opus", null, ["claude-opus-5", "claude-opus-6", "claude-sonnet-9"])?.canonico).toBe("claude-opus-6");
-    expect(modeloEfetivo("opus", null, ["claude-opus-5"])?.canonico).toBe("claude-opus-5-5");
+    expect(modeloEfetivo("opus", null, ["claude-opus-5"])?.canonico).toBe("claude-opus-5-6");
     expect(modeloEfetivo("opus", "claude-opus-4-7", ["claude-opus-6"])?.canonico).toBe("claude-opus-4-7");
   });
 });
