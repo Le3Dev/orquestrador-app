@@ -41,7 +41,7 @@ export function contextoDePermissaoDoChat(
 
 /**
  * O contexto que vai aos argumentos e à configuração do CLI (as negações que o
- * Copilot e o Gemini aplicam sozinhos): o de quem pode tudo. No chat, quem
+ * Copilot e o Antigravity aplicam sozinhos): o de quem pode tudo. No chat, quem
  * nega é sempre o app, para a edição ou o comando negado virar o pedido de
  * autorização na tela; com a negação no CLI, o agente nem tentaria (ou o CLI
  * negaria calado) e o usuário não teria o que autorizar.

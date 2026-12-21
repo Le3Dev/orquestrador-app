@@ -72,7 +72,7 @@ describe("MenuDeModelo", () => {
       "Haiku 5.5",
     ]);
     expect(modelos[1]).toHaveAttribute("aria-checked", "true");
-    expect(modelos[1]).toHaveTextContent("✓");
+    expect(modelos[1]?.querySelector(".menu-de-modelo-marca svg")).not.toBeNull();
     expect(modelos[0]).toHaveAttribute("aria-checked", "false");
     expect(within(menu).getByRole("menuitem", { name: /^Esforço/ })).toHaveTextContent("Padrão");
   });

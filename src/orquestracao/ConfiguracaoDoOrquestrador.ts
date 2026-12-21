@@ -10,7 +10,7 @@ import {
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
 import { ModeloDoMotor, modeloDoMotorValido, modeloPadraoDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { ehMotor, Motor, MOTOR_PADRAO } from "./Motor";
+import { ehMotor, Motor, MOTOR_PADRAO, motorGravado } from "./Motor";
 import { ehNivelDePermissao, NivelDePermissao } from "./NivelDePermissao";
 import { DadosDaQuantidade, QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 import { SelecaoDeSubagentesProntos, selecaoDeSubagentesProntosValida } from "./SubagentesProntos";
@@ -42,6 +42,12 @@ export interface DadosDaConfiguracao {
    * (`permiteNavegador`).
    */
   navegadorDoAgente?: boolean | undefined;
+  /**
+   * Se o Orquestrador pode ver a tela e controlar mouse e teclado do computador
+   * (ferramentas `computador_*`). Ausente nos dados antigos: vale `false`.
+   * `paraDados` sempre o preenche. Só vale fora do planejamento (`permiteComputador`).
+   */
+  controleDoComputador?: boolean | undefined;
   /**
    * Se o turno do Orquestrador compacta o histórico ao chegar a ~400 mil tokens
    * (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`). Ausente nas configurações gravadas
@@ -75,7 +81,7 @@ export interface DadosDaConfiguracao {
   /**
    * Esforço de raciocínio de cada papel. Ausentes nas configurações gravadas
    * antes de a opção existir: vale `padrao`. `paraDados` sempre os preenche.
-   * O Claude Code, o Codex, o Copilot e o Gemini o aplicam (cada um nos níveis
+   * O Claude Code, o Codex, o Copilot e o Antigravity o aplicam (cada um nos níveis
    * dele); nos agentes ACP cadastrados o valor fica guardado, mas vale o
    * esforço do próprio agente (`esforcoDoOrquestradorNo`).
    */
@@ -112,7 +118,7 @@ export type AlteracoesDaConfiguracao = {
  * confere, e um motor que deixou de existir falha no turno, com o nome dele.
  */
 function motorValido(valor: unknown, papel: string): Motor {
-  const motor = valor ?? MOTOR_PADRAO;
+  const motor = motorGravado(valor ?? MOTOR_PADRAO);
   if (!ehMotor(motor)) {
     throw new ErroDeOrquestracao("dados_invalidos", `Motor ${papel} inválido.`);
   }
@@ -126,7 +132,8 @@ function ordemDeReservaValida(valor: unknown, motorDoOrquestrador: Motor): reado
     throw new ErroDeOrquestracao("dados_invalidos", "A ordem de reserva deve ser uma lista de motores.");
   }
   const motores: Motor[] = [];
-  for (const item of itens as readonly unknown[]) {
+  for (const gravado of itens as readonly unknown[]) {
+    const item = motorGravado(gravado);
     if (!ehMotor(item)) {
       throw new ErroDeOrquestracao("dados_invalidos", "Motor de reserva inválido.");
     }
@@ -172,6 +179,7 @@ export class ConfiguracaoDoOrquestrador {
     public readonly navegadorDoAgente: boolean,
     public readonly compactarConversasLongas: boolean,
     public readonly modelosAutomaticos: boolean,
+    public readonly controleDoComputador: boolean = false,
   ) {}
 
   static de(dados: DadosDaConfiguracao): ConfiguracaoDoOrquestrador {
@@ -202,6 +210,13 @@ export class ConfiguracaoDoOrquestrador {
       throw new ErroDeOrquestracao(
         "dados_invalidos",
         'A opção "Navegador do agente" deve ser verdadeira ou falsa.',
+      );
+    }
+    const controleDoComputador: unknown = dados.controleDoComputador ?? false;
+    if (typeof controleDoComputador !== "boolean") {
+      throw new ErroDeOrquestracao(
+        "dados_invalidos",
+        'A opção "Controle do computador" deve ser verdadeira ou falsa.',
       );
     }
     const compactarConversasLongas: unknown = dados.compactarConversasLongas ?? false;
@@ -247,6 +262,7 @@ export class ConfiguracaoDoOrquestrador {
       navegadorDoAgente,
       compactarConversasLongas,
       modelosAutomaticos,
+      controleDoComputador,
     );
   }
 
@@ -292,6 +308,7 @@ export class ConfiguracaoDoOrquestrador {
       this.compactarConversasLongas,
       // Os modelos automáticos são do Claude Code: num motor de reserva não valem.
       false,
+      this.controleDoComputador,
     );
   }
 
@@ -326,6 +343,14 @@ export class ConfiguracaoDoOrquestrador {
    */
   permiteNavegador(modo: ModoDoTurno): boolean {
     return this.navegadorDoAgente && this.nivelDePermissao === "edicao_e_comandos" && modo === "execucao";
+  }
+
+  /**
+   * Se as ferramentas `computador_*` vão ao turno: com a opção ligada e fora do
+   * planejamento. Independe do nível de permissão (cada aplicativo é liberado à parte).
+   */
+  permiteComputador(modo: ModoDoTurno): boolean {
+    return this.controleDoComputador && modo === "execucao";
   }
 
   /**
@@ -364,6 +389,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirCommitEPush: alteracoes.permitirCommitEPush ?? atual.permitirCommitEPush,
       permitirArtefatosOnline: alteracoes.permitirArtefatosOnline ?? atual.permitirArtefatosOnline,
       navegadorDoAgente: alteracoes.navegadorDoAgente ?? atual.navegadorDoAgente,
+      controleDoComputador: alteracoes.controleDoComputador ?? atual.controleDoComputador,
       compactarConversasLongas: alteracoes.compactarConversasLongas ?? atual.compactarConversasLongas,
       modelosAutomaticos: alteracoes.modelosAutomaticos ?? atual.modelosAutomaticos,
       esforcoDoOrquestrador: alteracoes.esforcoDoOrquestrador ?? atual.esforcoDoOrquestrador,
@@ -386,6 +412,7 @@ export class ConfiguracaoDoOrquestrador {
       permitirCommitEPush: this.permitirCommitEPush,
       permitirArtefatosOnline: this.permitirArtefatosOnline,
       navegadorDoAgente: this.navegadorDoAgente,
+      controleDoComputador: this.controleDoComputador,
       compactarConversasLongas: this.compactarConversasLongas,
       modelosAutomaticos: this.modelosAutomaticos,
       esforcoDoOrquestrador: this.esforcoDoOrquestrador,

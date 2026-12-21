@@ -307,6 +307,26 @@ describe("AdaptadorDeEventosDoChat — linhas sintéticas", () => {
     expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 40, tokensDeSaida: 30 } });
   });
 
+  it("comando local retomado (model_usage_since_last_result vazio) não herda o modelUsage da sessão", () => {
+    // `/context` retomado (2.1.322): o campo vem vazio e o `modelUsage` traz a sessão inteira.
+    const comandoLocal = (extra: Record<string, unknown>) => ({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "## Context Usage",
+      duration_ms: 437,
+      modelUsage: { "claude-opus-5-5": uso(21000, 900) },
+      ...extra,
+    });
+
+    const { adaptador } = traduzirTudo([comandoLocal({ model_usage_since_last_result: {} })]);
+    expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 0, tokensDeSaida: 0, duracaoMs: 437 } });
+
+    // Só um CLI antigo, sem o campo, usa o modelUsage.
+    const { adaptador: antigo } = traduzirTudo([comandoLocal({})]);
+    expect(antigo.resultado).toMatchObject({ uso: { tokensDeEntrada: 21000, tokensDeSaida: 900 } });
+  });
+
   it("transforma o limite de uso em falha com motivo em português", () => {
     const { adaptador } = traduzirTudo([
       { type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1793221200" },
@@ -560,5 +580,31 @@ describe("AdaptadorDeEventosDoChat — modelo mostrado com subagente de outro mo
     ]);
 
     expect(adaptador.resultado).toMatchObject({ uso: { modeloUsado: "claude-opus-5-5" } });
+  });
+});
+
+describe("AdaptadorDeEventosDoChat — sessão OAuth expirada", () => {
+  function falha(texto: string): Record<string, unknown> {
+    return { type: "result", subtype: "success", is_error: true, result: texto, duration_ms: 1, modelUsage: {}, permission_denials: [] };
+  }
+
+  it.each([
+    "Failed to authenticate: OAuth session expired and could not be refreshed",
+    "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
+  ])("vira causa login_expirado com o texto original no motivo: %s", (texto) => {
+    const { adaptador } = traduzirTudo([falha(texto)]);
+
+    expect(adaptador.resultado).toMatchObject({
+      sucesso: false,
+      causa: "login_expirado",
+      motivo: expect.stringContaining(texto),
+    });
+  });
+
+  it("uma falha comum não traz causa", () => {
+    const { adaptador } = traduzirTudo([falha("Prompt is too long")]);
+
+    expect(adaptador.resultado).toMatchObject({ sucesso: false, motivo: "Prompt is too long" });
+    expect(adaptador.resultado).not.toHaveProperty("causa");
   });
 });

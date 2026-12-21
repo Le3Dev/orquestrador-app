@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import type { PonteDaLicenca, StatusDaLicencaParaOApp } from "../../shared/ponteDaLicenca";
@@ -31,6 +32,19 @@ describe("AbaDaConta", () => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: escrever }, configurable: true });
     });
 
+    it("em inglês, formata a validade e permite revelar e ocultar o código", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        render(<AbaDaConta ponteDaLicenca={ponteCom(status)} />);
+        expect(await screen.findByText(/valid until December 25, 2026/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+        fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+        expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument();
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
+    });
+
     it("mostra e-mail, plano e validade em pt-BR, com o código mascarado", async () => {
       render(<AbaDaConta ponteDaLicenca={ponteCom(status)} />);
       expect(await screen.findByText("ana@exemplo.com")).toBeInTheDocument();
@@ -38,10 +52,62 @@ describe("AbaDaConta", () => {
       expect(screen.getByTestId("codigo-de-ativacao")).toHaveTextContent("ORQ-••••-••••-AB12");
       expect(screen.queryByText("ORQ-1234-5678-AB12")).not.toBeInTheDocument();
       expect(screen.getByText(/válida até 25 de dezembro de 2026/)).toBeInTheDocument();
+      expect(screen.queryByText(/teste grátis|cobrança/i)).not.toBeInTheDocument();
     });
 
-    it("Revelar mostra o código completo e Ocultar volta a mascarar", async () => {
-      render(<AbaDaConta ponteDaLicenca={ponteCom(status)} />);
+    const testeAte = new Date(2030, 3, 8, 14, 35).getTime();
+
+    it("mostra a primeira cobrança do teste anual em horário local e abre o portal", async () => {
+      const abrirLink = vi.fn().mockResolvedValue(true);
+      const ponte = ponteCom({ ...status, plano: "anual", testeAte, diasRestantesDoTeste: 1 });
+      render(<AbaDaConta ponteDaLicenca={{ ...ponte, abrirLink }} />);
+      expect(await screen.findByText("Teste grátis · 1 dia restante")).toBeInTheDocument();
+      expect(screen.getByText("anual")).toBeInTheDocument();
+      expect(screen.getByText(/Primeira cobrança automática/)).toHaveTextContent(/8 de abril de 2030.*14:35/);
+      expect(screen.getByText(/cancele antes desse horário/)).toBeInTheDocument();
+      expect(screen.queryByText(/válida até/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Gerenciar assinatura" }));
+      expect(abrirLink).toHaveBeenCalledWith("portal");
+    });
+
+    it("mostra o fim do acesso sem anunciar cobrança no teste mensal cancelado", async () => {
+      const ponte = ponteCom({ ...status, testeAte, diasRestantesDoTeste: 3, cancelamentoAgendado: true });
+      render(<AbaDaConta ponteDaLicenca={ponte} />);
+      expect(await screen.findByText("Teste grátis · 3 dias restantes")).toBeInTheDocument();
+      expect(screen.getByText(/Cancelamento agendado/)).toHaveTextContent(/Acesso até .*8 de abril de 2030.*14:35/);
+      expect(screen.queryByText(/cobrança|válida até/i)).not.toBeInTheDocument();
+    });
+
+    it("em inglês, mostra o teste de 7 dias com a primeira cobrança e o portal", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        const abrirLink = vi.fn().mockResolvedValue(true);
+        const ponte = ponteCom({ ...status, plano: "anual", testeAte, diasRestantesDoTeste: 7 });
+        render(<AbaDaConta ponteDaLicenca={{ ...ponte, abrirLink }} />);
+        expect(await screen.findByText("Free trial · 7 days left")).toBeInTheDocument();
+        expect(screen.getByText(/First automatic charge expected on/)).toHaveTextContent(/April 8, 2030.*2:35.*PM/);
+        expect(screen.getByText(/cancel before that time/)).toBeInTheDocument();
+        expect(screen.queryByText(/valid until/)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }));
+        expect(abrirLink).toHaveBeenCalledWith("portal");
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
+    });
+
+    it("em inglês, mostra o fim do acesso quando o cancelamento está agendado", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        render(<AbaDaConta ponteDaLicenca={ponteCom({ ...status, testeAte, diasRestantesDoTeste: 1, cancelamentoAgendado: true })} />);
+        expect(await screen.findByText("Free trial · 1 day left")).toBeInTheDocument();
+        expect(screen.getByText(/Cancellation scheduled/)).toHaveTextContent(/Access until .*April 8, 2030/);
+        expect(screen.queryByText(/charge/i)).not.toBeInTheDocument();
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
+    });
+
+    it("Revelar mostra o código completo e Ocultar volta a mascarar", async () => {      render(<AbaDaConta ponteDaLicenca={ponteCom(status)} />);
       fireEvent.click(await screen.findByRole("button", { name: "Revelar" }));
       expect(screen.getByTestId("codigo-de-ativacao")).toHaveTextContent("ORQ-1234-5678-AB12");
       fireEvent.click(screen.getByRole("button", { name: "Ocultar" }));

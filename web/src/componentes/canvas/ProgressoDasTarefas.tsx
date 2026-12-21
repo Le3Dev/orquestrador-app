@@ -1,16 +1,18 @@
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import type { SituacaoDaTarefa, TarefaDoOrquestrador } from "../../shared/api/tipos";
+import { IconeEmAndamento, IconeMarcado, IconePendente } from "../Icones";
+import { t } from "../../i18n";
 
-const MARCAS: Readonly<Record<SituacaoDaTarefa, string>> = {
-  concluida: "✓",
-  em_andamento: "▸",
-  pendente: "○",
+const MARCAS: Readonly<Record<SituacaoDaTarefa, ReactNode>> = {
+  concluida: <IconeMarcado />,
+  em_andamento: <IconeEmAndamento />,
+  pendente: <IconePendente />,
 };
 
 const SITUACOES_LEGIVEIS: Readonly<Record<SituacaoDaTarefa, string>> = {
-  concluida: "concluída",
-  em_andamento: "em andamento",
+  concluida: t("canvasNos.tarefas.concluida"),
+  em_andamento: t("canvasNos.tarefas.emAndamento"),
   pendente: "pendente",
 };
 
@@ -26,7 +28,8 @@ export function ProgressoDasTarefas({ tarefas }: { tarefas: readonly TarefaDoOrq
   const concluidas = tarefas.filter((tarefa) => tarefa.situacao === "concluida").length;
   const emAndamento = tarefas.find((tarefa) => tarefa.situacao === "em_andamento") ?? null;
   const contagem = `${concluidas} de ${tarefas.length} tarefas`;
-  const lista = tarefas.map((tarefa) => `${MARCAS[tarefa.situacao]} ${tarefa.texto}`).join("\n");
+  // O `title` é só texto: a situação vai por extenso no lugar do ícone.
+  const lista = tarefas.map((tarefa) => `${tarefa.texto} (${SITUACOES_LEGIVEIS[tarefa.situacao]})`).join("\n");
 
   return (
     <div className="progresso-das-tarefas">
@@ -44,7 +47,7 @@ export function ProgressoDasTarefas({ tarefas }: { tarefas: readonly TarefaDoOrq
           <span
             className="medidor"
             role="progressbar"
-            aria-label="Tarefas concluídas"
+            aria-label={t("canvasNos.tarefas.concluidasAria")}
             aria-valuemin={0}
             aria-valuemax={tarefas.length}
             aria-valuenow={concluidas}
@@ -56,7 +59,7 @@ export function ProgressoDasTarefas({ tarefas }: { tarefas: readonly TarefaDoOrq
         </button>
       </div>
       {aberta && (
-        <ul id={idDaLista} className="progresso-das-tarefas-lista" aria-label="Tarefas do orquestrador">
+        <ul id={idDaLista} className="progresso-das-tarefas-lista" aria-label={t("canvasNos.tarefas.listaAria")}>
           {tarefas.map((tarefa, indice) => (
             <li key={indice} className={`tarefa-${tarefa.situacao}`}>
               <span className="tarefa-marca" aria-hidden="true">

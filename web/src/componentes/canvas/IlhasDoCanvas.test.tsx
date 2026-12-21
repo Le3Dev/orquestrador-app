@@ -1,12 +1,15 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
+import { DURACAO_DA_DISPENSA_MS, SUSTENTO_PARA_AVISAR_MS, SUSTENTO_PARA_NORMALIZAR_MS } from "../../shared/memoria";
 import {
   DURACAO_DO_AVISO_DA_LIGACAO_MS,
   FaixaDeArrasto,
   IlhaDaDireita,
   IlhaDeFerramentas,
   IlhaDoNome,
+  MAXIMO_DE_NOTIFICACOES_VISIVEIS,
   NotificacoesDoCanvas,
 } from "./IlhasDoCanvas";
 
@@ -21,14 +24,15 @@ vi.mock("@xyflow/react", () => ({
 const janelaComPonte = window as unknown as { electron?: unknown };
 
 const GB = 1024 ** 3;
-function memoria(livreGb: number, totalGb = 16): LeituraDeMemoria {
+const LIDA_EM_BASE = Date.parse("2026-11-10T12:00:00Z");
+function memoria(livreGb: number, totalGb = 16, segundos = 0): LeituraDeMemoria {
   return {
     totalBytes: totalGb * GB,
     livreBytes: livreGb * GB,
     servidorBytes: 0,
     agentesBytes: 0,
     porOrquestrador: {},
-    lidaEm: "2026-11-10T12:00:00Z",
+    lidaEm: new Date(LIDA_EM_BASE + segundos * 1000).toISOString(),
   };
 }
 
@@ -638,26 +642,66 @@ describe("NotificacoesDoCanvas", () => {
     { nome: "5 horas", utilizacao: 0.3, renovaEm: null, situacao: "allowed" },
   ];
 
-  function montar(memoriaLida: LeituraDeMemoria | null, cota: JanelaDaCota[] | null = null, pedidos = 0) {
-    const aoVerSistema = vi.fn();
-    const propriedades = { cota, aoVerSistema, pedidosEmAndamento: pedidos };
-    const resultado = render(<NotificacoesDoCanvas memoria={memoriaLida} {...propriedades} />);
-    return {
-      aoVerSistema,
-      atualizar: (nova: LeituraDeMemoria | null, novaCota: JanelaDaCota[] | null = cota) =>
-        resultado.rerender(<NotificacoesDoCanvas memoria={nova} {...propriedades} cota={novaCota} />),
-    };
+  // O servidor mede a memória a cada 15 s: cada leitura dos testes avança esse passo no `lidaEm`.
+  const PASSO_DA_LEITURA_S = 15;
+  let relogio = 0;
+  beforeEach(() => {
+    relogio = 0;
+  });
+  function lida(livreGb: number): LeituraDeMemoria {
+    const leitura = memoria(livreGb, 16, relogio);
+    relogio += PASSO_DA_LEITURA_S;
+    return leitura;
   }
-  const entendi = () => screen.getByRole("button", { name: /^Entendi/ });
+  /** Quantas leituras seguidas cobrem `ms` (da primeira à última). */
+  const leiturasPara = (ms: number) => Math.ceil(ms / 1000 / PASSO_DA_LEITURA_S) + 1;
+
+  /** Renderiza com a mesma memória lida por tempo bastante para o aviso se firmar (`null`: sem leitura). */
+  function renderizarComMemoria(livreGb: number | null, elemento: (leitura: LeituraDeMemoria | null) => ReactElement) {
+    const resultado = render(elemento(livreGb === null ? null : lida(livreGb)));
+    for (let vez = 1; livreGb !== null && vez < leiturasPara(SUSTENTO_PARA_AVISAR_MS); vez++) {
+      resultado.rerender(elemento(lida(livreGb)));
+    }
+    return resultado;
+  }
+
+  function montar(livreGb: number | null, cota: JanelaDaCota[] | null = null, pedidos = 0) {
+    const aoVerSistema = vi.fn();
+    const propriedades = { aoVerSistema, pedidosEmAndamento: pedidos };
+    let cotaAtual = cota;
+    const { rerender } = renderizarComMemoria(livreGb, (leitura) => (
+      <NotificacoesDoCanvas memoria={leitura} cota={cotaAtual} {...propriedades} />
+    ));
+    /** Uma leitura nova (15 s depois da anterior). */
+    const atualizar = (nova: number, novaCota: JanelaDaCota[] | null = cotaAtual) => {
+      cotaAtual = novaCota;
+      rerender(<NotificacoesDoCanvas memoria={lida(nova)} cota={cotaAtual} {...propriedades} />);
+    };
+    /** A mesma memória, leitura a leitura, por `ms`; diz se o cartão esteve na tela em cada leitura. */
+    const manter = (livre: number, ms: number) =>
+      Array.from({ length: leiturasPara(ms) }, () => {
+        atualizar(livre);
+        return cartaoDaMemoriaNaTela();
+      });
+    /** Alterna as memórias dadas, leitura a leitura, por `ms`; diz se o cartão esteve na tela em cada leitura. */
+    const oscilar = (valores: readonly [number, ...number[]], ms: number) =>
+      Array.from({ length: leiturasPara(ms) }, (_, vez) => {
+        atualizar(valores[vez % valores.length] ?? valores[0]);
+        return cartaoDaMemoriaNaTela();
+      });
+    return { aoVerSistema, atualizar, manter, oscilar };
+  }
+  const dispensarMemoria = () => screen.getByRole("button", { name: "Dispensar aviso de memória" });
+  const cartaoDaMemoriaNaTela = () => screen.queryByRole("button", { name: "Dispensar aviso de memória" }) !== null;
 
   it("memória normal e cota baixa: nada na tela", () => {
-    montar(memoria(10), [{ nome: "5 horas", utilizacao: 0.3, renovaEm: null, situacao: "allowed" }]);
+    montar(10, [{ nome: "5 horas", utilizacao: 0.3, renovaEm: null, situacao: "allowed" }]);
 
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
-  it("memória baixa: aviso com o texto de hoje, Ver uso e Entendi, num alerta que não é crítico", () => {
-    montar(memoria(1.2));
+  it("memória baixa: aviso com o texto de hoje, Ver uso e o X de dispensar, num alerta que não é crítico", () => {
+    montar(1.2);
 
     const regiao = screen.getByRole("region", { name: "Notificações" });
     const aviso = within(regiao).getByRole("status");
@@ -665,24 +709,29 @@ describe("NotificacoesDoCanvas", () => {
       "Memória baixa: novos pedidos (sobretudo com Opus nos subagentes) podem deixar o computador lento.",
     );
     expect(within(aviso).getByRole("button", { name: "Ver uso" })).toBeInTheDocument();
-    expect(within(aviso).getByRole("button", { name: "Entendi: memória" })).toBeInTheDocument();
+    expect(within(aviso).getByRole("button", { name: "Dispensar aviso de memória" })).toBeInTheDocument();
+    expect(within(aviso).queryByRole("button", { name: /Entendi/ })).not.toBeInTheDocument();
     expect(aviso).toHaveClass("notificacao-baixa");
   });
 
   it("informa o topo livre abaixo da pilha (para o painel de Configurações descer) e o libera ao sumir", () => {
     const aoMedirTopoLivre = vi.fn();
     const propriedades = { cota: null, aoVerSistema: vi.fn(), pedidosEmAndamento: 0, aoMedirTopoLivre };
-    const { rerender } = render(<NotificacoesDoCanvas memoria={memoria(0.4)} {...propriedades} />);
+    const { rerender } = renderizarComMemoria(0.4, (leitura) => (
+      <NotificacoesDoCanvas memoria={leitura} {...propriedades} />
+    ));
 
     // 74 de topo + altura da pilha (0 no jsdom) + 8 de respiro.
     expect(aoMedirTopoLivre).toHaveBeenLastCalledWith(82);
 
-    rerender(<NotificacoesDoCanvas memoria={memoria(10)} {...propriedades} />);
+    for (let vez = 0; vez < leiturasPara(SUSTENTO_PARA_NORMALIZAR_MS); vez++) {
+      rerender(<NotificacoesDoCanvas memoria={lida(10)} {...propriedades} />);
+    }
     expect(aoMedirTopoLivre).toHaveBeenLastCalledWith(null);
   });
 
   it("memória crítica: alerta com o texto de hoje, e Ver uso abre as Configurações na aba Uso", () => {
-    const { aoVerSistema } = montar(memoria(0.4));
+    const { aoVerSistema } = montar(0.4);
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Memória quase esgotada: espere os pedidos em andamento terminarem, feche programas ou use Haiku/Sonnet nos subagentes.",
@@ -694,70 +743,174 @@ describe("NotificacoesDoCanvas", () => {
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
   });
 
-  it("fica até o Entendi, que o fecha; o Ver uso não o fecha", () => {
-    const { aoVerSistema } = montar(memoria(0.4));
+  it("fica até o X, que o dispensa; o Ver uso não o fecha", () => {
+    const { aoVerSistema } = montar(0.4);
 
     fireEvent.click(screen.getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toBeInTheDocument();
 
-    fireEvent.click(entendi());
+    fireEvent.click(dispensarMemoria());
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("dispensado no nível baixo, volta se a memória ficar crítica", () => {
-    const { atualizar } = montar(memoria(1.2));
-    fireEvent.click(entendi());
+    const { manter } = montar(1.2);
+    fireEvent.click(dispensarMemoria());
     expect(screen.queryByText(/Memória baixa/)).not.toBeInTheDocument();
 
-    atualizar(memoria(0.4));
+    manter(0.4, SUSTENTO_PARA_AVISAR_MS);
 
     expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
   });
 
   it("dispensado no crítico, não reaparece ao melhorar só para baixa", () => {
-    const { atualizar } = montar(memoria(0.4));
-    fireEvent.click(entendi());
+    const { manter } = montar(0.4);
+    fireEvent.click(dispensarMemoria());
 
-    atualizar(memoria(1.2));
-
+    expect(manter(1.2, 5 * 60_000)).not.toContain(true);
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
-  it("depois de normalizar, volta a avisar se apertar de novo", () => {
-    const { atualizar } = montar(memoria(0.4));
-    fireEvent.click(entendi());
+  describe("sem piscar com a memória oscilando", () => {
+    it("uma leitura baixa solta não traz o cartão: ele espera a queda se sustentar", () => {
+      const { atualizar, oscilar } = montar(8);
 
-    atualizar(memoria(8));
-    atualizar(memoria(0.4));
+      // Em volta de 1,5 GB, alternando a cada leitura, por 10 minutos: nunca firma.
+      expect(oscilar([1.6, 1.4], 10 * 60_000)).not.toContain(true);
+      atualizar(1.4);
+      atualizar(1.4);
+      expect(cartaoDaMemoriaNaTela()).toBe(false);
+      atualizar(1.4);
+      expect(screen.getByRole("status")).toHaveTextContent("Memória baixa");
+    });
 
-    expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
+    it("oscilando em volta de 1,5 GB, o cartão aparece uma vez e fica, sem sumir e voltar", () => {
+      const { oscilar } = montar(1.4);
+      expect(cartaoDaMemoriaNaTela()).toBe(true);
+
+      expect(oscilar([1.6, 1.4, 1.9, 1.3], 10 * 60_000)).not.toContain(false);
+    });
+
+    it("a baixa só sai com folga (acima de 2 GB e 13%) sustentada por um minuto", () => {
+      const { manter, oscilar } = montar(1.2);
+
+      expect(manter(1.9, 5 * 60_000)).not.toContain(false);
+      expect(oscilar([2.5, 2.5, 1.9], 5 * 60_000)).not.toContain(false);
+      const naTela = manter(2.5, SUSTENTO_PARA_NORMALIZAR_MS);
+
+      expect(naTela.at(-2)).toBe(true);
+      expect(naTela.at(-1)).toBe(false);
+    });
+
+    it("a crítica só vira baixa acima de 1,1 GB e 7% livres, sustentado", () => {
+      const { manter } = montar(0.4);
+
+      manter(1.0, 5 * 60_000);
+      expect(screen.getByText(/Memória quase esgotada/)).toBeInTheDocument();
+      manter(1.3, SUSTENTO_PARA_NORMALIZAR_MS);
+      expect(screen.getByRole("status")).toHaveTextContent("Memória baixa");
+    });
+
+    it("dispensado, oscilar por 30 minutos não traz o cartão de volta", () => {
+      const { oscilar } = montar(1.2);
+      fireEvent.click(dispensarMemoria());
+
+      expect(oscilar([1.6, 1.3, 2.5, 1.4], DURACAO_DA_DISPENSA_MS)).not.toContain(true);
+    });
+
+    it("dispensado na baixa, piorar para crítica avisa uma vez; dispensado de novo, a oscilação fica quieta", () => {
+      const { manter, oscilar } = montar(1.2);
+      fireEvent.click(dispensarMemoria());
+
+      manter(0.4, SUSTENTO_PARA_AVISAR_MS);
+      expect(screen.getByRole("alert")).toHaveTextContent("Memória crítica");
+      fireEvent.click(dispensarMemoria());
+
+      expect(oscilar([0.4, 1.2, 0.6, 1.3], 20 * 60_000)).not.toContain(true);
+    });
+
+    it("dispensado, volta a avisar só depois de normal estável e de passados os 30 minutos", () => {
+      const { manter } = montar(1.2);
+      fireEvent.click(dispensarMemoria());
+
+      // Normal estável logo depois, mas ainda dentro dos 30 minutos: a nova queda não avisa.
+      manter(8, SUSTENTO_PARA_NORMALIZAR_MS);
+      const naTela = manter(1.2, DURACAO_DA_DISPENSA_MS);
+
+      // Passados os 30 minutos da dispensa, a queda que continua avisa, e fica.
+      const primeira = naTela.indexOf(true);
+      expect(primeira).toBeGreaterThan(0);
+      expect(naTela.slice(primeira)).not.toContain(false);
+      expect(screen.getByRole("status")).toHaveTextContent("Memória baixa");
+    });
+
+    it("dispensado, 30 minutos sem a memória voltar ao normal não bastam para avisar de novo", () => {
+      const { manter } = montar(1.2);
+      fireEvent.click(dispensarMemoria());
+
+      expect(manter(1.2, 2 * DURACAO_DA_DISPENSA_MS)).not.toContain(true);
+    });
+
+    it("sem leitura (servidor fora), o cartão fica como estava", () => {
+      const aoVerSistema = vi.fn();
+      const { rerender } = renderizarComMemoria(1.2, (leitura) => (
+        <NotificacoesDoCanvas memoria={leitura} cota={null} aoVerSistema={aoVerSistema} pedidosEmAndamento={0} />
+      ));
+      expect(cartaoDaMemoriaNaTela()).toBe(true);
+
+      rerender(<NotificacoesDoCanvas memoria={null} cota={null} aoVerSistema={aoVerSistema} pedidosEmAndamento={0} />);
+
+      expect(cartaoDaMemoriaNaTela()).toBe(true);
+    });
   });
 
-  it("dispensar uma cota mantém o aviso do outro motor", () => {
-    montar(memoria(10), [...cotaAlta, ...cotaAlta.map(j => ({ ...j, motor: "codex" }))]);
-    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Codex");
+  it("dois motores com cota alta: um cartão por motor, e dispensar um mantém o do outro", () => {
+    montar(10, [...cotaAlta, ...cotaAlta.map((j) => ({ ...j, motor: "codex" }))]);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Cota do Codex");
   });
 
-  it("cota acima do limite de aviso: uma notificação só da janela alta, com Ver uso e Entendi", () => {
-    const { aoVerSistema } = montar(memoria(10), cotaAlta);
+  it("cota acima do limite de aviso: um cartão só, de atenção, com a frase da janela alta, Ver uso e o X", () => {
+    const { aoVerSistema } = montar(10, cotaAlta);
 
     const aviso = screen.getByRole("status");
-    expect(aviso).toHaveTextContent("Cota (7 dias) em 85%.");
-    expect(aviso).toHaveTextContent("Passou do limite de aviso (80%).");
+    expect(aviso.querySelector(".rotulo-da-notificacao")).toHaveTextContent(/^Cota do Claude$/);
+    expect(aviso.querySelector(".corpo-da-notificacao p")).toHaveTextContent(/^7 dias em 85%\.$/);
+    expect(aviso).not.toHaveTextContent("Passou do limite");
+    expect(within(aviso).queryByRole("listitem")).not.toBeInTheDocument();
     expect(aviso).toHaveClass("notificacao-cota");
     expect(screen.queryByText(/5 horas/)).not.toBeInTheDocument();
     fireEvent.click(within(aviso).getByRole("button", { name: "Ver uso" }));
     expect(aoVerSistema).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(aviso).getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
     expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
+  it("duas janelas altas: um cartão só, uma frase curta por janela com quando renova", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 14, 10, 0));
+    try {
+      montar(10, [
+        { nome: "5 horas", utilizacao: 0.92, renovaEm: new Date(2026, 11, 14, 14, 30).toISOString(), situacao: "allowed" },
+        { nome: "7 dias", utilizacao: 0.85, renovaEm: new Date(2026, 11, 18, 9, 0).toISOString(), situacao: "allowed" },
+      ]);
+
+      const avisos = screen.getAllByRole("status");
+      expect(avisos).toHaveLength(1);
+      expect(screen.getByRole("status").querySelector(".corpo-da-notificacao p")).toHaveTextContent(
+        /^5 horas em 92%, renova às 14:30\. 7 dias em 85%, renova 18\/12 às 09:00\.$/,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("memória e cota se empilham, a memória em cima", () => {
-    montar(memoria(0.4), cotaAlta);
+    montar(0.4, cotaAlta);
 
     const avisos = screen.getByRole("region", { name: "Notificações" }).querySelectorAll(".notificacao");
     expect([...avisos].map((aviso) => aviso.className)).toEqual([
@@ -767,13 +920,24 @@ describe("NotificacoesDoCanvas", () => {
   });
 
   it("a cota dispensada volta se cair abaixo do limite e passar de novo", () => {
-    const { atualizar } = montar(memoria(10), cotaAlta);
-    fireEvent.click(screen.getByRole("button", { name: "Entendi: cota 7 dias · Claude" }));
+    const { atualizar } = montar(10, cotaAlta);
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
 
-    atualizar(memoria(10), [{ nome: "7 dias", utilizacao: 0.5, renovaEm: null, situacao: "allowed" }]);
-    atualizar(memoria(10), cotaAlta);
+    atualizar(10, [{ nome: "7 dias", utilizacao: 0.5, renovaEm: null, situacao: "allowed" }]);
+    atualizar(10, cotaAlta);
 
-    expect(screen.getByText(/Cota \(7 dias\) em 85%/)).toBeInTheDocument();
+    expect(screen.getByText("7 dias em 85%.")).toBeInTheDocument();
+  });
+
+  it("dispensada, a cota volta quando outra janela passa do limite, listando as duas", () => {
+    const { atualizar } = montar(10, cotaAlta);
+    fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso de cota do Claude" }));
+
+    atualizar(10, cotaAlta);
+    expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
+
+    atualizar(10, cotaAlta.map((janela, indice) => (indice === 1 ? { ...janela, utilizacao: 0.9 } : janela)));
+    expect(screen.getByText("7 dias em 85%. 5 horas em 90%.")).toBeInTheDocument();
   });
 
   it("com a atualização pronta, o aviso entra na pilha e reiniciar com pedidos em andamento pede confirmação", async () => {
@@ -787,13 +951,34 @@ describe("NotificacoesDoCanvas", () => {
         aoMudar: vi.fn(() => () => undefined),
       },
     };
-    montar(memoria(10), null, 2);
+    montar(10, null, 2);
 
     const regiao = await screen.findByRole("region", { name: "Notificações" });
-    const pilula = await within(regiao).findByRole("button", { name: "Atualização pronta (v0.2.1)" });
-    fireEvent.click(pilula);
-    fireEvent.click(screen.getByRole("button", { name: "Reiniciar agora" }));
+    fireEvent.click(await within(regiao).findByRole("button", { name: "Reiniciar agora" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Há 2 pedidos em andamento");
+  });
+
+  it("atualização pronta: um cartão só com a frase, \"Depois\" dispensa no lugar do X", async () => {
+    const pronta = { situacao: "pronta", versaoAtual: "0.2.0", versaoNova: "0.2.1", progresso: null, mensagemDeErro: null };
+    janelaComPonte.electron = {
+      desktop: true,
+      atualizacao: {
+        obter: vi.fn().mockResolvedValue(pronta),
+        verificar: vi.fn().mockResolvedValue(pronta),
+        instalarAgora: vi.fn().mockResolvedValue(undefined),
+        aoMudar: vi.fn(() => () => undefined),
+      },
+    };
+    montar(10);
+
+    const regiao = await screen.findByRole("region", { name: "Notificações" });
+    expect(await within(regiao).findByText("Versão 0.2.1 pronta. Instala ao fechar o app.")).toBeInTheDocument();
+    expect(within(regiao).getByText("Atualização")).toHaveClass("rotulo-da-notificacao");
+    expect(within(regiao).queryByRole("button", { name: "Dispensar aviso de atualização" })).not.toBeInTheDocument();
+    expect(within(regiao).getAllByRole("button").map((botao) => botao.textContent)).toEqual(["Depois", "Reiniciar agora"]);
+
+    fireEvent.click(within(regiao).getByRole("button", { name: "Depois" }));
+    expect(screen.queryByRole("region", { name: "Notificações" })).not.toBeInTheDocument();
   });
 
   it("aguardando os orquestradores (Mac), o aviso da espera entra na pilha com \"Cancelar espera\"", async () => {
@@ -818,13 +1003,60 @@ describe("NotificacoesDoCanvas", () => {
         aoMudar: vi.fn(() => () => undefined),
       },
     };
-    montar(memoria(10), null, 2);
+    montar(10, null, 2);
 
     const regiao = await screen.findByRole("region", { name: "Notificações" });
     expect(await within(regiao).findByRole("status")).toHaveTextContent("Reinicia quando 2 orquestradores terminarem");
     fireEvent.click(within(regiao).getByRole("button", { name: "Cancelar espera" }));
     expect(cancelarEspera).toHaveBeenCalledTimes(1);
   });
+  it("mostra até 3 cartões; o resto abre e recolhe por \"Mais N avisos\"", async () => {
+    const baixando = { situacao: "baixando", versaoAtual: "0.2.0", versaoNova: "0.2.1", progresso: 40, mensagemDeErro: null };
+    janelaComPonte.electron = {
+      desktop: true,
+      atualizacao: {
+        obter: vi.fn().mockResolvedValue(baixando),
+        verificar: vi.fn().mockResolvedValue(baixando),
+        instalarAgora: vi.fn().mockResolvedValue(undefined),
+        aoMudar: vi.fn(() => () => undefined),
+      },
+    };
+    renderizarComMemoria(0.4, (leitura) => (
+      <NotificacoesDoCanvas
+        memoria={leitura}
+        cota={cotaAlta}
+        aoVerSistema={vi.fn()}
+        pedidosEmAndamento={0}
+        avisoDaLigacao={{ texto: "Essas duas janelas já estão ligadas.", vez: 1 }}
+        aoFecharAvisoDaLigacao={vi.fn()}
+      />
+    ));
+
+    const mais = await screen.findByRole("button", { name: "Mais 1 aviso" });
+    const regiao = screen.getByRole("region", { name: "Notificações" });
+    expect(MAXIMO_DE_NOTIFICACOES_VISIVEIS).toBe(3);
+    expect(mais).toHaveAttribute("aria-expanded", "false");
+    expect(mais).toHaveAttribute("aria-controls", regiao.id);
+    // A atualização (quarta) fica montada, mas escondida.
+    expect(await within(regiao).findByText(/Baixando atualização/)).not.toBeVisible();
+    expect(within(regiao).getByText(/Ligação não feita/)).toBeVisible();
+
+    fireEvent.click(mais);
+    expect(mais).toHaveAttribute("aria-expanded", "true");
+    expect(mais).toHaveTextContent("Mostrar menos");
+    expect(within(regiao).getByText(/Baixando atualização/)).toBeVisible();
+
+    fireEvent.click(mais);
+    expect(mais).toHaveAttribute("aria-expanded", "false");
+    expect(within(regiao).getByText(/Baixando atualização/)).not.toBeVisible();
+  });
+
+  it("com até 3 cartões, não há \"Mais avisos\"", () => {
+    montar(0.4, cotaAlta);
+
+    expect(screen.queryByRole("button", { name: /^Mais/ })).not.toBeInTheDocument();
+  });
+
   describe("aviso da ligação recusada", () => {
     const texto = "Janelas se ligam a um orquestrador, não entre si.";
     afterEach(() => {
@@ -854,7 +1086,7 @@ describe("NotificacoesDoCanvas", () => {
       expect(aviso).toHaveClass("notificacao", "notificacao-aviso");
       expect(aviso).toHaveTextContent("Ligação não feita");
       expect(aviso).toHaveTextContent(texto);
-      expect(within(aviso).getByRole("button", { name: "Fechar aviso" })).toBeInTheDocument();
+      expect(within(aviso).getByRole("button", { name: "Dispensar aviso da ligação" })).toBeInTheDocument();
       expect(within(aviso).queryByRole("button", { name: "Ver uso" })).not.toBeInTheDocument();
     });
 
@@ -875,7 +1107,7 @@ describe("NotificacoesDoCanvas", () => {
       vi.useFakeTimers();
       const aoFechar = montarAviso();
 
-      fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
+      fireEvent.click(screen.getByRole("button", { name: "Dispensar aviso da ligação" }));
       expect(screen.getByRole("status")).toHaveClass("notificacao-saindo");
       act(() => vi.advanceTimersByTime(200));
       expect(aoFechar).toHaveBeenCalledTimes(1);

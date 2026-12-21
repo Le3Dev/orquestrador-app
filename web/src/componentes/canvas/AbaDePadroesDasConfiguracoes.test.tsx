@@ -31,7 +31,7 @@ const MOTORES: SituacaoDoMotor[] = [
   situacao("claude-code", "Claude Code", false, null),
   situacao("codex", "Codex", true, true),
   situacao("copilot", "GitHub Copilot CLI", true, false),
-  situacao("gemini", "Gemini CLI", true, null),
+  situacao("antigravity", "Antigravity CLI", true, null),
   situacao("qwen-code", "Qwen Code", true, true),
 ];
 
@@ -61,7 +61,7 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
       "Claude Code (não instalado)",
       "Codex (pronto)",
       "GitHub Copilot CLI (sem login)",
-      "Gemini CLI (instalado)",
+      "Antigravity CLI (instalado)",
       "Qwen Code (pronto)",
     ]);
   });
@@ -72,7 +72,7 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
     render(<AbaDePadroesDasConfiguracoes aoSalvar={aoSalvar} />);
     await esperar();
 
-    fireEvent.change(seletor(), { target: { value: "gemini" } });
+    fireEvent.change(seletor(), { target: { value: "antigravity" } });
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
     expect(seletor()).toHaveValue("");
 
@@ -115,7 +115,7 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
     render(<AbaDePadroesDasConfiguracoes />);
     await esperar();
 
-    expect(opcoes()).toEqual(["Automático (o primeiro pronto)", "Claude Code", "Codex", "GitHub Copilot CLI", "Gemini CLI"]);
+    expect(opcoes()).toEqual(["Automático (o primeiro pronto)", "Claude Code", "Codex", "GitHub Copilot CLI", "Antigravity CLI"]);
   });
 });
 
@@ -184,11 +184,10 @@ describe("AbaDePadroesDasConfiguracoes — Funcionamento", () => {
     expect(doDesktop.abrir).toHaveBeenCalledTimes(1);
   });
 
-  it("a nota do topo não usa o alerta com faixa lateral", async () => {
+  it("não exibe a nota do topo nem o aviso de quem já existe", async () => {
     render(<AbaDePadroesDasConfiguracoes />);
     await esperar();
-    const nota = screen.getByText(/Valem para todo orquestrador/);
-    expect(nota).toHaveClass("cfgapp-nota");
-    expect(nota).not.toHaveClass("alert");
+    expect(screen.queryByText(/Valem para todo orquestrador/)).toBeNull();
+    expect(screen.queryByText(/Quem já existe não muda/)).toBeNull();
   });
 });

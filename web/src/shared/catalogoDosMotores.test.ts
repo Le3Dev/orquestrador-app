@@ -47,8 +47,8 @@ describe("catálogo dos motores", () => {
   });
 
   it("antes do servidor valem os embutidos, na ordem; um motor desconhecido aparece pelo id", () => {
-    expect(motoresDoCatalogo().map((item) => item.motor)).toEqual(["claude-code", "codex", "copilot", "gemini"]);
-    expect(rotuloDoMotor("gemini")).toBe("Gemini CLI");
+    expect(motoresDoCatalogo().map((item) => item.motor)).toEqual(["claude-code", "codex", "copilot", "antigravity"]);
+    expect(rotuloDoMotor("antigravity")).toBe("Antigravity CLI");
     expect(nomeCurtoDoMotor("claude-code")).toBe("Claude");
     expect(rotuloDoMotor("agente-qwen")).toBe("agente-qwen");
     expect(aceitaModelosClaude("claude-code")).toBe(true);
@@ -59,12 +59,12 @@ describe("catálogo dos motores", () => {
   it("registra a lista do servidor: embutidos primeiro (sempre), depois os cadastrados na ordem do servidor", () => {
     registrarMotores([situacao("claude-code", { rotulo: "Claude Code", aceitaModelosClaude: true }), QWEN, situacao("codex", { rotulo: "Codex" })]);
 
-    expect(motoresDoCatalogo().map((item) => item.motor)).toEqual(["claude-code", "codex", "copilot", "gemini", "agente-qwen"]);
+    expect(motoresDoCatalogo().map((item) => item.motor)).toEqual(["claude-code", "codex", "copilot", "antigravity", "agente-qwen"]);
     expect(rotuloDoMotor("agente-qwen")).toBe("Qwen Code");
     expect(nomeCurtoDoMotor("agente-qwen")).toBe("Qwen");
     expect(descricaoDoMotor("agente-qwen")?.tipo).toBe("acp");
-    // O Gemini não veio na lista: fica o que a tela já sabia dele.
-    expect(rotuloDoMotor("gemini")).toBe("Gemini CLI");
+    // O Antigravity não veio na lista: fica o que a tela já sabia dele.
+    expect(rotuloDoMotor("antigravity")).toBe("Antigravity CLI");
   });
 
   it("um servidor antigo (sem nome curto, tipo nem aceitaModelosClaude) cai nos valores do embutido", () => {

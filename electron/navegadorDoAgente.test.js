@@ -240,7 +240,7 @@ function imagemFalsa(largura, altura) {
 /** O base64 que `imagemFalsa(largura, altura).toJPEG(qualidade)` dá. */
 const jpegDe = (largura, altura, qualidade = 80) => Buffer.from(`jpeg ${largura}x${altura} q${qualidade}`).toString("base64");
 
-function montar({ bloqueada = false, tempos = {}, nativeImage } = {}) {
+function montar({ bloqueada = false, tempos = {}, nativeImage, urlInicial = "https://exemplo.com/" } = {}) {
   const estado = { bloqueada, janelaVisivel: true };
   const ouvintesDaJanela = {};
   const ouvintesDoConteudoDaJanela = {};
@@ -293,7 +293,7 @@ function montar({ bloqueada = false, tempos = {}, nativeImage } = {}) {
       this.visivel = null;
       this.ouvintes = {};
       this.destruida = false;
-      const historico = { entradas: ["https://exemplo.com/"], ativo: 0 };
+      const historico = { entradas: [urlInicial], ativo: 0 };
       this.historico = historico;
       const dbg = new EventEmitter();
       this.debuggerFalso = dbg;
@@ -523,15 +523,28 @@ describe("criarNavegadorDoAgente: a vista de cada Orquestrador", () => {
     expect(views[0].opcoes.webPreferences.session).not.toBe(views[1].opcoes.webPreferences.session);
   });
 
-  it("reaproveita a vista e só avisa a tela do primeiro uso ('ativado') uma vez", async () => {
-    const { navegador, executar, enviadoAATela } = montar();
+  it("reaproveita a vista e, com o nó aberto, só avisa a tela do primeiro uso ('ativado') uma vez", async () => {
+    const { navegador, executar, enviadoAATela, principal, retangulo } = montar();
 
     await executar({ tipo: "abrir", url: "https://exemplo.com" });
+    navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
     await executar({ tipo: "ler_pagina" });
     await executar({ tipo: "abrir", url: "https://outro.com" }, "orq-2");
 
     expect(navegador.total()).toBe(2);
     expect(enviadoAATela("navegador-do-agente:ativado")).toEqual([{ orquestradorId: "orq-1" }, { orquestradorId: "orq-2" }]);
+  });
+
+  it("com o nó fechado no canvas (vista escondida), o próximo comando reenvia 'ativado' para reabri-lo", async () => {
+    const { navegador, executar, enviadoAATela, principal, retangulo } = montar();
+    await executar({ tipo: "abrir", url: "https://exemplo.com" });
+    navegador.aoMostrar(principal, { orquestradorId: "orq-1", retangulo });
+    navegador.aoOcultar(principal, { orquestradorId: "orq-1" });
+
+    await executar({ tipo: "ler_pagina" });
+
+    expect(navegador.total()).toBe(1);
+    expect(enviadoAATela("navegador-do-agente:ativado")).toEqual([{ orquestradorId: "orq-1" }, { orquestradorId: "orq-1" }]);
   });
 
   it("fica anexada fora da área da janela (sem cobrir a tela), 'visível' para o Chromium e em 1280x800, para pintar com o nó fechado", async () => {
@@ -654,6 +667,35 @@ describe("criarNavegadorDoAgente: proteções da sessão e da vista", () => {
     }
   });
 
+  it("navegações da página (redirecionamentos de login) passam de 2048 caracteres se forem https", async () => {
+    const { executar, views } = montar();
+    await executar({ tipo: "voltar" }).catch(() => undefined);
+    const [vista] = views;
+    const longa = `https://accounts.youtube.com/accounts/SetSID?ssdc=1&sidt=${"a".repeat(3000)}`;
+
+    for (const evento of ["will-frame-navigate", "will-redirect"]) {
+      for (const isMainFrame of [true, false]) {
+        const detalhes = { url: longa, isMainFrame, preventDefault: vi.fn() };
+        vista.webContents.emitir(evento, detalhes);
+        expect(detalhes.preventDefault, `${evento} ${isMainFrame}`).not.toHaveBeenCalled();
+      }
+    }
+    expect(navegacaoPermitida(longa, true)).toBe(true);
+  });
+
+  it("abrir: endereço do agente acima de 2048 caracteres é recusado pelo tamanho; esquema inválido, pelo esquema", async () => {
+    const { executar } = montar();
+
+    await expect(executar({ tipo: "abrir", url: `https://exemplo.com/${"a".repeat(3000)}` })).rejects.toMatchObject({
+      motivo: "recusado",
+      message: "O endereço passa do tamanho máximo de 2048 caracteres.",
+    });
+    await expect(executar({ tipo: "abrir", url: "file:///etc/passwd" })).rejects.toMatchObject({
+      motivo: "recusado",
+      message: "O navegador só abre endereços http e https, sem usuário e senha.",
+    });
+  });
+
   it("o log só leva a origem das páginas, nunca o caminho nem o que foi digitado", async () => {
     const { executar, registrar, views } = montar();
     await executar({ tipo: "abrir", url: "https://exemplo.com/reset?token=segredo" });
@@ -735,6 +777,20 @@ describe("criarNavegadorDoAgente: comandos", () => {
 
     expect(views[0].webContents.stop).toHaveBeenCalled();
     expect(resultado.mensagem).toBe("A página ainda estava carregando; usei o que já apareceu.");
+  });
+
+  it.each(["", "about:blank"])("sem página (%j), dispensa leitura e captura e permite abrir em seguida", async (urlInicial) => {
+    const { navegador, executar, principal, views, pagina } = montar({ urlInicial });
+    const erro = { motivo: "falhou", message: expect.stringContaining("navegador_abrir") };
+    await expect(executar({ tipo: "capturar_tela" })).rejects.toMatchObject(erro);
+    expect(await navegador.aoPedirFoto(principal, { orquestradorId: "orq-1" })).toBeNull();
+    await expect(executar({ tipo: "ler_pagina" })).rejects.toMatchObject(erro);
+    expect(views[0].webContents.capturePage).not.toHaveBeenCalled();
+    expect(views[0].comandosCdp).toEqual([]);
+
+    const url = "https://exemplo.com/";
+    await expect(executar({ tipo: "abrir", url })).resolves.toMatchObject({ url });
+    await expect(executar({ tipo: "ler_pagina" })).resolves.toMatchObject({ pagina: pagina.respostas.ler });
   });
 
   it("ler_pagina: devolve a leitura da página, avaliada no mundo isolado, com os limites de texto e de elementos", async () => {
@@ -1117,6 +1173,30 @@ describe("criarNavegadorDoAgente: pausar e assumir", () => {
     expect(await navegador.aoRetomar(principal, { orquestradorId: "orq-1" })).toBe(true);
     await expect(executar({ tipo: "ler_pagina" })).resolves.toBeDefined();
     expect(enviadoAATela("navegador-do-agente:mudou").at(-1)).toMatchObject({ pausado: false });
+  });
+
+  it("assumir e devolver vão ao log", async () => {
+    const { navegador, principal, registrar } = montar();
+
+    navegador.aoPausar(principal, { orquestradorId: "orq-1" });
+    navegador.aoRetomar(principal, { orquestradorId: "orq-1" });
+
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("O usuário assumiu o navegador"));
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("O usuário devolveu o navegador ao agente"));
+  });
+
+  it("a vista que fecha (processo da página caiu) com o usuário no controle libera a pausa: o agente volta a comandar", async () => {
+    const { navegador, executar, principal, views, enviadoAATela, registrar } = montar();
+    await executar({ tipo: "ler_pagina" });
+    navegador.aoPausar(principal, { orquestradorId: "orq-1" });
+
+    views[0].webContents.emitir("render-process-gone");
+
+    expect(navegador.total()).toBe(0);
+    expect(enviadoAATela("navegador-do-agente:mudou").at(-1)).toMatchObject({ orquestradorId: "orq-1", pausado: false });
+    expect(registrar).toHaveBeenCalledWith(expect.stringContaining("Navegador devolvido ao agente"));
+    await expect(executar({ tipo: "ler_pagina" })).resolves.toBeDefined();
+    expect(views).toHaveLength(2);
   });
 
   it("pausar antes de qualquer comando já recusa o primeiro (e não cria a vista)", async () => {

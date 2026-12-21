@@ -48,14 +48,14 @@ describe("resumoDaConfiguracao", () => {
       expect(
         resumoDaConfiguracao({
           ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
-          motorDoOrquestrador: "gemini",
+          motorDoOrquestrador: "antigravity",
           modeloDoOrquestrador: "padrao",
           esforcoDoOrquestrador: "padrao",
-          motorDosSubagentes: "gemini",
+          motorDosSubagentes: "antigravity",
           modeloDosSubagentes: "padrao",
           esforcoDosSubagentes: "maximo",
         }),
-      ).toBe("Somente leitura, Gemini CLI com até 3 subagentes Gemini CLI (esforço alto).");
+      ).toBe("Somente leitura, Antigravity CLI com até 3 subagentes Antigravity CLI (esforço máximo).");
     });
 
     it("num agente cadastrado, o esforço não entra: vale o do agente", () => {

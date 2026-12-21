@@ -95,6 +95,21 @@ describe("Orquestrador", () => {
     expect(orquestrador.sessaoIniciada).toBe(true);
   });
 
+  it("a origem do turno vai no evento e nos dados; ausente (turno antigo) lê como usuário", () => {
+    const orquestrador = novoOrquestrador();
+    const comum = orquestrador.iniciarTurno("t1", "oi", agora);
+    expect(comum).not.toHaveProperty("origem");
+    orquestrador.concluirTurno("t1", "pronto", uso, agora);
+    const evento = orquestrador.iniciarTurno("t2", "Retome", agora, [], "execucao", undefined, false, null, null, "continuacao");
+    expect(evento).toMatchObject({ tipo: "turno_iniciado", origem: "continuacao" });
+
+    const dados = orquestrador.paraDados();
+    expect(dados.turnos.map((turno) => turno.origem)).toEqual([undefined, "continuacao"]);
+    const reaberto = Orquestrador.reconstituir(dados);
+    expect(reaberto.ultimoTurno?.origem).toBe("continuacao");
+    expect(reaberto.paraDados().turnos[0]?.origem).toBeUndefined();
+  });
+
   it("o turno guarda se o motor anunciou a sessão nele; a marca sobrevive à gravação e falta (null) nos antigos", () => {
     const orquestrador = novoOrquestrador();
     orquestrador.iniciarTurno("t1", "oi", agora);
@@ -249,6 +264,19 @@ describe("Orquestrador no modo de planejamento", () => {
     expect(orquestrador.paraDados().turnos[0]).toMatchObject({ modo: "planejamento", decisaoDoPlano: "pendente" });
   });
 
+  it("a falha por login expirado leva a causa no evento; as outras não", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "analise", agora);
+    expect(orquestrador.falharTurno("t1", "sessão expirou", agora, "login_expirado")).toEqual({
+      tipo: "turno_falhou",
+      turnoId: "t1",
+      motivo: "sessão expirou",
+      causa: "login_expirado",
+    });
+    orquestrador.iniciarTurno("t2", "de novo", agora);
+    expect(orquestrador.falharTurno("t2", "sem cota", agora, "limite_de_uso")).toEqual({ tipo: "turno_falhou", turnoId: "t2", motivo: "sem cota" });
+  });
+
   it("um planejamento que falha não deixa plano pendente", () => {
     const orquestrador = novoOrquestrador();
     orquestrador.iniciarTurno("t1", "planeje", agora, [], "planejamento");
@@ -366,6 +394,18 @@ describe("Orquestrador no modo de planejamento", () => {
       const dados = orquestrador.paraDados();
       delete dados.turnos[0]?.permissoes;
       expect(Orquestrador.reconstituir(dados).ultimoTurno?.permissoes).toEqual([]);
+    });
+
+    it("pedido de opção também é gravado, relido e resolvido; o de integração sem tipo continua lendo", () => {
+      const daOpcao = { id: "p2", tipo: "opcao" as const, opcao: "edicao" as const, nomeDaOpcao: "Edição de arquivos", motivo: "editar", estado: "pendente" as const };
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "x", agora);
+      orquestrador.concluirTurno("t1", "ok", uso, agora, false, [], [], [pedido, daOpcao]);
+
+      const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+      expect(reaberto.ultimoTurno?.permissoes).toEqual([pedido, daOpcao]);
+      expect(reaberto.ultimoTurno?.permissoes[0]).not.toHaveProperty("tipo");
+      expect(reaberto.resolverPermissao("p2", "recusada")).toMatchObject({ pedido: { ...daOpcao, estado: "recusada" } });
     });
 
     it("resolver grava o estado, emite permissao_resolvida e repetir a mesma resolução vale", () => {
@@ -1067,8 +1107,8 @@ describe("Orquestrador e os vários motores", () => {
       orquestrador.registrarLimiteDoMotor("codex", depois(30).toISOString());
       expect(orquestrador.motorParaComecar(depois(5), "codex")).toBe("claude-code");
 
-      const semGemini = novoOrquestrador();
-      expect(semGemini.motorParaComecar(agora, "codex")).toBe("claude-code");
+      const semantigravity = novoOrquestrador();
+      expect(semantigravity.motorParaComecar(agora, "codex")).toBe("claude-code");
     });
   });
 

@@ -4,14 +4,15 @@ import type { FerramentaDeDesenho } from "../../shared/canvas/desenho";
 import type { CorDoDesenho, EspessuraDoDesenho } from "../../shared/canvas/layout";
 import type { FerramentaNaPagina } from "../../shared/desenhoNaPagina";
 import { BarraDeDesenho } from "./BarraDeDesenho";
+import { t } from "../../i18n";
 
 /** As ferramentas da barra compacta da tela cheia. */
 const FERRAMENTAS_DA_TELA_CHEIA: readonly FerramentaDeDesenho[] = ["caneta", "seta", "retangulo", "texto", "borracha"];
 /** A espessura fica na média: a barra compacta não oferece a escolha. */
 export const ESPESSURA_DA_TELA_CHEIA: EspessuraDoDesenho = 3;
 const FECHAR_DA_TELA_CHEIA = {
-  nome: "Desligar o desenho",
-  dica: "Desligar o desenho (Esc); os traços continuam na página",
+  nome: t("canvasNos.telaCheia.desligarDesenho"),
+  dica: t("canvasNos.telaCheia.desligarDesenhoDica"),
 };
 
 /** Foco num campo de texto: a tecla é do campo, não do desenho. */

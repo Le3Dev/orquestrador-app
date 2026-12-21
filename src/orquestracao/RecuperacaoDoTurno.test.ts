@@ -117,7 +117,7 @@ describe("resumoDaEspera", () => {
 
   it("o silêncio e a sobrecarga levam o nome do motor do turno", () => {
     expect(resumoDaEspera("silencio", null, retomaEm, "codex")).toBe("o Codex ficou sem dar notícias; retoma às 14:30");
-    expect(resumoDaEspera("sobrecarga", null, retomaEm, "gemini")).toBe("API do Gemini sobrecarregada; tenta de novo às 14:30");
+    expect(resumoDaEspera("sobrecarga", null, retomaEm, "antigravity")).toBe("API do Antigravity sobrecarregada; tenta de novo às 14:30");
     expect(descreverCausa("silencio", "copilot")).toBe("o Copilot ficou sem dar notícias");
     expect(descreverCausa("silencio")).toBe("o Claude ficou sem dar notícias");
   });

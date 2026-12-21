@@ -58,11 +58,11 @@ describe("motores", () => {
     expect(rotuloDoMotor("claude-code")).toBe("Claude Code");
     expect(rotuloDoMotor("codex")).toBe("Codex");
     expect(rotuloDoMotor("copilot")).toBe("GitHub Copilot CLI");
-    expect(rotuloDoMotor("gemini")).toBe("Gemini CLI");
+    expect(rotuloDoMotor("antigravity")).toBe("Antigravity CLI");
     expect(nomeCurtoDoMotor("claude-code")).toBe("Claude");
     expect(nomeCurtoDoMotor("copilot")).toBe("Copilot");
     expect(ehMotor("codex")).toBe(true);
-    expect(ehMotor("gemini")).toBe(true);
+    expect(ehMotor("antigravity")).toBe(true);
     expect(ehMotor(undefined)).toBe(false);
   });
 
@@ -103,6 +103,10 @@ describe("motores", () => {
     expect(nomeDoModeloDoMotor("claude-code", "opus", "claude-opus-5-6")).toBe("Opus 5.6");
     expect(nomeDoModeloDoMotor("codex", "padrao")).toBe("Padrão do CLI");
     expect(nomeDoModeloDoMotor("copilot", "gpt-5")).toBe("gpt-5");
+    expect(nomeDoModeloDoMotor("codex", "gpt-6.2-sol")).toBe("GPT-6.2 Sol");
+    expect(nomeDoModeloDoMotor("copilot", "claude-sonnet-5.5")).toBe("Claude Sonnet 5.5");
+    // O id de um motor não vira o nome em outro.
+    expect(nomeDoModeloDoMotor("antigravity", "gpt-6.2-sol")).toBe("gpt-6.2-sol");
   });
 
   describe("trocar o motor de um papel", () => {
@@ -174,9 +178,9 @@ describe("motores", () => {
         modeloDoOrquestrador: "opus",
         modeloDosSubagentes: "sonnet",
       });
-      expect(comPredefinicao({ ...configuracao, motorDosSubagentes: "gemini", modeloDosSubagentes: "padrao" }, economico)).toMatchObject({
+      expect(comPredefinicao({ ...configuracao, motorDosSubagentes: "antigravity", modeloDosSubagentes: "padrao" }, economico)).toMatchObject({
         modeloDoOrquestrador: "opus",
-        motorDosSubagentes: "gemini",
+        motorDosSubagentes: "antigravity",
         modeloDosSubagentes: "padrao",
       });
     });

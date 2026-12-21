@@ -32,7 +32,7 @@ function botao() {
 describe("SeletorDeModelo", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("mostra modelo, versão e esforço; abre a lista com descrições e ✓ no escolhido", () => {
+  it("mostra modelo, versão e esforço; abre a lista com descrições e o visto no escolhido", () => {
     renderizar();
 
     expect(botao()).toHaveTextContent("Opus 5.6Alto");
@@ -41,14 +41,15 @@ describe("SeletorDeModelo", () => {
 
     const menu = screen.getByRole("menu", { name: "Modelo do chat" });
     const itens = within(menu).getAllByRole("menuitemradio");
-    expect(itens.map((item) => item.textContent?.replace("✓", ""))).toEqual([
+    expect(itens.map((item) => item.textContent)).toEqual([
       "Fable 5.2Para seus desafios mais difíceis",
       "Opus 5.6Para trabalhos complexos e tarefas do dia a dia",
       "Sonnet 5.6Mais eficiente para tarefas mais simples",
       "Haiku 5.5Mais rápido para respostas rápidas",
     ]);
     expect(itens[1]).toHaveAttribute("aria-checked", "true");
-    expect(itens[1]).toHaveTextContent("✓");
+    expect(itens[1]?.querySelector(".marca-do-item svg")).not.toBeNull();
+    expect(itens[0]?.querySelector(".marca-do-item svg")).toBeNull();
     expect(itens[0]).toHaveAttribute("aria-checked", "false");
   });
 
@@ -65,7 +66,7 @@ describe("SeletorDeModelo", () => {
     expect(campo.current).toHaveFocus();
   });
 
-  it("o submenu de esforço lista os níveis com ✓ e escolher chama o PATCH", async () => {
+  it("o submenu de esforço lista os níveis com o visto e escolher chama o PATCH", async () => {
     const alterar = vi.spyOn(api, "alterarPreferenciasDoChat").mockResolvedValue({ modelo: "opus", esforco: "maximo", permitirArtefatosOnline: false });
     const { aoAlterar } = renderizar();
 
@@ -73,7 +74,7 @@ describe("SeletorDeModelo", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Esforço/ }));
     const submenu = screen.getByRole("menu", { name: "Esforço" });
     const niveis = within(submenu).getAllByRole("menuitemradio");
-    expect(niveis.map((nivel) => nivel.textContent?.replace("✓", ""))).toEqual([
+    expect(niveis.map((nivel) => nivel.textContent)).toEqual([
       "Padrão",
       "Baixo",
       "Médio",
@@ -199,12 +200,12 @@ describe("SeletorDeModelo", () => {
       fireEvent.click(item);
       const submenu = screen.getByRole("menu", { name: "Motor do chat" });
       const opcoes = within(submenu).getAllByRole("menuitemradio");
-      expect(opcoes.map((opcao) => opcao.textContent?.replace("✓", ""))).toEqual([
+      expect(opcoes.map((opcao) => opcao.textContent)).toEqual([
         "AutomáticoO padrão dos novos orquestradores: agora, Claude Code",
         "Claude Code",
         "Codex",
         "GitHub Copilot CLI",
-        "Gemini CLI",
+        "Antigravity CLI",
       ]);
       expect(opcoes[0]).toHaveAttribute("aria-checked", "true");
 
@@ -248,17 +249,25 @@ describe("SeletorDeModelo", () => {
       await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     });
 
-    it("com um id escolhido, o botão mostra o id e voltar ao Automático chama o PATCH com null", () => {
+    it("com um modelo da lista, o botão mostra o nome dele e voltar ao Automático chama o PATCH com null", () => {
       const alterar = vi
         .spyOn(api, "alterarPreferenciasDoChat")
         .mockResolvedValue({ motor: null, modelo: "sonnet", esforco: "alto", permitirArtefatosOnline: false });
-      renderizarNoMotor({ motor: "gemini", modelo: "gemini-2.5-pro", esforco: "alto", permitirArtefatosOnline: false });
+      renderizarNoMotor({ motor: "antigravity", modelo: "padrao", esforco: "alto", permitirArtefatosOnline: false });
 
-      expect(botao()).toHaveTextContent("Gemini · gemini-2.5-pro");
+      expect(botao()).toHaveTextContent("Antigravity · Padrão do CLI");
       fireEvent.click(botao());
       fireEvent.click(screen.getByRole("menuitem", { name: /Motor/ }));
       fireEvent.click(screen.getByRole("menuitemradio", { name: /Automático/ }));
       expect(alterar).toHaveBeenCalledWith({ motor: null });
+    });
+
+    it("no Codex, lista os modelos dele com o escolhido marcado, sem repetir o id à parte", () => {
+      renderizarNoMotor({ motor: "codex", modelo: "gpt-6.2-sol", esforco: "alto", permitirArtefatosOnline: false });
+      fireEvent.click(botao());
+      expect(screen.getByRole("menuitemradio", { name: /GPT-6.2 Sol/ })).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("menuitemradio", { name: /GPT-6.3 Astra/ })).toHaveAttribute("aria-checked", "false");
+      expect(screen.queryByRole("menuitemradio", { name: /^gpt-6.2-sol/ })).toBeNull();
     });
   });
 

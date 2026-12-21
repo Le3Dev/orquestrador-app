@@ -56,6 +56,7 @@ describe("PredefinicaoDeConfiguracao", () => {
       ordemDeReserva: [],
       // Nem o navegador do agente.
       navegadorDoAgente: false,
+      controleDoComputador: false,
       // Nem a compactação de conversas longas: a predefinição não a liga.
       compactarConversasLongas: false,
       modelosAutomaticos: false,
@@ -91,18 +92,18 @@ describe("PredefinicaoDeConfiguracao", () => {
   });
 
   it("com um papel só fora do Claude Code, só ele vai para o padrão do CLI", () => {
-    const misto = configuracao.com({ motorDosSubagentes: "gemini" });
+    const misto = configuracao.com({ motorDosSubagentes: "antigravity" });
 
     expect(economico().aplicarEm(misto).paraDados()).toMatchObject({
       motorDoOrquestrador: "claude-code",
       modeloDoOrquestrador: "opus",
-      motorDosSubagentes: "gemini",
+      motorDosSubagentes: "antigravity",
       modeloDosSubagentes: "padrao",
     });
   });
 
   it("é reconhecida também nos outros motores, inclusive num agente cadastrado", () => {
-    for (const motor of ["codex", "copilot", "gemini", "qwen-code"]) {
+    for (const motor of ["codex", "copilot", "antigravity", "qwen-code"]) {
       const noMotor = configuracao.com({ motorDoOrquestrador: motor, motorDosSubagentes: motor });
       const aplicada = economico().aplicarEm(noMotor);
 

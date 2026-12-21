@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 
+import { localeAtual, t, type ChaveDeTexto } from "../../i18n";
 import { mensagemDeErro } from "../../shared/api/cliente";
 import { apiDasRotinas, type NovaRotina } from "../../shared/api/rotinas";
 import type { AcaoDeCriarRotina } from "../../shared/api/tipos";
-import { IconeRelogio } from "../Icones";
+import { IconeMarcado, IconeRelogio } from "../Icones";
 import type { PropsDasAcoesDoChat } from "./CartaoDeAcao";
 import { registrarResolucaoDaAcao, type PropsDeResolucaoDaAcao } from "./registrarResolucaoDaAcao";
 import "../../theme/animacao-sintese.css";
@@ -15,13 +16,19 @@ interface Props extends PropsDeResolucaoDaAcao {
 
 type Etapa = { tipo: "pronto" } | { tipo: "criando" } | { tipo: "criada" } | { tipo: "descartada" } | { tipo: "erro"; mensagem: string };
 
-const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+function nomeDoDia(indice: number): string | undefined {
+  return indice >= 0 && indice <= 6 ? t(`chatETelas.cartaoRotina.dia${indice}` as ChaveDeTexto) : undefined;
+}
+
+function nomeDoEvento(evento: string): string {
+  return evento in EVENTOS ? t(EVENTOS[evento] as ChaveDeTexto) : evento;
+}
 
 const EVENTOS: Record<string, string> = {
-  pr_aberto: "um pull request for aberto",
-  issue_nova: "uma issue nova for criada",
-  ci_quebrado: "o CI quebrar",
-  mensagem: "chegar uma mensagem",
+  pr_aberto: "chatETelas.cartaoRotina.evento.pr_aberto",
+  issue_nova: "chatETelas.cartaoRotina.evento.issue_nova",
+  ci_quebrado: "chatETelas.cartaoRotina.evento.ci_quebrado",
+  mensagem: "chatETelas.cartaoRotina.evento.mensagem",
 };
 
 function texto(valor: unknown): string {
@@ -36,16 +43,18 @@ function lista(valor: unknown): string[] {
 function descreverGatilho(gatilho: AcaoDeCriarRotina["rotina"]["gatilho"]): string {
   switch (gatilho.tipo) {
     case "diario":
-      return `Todo dia às ${texto(gatilho.hora)}`;
+      return t("chatETelas.cartaoRotina.diario", { hora: texto(gatilho.hora) });
     case "semanal": {
-      const dias = Array.isArray(gatilho.dias) ? gatilho.dias.map((dia) => DIAS[Number(dia)] ?? String(dia)) : [];
-      return `Toda ${dias.join(", ")} às ${texto(gatilho.hora)}`;
+      const dias = Array.isArray(gatilho.dias) ? gatilho.dias.map((dia) => nomeDoDia(Number(dia)) ?? String(dia)) : [];
+      return t("chatETelas.cartaoRotina.semanal", { dias: dias.join(", "), hora: texto(gatilho.hora) });
     }
     case "intervalo":
-      return `A cada ${String(gatilho.minutos)} minutos`;
+      return t("chatETelas.cartaoRotina.intervalo", { minutos: String(gatilho.minutos) });
     case "uma_vez": {
       const data = new Date(texto(gatilho.em));
-      return `Uma vez, em ${Number.isNaN(data.getTime()) ? texto(gatilho.em) : data.toLocaleString("pt-BR")}`;
+      return t("chatETelas.cartaoRotina.umaVez", {
+        data: Number.isNaN(data.getTime()) ? texto(gatilho.em) : data.toLocaleString(localeAtual()),
+      });
     }
     case "evento": {
       const filtro = (gatilho.filtro ?? {}) as Record<string, unknown>;
@@ -53,9 +62,9 @@ function descreverGatilho(gatilho: AcaoDeCriarRotina["rotina"]["gatilho"]): stri
       const fonte = gatilho.fonte === "slack" ? "Slack" : "GitHub";
       const palavra = texto(filtro.palavraChave);
       return (
-        `Quando ${EVENTOS[texto(gatilho.evento)] ?? texto(gatilho.evento)} no ${fonte}` +
+        t("chatETelas.cartaoRotina.quando", { evento: nomeDoEvento(texto(gatilho.evento)), fonte }) +
         (onde.length > 0 ? ` (${onde.join(", ")})` : "") +
-        (palavra !== "" ? `, com "${palavra}"` : "")
+        (palavra !== "" ? t("chatETelas.cartaoRotina.comPalavra", { palavra }) : "")
       );
     }
     default:
@@ -67,13 +76,16 @@ function descreverEtapa(etapa: AcaoDeCriarRotina["rotina"]["etapas"][number], or
   if (etapa.tipo === "pedido") {
     const id = texto(etapa.orquestradorId);
     const nome = orquestradores.find((candidato) => candidato.id === id)?.nome ?? id;
-    return `${etapa.modo === "planejamento" ? "Planejar" : "Pedir"} a ${nome}: ${texto(etapa.texto)}`;
+    return t(etapa.modo === "planejamento" ? "chatETelas.cartaoRotina.planejar" : "chatETelas.cartaoRotina.pedir", {
+      nome,
+      texto: texto(etapa.texto),
+    });
   }
   if (etapa.tipo === "aprovacao") {
-    return `Aguardar aprovação: ${texto(etapa.mensagem)}`;
+    return t("chatETelas.cartaoRotina.aprovacao", { mensagem: texto(etapa.mensagem) });
   }
   if (etapa.tipo === "espera") {
-    return `Esperar ${String(etapa.minutos)} minutos`;
+    return t("chatETelas.cartaoRotina.espera", { minutos: String(etapa.minutos) });
   }
   return etapa.tipo;
 }
@@ -121,7 +133,7 @@ export function CartaoDeRotina({ acao, orquestradores, resolvida, ...posicao }: 
         <IconeRelogio tamanho={16} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="titulo-do-cartao">Nova rotina</span>
+        <span className="titulo-do-cartao">{t("chatETelas.cartaoRotina.titulo")}</span>
         <span className="texto-longo text-secondary">{rotina.nome}</span>
         <span className="texto-longo text-[12px] text-secondary">{descreverGatilho(rotina.gatilho)}</span>
         <ol className="list-decimal pl-4 text-[12px] text-secondary">
@@ -139,14 +151,14 @@ export function CartaoDeRotina({ acao, orquestradores, resolvida, ...posicao }: 
       </div>
       <div className="flex flex-col gap-1">
         <button type="button" className={`btn btn-sm ${etapa.tipo === "criada" ? "btn-outline" : "btn-cta"}`} disabled={encerrado} onClick={() => void criar()}>
-          {etapa.tipo === "criando" ? "criando…" : etapa.tipo === "criada" ? "criada ✓" : etapa.tipo === "descartada" ? "descartada" : etapa.tipo === "erro" ? "tentar de novo" : "criar"}
+          {etapa.tipo === "criando" ? t("chatETelas.cartaoRotina.criando") : etapa.tipo === "criada" ? <>{t("chatETelas.cartaoRotina.criada")}<IconeMarcado /></> : etapa.tipo === "descartada" ? t("chatETelas.cartaoRotina.descartada") : etapa.tipo === "erro" ? t("comum.tentarDeNovo") : t("comum.criar")}
         </button>
         {!encerrado && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => {
               setEtapa({ tipo: "descartada" });
               registrarResolucaoDaAcao(posicao, "descartada");
             }}>
-            descartar
+            {t("chatETelas.cartaoRotina.descartar")}
           </button>
         )}
       </div>

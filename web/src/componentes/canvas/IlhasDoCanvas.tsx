@@ -1,13 +1,21 @@
 import { nomeDaCota, useGruposDaCota } from "../../shared/hooks/useGruposDaCota";
 import { useReactFlow, useStore } from "@xyflow/react";
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
-import { descreverRenovacao, formatarMomento, formatarPercentual } from "../../shared/formatacao";
+import { descreverRenovacao, formatarPercentual } from "../../shared/formatacao";
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
-import { nivelDaMemoria, type NivelDaMemoria } from "../../shared/memoria";
+import {
+  AVISO_DE_MEMORIA_INICIAL,
+  avisoDaMemoriaVisivel,
+  dispensarAvisoDeMemoria,
+  nivelDaMemoria,
+  type NivelDaMemoria,
+  registrarLeituraDeMemoria,
+} from "../../shared/memoria";
 import { apiDaJanela, rodandoNoMac } from "../../shared/ponteDoDesktop";
 import urlDoLogotipo from "../../assets/marca/logotipo-escuro.svg?url";
+import urlDoLogotipoClaro from "../../assets/marca/logotipo-claro.svg?url";
 import urlDoMascote from "../../assets/marca/mascote.svg?url";
 import { IconeDesenhar, IconeEngrenagem, IconeFechar, IconeGrade } from "../Icones";
 import { AvisoDeAtualizacao } from "./AvisoDeAtualizacao";
@@ -23,12 +31,13 @@ import {
 import { MenuNovo, type PropsDoMenuNovo } from "./MenuNovo";
 import { COTA_ALTA } from "./PopoverDoUso";
 import { SeloDaCopiaDeTeste } from "./SeloDaCopiaDeTeste";
-import { nomeLegivelDaCota } from "./usoDoSistema";
+import { nomeCurtoDaCota, tipoDaCota } from "./usoDoSistema";
 import "../../theme/ilhas.css";
+import { localeAtual, t } from "../../i18n";
 
 /** Nome e dica do "Organizar" e do "Desenhar" na ilha de ferramentas (os mesmos dos antigos controles). */
-export const DICA_DO_ORGANIZAR = "Organizar: terminais lado a lado; notas e artefatos à direita";
-export const DICA_DO_DESENHAR = "Desenhar: caneta, marca-texto, formas e texto por cima do canvas";
+export const DICA_DO_ORGANIZAR = t("canvasNos.ilhas.organizarDica");
+export const DICA_DO_DESENHAR = t("canvasNos.ilhas.desenharDica");
 
 /** O nome do produto, na grafia fixa da marca. */
 export const NOME_DO_PRODUTO = "Go subagents";
@@ -74,9 +83,10 @@ export function FaixaDeArrasto() {
 export function IlhaDoNome(menu: PropsDoMenuNovo) {
   return (
     <header className="ilha ilha-arrasta ilha-do-nome nodrag nopan nowheel" data-testid="ilha-do-nome">
-      {/* O app só tem tema escuro: o logotipo é o de fundo escuro (texto claro). Em janela estreita fica só o mascote. */}
+      {/* Duas versões do logotipo (texto claro p/ tema escuro, texto escuro p/ tema claro), alternadas por CSS. Em janela estreita fica só o mascote. */}
       <h1 className="nome-do-app">
-        <img className="logotipo-do-app" src={urlDoLogotipo} alt="" width={164} height={24} draggable={false} />
+        <img className="logotipo-do-app logotipo-no-escuro" src={urlDoLogotipo} alt="" width={164} height={24} draggable={false} />
+        <img className="logotipo-do-app logotipo-no-claro" src={urlDoLogotipoClaro} alt="" width={164} height={24} draggable={false} />
         <img className="mascote-do-app" src={urlDoMascote} alt="" width={32} height={24} draggable={false} />
         <span className="sr-only">{NOME_DO_PRODUTO}</span>
       </h1>
@@ -136,12 +146,12 @@ function AnelDeMemoria({ memoria }: { memoria: LeituraDeMemoria | null }) {
   );
 }
 
-const TEXTO_DO_NIVEL: Record<NivelDaMemoria, string> = { normal: "", baixa: "Memória baixa", critica: "Memória crítica" };
+const TEXTO_DO_NIVEL: Record<NivelDaMemoria, string> = { normal: "", baixa: t("canvasNos.ilhas.memoriaBaixa"), critica: t("canvasNos.ilhas.memoriaCritica") };
 
 type NivelDaCota = "normal" | "alta" | "critica";
 /** Daqui para cima a cota está no limite (a partir de `COTA_ALTA`, que é o aviso, ela está alta). */
 const COTA_NO_LIMITE = 0.95;
-const TEXTO_DO_NIVEL_DA_COTA: Record<NivelDaCota, string> = { normal: "", alta: "Cota alta", critica: "Cota no limite" };
+const TEXTO_DO_NIVEL_DA_COTA: Record<NivelDaCota, string> = { normal: "", alta: t("canvasNos.ilhas.cotaAlta"), critica: t("canvasNos.ilhas.cotaLimite") };
 const PESO_DO_NIVEL_DA_COTA: Record<NivelDaCota, number> = { normal: 0, alta: 1, critica: 2 };
 
 function nivelDaJanela(janela: JanelaDaCota): NivelDaCota {
@@ -168,10 +178,10 @@ interface ResumoDaCota {
 }
 
 /** "Cota da semana" vira "semana"; "Cota de 30 dias" vira "30 dias". */
-const nomeCurtoDaJanela = (nome: string) => nomeLegivelDaCota(nome).replace(/^Cota (?:da|de) /, "");
+const nomeCurtoDaJanela = nomeCurtoDaCota;
 
-const ehDaSessao = (janela: JanelaDaCota) => nomeLegivelDaCota(janela.nome).startsWith("Cota da sessão");
-const ehDaSemana = (janela: JanelaDaCota) => nomeLegivelDaCota(janela.nome).startsWith("Cota da semana");
+const ehDaSessao = (janela: JanelaDaCota) => tipoDaCota(janela.nome) === "sessao";
+const ehDaSemana = (janela: JanelaDaCota) => tipoDaCota(janela.nome) === "semana";
 
 /** A janela mais usada entre as que passam no filtro; nulo se nenhuma passa. */
 function maisUsada(janelas: JanelaDaCota[], filtro: (janela: JanelaDaCota) => boolean): JanelaDaCota | null {
@@ -186,9 +196,9 @@ function maisUsada(janelas: JanelaDaCota[], filtro: (janela: JanelaDaCota) => bo
  */
 function trechoDaJanela(janela: JanelaDaCota, agora: Date, comRenovacao: boolean): string {
   const [, base = "", modelo] = /^(.*?)(?: \((.+)\))?$/.exec(nomeCurtoDaJanela(janela.nome)) ?? [];
-  const nome = base === "sessão" ? "sessão de 5 h" : base;
+  const nome = tipoDaCota(janela.nome) === "sessao" ? t("canvasNos.ilhas.sessao5h") : base;
   if (janela.vencida === true) {
-    return `${nome}${modelo === undefined ? "" : ` (${modelo})`}: renovou, uso desconhecido até o próximo pedido`;
+    return t("canvasNos.ilhas.renovou", { nome: `${nome}${modelo === undefined ? "" : ` (${modelo})`}` });
   }
   const renovacao = !comRenovacao || janela.renovaEm === null ? "" : `, ${descreverRenovacao(janela.renovaEm, agora)}`;
   return `${nome}${modelo === undefined ? "" : ` (${modelo})`} ${aPercentual(janela.utilizacao)}%${renovacao}`;
@@ -197,10 +207,10 @@ function trechoDaJanela(janela: JanelaDaCota, agora: Date, comRenovacao: boolean
 function resumirCota(cota: JanelaDaCota[], agora: Date, nome: string): ResumoDaCota {
   const janelas = cota ?? [];
   if (janelas.length === 0) {
-    return { principal: null, nivel: "normal", rotulo: `Uso do ${nome}: sem leitura ainda. Abrir Configurações, Uso` };
+    return { principal: null, nivel: "normal", rotulo: t("canvasNos.ilhas.usoSemLeitura", { nome }) };
   }
   const principal =
-    janelas.find((janela) => janela.vencida !== true && nomeLegivelDaCota(janela.nome) === "Cota da semana") ??
+    janelas.find((janela) => janela.vencida !== true && nomeCurtoDaCota(janela.nome) === t("canvasNos.cota.semanaCurto")) ??
     maisUsada(janelas, ehDaSemana) ??
     maisUsada(janelas, (janela) => (janela.motor ?? "claude-code") !== "claude-code" || !ehDaSessao(janela));
   const nivel = janelas.reduce<NivelDaCota>((pior, janela) => {
@@ -212,7 +222,7 @@ function resumirCota(cota: JanelaDaCota[], agora: Date, nome: string): ResumoDaC
     ...janelas.filter((janela) => janela !== principal).map((janela) => trechoDaJanela(janela, agora, false)),
   ];
   const aviso = nivel === "normal" ? "" : ` ${TEXTO_DO_NIVEL_DA_COTA[nivel]}.`;
-  return { principal, nivel, rotulo: `Uso do ${nome}: ${partes.join("; ")}.${aviso} Abrir Configurações, Uso` };
+  return { principal, nivel, rotulo: t("canvasNos.ilhas.uso", { nome, partes: partes.join("; "), aviso }) };
 }
 
 /**
@@ -247,6 +257,8 @@ interface PropsDaIlhaDaDireita {
    * da ilha, depois de um divisor. No Mac (bolinhas nativas) e no navegador, fica falso.
    */
   controlesDaJanela?: boolean;
+  /** O botão "Minha equipe" (ele mesmo só aparece ao gestor), logo antes da engrenagem. */
+  botaoDaEquipe?: ReactNode;
 }
 
 /**
@@ -265,6 +277,7 @@ export function IlhaDaDireita({
   configuracoesAbertas,
   abaAberta,
   controlesDaJanela = false,
+  botaoDaEquipe,
 }: PropsDaIlhaDaDireita) {
   const nivel = memoria === null ? "normal" : nivelDaMemoria(memoria);
   const percentual = memoria === null ? null : Math.round((1 - memoria.livreBytes / memoria.totalBytes) * 100);
@@ -272,17 +285,19 @@ export function IlhaDaDireita({
   const grupos = useGruposDaCota(cota);
   const rotuloDoAnel =
     percentual === null
-      ? "Memória do computador: sem leitura ainda. Abrir Configurações, Uso"
-      : `Memória do computador: ${percentual}% em uso${texto === "" ? "" : `, ${texto.toLowerCase()}`}. Abrir Configurações, Uso`;
+      ? t("canvasNos.ilhas.memSemLeitura")
+      : texto === ""
+        ? t("canvasNos.ilhas.memEmUso", { percentual })
+        : t("canvasNos.ilhas.memEmUsoNivel", { percentual, nivel: texto.toLowerCase() });
   return (
-    <div className="ilha ilha-arrasta ilha-da-direita nodrag nopan nowheel" role="group" aria-label="Busca, status e configurações">
+    <div className="ilha ilha-arrasta ilha-da-direita nodrag nopan nowheel" role="group" aria-label={t("canvasNos.ilhas.grupoAria")}>
       <button
         type="button"
         className="botao-da-ilha no-drag"
         onClick={aoBuscar}
-        aria-label="Buscar (Ctrl+K)"
+        aria-label={t("canvasNos.ilhas.buscarAria")}
         aria-keyshortcuts="Control+K"
-        title="Paleta de comandos: ações, orquestradores, notas e pedidos (Ctrl+K)"
+        title={t("canvasNos.ilhas.paletaTitle")}
       >
         <IconeLupa tamanho={18} />
       </button>
@@ -290,8 +305,8 @@ export function IlhaDaDireita({
         <span
           className="contador-da-ilha no-drag"
           role="status"
-          aria-label={`${trabalhando} trabalhando agora`}
-          title={`${trabalhando} trabalhando agora`}
+          aria-label={t("canvasNos.ilhas.trabalhandoAgora", { n: trabalhando })}
+          title={t("canvasNos.ilhas.trabalhandoAgora", { n: trabalhando })}
           data-testid="contador-trabalhando"
         >
           {/* O giro fica no span, e não no svg: girar o próprio svg não vai para o compositor (ver ilhas.css). */}
@@ -300,7 +315,7 @@ export function IlhaDaDireita({
           </span>
           <span aria-hidden="true">{trabalhando}</span>
           <span className="texto-do-contador" aria-hidden="true">
-            trabalhando
+            {t("canvasNos.ilhas.trabalhando")}
           </span>
         </span>
       )}
@@ -329,19 +344,20 @@ export function IlhaDaDireita({
         className={`anel-da-ilha anel-da-ilha-${nivel} no-drag`}
         aria-pressed={configuracoesAbertas && abaAberta === "sistema"}
         aria-label={rotuloDoAnel}
-        title={percentual === null ? "Memória: sem leitura ainda. Abre Configurações › Uso" : `Memória ${percentual}% em uso. Abre Configurações › Uso`}
+        title={percentual === null ? t("canvasNos.ilhas.memTitleSemLeitura") : t("canvasNos.ilhas.memTitleEmUso", { percentual })}
         data-testid="anel-de-memoria"
         onClick={() => aoAlternarConfiguracoes("sistema")}
       >
         <AnelDeMemoria memoria={memoria} />
         {texto !== "" && <span className="texto-do-anel">{texto}</span>}
       </button>
+      {botaoDaEquipe}
       <button
         type="button"
         className="botao-da-ilha no-drag"
         aria-pressed={configuracoesAbertas && abaAberta !== "sistema" && abaAberta !== "conta"}
-        aria-label="Configurações"
-        title="Configurações"
+        aria-label={t("canvasNos.ilhas.configuracoes")}
+        title={t("canvasNos.ilhas.configuracoes")}
         onClick={() => aoAlternarConfiguracoes()}
       >
         <IconeEngrenagem tamanho={18} />
@@ -384,7 +400,7 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
     <div
       className="ilha ilha-de-ferramentas nodrag nopan nowheel"
       role="group"
-      aria-label="Ferramentas do canvas"
+      aria-label={t("canvasNos.ilhas.ferramentasAria")}
       data-testid="ilha-de-ferramentas"
     >
       <button
@@ -392,8 +408,8 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
         className="botao-da-ilha-vertical"
         onClick={() => void fluxo.zoomIn({ duration: 200 })}
         disabled={noMaximo}
-        aria-label="Aproximar"
-        title="Aproximar"
+        aria-label={t("canvasNos.ilhas.aproximar")}
+        title={t("canvasNos.ilhas.aproximar")}
       >
         <IconeMais tamanho={15} />
       </button>
@@ -402,8 +418,8 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
         className="botao-da-ilha-vertical"
         onClick={() => void fluxo.zoomOut({ duration: 200 })}
         disabled={noMinimo}
-        aria-label="Afastar"
-        title="Afastar"
+        aria-label={t("canvasNos.ilhas.afastar")}
+        title={t("canvasNos.ilhas.afastar")}
       >
         <IconeMenos tamanho={15} />
       </button>
@@ -411,8 +427,8 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
         type="button"
         className="botao-da-ilha-vertical"
         onClick={aoEnquadrar}
-        aria-label="Ajustar à tela"
-        title="Ajustar à tela: mostra tudo o que está no canvas"
+        aria-label={t("canvasNos.ilhas.ajustarAria")}
+        title={t("canvasNos.ilhas.ajustarTitle")}
       >
         <IconeEnquadrar tamanho={14} />
       </button>
@@ -421,7 +437,7 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
         className="botao-da-ilha-vertical"
         onClick={aoOrganizar}
         disabled={!podeOrganizar}
-        aria-label="Organizar janelas"
+        aria-label={t("canvasNos.ilhas.organizarAria")}
         title={DICA_DO_ORGANIZAR}
       >
         <IconeGrade tamanho={14} />
@@ -431,7 +447,7 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
         className="botao-da-ilha-vertical botao-de-desenhar"
         onClick={aoAlternarDesenho}
         aria-pressed={desenhoAberto}
-        aria-label="Desenhar"
+        aria-label={t("canvasNos.ilhas.desenharAria")}
         title={DICA_DO_DESENHAR}
       >
         <IconeDesenhar tamanho={14} />
@@ -444,48 +460,70 @@ export const IlhaDeFerramentas = memo(function IlhaDeFerramentas({
 const TOPO_DAS_NOTIFICACOES_PX = 74;
 
 const AVISO_DA_MEMORIA = {
-  baixa: "Memória baixa: novos pedidos (sobretudo com Opus nos subagentes) podem deixar o computador lento.",
+  baixa: t("canvasNos.ilhas.avisoMemBaixa"),
   critica:
-    "Memória quase esgotada: espere os pedidos em andamento terminarem, feche programas ou use Haiku/Sonnet nos subagentes.",
+    t("canvasNos.ilhas.avisoMemCritica"),
 } as const;
 
-interface PropsDaNotificacao {
-  /** A cor e o papel do aviso: memória baixa, crítica ou cota. */
-  tom: "baixa" | "critica" | "cota";
-  /** O rótulo curto em fonte mono, ex.: "Cota · 7 dias". */
+interface PropsDoDispensar {
+  /** O nome acessível, que diz qual aviso some (ex.: "Dispensar aviso de memória"). */
   rotulo: string;
-  titulo?: string;
-  children: ReactNode;
-  aoVerSistema: () => void;
-  aoEntendi: () => void;
-  rotuloDoEntendi: string;
+  aoDispensar: () => void;
 }
 
-function Notificacao({ tom, rotulo, titulo, children, aoVerSistema, aoEntendi, rotuloDoEntendi }: PropsDaNotificacao) {
+/** O X discreto no canto dos cartões da pilha (a atualização pronta dispensa pelo "Depois"). */
+function BotaoDeDispensar({ rotulo, aoDispensar }: PropsDoDispensar) {
+  return (
+    <button type="button" className="fechar-da-notificacao" onClick={aoDispensar} aria-label={rotulo} title={t("canvasNos.ilhas.dispensar")}>
+      <IconeFechar tamanho={12} />
+    </button>
+  );
+}
+
+interface PropsDaNotificacao {
+  /** A cor e o papel do aviso: memória baixa, crítica ou cota (atenção). */
+  tom: "baixa" | "critica" | "cota";
+  /** O rótulo curto, com o ponto de cor do tom, ex.: "Memória crítica". */
+  rotulo: string;
+  children: ReactNode;
+  aoVerSistema: () => void;
+  aoDispensar: () => void;
+  rotuloDoDispensar: string;
+}
+
+function Notificacao({ tom, rotulo, children, aoVerSistema, aoDispensar, rotuloDoDispensar }: PropsDaNotificacao) {
   return (
     <div className={`notificacao notificacao-${tom}`} role={tom === "critica" ? "alert" : "status"}>
       <span className="rotulo-da-notificacao">{rotulo}</span>
       <div className="corpo-da-notificacao">
-        <p>
-          {titulo !== undefined && <strong>{titulo} </strong>}
-          {children}
-        </p>
+        {children}
         <div className="acoes-da-notificacao">
           <button type="button" className="botao-da-notificacao" onClick={aoVerSistema}>
-            Ver uso
-          </button>
-          <button
-            type="button"
-            className="botao-da-notificacao botao-da-notificacao-principal"
-            onClick={aoEntendi}
-            aria-label={rotuloDoEntendi}
-          >
-            Entendi
+            {t("canvasNos.ilhas.verUso")}
           </button>
         </div>
       </div>
+      <BotaoDeDispensar rotulo={rotuloDoDispensar} aoDispensar={aoDispensar} />
     </div>
   );
+}
+
+const HORARIO_DA_RENOVACAO = new Intl.DateTimeFormat(localeAtual(), { hour: "2-digit", minute: "2-digit" });
+const DIA_DA_RENOVACAO = new Intl.DateTimeFormat(localeAtual(), { day: "2-digit", month: "2-digit" });
+
+/** "5 horas em 92%, renova às 14:30." (outro dia: "renova 18/12 às 09:00"; sem a hora, só o percentual). */
+function fraseDaCotaAlta(janela: JanelaDaCota, agora: Date): string {
+  const uso = t("canvasNos.ilhas.cotaEm", { nome: janela.nome, percentual: formatarPercentual(janela.utilizacao) });
+  if (!janela.renovaEm) {
+    return `${uso}.`;
+  }
+  const momento = new Date(janela.renovaEm);
+  const hora = HORARIO_DA_RENOVACAO.format(momento);
+  const quando =
+    momento.toDateString() === agora.toDateString()
+      ? t("canvasNos.ilhas.cotaRenovaHoje", { uso, hora })
+      : t("canvasNos.ilhas.cotaRenovaDia", { uso, dia: DIA_DA_RENOVACAO.format(momento), hora });
+  return quando;
 }
 
 /** Quanto o aviso da ligação recusada fica na tela antes de sumir sozinho. */
@@ -527,20 +565,12 @@ function NotificacaoDaLigacao({ texto, aoFechar }: PropsDoAvisoDaLigacao) {
       className={`notificacao notificacao-aviso notificacao-passageira${saindo ? " notificacao-saindo" : ""}`}
       role="status"
     >
-      <span className="rotulo-da-notificacao">Ligação</span>
+      <span className="rotulo-da-notificacao">{t("canvasNos.ilhas.ligacao")}</span>
       <div className="corpo-da-notificacao">
-        <p className="titulo-da-notificacao">Ligação não feita</p>
+        <p className="titulo-da-notificacao">{t("canvasNos.ilhas.ligacaoNaoFeita")}</p>
         <p>{texto}</p>
       </div>
-      <button
-        type="button"
-        className="fechar-da-notificacao"
-        onClick={() => setSaindo(true)}
-        aria-label="Fechar aviso"
-        title="Fechar"
-      >
-        <IconeFechar tamanho={12} />
-      </button>
+      <BotaoDeDispensar rotulo={t("canvasNos.ilhas.dispensarLigacao")}aoDispensar={() => setSaindo(true)} />
     </div>
   );
 }
@@ -562,12 +592,18 @@ interface PropsDasNotificacoes {
   aoFecharAvisoDaLigacao?: () => void;
 }
 
+/** Quantos cartões a pilha mostra de cara; os outros ficam atrás de "Mais N avisos". */
+export const MAXIMO_DE_NOTIFICACOES_VISIVEIS = 3;
+
 /**
  * As notificações do canto superior direito, logo abaixo da ilha da direita:
- * memória baixa ou crítica, cota alta e a atualização do app (baixando,
- * pronta ou aguardando os orquestradores). Cada aviso fica até o "Entendi" enquanto o motivo valer; se a
+ * a ligação recusada, memória baixa ou crítica, a cota alta (um cartão só, com
+ * uma frase por janela alta) e a atualização do app (baixando, pronta ou aguardando os
+ * orquestradores). Cada aviso fica até o X enquanto o motivo valer; se a
  * memória piorar (baixa para crítica) ou normalizar e apertar de novo, ele
- * volta. Não somem com um menu aberto: ficam do lado oposto ao do `+ Novo`.
+ * volta, e a cota volta se outra janela passar do limite. Mostra até
+ * {@link MAXIMO_DE_NOTIFICACOES_VISIVEIS} cartões; o resto abre por "Mais N avisos".
+ * Não somem com um menu aberto: ficam do lado oposto ao do `+ Novo`.
  */
 export function NotificacoesDoCanvas({
   memoria,
@@ -596,14 +632,17 @@ export function NotificacoesDoCanvas({
       aoMedirRef.current?.(null);
     };
   }, []);
-  const nivel = memoria === null ? "normal" : nivelDaMemoria(memoria);
-  const [memoriaDispensada, setMemoriaDispensada] = useState<NivelDaMemoria | null>(null);
+  const idDaPilha = `${useId()}-pilha`;
+  const [avisoDeMemoria, setAvisoDeMemoria] = useState(AVISO_DE_MEMORIA_INICIAL);
   const [cotasDispensadas, setCotasDispensadas] = useState<ReadonlySet<string>>(new Set());
-  const { estado, avisoDispensado } = useAtualizacao();
+  const [expandida, setExpandida] = useState(false);
+  const { estado, avisoDispensado, dispensarAviso } = useAtualizacao();
 
-  // Ajustes durante o render (padrão do React para estado derivado): normalizou, o aviso pode voltar.
-  if (nivel === "normal" && memoriaDispensada !== null) {
-    setMemoriaDispensada(null);
+  // Ajustes durante o render (padrão do React para estado derivado): cada leitura nova passa pela
+  // histerese do aviso; sem leitura (servidor fora), o aviso fica como estava.
+  const avisoComALeitura = memoria === null ? avisoDeMemoria : registrarLeituraDeMemoria(avisoDeMemoria, memoria);
+  if (avisoComALeitura !== avisoDeMemoria) {
+    setAvisoDeMemoria(avisoComALeitura);
   }
   const cotasAltas = (cota ?? []).filter((janela) => nivelDaJanela(janela) !== "normal");
   const aindaAltas = [...cotasDispensadas].filter((nome) => cotasAltas.some((janela) => chaveDaCota(janela) === nome));
@@ -611,54 +650,107 @@ export function NotificacoesDoCanvas({
     setCotasDispensadas(new Set(aindaAltas));
   }
 
-  const avisoDaMemoria =
-    nivel === "normal" || memoriaDispensada === "critica" || memoriaDispensada === nivel ? null : nivel;
-  const avisosDaCota = cotasAltas.filter((janela) => !cotasDispensadas.has(chaveDaCota(janela)));
-  const atualizacao =
-    estado?.situacao === "baixando" ||
-    estado?.situacao === "aguardando" ||
-    (estado?.situacao === "pronta" && !avisoDispensado);
+  const avisoDaMemoria = avisoDaMemoriaVisivel(avisoComALeitura);
+  // Um cartão por motor com janela alta ainda não dispensada; ele volta com todas as altas daquele motor.
+  const motoresDaCota = [...new Set(cotasAltas.map(nomeDaCota))]
+    .map((nome) => ({ nome, janelas: cotasAltas.filter((janela) => nomeDaCota(janela) === nome) }))
+    .filter(({ janelas }) => janelas.some((janela) => !cotasDispensadas.has(chaveDaCota(janela))));
+  const atualizacaoPronta = estado?.situacao === "pronta" && !avisoDispensado;
+  const atualizacao = estado?.situacao === "baixando" || estado?.situacao === "aguardando" || atualizacaoPronta;
 
   const avisoDaLigacaoVisivel = avisoDaLigacao !== null && aoFecharAvisoDaLigacao !== undefined;
 
-  if (avisoDaMemoria === null && avisosDaCota.length === 0 && !atualizacao && !avisoDaLigacaoVisivel) {
+  // Na ordem da pilha: ligação, memória, cota e atualização.
+  const cartoes: { chave: string; elemento: ReactNode }[] = [];
+  if (avisoDaLigacaoVisivel) {
+    cartoes.push({
+      chave: `ligacao-${avisoDaLigacao.vez}`,
+      elemento: <NotificacaoDaLigacao texto={avisoDaLigacao.texto} aoFechar={aoFecharAvisoDaLigacao} />,
+    });
+  }
+  if (avisoDaMemoria !== null) {
+    cartoes.push({
+      chave: "memoria",
+      elemento: (
+        <Notificacao
+          tom={avisoDaMemoria}
+          rotulo={avisoDaMemoria === "critica" ? t("canvasNos.ilhas.memoriaCritica") : t("canvasNos.ilhas.memoriaBaixa")}
+          aoVerSistema={aoVerSistema}
+          aoDispensar={() => setAvisoDeMemoria(dispensarAvisoDeMemoria)}
+          rotuloDoDispensar={t("canvasNos.ilhas.dispensarMemoria")}
+        >
+          <p>{AVISO_DA_MEMORIA[avisoDaMemoria]}</p>
+        </Notificacao>
+      ),
+    });
+  }
+  for (const { nome, janelas } of motoresDaCota) {
+    cartoes.push({
+      chave: `cota-${nome}`,
+      elemento: (
+        <Notificacao
+          tom="cota"
+          rotulo={t("canvasNos.ilhas.cotaDoMotor", { nome })}
+          aoVerSistema={aoVerSistema}
+          aoDispensar={() =>
+            setCotasDispensadas((atuais) => new Set([...atuais, ...janelas.map((janela) => chaveDaCota(janela))]))
+          }
+          rotuloDoDispensar={t("canvasNos.ilhas.dispensarCota", { nome })}
+        >
+          <p>{janelas.map((janela) => fraseDaCotaAlta(janela, new Date())).join(" ")}</p>
+        </Notificacao>
+      ),
+    });
+  }
+  if (atualizacao) {
+    cartoes.push({
+      chave: "atualizacao",
+      elemento: (
+        // Sem X: na pronta, quem dispensa é o "Depois" do próprio cartão.
+        <div className="notificacao-da-atualizacao">
+          <span className="rotulo-da-notificacao">{t("canvasNos.ilhas.atualizacao")}</span>
+          <AvisoDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} aoDispensar={dispensarAviso} />
+        </div>
+      ),
+    });
+  }
+
+  const extras = cartoes.length - MAXIMO_DE_NOTIFICACOES_VISIVEIS;
+  if (extras <= 0 && expandida) {
+    // Ajuste durante o render: cabe tudo de novo, a próxima sobra começa recolhida.
+    setExpandida(false);
+  }
+  if (cartoes.length === 0) {
     return null;
   }
   return (
-    <div ref={medirAPilha} className="notificacoes-do-canvas nodrag nopan nowheel" role="region" aria-label="Notificações">
-      {avisoDaLigacaoVisivel && (
-        <NotificacaoDaLigacao key={avisoDaLigacao.vez} texto={avisoDaLigacao.texto} aoFechar={aoFecharAvisoDaLigacao} />
-      )}
-      {avisoDaMemoria !== null && (
-        <Notificacao
-          tom={avisoDaMemoria}
-          rotulo={avisoDaMemoria === "critica" ? "Memória · crítica" : "Memória · baixa"}
-          aoVerSistema={aoVerSistema}
-          aoEntendi={() => setMemoriaDispensada(avisoDaMemoria)}
-          rotuloDoEntendi="Entendi: memória"
-        >
-          {AVISO_DA_MEMORIA[avisoDaMemoria]}
-        </Notificacao>
-      )}
-      {avisosDaCota.map((janela) => (
-        <Notificacao
-          key={chaveDaCota(janela)}
-          tom="cota"
-          rotulo={`${nomeDaCota(janela)} · ${janela.nome}`}
-          titulo={`Cota (${janela.nome}) em ${formatarPercentual(janela.utilizacao)}.`}
-          aoVerSistema={aoVerSistema}
-          aoEntendi={() => setCotasDispensadas((atuais) => new Set(atuais).add(chaveDaCota(janela)))}
-          rotuloDoEntendi={`Entendi: cota ${janela.nome} · ${nomeDaCota(janela)}`}
-        >
-          {janela.situacao === "rejected" ? "Limite atingido." : `Passou do limite de aviso (${formatarPercentual(COTA_ALTA)}).`}
-          {janela.renovaEm ? ` Renova ${formatarMomento(janela.renovaEm)}.` : ""}
-        </Notificacao>
-      ))}
-      {atualizacao && (
-        <div className="notificacao-da-atualizacao">
-          <span className="rotulo-da-notificacao">Atualização</span>
-          <AvisoDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
+    <div
+      ref={medirAPilha}
+      id={idDaPilha}
+      className="notificacoes-do-canvas nodrag nopan nowheel"
+      role="region"
+      aria-label={t("canvasNos.ilhas.notificacoes")}
+    >
+      {/* Os de trás ficam montados (escondidos) no mesmo lugar, sem perder o estado, ex.: o cartão da atualização. */}
+      {cartoes.map((cartao, indice) => (
+        <div key={cartao.chave} className="item-da-pilha" hidden={indice >= MAXIMO_DE_NOTIFICACOES_VISIVEIS && !expandida}>
+          {cartao.elemento}
         </div>
+      ))}
+      {extras > 0 && (
+        <button
+          type="button"
+          className="mais-notificacoes"
+          aria-expanded={expandida}
+          aria-controls={idDaPilha}
+          onClick={() => setExpandida((atual) => !atual)}
+        >
+          {expandida
+            ? t("canvasNos.ilhas.mostrarMenos")
+            : extras === 1
+              ? t("canvasNos.ilhas.mais1Aviso")
+              : t("canvasNos.ilhas.maisAvisos", { extras })}
+        </button>
       )}
     </div>
   );

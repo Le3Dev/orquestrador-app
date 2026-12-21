@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { mesclarCota } from "../shared/formatacao";
 import { MotoresDaCota, motoresComCota } from "../shared/hooks/useGruposDaCota";
 import { useMotores } from "../shared/hooks/useDadosDaConfiguracao";
@@ -70,6 +71,7 @@ import {
   NOME_DO_PRODUTO,
   NotificacoesDoCanvas,
 } from "../componentes/canvas/IlhasDoCanvas";
+import { BotaoDaMinhaEquipe } from "../componentes/equipe/BotaoDaMinhaEquipe";
 import { type ControleDaPaleta, PaletaDeComandos } from "../componentes/canvas/PaletaDeComandos";
 import { rodandoNoDesktop, rodandoNoMac } from "../shared/ponteDoDesktop";
 import { AvisoDeConexao, ErroDoCanvas, RotinasDoCanvas, StatusDoCanvas } from "../componentes/canvas/PaineisDoCanvas";
@@ -332,7 +334,7 @@ const VIEWPORT_PADRAO: Viewport = { x: 0, y: 0, zoom: 1 };
 /** Os painéis que abrem logo abaixo da ilha do canto superior esquerdo; só um fica aberto por vez. */
 type PainelDaBarra = "subagentes" | "skills" | "rotinas";
 /** Nome e dica do botão do minimapa, no canto inferior direito. */
-const DICA_DO_MINIMAPA = { mostrar: "Mostrar minimapa", esconder: "Esconder minimapa" } as const;
+const DICA_DO_MINIMAPA = { mostrar: t("chatETelas.canvas.mostrarMinimapa"), esconder: t("chatETelas.canvas.esconderMinimapa") } as const;
 /**
  * Quanto do pé da área do canvas o chat rápido ocupa (compacto, com a
  * margem): a janela de um artefato aberta "no centro" fica acima dele.
@@ -452,17 +454,12 @@ function CanvasVazio({ aoCriar }: { aoCriar: () => void }) {
           <span className="sombra-do-mascote" />
         </div>
         <div className="flex flex-col gap-1.5">
-          <h2 className="text-[17px]">Seu canvas de agentes</h2>
-          <p className="text-secondary">
-            Cada orquestrador é um terminal: você conversa com ele, e cada subagente que ele instancia aparece como um
-            bixinho ligado ao terminal. Arraste pela barra de título, redimensione pelas bordas e espalhe quantos quiser.
-          </p>
+          <h2 className="text-[17px]">{t("chatETelas.canvas.vazioTitulo")}</h2>
+          <p className="text-secondary">{t("chatETelas.canvas.vazioTexto")}</p>
         </div>
-        <p className="mono text-muted">
-          arrastar o fundo move o canvas · shift + arrastar seleciona · ctrl + roda dá zoom
-        </p>
+        <p className="mono text-muted">{t("chatETelas.canvas.vazioDica")}</p>
         <button type="button" className="btn btn-cta" onClick={aoCriar}>
-          + Novo orquestrador
+          {t("chatETelas.canvas.novoOrquestrador")}
         </button>
       </div>
     </div>
@@ -618,7 +615,7 @@ function Canvas() {
 
   // A aba do navegador também avisa: o canvas pode estar atrás de outra janela.
   useEffect(() => {
-    document.title = servidor.conectado ? NOME_DO_PRODUTO : `⚠ Desconectado · ${NOME_DO_PRODUTO}`;
+    document.title = servidor.conectado ? NOME_DO_PRODUTO : t("chatETelas.canvas.tituloDesconectado", { produto: NOME_DO_PRODUTO });
   }, [servidor.conectado]);
   const porId = useMemo(
     () => new Map((orquestradores ?? []).map((orquestrador) => [orquestrador.id, orquestrador])),
@@ -893,7 +890,7 @@ function Canvas() {
       evento.preventDefault();
       void criarNota(
         // A nota guarda até 100.000 caracteres.
-        { titulo: "Resposta do chat", texto: markdownParaTexto(texto).slice(0, 100_000) },
+        { titulo: t("chatETelas.canvas.respostaDoChat"), texto: markdownParaTexto(texto).slice(0, 100_000) },
         fluxo.screenToFlowPosition({ x: evento.clientX, y: evento.clientY }),
       );
     },
@@ -1806,11 +1803,11 @@ function Canvas() {
           continue;
         }
         if (ehNota(no)) {
-          itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? "nota" });
+          itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? t("chatETelas.canvas.itemNota") });
         } else if (ehArtefato(no)) {
-          itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? "artefato" });
+          itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? t("chatETelas.canvas.itemArtefato") });
         } else if (ehPrevia(no)) {
-          itens.push({ id: no.id, tipo: "previa", titulo: no.data.url === "" ? "sem endereço" : no.data.url });
+          itens.push({ id: no.id, tipo: "previa", titulo: no.data.url === "" ? t("chatETelas.canvas.semEndereco") : no.data.url });
         } else if (ehShell(no)) {
           itens.push({ id: no.id, tipo: "shell", titulo: nomeCurtoDaPasta(no.data.pasta) });
         } else if (ehNavegador(no)) {
@@ -2322,7 +2319,7 @@ function Canvas() {
         <Controls
           position="bottom-right"
           className="controles-do-minimapa"
-          aria-label="Minimapa"
+          aria-label={t("chatETelas.canvas.minimapa")}
           showZoom={false}
           showFitView={false}
           showInteractive={false}
@@ -2350,6 +2347,7 @@ function Canvas() {
           configuracoesAbertas={configuracoes !== null}
           abaAberta={configuracoes?.anel ?? configuracoes?.aba ?? null}
           controlesDaJanela={desktop && !mac}
+          botaoDaEquipe={<BotaoDaMinhaEquipe />}
         />
         <NotificacoesDoCanvas
           memoria={servidor.memoria}

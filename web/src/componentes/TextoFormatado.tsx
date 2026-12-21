@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { isValidElement, memo, type ReactNode, useEffect, useRef, useState } from "react";
 import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -15,9 +16,9 @@ const DURACAO_DO_AVISO_DE_COPIA_MS = 1500;
 type EstadoDaCopia = "pronto" | "copiado" | "falhou";
 
 const ROTULOS_DA_COPIA: Readonly<Record<EstadoDaCopia, string>> = {
-  pronto: "copiar",
-  copiado: "copiado",
-  falhou: "não copiou",
+  pronto: t("chatETelas.estado.copiar"),
+  copiado: t("chatETelas.estado.copiado"),
+  falhou: t("chatETelas.textoFormatado.copyFailed"),
 };
 
 /** A linguagem da cerca (```ts vira a classe `language-ts` no `code`); sem ela, nula. */
@@ -69,12 +70,12 @@ function BlocoDeCodigo({ children }: { children?: ReactNode }) {
   return (
     <div className="bloco-de-codigo">
       <div className="faixa-do-codigo">
-        <span className="linguagem-do-codigo">{linguagemDo(children) ?? "código"}</span>
+        <span className="linguagem-do-codigo">{linguagemDo(children) ?? t("chatETelas.textoFormatado.code")}</span>
         <button
           type="button"
           className="botao-de-copiar"
           data-estado={estado}
-          title="Copiar o código"
+          title={t("chatETelas.textoFormatado.copyCode")}
           aria-live="polite"
           onClick={() => void copiar()}
         >

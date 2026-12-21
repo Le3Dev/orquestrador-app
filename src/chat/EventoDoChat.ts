@@ -2,7 +2,7 @@ import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
 import type { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import type { AcaoDoApp } from "./AcaoDoApp";
 import type { AutorizacaoPendente, DadosDaMensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
-import type { UsoDaResposta } from "./MotorDeChat";
+import type { CausaDaFalhaDaResposta, UsoDaResposta } from "./MotorDeChat";
 import type { DadosDasPreferenciasDoChat } from "./PreferenciasDoChat";
 
 /**
@@ -38,7 +38,8 @@ export type EventoDoChat =
       /** A primeira edição ou comando negado por falta de autorização; nulo se não houve. */
       autorizacaoPendente: AutorizacaoPendente | null;
     }
-  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null }
+  /** `causa`: só a que muda a tela ("login_expirado": entrar de novo e repetir a pergunta). */
+  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null; causa?: CausaDaFalhaDaResposta }
   | { tipo: "resposta_cancelada"; mensagemId: string }
   /** A resposta em andamento foi pausada: o processo do Claude Code está congelado desde `desde` (ISO). */
   | { tipo: "resposta_pausada"; mensagemId: string; desde: string }

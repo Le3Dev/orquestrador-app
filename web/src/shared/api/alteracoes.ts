@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { ErroDaApi } from "./cliente";
 
 /*
@@ -69,7 +70,7 @@ async function ler<Resposta>(caminho: string): Promise<Resposta> {
   try {
     resposta = await fetch(`/api${caminho}`, { headers: { "Content-Type": "application/json" } });
   } catch {
-    throw new Error("Não foi possível falar com o servidor. Feche e abra o Go subagents de novo.");
+    throw new Error(t("chatETelas.erro.semServidor"));
   }
 
   const corpo: unknown = await resposta.json().catch(() => null);
@@ -107,12 +108,12 @@ export interface ConsultaDasAlteracoes {
   readonly erro: string | null;
 }
 
-export const TEXTO_SEM_GIT = "Esta pasta não é um repositório git: os agentes alteram a pasta direto.";
-export const TEXTO_SEM_ALTERACOES = "Nenhuma alteração pendente no worktree.";
-export const TEXTO_EM_USO = "Um pedido está rodando: a lista pode mudar.";
-export const TEXTO_DIFF_TRUNCADO = "O diff é grande e foi cortado aqui: o resto está no arquivo, dentro do worktree.";
-export const TEXTO_ARQUIVO_BINARIO = "Arquivo binário: não há diff de texto para mostrar.";
-export const TEXTO_DIFF_VAZIO = "Sem diferenças de texto neste arquivo.";
+export const TEXTO_SEM_GIT = t("chatETelas.alteracoes.semGit");
+export const TEXTO_SEM_ALTERACOES = t("chatETelas.alteracoes.semAlteracoes");
+export const TEXTO_EM_USO = t("chatETelas.alteracoes.emUso");
+export const TEXTO_DIFF_TRUNCADO = t("chatETelas.alteracoes.diffTruncado");
+export const TEXTO_ARQUIVO_BINARIO = t("chatETelas.alteracoes.arquivoBinario");
+export const TEXTO_DIFF_VAZIO = t("chatETelas.alteracoes.diffVazio");
 
 /** Aviso dos commits da branch, que o painel não lista; `null` quando não há. */
 export function textoDosCommitsNaBranch(alteracoes: AlteracoesDoWorktree): string | null {
@@ -121,8 +122,8 @@ export function textoDosCommitsNaBranch(alteracoes: AlteracoesDoWorktree): strin
     return null;
   }
   return quantidade === 1
-    ? `1 commit na branch ${branch} não aparece aqui.`
-    : `${quantidade} commits na branch ${branch} não aparecem aqui.`;
+    ? t("chatETelas.alteracoes.umCommitNaBranch", { branch })
+    : t("chatETelas.alteracoes.commitsNaBranch", { quantidade, branch });
 }
 
 /** Como uma linha do diff unificado é pintada. */

@@ -6,7 +6,7 @@ import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat } from "./EventoDoChat";
 import type { HistoricoDaConversa, TrocaDoChat } from "./HistoricoDoChat";
 import { AnexoDaMensagem, AutorizacaoPendente, DadosDaMensagemDoChat, MensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
-import type { UsoDaResposta } from "./MotorDeChat";
+import type { CausaDaFalhaDaResposta, UsoDaResposta } from "./MotorDeChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 
 export const TAMANHO_MAXIMO_DA_PERGUNTA = 50_000;
@@ -162,11 +162,17 @@ export class ConversaDoChat {
    * O motor abriu (ou retomou) a sessão dele para a pergunta em andamento: a
    * partir daqui ela viu todas as trocas até esta. Uma sessão de id novo
    * substitui a anterior. No Claude Code, a sessão é a `sessaoId`. Devolve se
-   * algo mudou (para gravar).
+   * algo mudou (para gravar). Com `trocasVistasMantidas` (um comando de barra,
+   * que foi sem o histórico), a sessão continua sem ver as trocas que não viu.
    */
-  registrarSessaoDoMotor(motor: Motor, sessao: string): boolean {
-    const trocasVistas = Math.ceil(this.mensagensAtuais.length / 2);
+  registrarSessaoDoMotor(motor: Motor, sessao: string, trocasVistasMantidas: number | null = null): boolean {
     const anterior = this.sessoesDosMotores.get(motor);
+    const trocasVistas =
+      trocasVistasMantidas === null
+        ? Math.ceil(this.mensagensAtuais.length / 2)
+        : anterior !== undefined && anterior.sessao !== sessao
+          ? 0
+          : trocasVistasMantidas;
     let mudou = false;
     if (motor === MOTOR_PADRAO && !this.sessaoJaIniciada) {
       this.sessaoJaIniciada = true;
@@ -334,14 +340,17 @@ export class ConversaDoChat {
     return { tipo: "acao_resolvida", mensagemId, indice, resolucao };
   }
 
-  falhar(motivo: string, uso: UsoDaResposta | null): EventoDoChat {
+  /** `causa`: só a que muda a tela (ex.: "login_expirado"); vai no evento e fica gravada na mensagem. */
+  falhar(motivo: string, uso: UsoDaResposta | null, causa?: CausaDaFalhaDaResposta): EventoDoChat {
     const resposta = this.respostaAtiva();
     if (uso !== null && this.motorDaResposta === MOTOR_PADRAO) {
       // Com consumo informado, o Claude Code chegou a rodar a sessão.
       this.sessaoJaIniciada = true;
     }
-    resposta.falhar(motivo, uso);
-    return { tipo: "resposta_falhou", mensagemId: resposta.id, motivo, uso };
+    resposta.falhar(motivo, uso, causa);
+    return causa === undefined
+      ? { tipo: "resposta_falhou", mensagemId: resposta.id, motivo, uso }
+      : { tipo: "resposta_falhou", mensagemId: resposta.id, motivo, uso, causa };
   }
 
   /** Se a resposta em andamento está pausada; ela continua "em andamento" (bloqueia outra pergunta). */

@@ -1,3 +1,4 @@
+import { localeAtual, t } from "../i18n";
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, JanelaDaCota,ModeloClaude, ModeloDoMotor, Motor, NivelDePermissao } from "./api/tipos";
 import { esforcoQueValeNoMotor } from "./esforcoDosMotores";
 import {
@@ -11,37 +12,34 @@ import {
 } from "./modelos";
 
 export const ROTULOS_DOS_MODELOS: Readonly<Record<ModeloClaude, { nome: string; descricao: string }>> = {
-  fable: { nome: "Fable", descricao: "Desafios mais difíceis" },
-  opus: { nome: "Opus", descricao: "Mais capaz" },
-  sonnet: { nome: "Sonnet", descricao: "Equilibrado" },
-  haiku: { nome: "Haiku", descricao: "Rápido, menos cota" },
+  fable: { nome: "Fable", descricao: t("chatETelas.fmt.modeloFable") },
+  opus: { nome: "Opus", descricao: t("chatETelas.fmt.modeloOpus") },
+  sonnet: { nome: "Sonnet", descricao: t("chatETelas.fmt.modeloSonnet") },
+  haiku: { nome: "Haiku", descricao: t("chatETelas.fmt.modeloHaiku") },
 };
 
 export const ROTULOS_DOS_ESFORCOS: Readonly<Record<EsforcoDeRaciocinio, string>> = {
   // "padrao" não força nada: vale o settings.json do Claude Code da máquina ou, sem ele, o padrão do modelo.
-  padrao: "Padrão (Claude Code)",
-  baixo: "Baixo",
-  medio: "Médio",
-  alto: "Alto",
-  extra_alto: "Extra alto",
-  maximo: "Máximo",
+  padrao: t("chatETelas.fmt.esforcoPadrao"),
+  baixo: t("chatETelas.modelos.esforcoBaixo"),
+  medio: t("chatETelas.modelos.esforcoMedio"),
+  alto: t("chatETelas.modelos.esforcoAlto"),
+  extra_alto: t("chatETelas.modelos.esforcoExtraAlto"),
+  maximo: t("chatETelas.modelos.esforcoMaximo"),
   ultracode: "Ultracode",
 };
 
 /** Mostrado perto do esforço quando "ultracode" está escolhido (orquestrador e chat). */
-export const AVISO_DO_ULTRACODE =
-  "Ultracode dispara workflows com vários agentes em paralelo: custa bem mais e pesa na memória. Num teste, uma tarefa pequena custou US$ 3,24 em 4,5 min.";
+export const AVISO_DO_ULTRACODE = t("chatETelas.fmt.avisoUltracode");
 
 /** Nome e ajuda do interruptor que liga a publicação de artefatos online (orquestrador e chat). */
-export const ROTULO_DOS_ARTEFATOS_ONLINE = "Publicar artefatos no claude.ai";
-export const AJUDA_DOS_ARTEFATOS_ONLINE =
-  "O orquestrador e o executor dele podem publicar páginas online e devolver o link. A publicação fica na sua conta do claude.ai e o conteúdo sai do computador; não vale no planejamento. Deixe desligado em projetos com dados sensíveis.";
-export const AJUDA_DOS_ARTEFATOS_ONLINE_DO_CHAT =
-  "O chat pode publicar páginas online e devolver o link. A publicação fica na sua conta do claude.ai e o conteúdo sai do computador. Deixe desligado em projetos com dados sensíveis.";
+export const ROTULO_DOS_ARTEFATOS_ONLINE = t("chatETelas.fmt.rotuloArtefatosOnline");
+export const AJUDA_DOS_ARTEFATOS_ONLINE = t("chatETelas.fmt.ajudaArtefatosOnline");
+export const AJUDA_DOS_ARTEFATOS_ONLINE_DO_CHAT = t("chatETelas.fmt.ajudaArtefatosOnlineChat");
 
 /** Na criação, "padrao" se chama Automático: o app não força nada e vale o padrão do Claude Code. */
 export function rotuloDoEsforcoNaCriacao(esforco: EsforcoDeRaciocinio): string {
-  return esforco === "padrao" ? "Automático" : ROTULOS_DOS_ESFORCOS[esforco];
+  return esforco === "padrao" ? t("chatETelas.seletor.automatico") : ROTULOS_DOS_ESFORCOS[esforco];
 }
 
 /** Identificador curto de um Subagente, para caber em chips e no terminal. */
@@ -57,22 +55,22 @@ export function formatarDecorrido(inicio: string, fim: string | null, agora: Dat
 
 /** Ex.: "≤3 agentes" (automática) ou "2 agentes" (fixa). */
 export function descreverQuantidade({ modo, limite }: DadosDaConfiguracao["quantidadeDeSubagentes"]): string {
-  const plural = limite === 1 ? "agente" : "agentes";
+  const plural = limite === 1 ? t("chatETelas.fmt.agente") : t("chatETelas.fmt.agentes");
   return modo === "fixa" ? `${limite} ${plural}` : `≤${limite} ${plural}`;
 }
 
 export const ROTULOS_DAS_PERMISSOES: Readonly<Record<NivelDePermissao, { nome: string; descricao: string }>> = {
   leitura: {
-    nome: "Somente leitura",
-    descricao: "Lê arquivos e pesquisa na web. Não altera nada.",
+    nome: t("chatETelas.fmt.permLeituraNome"),
+    descricao: "",
   },
   edicao: {
-    nome: "Ler e editar arquivos",
-    descricao: "Cria e altera arquivos na pasta. Não executa comandos.",
+    nome: t("chatETelas.fmt.permEdicaoNome"),
+    descricao: t("chatETelas.fmt.permEdicaoDescricao"),
   },
   edicao_e_comandos: {
-    nome: "Editar e rodar comandos",
-    descricao: "Também executa comandos no terminal (testes, builds). Commit e push por feature só com a opção abaixo ligada.",
+    nome: t("chatETelas.fmt.permComandosNome"),
+    descricao: t("chatETelas.fmt.permComandosDescricao"),
   },
 };
 
@@ -84,17 +82,21 @@ function nomeDoModelo(modelo: ModeloDoMotor): string {
 /**
  * Ex.: "Opus" ou, com um esforço escolhido, "Opus (esforço alto)". Nos outros motores (embutidos ou agentes ACP),
  * o motor e o modelo ("Codex" com o modelo do CLI; "Codex gpt-5" com um escolhido) e, nos CLIs que aceitam esforço
- * (Codex, Copilot, Gemini), o nível que vale lá ("Codex (esforço alto)"); num agente cadastrado, sem esforço: vale
+ * (Codex, Copilot, Antigravity), o nível que vale lá ("Codex (esforço alto)"); num agente cadastrado, sem esforço: vale
  * o do agente.
  */
 function descreverModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeRaciocinio): string {
   if (!aceitaModelosClaude(motor)) {
     const doCli = modelo === MODELO_PADRAO_DO_CLI ? rotuloDoMotor(motor) : `${rotuloDoMotor(motor)} ${modelo}`;
     const vale = esforcoQueValeNoMotor(motor, esforco);
-    return vale === "padrao" ? doCli : `${doCli} (esforço ${ROTULOS_DOS_ESFORCOS[vale].toLowerCase()})`;
+    return vale === "padrao"
+      ? doCli
+      : t("chatETelas.fmt.comEsforco", { nome: doCli, esforco: ROTULOS_DOS_ESFORCOS[vale].toLowerCase() });
   }
   const nome = nomeDoModelo(modelo);
-  return esforco === "padrao" ? nome : `${nome} (esforço ${ROTULOS_DOS_ESFORCOS[esforco].toLowerCase()})`;
+  return esforco === "padrao"
+    ? nome
+    : t("chatETelas.fmt.comEsforco", { nome, esforco: ROTULOS_DOS_ESFORCOS[esforco].toLowerCase() });
 }
 
 /**
@@ -104,8 +106,8 @@ function descreverModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDe
  */
 export function descreverConfiguracao(configuracao: DadosDaConfiguracao): string {
   const { modo, limite } = configuracao.quantidadeDeSubagentes;
-  const plural = limite === 1 ? "subagente" : "subagentes";
-  const quantidade = modo === "fixa" ? `${limite} ${plural}` : `até ${limite} ${plural}`;
+  const plural = limite === 1 ? t("chatETelas.fmt.subagente") : t("chatETelas.fmt.subagentes");
+  const quantidade = modo === "fixa" ? `${limite} ${plural}` : t("chatETelas.fmt.ate", { limite, plural });
   const orquestrador = descreverModelo(
     motorDoOrquestradorDe(configuracao),
     configuracao.modeloDoOrquestrador,
@@ -121,16 +123,16 @@ export function descreverConfiguracao(configuracao: DadosDaConfiguracao): string
     `${orquestrador} → ${subagentes}`,
     quantidade,
     ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].nome,
-    ...(reserva.length > 0 ? [`reserva: ${reserva.map(rotuloDoMotor).join(", ")}`] : []),
-    ...(configuracao.permitirCommitEPush ? ["commit/push por feature"] : []),
-    ...(configuracao.permitirArtefatosOnline ? ["artefatos online"] : []),
-    ...(configuracao.navegadorDoAgente === true ? ["navegador do agente"] : []),
-    ...(configuracao.instrucoesPersonalizadas.trim() === "" ? [] : ["instruções próprias"]),
+    ...(reserva.length > 0 ? [t("chatETelas.fmt.reserva", { motores: reserva.map(rotuloDoMotor).join(", ") })] : []),
+    ...(configuracao.permitirCommitEPush ? [t("chatETelas.fmt.commitPush")] : []),
+    ...(configuracao.permitirArtefatosOnline ? [t("chatETelas.fmt.artefatosOnline")] : []),
+    ...(configuracao.navegadorDoAgente === true ? [t("chatETelas.fmt.navegadorDoAgente")] : []),
+    ...(configuracao.instrucoesPersonalizadas.trim() === "" ? [] : [t("chatETelas.fmt.instrucoesProprias")]),
   ].join(" · ");
 }
 
 function ligado(valor: boolean): string {
-  return valor ? "ligado" : "desligado";
+  return valor ? t("chatETelas.fmt.ligado") : t("chatETelas.fmt.desligado");
 }
 
 /**
@@ -142,40 +144,45 @@ export function descreverAlteracoesDaConfiguracao(alteracoes: Partial<DadosDaCon
   if (alteracoes.modelosAutomaticos !== undefined) {
     itens.push(
       alteracoes.modelosAutomaticos
-        ? "Modelos automáticos: Opus (esforço alto) no planejamento, Sonnet (médio) na execução, explorador em Haiku"
-        : "Modelos automáticos: desligados",
+        ? t("chatETelas.fmt.alt.automaticosLigado")
+        : t("chatETelas.fmt.alt.automaticosDesligado"),
     );
   }
   if (alteracoes.motorDoOrquestrador !== undefined) {
-    itens.push(`Motor do orquestrador: ${rotuloDoMotor(alteracoes.motorDoOrquestrador)}`);
+    itens.push(t("chatETelas.fmt.alt.motorOrquestrador", { valor: rotuloDoMotor(alteracoes.motorDoOrquestrador) }));
   }
   if (alteracoes.modeloDoOrquestrador !== undefined) {
-    itens.push(`Modelo do orquestrador: ${nomeDoModelo(alteracoes.modeloDoOrquestrador)}`);
+    itens.push(t("chatETelas.fmt.alt.modeloOrquestrador", { valor: nomeDoModelo(alteracoes.modeloDoOrquestrador) }));
   }
   if (alteracoes.esforcoDoOrquestrador !== undefined) {
-    itens.push(`Esforço do orquestrador: ${ROTULOS_DOS_ESFORCOS[alteracoes.esforcoDoOrquestrador]}`);
+    itens.push(t("chatETelas.fmt.alt.esforcoOrquestrador", { valor: ROTULOS_DOS_ESFORCOS[alteracoes.esforcoDoOrquestrador] }));
   }
   if (alteracoes.motorDosSubagentes !== undefined) {
-    itens.push(`Motor dos subagentes: ${rotuloDoMotor(alteracoes.motorDosSubagentes)}`);
+    itens.push(t("chatETelas.fmt.alt.motorSubagentes", { valor: rotuloDoMotor(alteracoes.motorDosSubagentes) }));
   }
   if (alteracoes.modeloDosSubagentes !== undefined) {
-    itens.push(`Modelo dos subagentes: ${nomeDoModelo(alteracoes.modeloDosSubagentes)}`);
+    itens.push(t("chatETelas.fmt.alt.modeloSubagentes", { valor: nomeDoModelo(alteracoes.modeloDosSubagentes) }));
   }
   if (alteracoes.esforcoDosSubagentes !== undefined) {
-    itens.push(`Esforço dos subagentes: ${ROTULOS_DOS_ESFORCOS[alteracoes.esforcoDosSubagentes]}`);
+    itens.push(t("chatETelas.fmt.alt.esforcoSubagentes", { valor: ROTULOS_DOS_ESFORCOS[alteracoes.esforcoDosSubagentes] }));
   }
   if (alteracoes.quantidadeDeSubagentes !== undefined) {
     const { modo, limite } = alteracoes.quantidadeDeSubagentes;
-    itens.push(`Quantidade de subagentes: ${modo === "fixa" ? "fixa" : "automática"}, ${descreverQuantidade({ modo, limite })}`);
+    itens.push(
+      t("chatETelas.fmt.alt.quantidade", {
+        modo: modo === "fixa" ? t("chatETelas.fmt.fixa") : t("chatETelas.fmt.automatica"),
+        valor: descreverQuantidade({ modo, limite }),
+      }),
+    );
   }
   if (alteracoes.nivelDePermissao !== undefined) {
-    itens.push(`Permissões: ${ROTULOS_DAS_PERMISSOES[alteracoes.nivelDePermissao].nome}`);
+    itens.push(t("chatETelas.fmt.alt.permissoes", { valor: ROTULOS_DAS_PERMISSOES[alteracoes.nivelDePermissao].nome }));
   }
   if (alteracoes.permitirCommitEPush !== undefined) {
-    itens.push(`Commit e push por feature: ${ligado(alteracoes.permitirCommitEPush)}`);
+    itens.push(t("chatETelas.fmt.alt.commitPush", { valor: ligado(alteracoes.permitirCommitEPush) }));
   }
   if (alteracoes.permitirArtefatosOnline !== undefined) {
-    itens.push(`Artefatos online no claude.ai: ${ligado(alteracoes.permitirArtefatosOnline)}`);
+    itens.push(t("chatETelas.fmt.alt.artefatos", { valor: ligado(alteracoes.permitirArtefatosOnline) }));
   }
   return itens;
 }
@@ -189,7 +196,7 @@ export function formatarDuracao(milissegundos: number): string {
   return `${minutos}min ${String(segundos % 60).padStart(2, "0")}s`;
 }
 
-const numeroCompacto = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+const numeroCompacto = new Intl.NumberFormat(localeAtual(), { notation: "compact", maximumFractionDigits: 1 });
 
 export function formatarTokens(tokens: number): string {
   return numeroCompacto.format(tokens);
@@ -201,7 +208,7 @@ export function formatarBytes(bytes: number): string {
   if (mega < 1024) {
     return `${Math.round(mega)} MB`;
   }
-  return `${(mega / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB`;
+  return `${(mega / 1024).toLocaleString(localeAtual(), { maximumFractionDigits: 1 })} GB`;
 }
 
 export function formatarPercentual(fracao: number): string {
@@ -214,14 +221,14 @@ export function rotuloCurtoDaCota(nome: string): string {
   return numero === undefined || letra === undefined ? nome : `${numero}${letra.toLowerCase()}`;
 }
 
-const horario = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const horarioComSegundos = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const horario = new Intl.DateTimeFormat(localeAtual(), { hour: "2-digit", minute: "2-digit" });
+const horarioComSegundos = new Intl.DateTimeFormat(localeAtual(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Ex.: "16:31:27" — para o terminal de eventos. */
 export function formatarHora(iso: string): string {
   return horarioComSegundos.format(new Date(iso));
 }
-const dataEHora = new Intl.DateTimeFormat("pt-BR", {
+const dataEHora = new Intl.DateTimeFormat(localeAtual(), {
   day: "2-digit",
   month: "2-digit",
   hour: "2-digit",
@@ -259,7 +266,7 @@ export function mesclarCota(anterior: JanelaDaCota[] | null, novas: JanelaDaCota
   return [...janelas.values()];
 }
 
-export const TEXTO_DA_JANELA_RENOVADA = "já renovou: o uso atualiza no próximo pedido";
+export const TEXTO_DA_JANELA_RENOVADA = t("chatETelas.fmt.janelaRenovada");
 
 /**
  * Quando uma janela da cota renova:"renova em 3 h 20 min", "renova em 45 min"
@@ -272,12 +279,12 @@ export function descreverRenovacao(iso: string, agora: Date): string {
   }
   const minutos = Math.ceil(faltaMs / 60_000);
   if (minutos < 60) {
-    return `renova em ${minutos} min`;
+    return t("chatETelas.fmt.renovaEm", { quando: `${minutos} min` });
   }
   const horas = Math.floor(minutos / 60);
   if (horas < 24) {
     const resto = minutos % 60;
-    return `renova em ${horas} h${resto > 0 ? ` ${resto} min` : ""}`;
+    return t("chatETelas.fmt.renovaEm", { quando: `${horas} h${resto > 0 ? ` ${resto} min` : ""}` });
   }
-  return `renova em ${formatarMomento(iso, agora)}`;
+  return t("chatETelas.fmt.renovaEm", { quando: formatarMomento(iso, agora) });
 }

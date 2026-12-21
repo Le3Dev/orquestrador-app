@@ -241,6 +241,16 @@ export class AdaptadorDeEventosDoCodex {
         this.opcoes.detector.citar(fala);
         return [{ tipo: "texto_do_orquestrador", texto: fala }];
       }
+      case "exitedReviewMode": {
+        // O fim do `review/start`: o texto da revisão é a resposta do turno.
+        const revisao = texto(item, "review").trim();
+        if (revisao === "") {
+          return [];
+        }
+        this.falas.push(revisao);
+        this.respostaMarcada = revisao;
+        return [{ tipo: "texto_do_orquestrador", texto: revisao }];
+      }
       case "commandExecution": {
         // A saída de um comando pode citar o servidor que acabou de subir; a de ler arquivo, não.
         const saida = texto(item, "aggregatedOutput");

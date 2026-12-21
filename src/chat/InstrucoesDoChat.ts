@@ -1,11 +1,14 @@
+import { obterIdiomaDoApp, textoDoApp } from "../idioma/IdiomaDoApp";
 import path from "node:path";
 
 import { z } from "zod";
 
 import { linhasDosDocumentosAnexados } from "../orquestracao/ArquivosAnexados";
-import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
+import { regraDeIdioma } from "../orquestracao/RegraDeIdiomaDasInstrucoes";
+import { ehMotor, Motor, MOTOR_PADRAO, rotuloDoMotor } from "../orquestracao/Motor";
 import {
   MAXIMO_DE_SUBAGENTES_PRONTOS,
+  MODELO_HERDADO,
   TAMANHO_MAXIMO_DA_DESCRICAO,
   TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE,
   TAMANHO_MAXIMO_DO_PROMPT,
@@ -18,7 +21,6 @@ import {
   criarRotina,
   criarSubagente,
   editarSubagente,
-  MODELOS_DO_SUBAGENTE_NO_CHAT,
   pausaDoOrquestrador,
   RotinaSugerida,
 } from "./AcaoDoApp";
@@ -57,7 +59,26 @@ const esquemaDeAbrirOrquestrador = z.object({
     }),
 });
 
-const esquemaDoModeloDoSubagente = z.enum(MODELOS_DO_SUBAGENTE_NO_CHAT).nullable().optional();
+/** Vazio, nulo ou ausente vale nulo; o modelo é conferido contra o motor em `criarSubagente`/`editarSubagente`. */
+const esquemaDoModeloDoSubagente = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((valor) => {
+    const limpo = (valor ?? "").trim();
+    return limpo === "" ? null : limpo;
+  });
+
+/** Vazio, nulo ou ausente: herda (ou, ao editar, fica como está). */
+const esquemaDoMotorDoSubagente = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((valor) => {
+    const limpo = (valor ?? "").trim();
+    return limpo === "" ? null : limpo;
+  })
+  .refine((valor): valor is Motor | null => valor === null || ehMotor(valor));
 
 /** Os limites de tamanho e de formato ficam com o servidor, que confere ao gravar. */
 const esquemaDeCriarSubagente = z.object({
@@ -65,6 +86,7 @@ const esquemaDeCriarSubagente = z.object({
   nome: z.string().trim().min(1),
   descricao: z.string().trim().min(1),
   prompt: z.string().trim().min(1),
+  motor: esquemaDoMotorDoSubagente,
   modelo: esquemaDoModeloDoSubagente,
 });
 
@@ -97,6 +119,7 @@ const esquemaDeEditarSubagente = z.object({
   nome: z.string().trim().min(1),
   descricao: campoATrocar,
   prompt: campoATrocar,
+  motor: esquemaDoMotorDoSubagente,
   modelo: esquemaDoModeloDoSubagente,
 });
 
@@ -136,7 +159,21 @@ const esquemaDaAcao = z.discriminatedUnion("tipo", [
   esquemaDeContinuarOrquestrador,
 ]);
 
-const AVISO_DE_FORMATO_INVALIDO = "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.";
+function avisoDeFormatoInvalido(): string {
+  return textoDoApp(
+    "O Claude sugeriu uma ação do app em formato inválido; ela foi ignorada.",
+    "Claude suggested an app action in an invalid format. The action was ignored.",
+  );
+}
+
+/** O aviso de um subagente sugerido com motor ou modelo inválido: a mensagem da validação. */
+function avisoDoSubagente(erro: unknown): string {
+  const motivo = erro instanceof Error ? erro.message : String(erro);
+  return textoDoApp(
+    `O Claude sugeriu um subagente que não pode ser gravado; a ação foi ignorada. ${motivo}`,
+    `Claude suggested a subagent that could not be saved. The action was ignored. ${motivo}`,
+  );
+}
 
 /** Até quantos caracteres do pedido em andamento entram no bloco de contexto. */
 const TAMANHO_DO_PEDIDO_NO_CONTEXTO = 100;
@@ -235,7 +272,7 @@ export function instrucoesDoChat(motor: Motor = MOTOR_PADRAO): string {
       : 'Você é o assistente do chat rápido do app "Orquestrador de agentes", que o usuário usa para conversar com Orquestradores de agentes de IA em seus projetos.',
     "",
     "Regras:",
-    "1. Responda sempre em português, de forma direta e curta; use Markdown quando ajudar.",
+    `1. ${regraDeIdioma()} Seja direto e breve; use Markdown quando ajudar.`,
     noClaudeCode
       ? "2. Você pode pesquisar na web (WebSearch, WebFetch), ler (Read, Glob, Grep), editar arquivos (Edit, Write, NotebookEdit) e rodar comandos (PowerShell, Bash), mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9)."
       : "2. Você pode pesquisar na web, ler e editar arquivos e rodar comandos com as suas ferramentas, mas só dentro das pastas dos projetos da pasta raiz. Arquivos .env* são bloqueados. A exceção é a pasta de artefatos (regra 9). Cada edição e cada comando passa pela aprovação do app.",
@@ -287,7 +324,7 @@ function regrasDePermissao(contexto: ContextoDoApp): string[] {
 
 function descreverData(agora: Date): string {
   try {
-    return agora.toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short" });
+    return agora.toLocaleString(obterIdiomaDoApp(), { dateStyle: "full", timeStyle: "short" });
   } catch {
     return agora.toISOString();
   }
@@ -363,11 +400,12 @@ function regrasDosSubagentes(): string[] {
     "```" + MARCA_DA_ACAO,
     '{"tipo":"criar_subagente","nome":"<minúsculas, números e hífen, começando por letra>","descricao":"<quando usar, numa linha>","prompt":"<a especialidade: o que ele faz e como>","modelo":"herdar"}',
     "```",
-    'Para editar, use o nome exato de um subagente da lista acima e inclua só os campos que mudam ("descricao", "prompt", "modelo"); os omitidos ficam como estão. Você não vê o prompt atual: para trocá-lo, mande o prompt novo inteiro.',
+    'Para editar, use o nome exato de um subagente da lista acima e inclua só os campos que mudam ("descricao", "prompt", "motor", "modelo"); os omitidos ficam como estão. Você não vê o prompt atual: para trocá-lo, mande o prompt novo inteiro.',
     "```" + MARCA_DA_ACAO,
     '{"tipo":"editar_subagente","nome":"<nome exato de um subagente da lista>","prompt":"<o prompt novo inteiro>"}',
     "```",
-    `Modelo: "herdar" (o dos subagentes do orquestrador), "opus", "sonnet" ou "haiku"; na dúvida, "herdar". Limites: nome até ${TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE} caracteres, descrição até ${TAMANHO_MAXIMO_DA_DESCRICAO}, prompt até ${TAMANHO_MAXIMO_DO_PROMPT}, no máximo ${MAXIMO_DE_SUBAGENTES_PRONTOS} subagentes. Para criar, use um nome que não está na lista (e que não seja executor, general-purpose, explore nem plan). Diga que o usuário confirma clicando no cartão.`,
+    'Motor (opcional): omita para herdar o dos subagentes do orquestrador; ou "claude-code", "codex", "copilot", "antigravity" ou o id de um agente cadastrado. Ao trocar o motor, mande também o modelo.',
+    `Modelo: "herdar" (o dos subagentes do orquestrador, ou o padrão do motor do subagente); sem motor ou no Claude Code, "opus", "sonnet" ou "haiku"; em outro motor embutido, "padrao" ou o id de um modelo dele; num agente cadastrado, só "herdar". Na dúvida, "herdar". Limites: nome até ${TAMANHO_MAXIMO_DO_NOME_DO_SUBAGENTE} caracteres, descrição até ${TAMANHO_MAXIMO_DA_DESCRICAO}, prompt até ${TAMANHO_MAXIMO_DO_PROMPT}, no máximo ${MAXIMO_DE_SUBAGENTES_PRONTOS} subagentes. Para criar, use um nome que não está na lista (e que não seja executor, general-purpose, explore nem plan). Diga que o usuário confirma clicando no cartão.`,
   ];
 }
 
@@ -423,7 +461,10 @@ export function mensagemParaOChat(
   const subagentes =
     contexto.subagentesProntos.length === 0
       ? ["- (nenhum)"]
-      : contexto.subagentesProntos.map((subagente) => `- ${subagente.nome} · ${subagente.modelo}: ${subagente.descricao}`);
+      : contexto.subagentesProntos.map(
+          (subagente) =>
+            `- ${subagente.nome} · ${subagente.motor === undefined || subagente.motor === null ? "motor do orquestrador" : rotuloDoMotor(subagente.motor)} · ${subagente.modelo}: ${subagente.descricao}`,
+        );
   const pergunta = texto.trim() === "" ? "Veja os anexos." : texto;
   // As imagens já vão junto com a mensagem; os documentos o Claude abre pelo caminho.
   const documentos = linhasDosDocumentosAnexados(
@@ -440,7 +481,7 @@ export function mensagemParaOChat(
     ...projetos,
     "Orquestradores existentes (nome → pasta (estado) · id):",
     ...orquestradores,
-    "Subagentes prontos (nome · modelo: quando usar):",
+    "Subagentes prontos (nome · motor · modelo: quando usar):",
     ...subagentes,
     "",
     ...regrasDePermissao(contexto),
@@ -515,7 +556,10 @@ function orquestradorIndicado(
   const projeto = projetos.find((candidato) => candidato.nome.toLocaleLowerCase("pt-BR") === chaveDaPasta);
   const naPasta = (candidato: OrquestradorExistente) =>
     mesmaPasta(candidato.pasta, pasta) || (projeto !== undefined && mesmaPasta(candidato.pasta, projeto.caminho));
-  const naoExiste = { aviso: `O orquestrador "${nome}" não existe em ${pasta}; a ação foi ignorada.` };
+  const naoExiste = { aviso: textoDoApp(
+    `O orquestrador "${nome}" não existe em ${pasta}; a ação foi ignorada.`,
+    `Orchestrator "${nome}" does not exist in ${pasta}. The action was ignored.`,
+  ) };
 
   if (id !== null) {
     const achado = orquestradores.find((candidato) => candidato.id === id);
@@ -523,7 +567,10 @@ function orquestradorIndicado(
   }
   const candidatos = orquestradores.filter((candidato) => candidato.nome === nome && naPasta(candidato));
   if (candidatos.length > 1) {
-    return { aviso: `Há mais de um orquestrador chamado "${nome}" em ${pasta}; a ação foi ignorada.` };
+    return { aviso: textoDoApp(
+      `Há mais de um orquestrador chamado "${nome}" em ${pasta}; a ação foi ignorada.`,
+      `Multiple orchestrators are named "${nome}" in ${pasta}. The action was ignored.`,
+    ) };
   }
   const [achado] = candidatos;
   return achado === undefined ? naoExiste : { orquestrador: achado };
@@ -555,17 +602,21 @@ export function separarAcoesDoApp(
     try {
       dados = JSON.parse(json);
     } catch {
-      avisos.push(AVISO_DE_FORMATO_INVALIDO);
+      avisos.push(avisoDeFormatoInvalido());
       return "";
     }
     const lida = esquemaDaAcao.safeParse(dados);
     if (!lida.success) {
-      avisos.push(AVISO_DE_FORMATO_INVALIDO);
+      avisos.push(avisoDeFormatoInvalido());
       return "";
     }
     if (lida.data.tipo === "criar_subagente") {
-      const { nome, descricao, prompt, modelo } = lida.data;
-      acoes.push(criarSubagente(nome, descricao, prompt, modelo ?? "herdar"));
+      const { nome, descricao, prompt, motor, modelo } = lida.data;
+      try {
+        acoes.push(criarSubagente(nome, descricao, prompt, modelo ?? MODELO_HERDADO, motor));
+      } catch (erro) {
+        avisos.push(avisoDoSubagente(erro));
+      }
       return "";
     }
     if (lida.data.tipo === "criar_rotina") {
@@ -573,12 +624,16 @@ export function separarAcoesDoApp(
       return "";
     }
     if (lida.data.tipo === "editar_subagente") {
-      const { nome, descricao, prompt, modelo } = lida.data;
-      if (descricao === null && prompt === null && (modelo ?? null) === null) {
-        avisos.push(AVISO_DE_FORMATO_INVALIDO);
+      const { nome, descricao, prompt, motor, modelo } = lida.data;
+      if (descricao === null && prompt === null && motor === null && modelo === null) {
+        avisos.push(avisoDeFormatoInvalido());
         return "";
       }
-      acoes.push(editarSubagente(nome, { descricao, prompt, modelo: modelo ?? null }));
+      try {
+        acoes.push(editarSubagente(nome, { descricao, prompt, motor, modelo }));
+      } catch (erro) {
+        avisos.push(avisoDoSubagente(erro));
+      }
       return "";
     }
     if (lida.data.tipo === "pausar_orquestrador" || lida.data.tipo === "continuar_orquestrador") {
@@ -594,7 +649,10 @@ export function separarAcoesDoApp(
     const nome = lida.data.projeto.toLocaleLowerCase("pt-BR");
     const projeto = projetos.find((candidato) => candidato.nome.toLocaleLowerCase("pt-BR") === nome);
     if (projeto === undefined) {
-      avisos.push(`O projeto "${lida.data.projeto}" não existe na pasta raiz; a ação foi ignorada.`);
+      avisos.push(textoDoApp(
+        `O projeto "${lida.data.projeto}" não existe na pasta raiz; a ação foi ignorada.`,
+        `Project "${lida.data.projeto}" does not exist in the root folder. The action was ignored.`,
+      ));
       return "";
     }
     const novo = lida.data.novo ?? false;

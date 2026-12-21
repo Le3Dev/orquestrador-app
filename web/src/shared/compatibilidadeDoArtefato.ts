@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 /*
  * O que a página de artefato espera de um navegador e o iframe isolado não dá.
  * A página roda num iframe com `sandbox` sem `allow-same-origin`, numa
@@ -115,7 +116,7 @@ export const SCRIPT_DE_COMPATIBILIDADE = `(function () {
       var titulo = document.createElement("p");
       titulo.className = "titulo";
       titulo.id = "titulo";
-      titulo.textContent = "Aviso da página";
+      titulo.textContent = ${JSON.stringify(t("chatETelas.erro.avisoDaPagina"))};
       var mensagem = document.createElement("p");
       mensagem.className = "mensagem";
       mensagem.id = "mensagem";
@@ -149,7 +150,7 @@ export const SCRIPT_DE_COMPATIBILIDADE = `(function () {
     if (!montarAviso()) { return; }
     partes.mensagem.textContent = fila[0];
     var restantes = fila.length - 1;
-    partes.contagem.textContent = restantes ? (restantes === 1 ? "Mais 1 aviso" : "Mais " + restantes + " avisos") : "";
+    partes.contagem.textContent = restantes ? (restantes === 1 ? ${JSON.stringify(t("chatETelas.erro.maisUmAviso"))} : ${JSON.stringify(t("chatETelas.erro.maisAvisos"))}.replace("{n}", restantes)) : "";
     if (typeof document.hasFocus === "function" && document.hasFocus()) {
       try { partes.botao.focus({ preventScroll: true }); } catch (erro) {}
     }

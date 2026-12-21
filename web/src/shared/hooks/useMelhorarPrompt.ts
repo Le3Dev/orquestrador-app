@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, mensagemDeErro } from "../api/cliente";
@@ -82,7 +83,7 @@ export function useMelhorarPrompt({ texto, aoTrocarTexto, onde, pasta }: Opcoes)
           return;
         }
         if (resposta.texto.trim() === "") {
-          setEstado({ fase: "erro", mensagem: "A melhoria voltou vazia; o texto ficou como estava.", texto: original });
+          setEstado({ fase: "erro", mensagem: t("chatETelas.useMelhorarPrompt.noImprovementReturnedTheText"), texto: original });
           return;
         }
         // Algo entrou no campo enquanto melhorava (ex.: ditado): não troca por cima.
@@ -101,7 +102,7 @@ export function useMelhorarPrompt({ texto, aoTrocarTexto, onde, pasta }: Opcoes)
         if (!atual.signal.aborted) {
           setEstado({
             fase: "erro",
-            mensagem: `Não foi possível melhorar o pedido: ${mensagemDeErro(falha)}`,
+            mensagem: t("chatETelas.useMelhorarPrompt.couldNotImproveTheRequest", { 0: mensagemDeErro(falha) }),
             texto: original,
           });
         }

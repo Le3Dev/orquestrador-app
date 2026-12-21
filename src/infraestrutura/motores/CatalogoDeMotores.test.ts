@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CatalogoDeMotores, DependenciasDoCatalogo, versaoNaSaida } from "./CatalogoDeMotores";
 import { ExecutorDeComandoCurto, SaidaCurta } from "./ExecucaoCurtaDeCli";
 
-const CAMINHOS = { "claude-code": "claude", codex: "codex", copilot: "copilot", gemini: "gemini" } as const;
+const CAMINHOS = { "claude-code": "claude", codex: "codex", copilot: "copilot", antigravity: "agy" } as const;
 
 function saida(parcial: Partial<SaidaCurta>): SaidaCurta {
   return { codigoDeSaida: 0, saida: "", erro: "", tempoEsgotado: false, falhaAoIniciar: null, ...parcial };
@@ -32,20 +32,20 @@ function catalogo(
       executar,
       procurar: (nome) => instalados[nome] ?? null,
       verificarLoginDoCopilot: async () => true,
-      verificarLoginDoGemini: async () => true,
+      verificarLoginDoAntigravity: async () => true,
       ...extras,
     }),
   };
 }
 
-const TUDO_INSTALADO = { claude: "/bin/claude", codex: "/bin/codex", copilot: "/bin/copilot", gemini: "/bin/gemini" };
+const TUDO_INSTALADO = { claude: "/bin/claude", codex: "/bin/codex", copilot: "/bin/copilot", agy: "/bin/agy" };
 const RESPOSTAS_COMPLETAS: Record<string, Partial<SaidaCurta>> = {
   "/bin/claude --version": { saida: "2.1.322 (Claude Code)" },
   '/bin/claude auth status': { saida: JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "alguem@exemplo.com" }) },
   "/bin/codex --version": { saida: "codex-cli 0.169.0" },
   "/bin/codex login status": { saida: "Logged in using ChatGPT" },
   "/bin/copilot --version": { saida: "GitHub Copilot CLI 1.0.83.\nRun 'copilot update' to check for updates." },
-  "/bin/gemini --version": { saida: "0.21.0" },
+  "/bin/agy --version": { saida: "0.21.0" },
 };
 
 describe("CatalogoDeMotores", () => {
@@ -57,7 +57,7 @@ describe("CatalogoDeMotores", () => {
       { ...comuns, motor: "claude-code", rotulo: "Claude Code", nomeCurto: "Claude", versao: "2.1.322", caminho: "/bin/claude", comandoDeLogin: "claude", aceitaModelosClaude: true },
       { ...comuns, motor: "codex", rotulo: "Codex", nomeCurto: "Codex", versao: "0.169.0", caminho: "/bin/codex", comandoDeLogin: "codex login", aceitaModelosClaude: false },
       { ...comuns, motor: "copilot", rotulo: "GitHub Copilot CLI", nomeCurto: "Copilot", versao: "1.0.83", caminho: "/bin/copilot", comandoDeLogin: "copilot login", aceitaModelosClaude: false },
-      { ...comuns, motor: "gemini", rotulo: "Gemini CLI", nomeCurto: "Gemini", versao: "0.21.0", caminho: "/bin/gemini", comandoDeLogin: "gemini", aceitaModelosClaude: false },
+      { ...comuns, motor: "antigravity", rotulo: "Antigravity CLI", nomeCurto: "Antigravity", versao: "0.21.0", caminho: "/bin/agy", comandoDeLogin: "agy", aceitaModelosClaude: false },
     ]);
   });
 
@@ -73,12 +73,12 @@ describe("CatalogoDeMotores", () => {
       { "/bin/claude --version": { saida: "2.1.322" }, "/bin/claude auth status": { saida: '{"loggedIn":true}' } },
     );
 
-    const [, codex, copilot, gemini] = await motores.listar();
+    const [, codex, copilot, antigravity] = await motores.listar();
 
     expect(codex).toMatchObject({ motor: "codex", instalado: false, versao: null, caminho: null, logado: null });
     expect(codex?.mensagem).toContain("npm install -g @openai/codex");
     expect(copilot?.mensagem).toContain("npm install -g @github/copilot");
-    expect(gemini?.mensagem).toContain("npm install -g @google/gemini-cli");
+    expect(antigravity?.mensagem).toContain("https://antigravity.google/cli/install.ps1");
     expect(executar).toHaveBeenCalledTimes(2);
   });
 
@@ -87,14 +87,14 @@ describe("CatalogoDeMotores", () => {
       ...RESPOSTAS_COMPLETAS,
       "/bin/claude auth status": { codigoDeSaida: 1, saida: '{"loggedIn":false}' },
       "/bin/codex login status": { codigoDeSaida: 1, saida: "Not logged in" },
-    }, { verificarLoginDoCopilot: async () => false, verificarLoginDoGemini: async () => false });
+    }, { verificarLoginDoCopilot: async () => false, verificarLoginDoAntigravity: async () => false });
 
-    const [claude, codex, copilot, gemini] = await motores.listar();
+    const [claude, codex, copilot, antigravity] = await motores.listar();
 
     expect(claude).toMatchObject({ logado: false, mensagem: expect.stringContaining("/login") });
     expect(codex).toMatchObject({ logado: false, mensagem: expect.stringContaining("codex login") });
     expect(copilot).toMatchObject({ logado: false, mensagem: expect.stringContaining("copilot login") });
-    expect(gemini).toMatchObject({ logado: false, mensagem: expect.stringContaining("GEMINI_API_KEY") });
+    expect(antigravity).toMatchObject({ logado: false, mensagem: expect.stringContaining("GEMINI_API_KEY") });
   });
 
   it("deixa o login como nulo quando não dá para saber, sem tratar como erro", async () => {
@@ -102,14 +102,14 @@ describe("CatalogoDeMotores", () => {
       ...RESPOSTAS_COMPLETAS,
       "/bin/codex login status": { codigoDeSaida: 2, erro: "erro estranho" },
       "/bin/claude auth status": { tempoEsgotado: true, codigoDeSaida: null },
-    }, { verificarLoginDoCopilot: async () => null, verificarLoginDoGemini: async () => null });
+    }, { verificarLoginDoCopilot: async () => null, verificarLoginDoAntigravity: async () => null });
 
-    const [claude, codex, copilot, gemini] = await motores.listar();
+    const [claude, codex, copilot, antigravity] = await motores.listar();
 
     expect(claude).toMatchObject({ instalado: true, logado: null, mensagem: null });
     expect(codex).toMatchObject({ instalado: true, logado: null, mensagem: null });
     expect(copilot).toMatchObject({ instalado: true, logado: null, mensagem: null });
-    expect(gemini).toMatchObject({ instalado: true, logado: null, mensagem: null });
+    expect(antigravity).toMatchObject({ instalado: true, logado: null, mensagem: null });
   });
 
   it("trata um executável que não roda como não instalado, com o motivo", async () => {
@@ -187,7 +187,7 @@ describe("CatalogoDeMotores com agentes ACP cadastrados", () => {
 
     const lista = await motores.listar();
 
-    expect(lista.map((situacao) => situacao.motor)).toEqual(["claude-code", "codex", "copilot", "gemini", "goose", "qwen-code"]);
+    expect(lista.map((situacao) => situacao.motor)).toEqual(["claude-code", "codex", "copilot", "antigravity", "goose", "qwen-code"]);
     expect(lista[5]).toEqual({
       motor: "qwen-code",
       rotulo: "Qwen Code",

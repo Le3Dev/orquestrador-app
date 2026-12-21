@@ -1,5 +1,6 @@
 import type { VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
 import { CategoriaDoAnexo } from "./Anexo";
+import type { ComandoDoTurno } from "./ComandosDoMotor";
 import type { EstadoDoBloco } from "./BlocoDeConfiguracaoIncremental";
 import { ConfiguracaoDoOrquestrador } from "./ConfiguracaoDoOrquestrador";
 import { EventoDoMotor, UsoDoTurno } from "./EventoDeOrquestracao";
@@ -113,10 +114,18 @@ export interface PedidoDeTurno {
   blocoDaSessao?: EstadoDoBloco | null | undefined;
   /** Guarda o estado do bloco depois do pedido; `null` apaga (histórico compactado): o próximo vai completo. */
   aoEnviarBloco?: ((estado: EstadoDoBloco | null) => void) | undefined;
+  /**
+   * O turno executa um comando de barra: `texto` vai cru ao motor (Claude
+   * Code) ou vira a chamada do protocolo (Codex), sem o bloco de
+   * configuração e sem mexer no estado dele (só o `/compact` o apaga, pela
+   * fronteira de compactação). Ausente ou nulo nos pedidos normais.
+   */
+  comando?: ComandoDoTurno | null | undefined;
 }
 
 /** Por que um turno falhou, quando dá para saber. */
-export type CausaDaFalha = "silencio" | "limite_de_uso" | "sobrecarga" | "rede" | "outro";
+/** `login_expirado`: a sessão de login da conta expirou ou foi revogada; só um novo login resolve (o app não retoma sozinho). */
+export type CausaDaFalha = "silencio" | "limite_de_uso" | "sobrecarga" | "rede" | "login_expirado" | "outro";
 
 /**
  * `sessaoDoMotor`, em qualquer dos dois resultados: o id da sessão que o motor

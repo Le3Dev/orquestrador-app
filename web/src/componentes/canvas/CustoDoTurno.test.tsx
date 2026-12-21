@@ -80,9 +80,9 @@ describe("UsoForaDoClaude", () => {
   });
 
   it("sem tokens informados, diz isso pelo nome do motor, sem mostrar zero", () => {
-    render(<UsoForaDoClaude uso={{ ...uso, tokensDeEntrada: 0, tokensDeSaida: 0 }} motor="gemini" />);
+    render(<UsoForaDoClaude uso={{ ...uso, tokensDeEntrada: 0, tokensDeSaida: 0 }} motor="antigravity" />);
 
-    expect(texto()).toBe("uso de tokens não informado pelo Gemini · sem índice de custo (só no Claude Code)");
+    expect(texto()).toBe("uso de tokens não informado pelo Antigravity · sem índice de custo (só no Claude Code)");
     expect(texto()).not.toMatch(/\b0\b/);
   });
 });

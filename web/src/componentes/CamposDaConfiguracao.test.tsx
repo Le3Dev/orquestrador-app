@@ -68,7 +68,6 @@ function escolherEsforco(dono: Dono, nivel: string): void {
 it.each([
   ["codex", "GPT-6.3 Astra", "gpt-6.3-astra", 9],
   ["copilot", "Claude Sonnet 5.5", "claude-sonnet-5.5", 10],
-  ["gemini", "Gemini 3.1 Pro Preview", "gemini-3.1-pro-preview", 4],
 ] as const)("seleciona modelos do %s nas duas linhas sem digitar", (motor, nome, id, quantidade) => {
   const { aoMudar } = renderizar({
     motorDoOrquestrador: motor, modeloDoOrquestrador: "padrao",
@@ -136,10 +135,10 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.queryByRole("combobox", { name: "Pasta de trabalho" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
     // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
-    // artefatos online, o navegador do agente e compactar conversas longas.
+    // artefatos online, o navegador do agente, o controle do computador e compactar conversas longas.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
   });
 
   describe("permissão", () => {
@@ -153,7 +152,7 @@ describe("CamposDaConfiguracao", () => {
         "edicao_e_comandos",
       ]);
       expect(within(grupo).getByRole("radio", { name: "Somente leitura" })).toBeChecked();
-      expect(screen.getByText(/Não altera nada/)).toHaveClass("text-secondary");
+      expect(screen.queryByText(/Não altera nada/)).toBeNull();
 
       fireEvent.click(within(grupo).getByRole("radio", { name: "Ler e editar arquivos" }));
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, nivelDePermissao: "edicao" });
@@ -600,7 +599,7 @@ describe("CamposDaConfiguracao", () => {
           "Claude Code",
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(menuDoModelo(dono)).toBeInTheDocument();
       }
@@ -635,10 +634,10 @@ describe("CamposDaConfiguracao", () => {
     });
 
     it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
-      renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+      renderizar({ motorDoOrquestrador: "antigravity", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
 
-      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço alto");
-      expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço máximo");
+      expect(screen.getByText("Ultracode não existe no Antigravity CLI: vale máximo.")).toBeInTheDocument();
     });
 
     it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
@@ -736,7 +735,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
         expect(
@@ -757,7 +756,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
@@ -775,7 +774,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" }));
@@ -792,7 +791,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Claude Code",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" })).toBeChecked();
         expect(within(reserva()).getByRole("checkbox", { name: "Claude Code" })).not.toBeChecked();
@@ -831,6 +830,39 @@ describe("CamposDaConfiguracao", () => {
     it("carrega já ligada", () => {
       renderizar({ compactarConversasLongas: true });
       expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  describe("controle do computador", () => {
+    afterEach(() => {
+      delete (window as unknown as { electron?: unknown }).electron;
+    });
+    const comPlataforma = (plataforma: string) => {
+      (window as unknown as { electron?: unknown }).electron = { desktop: true, plataforma, janela: {} };
+    };
+
+    it("no Windows começa desligado e alterna só o próprio campo", () => {
+      comPlataforma("win32");
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeEnabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: true });
+      expect(screen.getByRole("switch", { name: "Controle do computador" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Controle do computador" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
+    });
+
+    it("fora do Windows fica desabilitado e explica o motivo", () => {
+      comPlataforma("darwin");
+      renderizar({ controleDoComputador: true });
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeDisabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByText("Disponível só no Windows nesta versão")).toBeInTheDocument();
     });
   });
 

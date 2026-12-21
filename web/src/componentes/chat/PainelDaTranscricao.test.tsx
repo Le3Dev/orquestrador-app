@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import type { EstadoDaEscuta } from "../../shared/escuta/sessaoDaEscuta";
@@ -58,6 +59,21 @@ describe("PainelDaTranscricao", () => {
     const andamento = screen.getByTestId("fala-em-andamento");
     expect(andamento.querySelector(".painel-transcricao-confirmado")).toHaveTextContent("E no pior");
     expect(andamento.querySelector(".painel-transcricao-parcial")).toHaveTextContent("caso será");
+  });
+
+  it("em inglês, apresenta o atalho e permite responder e fechar", async () => {
+    fixarIdiomaParaTestes("en");
+    try {
+      const { aoResponderAgora, aoFechar } = montar({ legenda: COM_FALAS });
+      const responder = await screen.findByRole("button", { name: "Respond now" });
+      expect(responder).toHaveAttribute("title", "Respond now (Ctrl+Shift+Enter)");
+      fireEvent.click(responder);
+      expect(aoResponderAgora).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Close transcript" }));
+      expect(aoFechar).toHaveBeenCalledTimes(1);
+    } finally {
+      fixarIdiomaParaTestes("pt-BR");
+    }
   });
 
   it("Responder agora envia o pedido montado e mostra o atalho no title", () => {

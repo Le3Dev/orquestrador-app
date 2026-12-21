@@ -186,6 +186,19 @@ describe("aplicarEvento", () => {
     expect(turno?.subagentes[1]?.situacao).toBe("cancelado");
   });
 
+  it("a falha por login expirado guarda a causa; as outras ficam sem", () => {
+    const estado = reproduzir(
+      registrar([
+        { tipo: "turno_iniciado", turnoId: "t1", texto: "a", configuracao },
+        { tipo: "turno_falhou", turnoId: "t1", motivo: "sessão expirou", causa: "login_expirado" },
+        { tipo: "turno_iniciado", turnoId: "t2", texto: "b", configuracao },
+        { tipo: "turno_falhou", turnoId: "t2", motivo: "caiu" },
+      ]),
+    );
+
+    expect(estado.turnos.map((turno) => turno.causaDaFalha)).toEqual(["login_expirado", null]);
+  });
+
   it("registra a falha com o motivo e ações bloqueadas", () => {
     const estado = reproduzir(
       registrar([
@@ -728,6 +741,39 @@ describe("aplicarEvento", () => {
 
       expect(turno).toMatchObject({ modo: "execucao", situacao: "concluido", decisaoDoPlano: "pendente" });
       expect(turno?.log.at(-1)?.texto).toMatch(/^plano proposto · aguardando aprovação · /);
+    });
+
+    describe("a fala final que é a resposta sai do fio", () => {
+      const fala = (texto: string): EventoDeOrquestracao => ({ tipo: "texto_do_orquestrador", turnoId: "t1", texto });
+      const textosDoFio = (falas: string[], resposta: string, planoPendente = false) =>
+        reproduzir(
+          registrar([
+            { tipo: "turno_iniciado", turnoId: "t1", texto: "migre", configuracao },
+            ...falas.map(fala),
+            { tipo: "turno_concluido", turnoId: "t1", resposta, uso, planoPendente },
+          ]),
+        ).turnos[0]?.textosDoOrquestrador;
+
+      it("com o marcador do plano no fim da fala e a resposta sem ele", () => {
+        expect(textosDoFio(["Vou ler.", "1. Ler\n2. Migrar\n\n`<plano-para-aprovacao />`"], "1. Ler\n2. Migrar", true)).toEqual([
+          "Vou ler.",
+        ]);
+        expect(textosDoFio(["1. Ler\n2. Migrar <plano-para-aprovacao/>"], "1. Ler\n2. Migrar", true)).toEqual([]);
+      });
+
+      it("com um bloco de pergunta no fim da fala", () => {
+        expect(
+          textosDoFio(["Antes, uma dúvida.\n\n```pergunta-do-app\n{\"pergunta\":\"Qual banco?\"}\n```"], "Antes, uma dúvida."),
+        ).toEqual([]);
+      });
+
+      it("uma fala intermediária diferente continua no fio", () => {
+        expect(textosDoFio(["Vou dividir em partes.", "Síntese final"], "Síntese final")).toEqual(["Vou dividir em partes."]);
+      });
+
+      it("a fala igual à resposta continua saindo", () => {
+        expect(textosDoFio(["Síntese final", "Outra fala"], "Síntese final")).toEqual(["Outra fala"]);
+      });
     });
 
     it("um motor que não informa os tokens não vira \"0 tokens\" na linha de fim", () => {

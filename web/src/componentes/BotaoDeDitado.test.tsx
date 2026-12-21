@@ -101,7 +101,7 @@ describe("BotaoDeDitado: retorno visual", () => {
     permissao.resolver(gravacao);
     await esvaziar();
     expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:00");
-    expect(screen.getByText("Enter conclui, Esc descarta")).toBeInTheDocument();
+    expect(screen.getByText("Enter ou Esc conclui")).toBeInTheDocument();
     expect(anuncios()).toHaveTextContent("Gravando");
     act(() => vi.advanceTimersByTime(3_100));
     expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:03");
@@ -150,17 +150,37 @@ describe("BotaoDeDitado: retorno visual", () => {
     expect(screen.getByText("Transcrevendo 7 s de áudio")).toBeInTheDocument();
   });
 
-  it("o Esc descarta, de qualquer ponto do painel, e solta o microfone", async () => {
+  it("o Esc conclui (para e transcreve), de qualquer ponto do painel: a fala não se perde", async () => {
     const gravacao = gravacaoFalsa();
     falso.comecar.mockResolvedValue(gravacao);
-    montar();
+    falso.transcrever.mockResolvedValue("olá");
+    const { aoTranscrever } = montar();
     fireEvent.click(microfone());
     await esvaziar();
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Concluir" }), { key: "Escape" });
-    expect(gravacao.descartar).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("cronometro-do-ditado")).not.toBeInTheDocument();
-    expect(falso.transcrever).not.toHaveBeenCalled();
+    await esvaziar();
+    await esvaziar();
+    expect(gravacao.descartar).not.toHaveBeenCalled();
+    expect(gravacao.parar).toHaveBeenCalledTimes(1);
+    expect(aoTranscrever).toHaveBeenCalledWith("olá");
+  });
+
+  it("transcrição que falha guarda o áudio: o aviso oferece transcrever de novo", async () => {
+    falso.comecar.mockResolvedValue(gravacaoFalsa());
+    falso.transcrever.mockRejectedValueOnce(new Error("falhou")).mockResolvedValueOnce("de novo");
+    const { aoTranscrever } = montar();
+    fireEvent.click(microfone());
+    await esvaziar();
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    await esvaziar();
+    await esvaziar();
+
+    fireEvent.click(screen.getByRole("button", { name: "transcrever de novo" }));
+    await esvaziar();
+    await esvaziar();
+    expect(aoTranscrever).toHaveBeenCalledWith("de novo");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("o botão Descartar do painel joga a gravação fora e devolve o foco ao microfone", async () => {
@@ -206,5 +226,48 @@ describe("BotaoDeDitado: retorno visual", () => {
     unmount();
     expect(gravacao.descartar).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("com chave, remontar no meio da gravação (tela cheia) segue a mesma gravação, o cronômetro e a onda", async () => {
+    const gravacao = gravacaoFalsa();
+    const audio = new Float32Array(16_000 * 7).fill(0.3);
+    gravacao.parar.mockResolvedValue(audio);
+    falso.comecar.mockResolvedValue(gravacao);
+    falso.transcrever.mockResolvedValue("a fala inteira");
+    const chave = `teste-remontar:${Date.now()}`;
+    const montarComChave = (aoTranscrever = vi.fn()) =>
+      render(
+        <div className="prompt-do-terminal">
+          <textarea aria-label="Mensagem" />
+          <BotaoDeDitado destino="a mensagem" aoTranscrever={aoTranscrever} chave={chave} />
+        </div>,
+      );
+
+    const primeiro = montarComChave();
+    fireEvent.click(microfone());
+    await esvaziar();
+    act(() => vi.advanceTimersByTime(4_100));
+    expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:04");
+    primeiro.unmount();
+    expect(gravacao.descartar).not.toHaveBeenCalled();
+
+    const aoTranscrever = vi.fn();
+    montarComChave(aoTranscrever);
+    expect(falso.comecar).toHaveBeenCalledTimes(1);
+    // O tempo já decorrido e a onda já desenhada aparecem logo, sem voltar a zero.
+    expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:04");
+    const ultimaBarra = [...screen.getByTestId("onda-do-ditado").children].at(-1) as HTMLElement;
+    expect(ultimaBarra.style.transform).toBe("scaleY(0.400)");
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:06");
+
+    fireEvent.click(screen.getByRole("button", { name: "Concluir" }));
+    await esvaziar();
+    await esvaziar();
+    expect(gravacao.parar).toHaveBeenCalledTimes(1);
+    expect(falso.transcrever).toHaveBeenCalledTimes(1);
+    expect(falso.transcrever.mock.calls[0]?.[0]).toEqual(audio);
+    expect(aoTranscrever).toHaveBeenCalledWith("a fala inteira");
+    expect(falso.comecar).toHaveBeenCalledTimes(1);
   });
 });

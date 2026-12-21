@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { api } from "../../shared/api/cliente";
@@ -141,6 +142,19 @@ describe("ConfiguracoesDoApp", () => {
     it("aceita um topo diferente (notificações empilhadas)", () => {
       render(<ConfiguracoesDoApp ajustes={ajustesFalsos()} aberto aoFechar={() => undefined} topo={180} />);
       expect(screen.getByRole("region", { name: "Configurações" })).toHaveStyle({ top: "180px" });
+    });
+
+    it("em inglês, mostra o seletor de idioma em Aparência", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        renderizar({ abaInicial: "aparencia" });
+        const idiomas = await screen.findByRole("radiogroup", { name: "Language" });
+        expect(within(idiomas).getByRole("radio", { name: "Automatic" })).toBeInTheDocument();
+        expect(within(idiomas).getByRole("radio", { name: "English" })).toBeInTheDocument();
+        expect(within(idiomas).getByRole("radio", { name: "Português" })).toBeInTheDocument();
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
     });
 
     it("abaInicial escolhe a aba", async () => {
@@ -771,6 +785,23 @@ describe("ConfiguracoesDoApp", () => {
       expect(lerLeitor()).toMatchObject({ controlesDasJanelas: "windows" });
       fireEvent.click(within(grupo).getByRole("radio", { name: "Mac" }));
       expect(lerLeitor()).toMatchObject({ controlesDasJanelas: "mac" });
+    });
+
+    it("Tema: Escuro por padrão; escolher grava", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const grupo = screen.getByRole("radiogroup", { name: "Tema" });
+      expect(within(grupo).getAllByRole("radio").map((item) => item.textContent)).toEqual([
+        "Automático",
+        "Escuro",
+        "Claro",
+      ]);
+      expect(within(grupo).getByRole("radio", { name: "Escuro" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Claro" }));
+      expect(lerLeitor()).toMatchObject({ tema: "claro" });
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Automático" }));
+      expect(lerLeitor()).toMatchObject({ tema: "automatico" });
     });
   });
 });

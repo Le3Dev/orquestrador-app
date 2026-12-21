@@ -14,8 +14,7 @@
   overflow: hidden;
   border-radius: 16px;
   border-color: var(--border-forte);
-  /* Opaco: abre por cima dos terminais, e o texto deles vazava pelo painel. */
-  background: var(--surface);
+  /* Vidro fosco: o fundo vem de .vidro-modal (vidro-dos-modais.css). */
   transform-origin: top right;
   cursor: default;
 }

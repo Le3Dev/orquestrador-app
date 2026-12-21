@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { EstadoDaAtualizacao } from "./ponteDoDesktop";
 
 /**
@@ -50,47 +51,57 @@ export function textoDaEtapa(etapa: string | null): string | null {
 }
 
 function orquestradores(quantidade: number): string {
-  return quantidade === 1 ? "1 orquestrador" : `${quantidade} orquestradores`;
+  return quantidade === 1
+    ? t("chatETelas.atualizacao.umOrquestrador")
+    : t("chatETelas.atualizacao.nOrquestradores", { n: quantidade });
 }
 
 /** "2 orquestradores trabalhando. Reiniciar agora interrompe o trabalho deles." (no singular, "dele"). */
 export function avisoDosOrquestradoresTrabalhando(quantidade: number): string {
-  return `${orquestradores(quantidade)} trabalhando. Reiniciar agora interrompe o trabalho ${quantidade === 1 ? "dele" : "deles"}.`;
+  return t(
+    quantidade === 1 ? "chatETelas.atualizacao.trabalhandoUm" : "chatETelas.atualizacao.trabalhandoVarios",
+    { orquestradores: orquestradores(quantidade) },
+  );
 }
 
 /** "Reinicia quando 2 orquestradores terminarem" (sem a quantidade, "quando os orquestradores terminarem"). */
 export function textoDaEspera(quantidade: number | null): string {
   if (quantidade === null || quantidade <= 0) {
-    return "Reinicia quando os orquestradores terminarem";
+    return t("chatETelas.atualizacao.esperaGenerica");
   }
   return quantidade === 1
-    ? "Reinicia quando 1 orquestrador terminar"
-    : `Reinicia quando ${orquestradores(quantidade)} terminarem`;
+    ? t("chatETelas.atualizacao.esperaUm")
+    : t("chatETelas.atualizacao.esperaVarios", { orquestradores: orquestradores(quantidade) });
 }
 
 /** O resultado da última verificação, em minúsculas (vai depois da versão). */
 function resultado(estado: EstadoDaAtualizacao): string {
-  const versaoNova = estado.versaoNova ?? "a nova versão";
+  const versaoNova = estado.versaoNova ?? t("chatETelas.atualizacao.novaVersao");
   const etapa = textoDaEtapa(estado.etapa);
   switch (estado.situacao) {
     case "indisponivel":
-      return "atualizações só no app instalado";
+      return t("chatETelas.atualizacao.soNoInstalado");
     case "verificando":
-      return etapa === null ? "procurando atualizações…" : primeiraMinuscula(etapa);
+      return etapa === null ? t("chatETelas.atualizacao.procurando") : primeiraMinuscula(etapa);
     case "em-dia":
-      return "você está na versão mais recente";
+      return t("chatETelas.atualizacao.emDia");
     case "baixando": {
       const percentual = percentualDoDownload(estado.progresso);
-      const texto = etapa === null ? `baixando ${versaoNova}…` : primeiraMinuscula(etapa);
+      const texto = etapa === null ? t("chatETelas.atualizacao.baixando", { versao: versaoNova }) : primeiraMinuscula(etapa);
       return `${texto}${percentual === null ? "" : ` ${percentual}%`}`;
     }
     case "pronta":
-      return `${versaoNova} pronta: será instalada ao fechar o app`;
+      return t("chatETelas.atualizacao.pronta", { versao: versaoNova });
     case "aguardando":
-      return `${versaoNova} pronta: ${primeiraMinuscula(textoDaEspera(estado.orquestradoresTrabalhando))}`;
+      return t("chatETelas.atualizacao.prontaEspera", {
+        versao: versaoNova,
+        espera: primeiraMinuscula(textoDaEspera(estado.orquestradoresTrabalhando)),
+      });
     case "erro": {
       const resumo = estado.mensagemDeErro === null ? "" : resumirMensagem(estado.mensagemDeErro).resumo;
-      return resumo === "" ? "não foi possível verificar" : `não foi possível verificar: ${resumo}`;
+      return resumo === ""
+        ? t("chatETelas.atualizacao.erro")
+        : t("chatETelas.atualizacao.erroComResumo", { resumo });
     }
   }
 }
@@ -104,12 +115,12 @@ export function descreverAtualizacao(estado: EstadoDaAtualizacao): string {
   if (estado.situacao === "indisponivel" || estado.versaoAtual.trim() === "") {
     return primeiraMaiuscula(resultado(estado));
   }
-  return `Versão ${estado.versaoAtual.trim()} — ${resultado(estado)}`;
+  return t("chatETelas.atualizacao.versao", { versao: estado.versaoAtual.trim(), resultado: resultado(estado) });
 }
 
 /** "Há 1 pedido em andamento; reiniciar agora vai cancelá-lo." (ou "N pedidos … cancelá-los"). */
 export function avisoDosPedidosEmAndamento(quantidade: number): string {
   return quantidade === 1
-    ? "Há 1 pedido em andamento; reiniciar agora vai cancelá-lo."
-    : `Há ${quantidade} pedidos em andamento; reiniciar agora vai cancelá-los.`;
+    ? t("chatETelas.atualizacao.pedidoUm")
+    : t("chatETelas.atualizacao.pedidosVarios", { n: quantidade });
 }

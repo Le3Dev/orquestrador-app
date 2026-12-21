@@ -45,6 +45,7 @@ import { PREDEFINICOES } from "../orquestracao/PredefinicaoDeConfiguracao";
 import { LIMITE_DE_SUBAGENTES } from "../orquestracao/QuantidadeDeSubagentes";
 import { RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
+import { ServicoDeComandos } from "../orquestracao/ServicoDeComandos";
 import { EsforcoHerdadoDosPapeis, ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
 import { comMotorPadrao, ComMotores } from "../orquestracao/ServicoDoMotorPadrao";
 import { subagentesProntosRecemDesligados } from "../orquestracao/SubagentesProntos";
@@ -78,6 +79,8 @@ interface Dependencias {
    * os nomes recém-desligados: cancela na hora o que estiver rodando deles.
    */
   aoDesligarSubagentesProntos?: (nomes: readonly string[]) => void;
+  /** Os comandos de barra do prompt (`GET /orquestradores/:id/comandos`). Sem ele, a lista vem vazia. */
+  comandos?: Pick<ServicoDeComandos, "listar"> | undefined;
 }
 
 /**
@@ -227,6 +230,10 @@ const objetoDaConfiguracao = z.object({
   navegadorDoAgente: z
     .boolean({ error: 'A opção "Navegador do agente" deve ser verdadeira ou falsa.' })
     .optional(),
+  // Opcional também na criação: ausente vale `false` (sem controle do computador).
+  controleDoComputador: z
+    .boolean({ error: 'A opção "Controle do computador" deve ser verdadeira ou falsa.' })
+    .optional(),
   // Opcional também na criação: ausente vale `false` (janela de 1 milhão, sem compactar antes).
   compactarConversasLongas: z
     .boolean({ error: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' })
@@ -290,6 +297,8 @@ const esquemaDoSubagentePronto = z.object({
   descricao: z.string({ error: "A descrição do subagente pronto deve ser um texto." }),
   prompt: z.string({ error: "O prompt do subagente pronto deve ser um texto." }),
   modelo: z.string({ error: "Modelo do subagente pronto inválido." }).optional(),
+  // Ausente herda o motor dos subagentes do Orquestrador. Se o motor existe é conferido depois (`motorExiste`).
+  motor: esquemaDoMotor("do subagente pronto").optional(),
   // Ausente vale ligado (`subagentesProntosValidos`).
   ativo: z.boolean({ error: 'O campo "ativo" do subagente pronto deve ser verdadeiro ou falso.' }).optional(),
 });
@@ -581,6 +590,7 @@ export function criarOrquestradoresRoutes({
   motorExiste = ehMotorEmbutido,
   motorPadrao = async () => MOTOR_PADRAO,
   aoDesligarSubagentesProntos = () => undefined,
+  comandos,
 }: Dependencias): Router {
   const rotas = Router();
   const resumo = (orquestrador: Orquestrador) =>
@@ -708,6 +718,15 @@ export function criarOrquestradoresRoutes({
       if (typeof alteracoes.motorPadrao === "string" && !motorExiste(alteracoes.motorPadrao)) {
         throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${alteracoes.motorPadrao}.`);
       }
+      const semMotor = alteracoes.subagentesProntos?.find(
+        (subagente) => subagente.motor !== undefined && !motorExiste(subagente.motor),
+      );
+      if (semMotor !== undefined) {
+        throw new ErroDeOrquestracao(
+          "dados_invalidos",
+          `Motor desconhecido no subagente pronto "${semMotor.nome}": ${semMotor.motor}.`,
+        );
+      }
       const antes = preferencias.atuais();
       const novas = antes.com(alteracoes);
       await preferencias.salvar(novas);
@@ -747,7 +766,8 @@ export function criarOrquestradoresRoutes({
       });
       // Com subagentes no Codex ou no Copilot (ou o Orquestrador num deles), o Orquestrador delega pela
       // ferramenta do app: a prévia mostra o texto que ele receberia.
-      const delegacaoPeloApp = precisaDeDelegacaoPeloApp(configuracao);
+      const subagentesProntos = servico.subagentesProntosPara(configuracao);
+      const delegacaoPeloApp = precisaDeDelegacaoPeloApp(configuracao, subagentesProntos);
       resposta.json({
         instrucoesIniciais: instrucoesDoOrquestrador(pasta, delegacaoPeloApp),
         mensagem: mensagemParaOOrquestrador(
@@ -759,7 +779,7 @@ export function criarOrquestradoresRoutes({
           "<pasta de artefatos>",
           instrucoes,
           false,
-          servico.subagentesProntosPara(configuracao),
+          subagentesProntos,
           plataforma,
           [],
           [],
@@ -921,6 +941,28 @@ export function criarOrquestradoresRoutes({
    * Conversa nova no mesmo orquestrador ("/clear"): arquiva o histórico e o
    * próximo pedido abre outra sessão do Claude Code. Sem corpo.
    */
+  /**
+   * Os comandos de barra do motor principal do Orquestrador: `{ motor,
+   * comandos, motivo? }`. `?modo=planejamento` marca as skills como
+   * indisponíveis (elas não rodam no planejamento). Motor sem comandos: lista
+   * vazia com o motivo.
+   */
+  rotas.get(
+    "/orquestradores/:id/comandos",
+    rota(async (requisicao, resposta) => {
+      const modo = requisicao.query.modo === "planejamento" ? "planejamento" : "execucao";
+      if (comandos === undefined) {
+        const orquestrador = repositorio.buscarPorId(requisicao.params.id);
+        if (orquestrador === null) {
+          throw new ErroDeOrquestracao("nao_encontrado", "Orquestrador não encontrado.");
+        }
+        resposta.json({ motor: orquestrador.configuracao.motorDoOrquestrador, comandos: [] });
+        return;
+      }
+      resposta.json(await comandos.listar(requisicao.params.id, modo));
+    }),
+  );
+
   rotas.post(
     "/orquestradores/:id/conversa/limpar",
     rota(async (requisicao, resposta) => {

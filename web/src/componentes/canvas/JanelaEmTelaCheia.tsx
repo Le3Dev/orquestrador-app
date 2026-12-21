@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 
 import { recuoDoTopoDaTelaCheia } from "../../shared/canvas/telaCheia";
 import { ControlesDoNo } from "./ControlesDoNo";
+import { t } from "../../i18n";
 
 /** Eventos do modal não sobem até o nó: o React Flow não arrasta nem seleciona por baixo. */
 function naoPropagar(evento: SyntheticEvent): void {
@@ -117,10 +118,10 @@ export function JanelaEmTelaCheia({
         aria-modal="true"
         aria-labelledby={idDoTitulo}
         tabIndex={-1}
-        className="painel-flutuante surgir janela-em-tela-cheia outline-none"
+        className="painel-flutuante vidro-modal surgir janela-em-tela-cheia outline-none"
       >
         <div className="barra-da-tela-cheia">
-          <ControlesDoNo lado="inicio" objeto="a tela cheia" aoFechar={aoFechar} dicaDoFechar="Fechar a tela cheia (Esc)" />
+          <ControlesDoNo lado="inicio" objeto={t("canvasNos.telaCheia.objeto")} aoFechar={aoFechar} dicaDoFechar={t("canvasNos.telaCheia.fecharDica")} />
           {icone}
           <h2 id={idDoTitulo} className="titulo-do-artefato" title={titulo}>
             {titulo}
@@ -129,7 +130,7 @@ export function JanelaEmTelaCheia({
           <span className="flex-1" />
           {navegacao}
           {acoes}
-          <ControlesDoNo lado="fim" objeto="a tela cheia" aoFechar={aoFechar} dicaDoFechar="Fechar a tela cheia (Esc)" />
+          <ControlesDoNo lado="fim" objeto={t("canvasNos.telaCheia.objeto")} aoFechar={aoFechar} dicaDoFechar={t("canvasNos.telaCheia.fecharDica")} />
         </div>
         <div ref={corpoRef} className="corpo-da-tela-cheia">
           {children}

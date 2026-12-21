@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { formatarNumero, t } from "../../i18n";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import {
   MAXIMO_DE_PERFIS_DE_INSTRUCOES,
@@ -25,17 +26,17 @@ function estadoNaOpcao(situacao: SituacaoDoMotor | undefined): string | null {
     return null;
   }
   if (!situacao.instalado) {
-    return "não instalado";
+    return t("canvasConfiguracoes.padroes.naoInstalado");
   }
-  return situacao.logado === true ? "pronto" : situacao.logado === false ? "sem login" : "instalado";
+  return situacao.logado === true ? t("canvasConfiguracoes.padroes.pronto") : situacao.logado === false ? t("canvasConfiguracoes.padroes.semLogin") : t("canvasConfiguracoes.padroes.instalado");
 }
 
 /** "Automático (o primeiro pronto: hoje, Codex)"; sem a verificação, sem o "hoje". */
 function rotuloDoAutomatico(motores: SituacaoDosMotores): string {
   if (motores.motores === null) {
-    return motores.naoVerificou ? "Automático (o primeiro pronto)" : "Automático (o primeiro pronto: verificando…)";
+    return motores.naoVerificou ? t("canvasConfiguracoes.padroes.autoPrimeiro") : t("canvasConfiguracoes.padroes.autoVerificando");
   }
-  return `Automático (o primeiro pronto: hoje, ${rotuloDoMotor(motorAutomatico(motores.motores))})`;
+  return t("canvasConfiguracoes.padroes.autoHoje", { motor: rotuloDoMotor(motorAutomatico(motores.motores)) });
 }
 
 interface PropsDoSeletor {
@@ -60,10 +61,10 @@ function SeletorDoMotorPadrao({ valor, aoMudar }: PropsDoSeletor) {
     <div className="flex flex-col gap-1.5">
       <span className="flex items-center gap-1.5">
         <label htmlFor={id} className="label">
-          Motor padrão dos novos orquestradores
+          {t("canvasConfiguracoes.padroes.motorPadrao")}
         </label>
-        <Dica sobre="Motor padrão dos novos orquestradores" titulo="Vale para os criados daqui em diante.">
-          Automático usa o primeiro motor pronto, na ordem da lista; sem nenhum, o Claude Code.
+        <Dica sobre={t("canvasConfiguracoes.padroes.motorPadrao")} titulo={t("canvasConfiguracoes.padroes.motorPadraoDica")}>
+          {t("canvasConfiguracoes.padroes.motorPadraoExplicacao")}
         </Dica>
       </span>
       <select
@@ -81,15 +82,13 @@ function SeletorDoMotorPadrao({ valor, aoMudar }: PropsDoSeletor) {
             </option>
           );
         })}
-        {desconhecido && <option value={valor}>{`${valor} (não encontrado)`}</option>}
+        {desconhecido && <option value={valor}>{t("canvasConfiguracoes.padroes.naoEncontrado", { valor })}</option>}
       </select>
       {caiNoAutomatico ? (
         <span className="text-[11px] text-warning" role="status">
-          {`${rotuloDoMotor(valor)} não está instalado: até estar, os novos vão para o Automático (hoje, ${rotuloDoMotor(efetivo)}).`}
+          {t("canvasConfiguracoes.padroes.caiNoAutomatico", { motor: rotuloDoMotor(valor), hoje: rotuloDoMotor(efetivo) })}
         </span>
-      ) : (
-        <span className="text-support">Quem já existe não muda.</span>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -125,13 +124,13 @@ function InterruptorDaAutorrecuperacao() {
 
   return (
     <InterruptorDaConfiguracao
-      titulo="Autorrecuperação"
+      titulo={t("canvasConfiguracoes.padroes.autorrecuperacao")}
       descricao={
         erro ?? (
           <>
-            Retoma sozinho quando o Claude trava.
-            <Dica sobre="Autorrecuperação" titulo="Pedido travado ou com falha.">
-              Também quando a API falha por limite de uso, sobrecarga ou rede.
+            {t("canvasConfiguracoes.padroes.retoma")}
+            <Dica sobre={t("canvasConfiguracoes.padroes.autorrecuperacao")} titulo={t("canvasConfiguracoes.padroes.pedidoTravado")}>
+              {t("canvasConfiguracoes.padroes.tambemQuando")}
             </Dica>
           </>
         )
@@ -167,17 +166,17 @@ function chaveDoNome(nome: string): string {
 function problemaDo(perfil: PerfilEmEdicao, todos: readonly PerfilEmEdicao[]): string | null {
   const nome = chaveDoNome(perfil.nome);
   if (nome === "") {
-    return "dê um nome.";
+    return t("canvasConfiguracoes.padroes.deUmNome");
   }
   if (todos.some((outro) => outro.chave !== perfil.chave && chaveDoNome(outro.nome) === nome)) {
-    return `troque o nome: já existe um "${perfil.nome.trim()}".`;
+    return t("canvasConfiguracoes.padroes.troqueONome", { nome: perfil.nome.trim() });
   }
   const tamanho = tamanhoDasInstrucoes(perfil.texto);
   if (tamanho === 0) {
-    return "escreva o texto.";
+    return t("canvasConfiguracoes.padroes.escrevaOTexto");
   }
   if (tamanho > TAMANHO_MAXIMO_DAS_INSTRUCOES) {
-    return `encurte o texto para até ${TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")} caracteres.`;
+    return t("canvasConfiguracoes.padroes.encurte", { max: formatarNumero(TAMANHO_MAXIMO_DAS_INSTRUCOES) });
   }
   return null;
 }
@@ -323,24 +322,22 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
   }
 
   if (salvas === null) {
-    return erro === null ? <span className="hint">carregando…</span> : <div className="alert alert-error">{erro}</div>;
+    return erro === null ? <span className="hint">{t("chatETelas.abaDePadroesDasConfiguracoes.loading")}</span> : <div className="alert alert-error">{erro}</div>;
   }
 
   return (
     <div ref={raiz} className="cfgapp-padroes">
-      <p className="cfgapp-nota">Valem para todo orquestrador. Cada um muda os seus na engrenagem da própria janela.</p>
-
       <SeletorDoMotorPadrao valor={motorPadrao} aoMudar={mudarMotorPadrao} />
 
       <CampoDeInstrucoes
-        rotulo="Instruções gerais"
-        placeholder="Ex.: Responda sempre em português, com tópicos curtos."
+        rotulo={t("canvasConfiguracoes.padroes.instrucoesGerais")}
+        placeholder={t("canvasConfiguracoes.padroes.instrucoesExemplo")}
         valor={instrucoes}
         aoMudar={editarInstrucoes}
         linhas={8}
         dica={
-          <Dica sobre="Instruções gerais" titulo="Para quem não tem instruções próprias.">
-            As de cada orquestrador substituem estas. Valem a partir do próximo pedido.
+          <Dica sobre={t("canvasConfiguracoes.padroes.instrucoesGerais")} titulo={t("canvasConfiguracoes.padroes.paraQuemNaoTem")}>
+            {t("canvasConfiguracoes.padroes.asDeCada")}
           </Dica>
         }
       />
@@ -348,11 +345,10 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
       <section className="cfgapp-perfis" aria-labelledby={idDosPerfis}>
         <span className="flex items-center gap-1.5">
           <h3 id={idDosPerfis} className="label">
-            Perfis de instruções
+            {t("canvasConfiguracoes.padroes.perfis")}
           </h3>
-          <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
-            &quot;Aplicar perfil…&quot; copia o texto para as instruções do orquestrador. Mudar o perfil depois não muda
-            quem já o usou.
+          <Dica sobre={t("canvasConfiguracoes.padroes.perfis")} titulo={t("canvasConfiguracoes.padroes.textosProntos")}>
+            {t("canvasConfiguracoes.padroes.perfisExplicacao")}
           </Dica>
         </span>
 
@@ -362,37 +358,37 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
             <fieldset
               key={perfil.chave}
               className="flex flex-col gap-2 rounded-md border border-border p-3"
-              aria-label={`Perfil ${indice + 1}`}
+              aria-label={t("canvasConfiguracoes.padroes.perfilN", { n: indice + 1 })}
             >
               <div className="flex items-center gap-2">
                 <input
                   data-perfil={perfil.chave}
                   className="input campo-escuro min-w-0 flex-1"
-                  aria-label="Nome do perfil"
+                  aria-label={t("canvasConfiguracoes.padroes.nomeDoPerfil")}
                   value={perfil.nome}
-                  placeholder="Ex.: Backend com testes"
+                  placeholder={t("canvasConfiguracoes.padroes.nomeExemplo")}
                   maxLength={TAMANHO_MAXIMO_DO_NOME_DO_PERFIL}
                   onChange={(evento) => alterarPerfil(perfil.chave, { nome: evento.target.value })}
                 />
                 <button type="button" className="btn btn-sm btn-danger shrink-0" onClick={() => removerPerfil(perfil.chave)}>
-                  Apagar
+                  {t("canvasConfiguracoes.padroes.apagar")}
                 </button>
               </div>
               <CampoDeInstrucoes
-                rotulo="Texto do perfil"
-                placeholder="Ex.: Use Jest nos testes e rode o lint antes de concluir."
+                rotulo={t("canvasConfiguracoes.padroes.textoDoPerfil")}
+                placeholder={t("canvasConfiguracoes.padroes.textoExemplo")}
                 valor={perfil.texto}
                 aoMudar={(texto) => alterarPerfil(perfil.chave, { texto })}
                 linhas={4}
               />
-              {problema !== null && <span className="text-[11px] text-warning">Para salvar, {problema}</span>}
+              {problema !== null && <span className="text-[11px] text-warning">{t("canvasConfiguracoes.padroes.paraSalvar", { problema })}</span>}
             </fieldset>
           );
         })}
 
         <div className="flex items-center gap-2">
           <button type="button" className="btn btn-sm btn-outline" disabled={cheia} onClick={novoPerfil}>
-            + Novo perfil
+            {t("canvasConfiguracoes.padroes.novoPerfil")}
           </button>
           <span className={`mono ${cheia ? "text-warning" : "text-muted"}`}>
             {perfis.length} / {MAXIMO_DE_PERFIS_DE_INSTRUCOES}
@@ -402,19 +398,19 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
 
       <section className="cfgapp-funcionamento" aria-labelledby={idDoFuncionamento}>
         <h3 className="cfgapp-titulo" id={idDoFuncionamento}>
-          Funcionamento
+          {t("canvasConfiguracoes.padroes.funcionamento")}
         </h3>
         <div className="cfgapp-cartao">
           <InterruptorDaAutorrecuperacao />
           {ajustes?.disponivel === true && (
-            <LinhaDaConfiguracao titulo="Pasta dos projetos" descricao="E o Claude Code que o app usa.">
+            <LinhaDaConfiguracao titulo={t("canvasConfiguracoes.padroes.pastaDosProjetos")} descricao={t("canvasConfiguracoes.padroes.eOClaude")}>
               <button
                 type="button"
                 className="btn btn-sm btn-outline"
-                aria-label="Alterar a pasta dos projetos e o Claude Code"
+                aria-label={t("canvasConfiguracoes.padroes.alterarAria")}
                 onClick={() => void ajustes.abrir()}
               >
-                Alterar…
+                {t("canvasConfiguracoes.padroes.alterar")}
               </button>
             </LinhaDaConfiguracao>
           )}
@@ -426,11 +422,11 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
       {/* Sempre no fim da aba, colada à base da rolagem; sem mudança, só os botões somem (o espaço fica). */}
       <div className="cfgapp-acoes">
         <span className="hint" role="status">
-          {recemSalvo && !alterado ? "Alterações salvas." : ""}
+          {recemSalvo && !alterado ? t("canvasConfiguracoes.padroes.salvas") : ""}
         </span>
         <div className="cfgapp-acoes-botoes" data-oculto={alterado ? undefined : ""}>
           <button type="button" className="btn btn-sm btn-ghost" onClick={descartar}>
-            Descartar
+            {t("canvasConfiguracoes.padroes.descartar")}
           </button>
           <button
             type="button"
@@ -439,7 +435,7 @@ export function AbaDePadroesDasConfiguracoes({ aoSalvar, ajustes }: Props) {
             onClick={() => void salvar()}
             disabled={salvando || algumProblema}
           >
-            {salvando ? "Salvando…" : "Salvar"}
+            {salvando ? t("canvasConfiguracoes.padroes.salvando") : t("canvasConfiguracoes.padroes.salvar")}
           </button>
         </div>
       </div>

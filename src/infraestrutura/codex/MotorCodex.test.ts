@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EventoDoMotor } from "../../orquestracao/EventoDeOrquestracao";
 import { ABORTO_POR_SILENCIO, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
-import { PonteParaOServidorMcp } from "../motores/ApoioDosMotores";
+import { FERRAMENTAS_DO_APP_NO_TURNO, PonteParaOServidorMcp } from "../motores/ApoioDosMotores";
 import { configuracaoDeTeste, criarPastasDeTeste, pedidoDeTeste, PastasDeTeste } from "../motores/fixtures/pedidoDeTeste";
 import { MotorCodex } from "./MotorCodex";
 
@@ -49,6 +49,7 @@ describe("MotorCodex com um app-server falso", () => {
       argumentosIniciais: [APP_SERVER_FALSO],
       sondar: opcoes.sondar ?? (async () => false),
       plataforma: "windows",
+      ferramentasDoTurno: FERRAMENTAS_DO_APP_NO_TURNO,
       ...(opcoes.servidorMcp === undefined ? {} : { servidorMcp: opcoes.servidorMcp }),
     });
   }
@@ -261,7 +262,7 @@ describe("MotorCodex com um app-server falso", () => {
 
       await executar(pedidoCom("Oi."), criarMotor({ servidorMcp: { registrarTurno } }));
 
-      expect(registrarTurno).toHaveBeenCalledWith({ orquestradorId: "orq-1", ferramentas: { delegar_subtarefas: true } });
+      expect(registrarTurno).toHaveBeenCalledWith({ orquestradorId: "orq-1", ferramentas: { delegar_subtarefas: true, navegador: false } });
       expect(recebidos("thread/start")[0]?.params).toMatchObject({
         config: {
           mcp_servers: {
@@ -277,6 +278,22 @@ describe("MotorCodex com um app-server falso", () => {
       expect(lerLog().find((linha) => linha.tipo === "argv")?.tokenMcp).toBe("tok-xyz");
       expect(JSON.stringify(lerLog())).not.toContain('"argv":["' + "tok-xyz");
       expect(encerrar).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [true, "execucao"],
+      [false, "execucao"],
+      [true, "planejamento"],
+    ] as const)("controle do computador com opção %s em %s", async (controleDoComputador, modo) => {
+      const registrarTurno = vi.fn(() => ({ url: "http://127.0.0.1:9999/mcp", token: "teste", encerrar: vi.fn() }));
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "codex", controleDoComputador });
+      await executar(pedidoCom("Oi.", { configuracao, modo }), criarMotor({ servidorMcp: { registrarTurno } }));
+      const registro = { orquestradorId: "orq-1", ferramentas: expect.objectContaining({ computador: true }) };
+      if (process.platform === "win32" && controleDoComputador && modo === "execucao") {
+        expect(registrarTurno).toHaveBeenCalledWith(registro);
+      } else {
+        expect(registrarTurno).not.toHaveBeenCalledWith(registro);
+      }
     });
 
     it("não configura MCP quando nenhum grupo está ligado", async () => {
@@ -412,8 +429,9 @@ describe("MotorCodex com um app-server falso", () => {
     it("roda a subtarefa numa thread efêmera, com as regras do subagente, e converte os eventos", async () => {
       const eventos: EventoDoMotor[] = [];
 
-      const resultado = await criarMotor().executarSubtarefa({
-        pedido: pedidoCom("Pedido."),
+      const registrarTurno = vi.fn();
+      const resultado = await criarMotor({ servidorMcp: { registrarTurno } }).executarSubtarefa({
+        pedido: pedidoCom("Pedido.", { configuracao: configuracaoDeTeste({ motorDoOrquestrador: "codex", controleDoComputador: true }) }),
         subtarefa: { descricao: "Rodar", prompt: "[[COMANDO=ls]]", subagente: null },
         especialidade: null,
         subagenteId: "sub-1",
@@ -429,6 +447,7 @@ describe("MotorCodex com um app-server falso", () => {
       expect(eventos.some((evento) => evento.tipo === "sessao_iniciada")).toBe(false);
       const inicio = recebidos("thread/start")[0]?.params as { ephemeral: boolean; developerInstructions: string };
       expect(inicio.ephemeral).toBe(true);
+      expect(registrarTurno).not.toHaveBeenCalled();
       expect(inicio.developerInstructions).toContain("Você é um subagente executor");
       expect(inicio.developerInstructions).not.toContain("ORQUESTRADOR");
       expect(recebidos("thread/start")[0]?.params).not.toHaveProperty("config");
@@ -445,6 +464,32 @@ describe("MotorCodex com um app-server falso", () => {
       });
 
       expect(decisaoDe("comando")).toBe("decline");
+    });
+
+    it("roda o subagente pronto com o modelo dele, mesmo com os subagentes no Claude Code", async () => {
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "claude-code", motorDosSubagentes: "claude-code", modeloDosSubagentes: "opus" });
+      const especialidade = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", motor: "codex", modelo: "gpt-5.5", ativo: true };
+
+      await criarMotor().executarSubtarefa({
+        pedido: pedidoCom("Pedido.", { configuracao }),
+        subtarefa: { descricao: "Revisar", prompt: "Revise.", subagente: "revisor" },
+        especialidade,
+        subagenteId: "sub-3",
+        aoProgredir: () => undefined,
+        sinal: new AbortController().signal,
+      });
+      expect(recebidos("thread/start")[0]?.params).toMatchObject({ model: "gpt-5.5" });
+
+      // Herdando o modelo, num motor diferente do dos subagentes: o padrão do Codex (nada enviado), nunca o "opus".
+      await criarMotor().executarSubtarefa({
+        pedido: pedidoCom("Pedido.", { configuracao }),
+        subtarefa: { descricao: "Revisar", prompt: "Revise.", subagente: "revisor" },
+        especialidade: { ...especialidade, modelo: "herdar" },
+        subagenteId: "sub-4",
+        aoProgredir: () => undefined,
+        sinal: new AbortController().signal,
+      });
+      expect(recebidos("thread/start")[1]?.params).not.toHaveProperty("model");
     });
   });
 });

@@ -14,7 +14,7 @@ import { pastaDoClaude } from "../claudecode/TranscricoesDoClaudeCode";
 /**
  * As instruções que o usuário deixou para o Claude Code (os `CLAUDE.md` e as
  * skills), num bloco para os motores que não as leem sozinhos (Codex, Copilot,
- * Gemini, agentes ACP). O Claude Code já as lê: para ele, o bloco não vai.
+ * Antigravity, agentes ACP). O Claude Code já as lê: para ele, o bloco não vai.
  */
 
 /** Marca que envolve as instruções do usuário nas regras de um motor fora do Claude Code. */

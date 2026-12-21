@@ -30,7 +30,7 @@ describe("CartaoDeRotina", () => {
     expect(criar).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "criar" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "criada ✓" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "criada" })).toBeTruthy());
     expect(criar).toHaveBeenCalledWith(ACAO.rotina);
   });
 
@@ -59,7 +59,7 @@ describe("CartaoDeRotina", () => {
   it("depois de recarregar, o estado vindo do servidor mantém o cartão encerrado", () => {
     const criar = vi.spyOn(apiDasRotinas, "criar");
     const { unmount } = render(<CartaoDeRotina acao={ACAO} orquestradores={ORQUESTRADORES} resolvida="feita" />);
-    expect((screen.getByRole("button", { name: "criada ✓" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "criada" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "descartar" })).toBeNull();
     unmount();
 
@@ -74,7 +74,7 @@ describe("CartaoDeRotina", () => {
     const botao = screen.getByRole("button", { name: "criar" });
     fireEvent.click(botao);
     fireEvent.click(botao);
-    await waitFor(() => expect(screen.getByRole("button", { name: "criada ✓" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "criada" })).toBeTruthy());
     expect(criar).toHaveBeenCalledTimes(1);
   });
 
