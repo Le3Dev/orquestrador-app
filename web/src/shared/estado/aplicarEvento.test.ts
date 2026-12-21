@@ -186,6 +186,19 @@ describe("aplicarEvento", () => {
     expect(turno?.subagentes[1]?.situacao).toBe("cancelado");
   });
 
+  it("a falha por login expirado guarda a causa; as outras ficam sem", () => {
+    const estado = reproduzir(
+      registrar([
+        { tipo: "turno_iniciado", turnoId: "t1", texto: "a", configuracao },
+        { tipo: "turno_falhou", turnoId: "t1", motivo: "sessão expirou", causa: "login_expirado" },
+        { tipo: "turno_iniciado", turnoId: "t2", texto: "b", configuracao },
+        { tipo: "turno_falhou", turnoId: "t2", motivo: "caiu" },
+      ]),
+    );
+
+    expect(estado.turnos.map((turno) => turno.causaDaFalha)).toEqual(["login_expirado", null]);
+  });
+
   it("registra a falha com o motivo e ações bloqueadas", () => {
     const estado = reproduzir(
       registrar([

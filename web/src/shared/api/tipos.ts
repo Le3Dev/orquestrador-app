@@ -28,6 +28,9 @@ export type CausaDaTrocaDeMotor = "limite_de_uso" | "sobrecarga";
 /** As duas contas do Claude Code (assinaturas): a principal e a secundária. */
 export type ContaDoClaude = "principal" | "secundaria";
 
+/** As causas de falha que mudam a tela: "login_expirado" (a sessão da conta expirou ou foi revogada). */
+export type CausaDaFalhaNaTela = "login_expirado";
+
 /** Por que o pedido passou de uma conta do Claude para a outra. */
 export type CausaDaTrocaDeConta = "limite_de_uso" | "principal_liberada";
 
@@ -831,7 +834,8 @@ type EventoDeTurno =
       previasParaFechar?: string[];
     }
   | { tipo: "turno_cancelado" }
-  | { tipo: "turno_falhou"; motivo: string }
+  /** `causa` "login_expirado": a sessão da conta expirou; a tela oferece entrar de novo e repetir. Ausente nas demais. */
+  | { tipo: "turno_falhou"; motivo: string; causa?: CausaDaFalhaNaTela }
   | { tipo: "turno_interrompido" }
   // Decisão sobre o plano pendente; ao aprovar, segue o `turno_iniciado` da execução.
   | { tipo: "plano_aprovado" }
@@ -1093,6 +1097,8 @@ export interface MensagemDoChat {
   pausadaDesde?: string | null;
   /** Como o usuário resolveu cada cartão de ação, pela posição em `acoes`. Falta nas mensagens antigas. */
   acoesResolvidas?: Record<string, ResolucaoDaAcao>;
+  /** Só numa resposta que falhou por uma causa que muda a tela; falta nas demais. */
+  causaDaFalha?: CausaDaFalhaNaTela;
 }
 
 /** `feita`: o cartão foi executado; `descartada`: o usuário o dispensou. */
@@ -1146,7 +1152,7 @@ export type EventoDoChat =
       uso: UsoDaResposta | null;
       autorizacaoPendente?: AutorizacaoPendente | null;
     }
-  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null }
+  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null; causa?: CausaDaFalhaNaTela }
   | { tipo: "resposta_cancelada"; mensagemId: string }
   // A resposta em andamento foi pausada (processo congelado) e depois continuou de onde parou.
   | { tipo: "resposta_pausada"; mensagemId: string; desde: string }

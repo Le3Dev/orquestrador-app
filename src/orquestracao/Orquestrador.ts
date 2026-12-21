@@ -13,6 +13,7 @@ import { contextoDaTroca as montarContextoDaTroca } from "./ContextoDaConversa";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { CausaDaRecuperacao, EventoDeOrquestracao, EventoDoMotor, UsoDoTurno } from "./EventoDeOrquestracao";
 import { ModoDoTurno } from "./ModoDoTurno";
+import type { CausaDaFalha } from "./MotorDeAgentes";
 import { ehMotor, Motor, MOTOR_PADRAO } from "./Motor";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
 import { DadosDaPausa, ehDadosDaPausa, ModoDaPausa } from "./Pausa";
@@ -900,9 +901,12 @@ export class Orquestrador {
     return { tipo: "turno_cancelado", turnoId };
   }
 
-  falharTurno(turnoId: string, motivo: string, agora: Date): EventoDeOrquestracao {
+  /** `causa`: a da falha classificada; só "login_expirado" vai no evento (a tela oferece entrar de novo). */
+  falharTurno(turnoId: string, motivo: string, agora: Date, causa?: CausaDaFalha): EventoDeOrquestracao {
     this.turnoAtivo(turnoId).falhar(motivo, agora);
-    return { tipo: "turno_falhou", turnoId, motivo };
+    return causa === "login_expirado"
+      ? { tipo: "turno_falhou", turnoId, motivo, causa }
+      : { tipo: "turno_falhou", turnoId, motivo };
   }
 
   /**

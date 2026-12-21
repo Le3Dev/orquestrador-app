@@ -485,8 +485,8 @@ export class ServicoDeChat {
           ),
         );
       } else {
-        const motivo = resultado !== null && !resultado.sucesso ? resultado.motivo : descreverErro(erro);
-        this.publicar(conversa.falhar(motivo, resultado !== null && !resultado.sucesso ? resultado.uso : null));
+        const falha = resultado !== null && !resultado.sucesso ? resultado : null;
+        this.publicar(conversa.falhar(falha?.motivo ?? descreverErro(erro), falha?.uso ?? null, falha?.causa));
       }
       await repositorio.salvar(conversa);
     } catch (falha) {

@@ -1574,6 +1574,17 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     [orquestradorId],
   );
 
+  /** Repete um pedido que falhou por login expirado: o mesmo texto, no modo em que ele foi feito. Não mexe no rascunho. */
+  const repetirPedido = useCallback(
+    async (texto: string, modo: ModoDoTurno): Promise<void> => {
+      setErro(null);
+      await api.enviarMensagem(orquestradorId, texto, [], modo);
+      acompanharOFim(orquestradorId);
+      setCancelamentoPedido(false);
+    },
+    [orquestradorId],
+  );
+
   /** Um comando de barra do motor: o turno dele chega pelos eventos, como o de um envio. */
   const enviarComando = useCallback(
     async (texto: string): Promise<boolean> => {
@@ -2017,6 +2028,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             desconectado={!conectado}
             acoesDoPlano={acoesDoPlano}
             aoResponderPergunta={responderPergunta}
+            aoRepetirPedido={repetirPedido}
             pausado={pausado}
           />
           {erro !== null && (

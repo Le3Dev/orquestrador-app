@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { fixarIdiomaParaTestes } from "../../i18n";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -13,6 +13,7 @@ import type {
 import { EVENTO_PARA_ABRIR_AS_CONTAS } from "../../shared/abrirContasDoClaude";
 import { api } from "../../shared/api/cliente";
 import { aparenciaDoBixinho } from "../../shared/canvas/bixinhos";
+import { INTERVALO_DO_LOGIN_MS } from "../../shared/contasDoClaude";
 import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa } from "../../shared/estado/aplicarEvento";
 import { esquecerAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import { CHAVE_DO_LOG_TECNICO } from "../../shared/estado/logTecnico";
@@ -1305,5 +1306,108 @@ describe("TranscricaoDoTerminal: fio de raciocínio", () => {
     const { container } = render(<Transcricao conversa={antigo} />);
     expect(container.querySelector(".fio-passo-inicial")).toHaveTextContent(/1 subagente/);
     expect(container.querySelector(".fio-passo-fala")).toHaveTextContent("Fala antiga");
+  });
+});
+
+describe("TranscricaoDoTerminal: sessão da conta expirada", () => {
+  const MOTIVO =
+    "A sessão da conta do Claude expirou e não pôde ser renovada; entre de novo para continuar (Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.).";
+  const DESCONECTADA = { id: "principal" as const, rotulo: "Principal", conectada: false, email: null, plano: null, esgotadaAte: null };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function avancar(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  function falhou(...antes: EventoDeOrquestracao[]): EstadoDaConversa {
+    return aplicar(
+      ESTADO_INICIAL,
+      { tipo: "turno_iniciado", turnoId: "t1", texto: "revise o README", configuracao, contaDoClaude: "principal" },
+      ...antes,
+      { tipo: "turno_falhou", turnoId: "t1", motivo: MOTIVO, causa: "login_expirado" },
+    );
+  }
+
+  function renderizar(conversa: EstadoDaConversa, aoRepetirPedido = vi.fn(async () => undefined)) {
+    render(
+      <TranscricaoDoTerminal
+        orquestradorId="o1"
+        nome="Painel"
+        pastaDeTrabalho="C:\projetos\painel"
+        configuracao={configuracao}
+        turnos={conversa.turnos}
+        conversaIniciadaEm={null}
+        sinal={undefined}
+        desconectado={false}
+        acoesDoPlano={acoesDoPlano}
+        aoResponderPergunta={semResposta}
+        aoRepetirPedido={aoRepetirPedido}
+      />,
+    );
+    return aoRepetirPedido;
+  }
+
+  it("explica em linguagem simples, guarda pedido e parcial, entra na conta e então oferece repetir o mesmo pedido", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, "listarContasDoClaude")
+      .mockResolvedValueOnce({ contas: [DESCONECTADA] })
+      .mockResolvedValue({ contas: [{ ...DESCONECTADA, conectada: true, email: "p@exemplo.com" }] });
+    const entrar = vi.spyOn(api, "entrarNaContaDoClaude").mockResolvedValue({ conta: "principal", iniciado: true });
+    const repetir = renderizar(falhou({ tipo: "texto_do_orquestrador", turnoId: "t1", texto: "Vou começar pelo índice." }));
+
+    const aviso = screen.getByTestId("aviso-de-login-expirado");
+    expect(aviso).toHaveTextContent("A sessão da conta expirou");
+    expect(aviso).toHaveTextContent("login da conta principal");
+    // O pedido e o que já tinha saído continuam na tela.
+    expect(screen.getByText("revise o README")).toBeInTheDocument();
+    expect(screen.getByText(/Vou começar pelo índice/)).toBeInTheDocument();
+    // A mensagem técnica fica recolhida no aviso, não solta como erro.
+    expect(within(aviso).getByText("Mensagem técnica")).toBeInTheDocument();
+    expect(within(aviso).getByText(MOTIVO)).toBeInTheDocument();
+    // Antes de conectar, não há "Tentar de novo".
+    expect(within(aviso).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(aviso).getByRole("button", { name: "Entrar na conta principal" }));
+    await avancar(0);
+    expect(entrar).toHaveBeenCalledWith("principal");
+    expect(aviso).toHaveTextContent("Aguardando login…");
+    await avancar(INTERVALO_DO_LOGIN_MS);
+    expect(within(aviso).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+    await avancar(INTERVALO_DO_LOGIN_MS);
+
+    expect(aviso).toHaveTextContent("Conta conectada de novo");
+    fireEvent.click(within(aviso).getByRole("button", { name: "Tentar de novo" }));
+    await avancar(0);
+    expect(repetir).toHaveBeenCalledWith("revise o README", "execucao");
+    expect(aviso).toHaveTextContent("Pedido enviado de novo.");
+  });
+
+  it("com ferramentas já usadas no pedido, não oferece repetir e diz por quê", async () => {
+    vi.spyOn(api, "listarContasDoClaude").mockResolvedValue({ contas: [{ ...DESCONECTADA, conectada: true }] });
+    renderizar(falhou({ tipo: "ferramenta_do_orquestrador", turnoId: "t1", ferramenta: "Edit", detalhe: "README.md" }));
+
+    const aviso = screen.getByTestId("aviso-de-login-expirado");
+    fireEvent.click(within(aviso).getByRole("button", { name: "Já entrei" }));
+    expect(await within(aviso).findByText(/Conta conectada de novo/)).toBeInTheDocument();
+    expect(within(aviso).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+    expect(aviso).toHaveTextContent("já tinha usado ferramentas ou agentes");
+  });
+
+  it("uma falha comum continua mostrando só o motivo, sem o aviso", () => {
+    const conversa = aplicar(
+      ESTADO_INICIAL,
+      { tipo: "turno_iniciado", turnoId: "t1", texto: "revise", configuracao },
+      { tipo: "turno_falhou", turnoId: "t1", motivo: "Prompt is too long" },
+    );
+    renderizar(conversa);
+
+    expect(screen.queryByTestId("aviso-de-login-expirado")).not.toBeInTheDocument();
+    expect(screen.getByText("Prompt is too long")).toHaveClass("text-error");
   });
 });

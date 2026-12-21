@@ -124,7 +124,8 @@ export interface PedidoDeTurno {
 }
 
 /** Por que um turno falhou, quando dá para saber. */
-export type CausaDaFalha = "silencio" | "limite_de_uso" | "sobrecarga" | "rede" | "outro";
+/** `login_expirado`: a sessão de login da conta expirou ou foi revogada; só um novo login resolve (o app não retoma sozinho). */
+export type CausaDaFalha = "silencio" | "limite_de_uso" | "sobrecarga" | "rede" | "login_expirado" | "outro";
 
 /**
  * `sessaoDoMotor`, em qualquer dos dois resultados: o id da sessão que o motor

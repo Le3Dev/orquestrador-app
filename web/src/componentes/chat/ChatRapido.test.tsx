@@ -1525,6 +1525,53 @@ describe("ChatRapido", () => {
     });
   });
 
+  describe("sessão da conta expirada", () => {
+    const MOTIVO = "Failed to authenticate: OAuth session expired and could not be refreshed";
+
+    it("troca a mensagem técnica por um aviso com onde entrar, guarda o rascunho e repete a mesma pergunta", async () => {
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m2" });
+      const { campo } = renderizar({
+        ...OCIOSO,
+        mensagens: [
+          mensagem("u1", "usuario", { texto: "Qual o README?" }),
+          mensagem("c1", "claude", { situacao: "falhou", motivoDaFalha: MOTIVO, causaDaFalha: "login_expirado" }),
+        ],
+      });
+      fireEvent.change(campo, { target: { value: "rascunho em andamento" } });
+
+      const aviso = screen.getByTestId("aviso-de-login-expirado");
+      expect(aviso).toHaveTextContent("A sessão da conta expirou");
+      expect(aviso).toHaveTextContent("claude auth login");
+      expect(screen.queryByText(`A resposta falhou: ${MOTIVO}`)).not.toBeInTheDocument();
+      // A mensagem técnica continua à mão, recolhida.
+      expect(within(aviso).getByText("Mensagem técnica")).toBeInTheDocument();
+      expect(within(aviso).getByText(MOTIVO)).toBeInTheDocument();
+      expect(within(aviso).getByRole("button", { name: "Contas do Claude" })).toBeInTheDocument();
+
+      fireEvent.click(within(aviso).getByRole("button", { name: "Tentar de novo" }));
+      await waitFor(() => expect(perguntar).toHaveBeenCalledWith("Qual o README?", []));
+      expect(await within(aviso).findByText("Pedido enviado de novo.")).toBeInTheDocument();
+      // A pergunta de antes e o rascunho do campo continuam onde estavam.
+      expect(screen.getByText("Qual o README?")).toBeInTheDocument();
+      expect(campo).toHaveValue("rascunho em andamento");
+    });
+
+    it("com a resposta já começada, guarda o parcial e não oferece repetir", () => {
+      renderizar({
+        ...OCIOSO,
+        mensagens: [
+          mensagem("u1", "usuario", { texto: "Arrume o build" }),
+          mensagem("c1", "claude", { situacao: "falhou", texto: "Comecei pelo package.json", motivoDaFalha: MOTIVO, causaDaFalha: "login_expirado" }),
+        ],
+      });
+
+      expect(screen.getByText("Comecei pelo package.json")).toBeInTheDocument();
+      const aviso = screen.getByTestId("aviso-de-login-expirado");
+      expect(within(aviso).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+      expect(aviso).toHaveTextContent("A resposta já tinha começado antes de falhar");
+    });
+  });
+
   it("mostra falha, cancelamento, avisos e os cartões de ação", () => {
     renderizar({
       ...OCIOSO,
