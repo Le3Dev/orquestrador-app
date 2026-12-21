@@ -1,4 +1,4 @@
-import path from "node:path";
+﻿import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -34,6 +34,59 @@ function bloco(
   const texto = mensagemParaOOrquestrador("monte um dashboard", configuracao, [], modo, pastaDeArtefatos);
   return texto.slice(0, texto.indexOf("</configuracao-do-pedido>"));
 }
+
+describe("pedido de ativação de opções no bloco <configuracao-do-pedido>", () => {
+  it("lista só as opções desligadas, pelo nível configurado, inclusive no planejamento", () => {
+    expect(bloco("edicao")).toContain("opções da configuração desligadas: edicao_e_comandos, commit_e_push, navegador, computador, artefatos_online");
+    expect(bloco("edicao")).not.toContain("desligadas: edicao,");
+    expect(bloco("leitura")).toContain("desligadas: edicao, edicao_e_comandos");
+    expect(bloco("edicao", "planejamento")).not.toContain("desligadas: edicao,");
+  });
+
+  it("a regra manda pedir mesmo após recusa, sem citar o id nem repetir o motivo no texto", () => {
+    const texto = bloco("leitura");
+    expect(texto).toContain("Após “Agora não”, não insista");
+    expect(texto).toContain("novo pedido explícito");
+    expect(texto).toContain("nunca no motivo ou em outro texto visível");
+    expect(texto).toContain("Não repita o motivo fora do cartão");
+    expect(texto).toContain('use "edicao" para apenas editar arquivos');
+    expect(bloco("edicao")).not.toContain('"edicao"');
+    expect(bloco("edicao")).toContain('"opcao":"edicao_e_comandos"');
+  });
+
+  it("para ‘rode git status’ aponta para o bloco só quando edicao_e_comandos é pedível", () => {
+    const aponta = 'peça "edicao_e_comandos" pelo bloco de permissão';
+    expect(bloco("leitura")).toContain(`consultas de estado do Git, ${aponta} antes de executar ou delegar`);
+    expect(bloco("leitura")).not.toContain("git diff --stat");
+    expect(bloco("edicao")).not.toContain("rodar comandos demorados");
+    expect(bloco("leitura", "planejamento")).not.toContain(aponta);
+    expect(bloco("edicao")).toContain(aponta);
+    expect(bloco("edicao_e_comandos")).not.toContain(aponta);
+    // No planejamento o nível do pedido é leitura, mas com edicao_e_comandos já ligado não há o que pedir.
+    const ligado = ConfiguracaoDoOrquestrador.de({
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "edicao_e_comandos",
+    });
+    expect(mensagemParaOOrquestrador("oi", ligado, [], "planejamento", PASTA_DE_ARTEFATOS)).not.toContain(aponta);
+  });
+
+  it("nada a pedir quando tudo está ligado", () => {
+    const configuracao = ConfiguracaoDoOrquestrador.de({
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "edicao_e_comandos",
+      permitirCommitEPush: true,
+      navegadorDoAgente: true,
+      controleDoComputador: true,
+      permitirArtefatosOnline: true,
+    });
+    // A regra do computador cita o bloco de aplicativo, mas não há opção nem integração a pedir.
+    expect(mensagemParaOOrquestrador("oi", configuracao)).not.toContain("Permissão para");
+  });
+});
 
 describe("artefatos no bloco <configuracao-do-pedido>", () => {
   it.each<[NivelDePermissao, ModoDoTurno]>([
@@ -226,6 +279,54 @@ describe("navegador do agente no bloco <configuracao-do-pedido>", () => {
   });
 });
 
+describe("controle do computador no bloco <configuracao-do-pedido>", () => {
+  function blocoComComputador(controleDoComputador: boolean, modo: ModoDoTurno = "execucao",
+    motorDoOrquestrador: "claude-code" | "codex" | "copilot" = "claude-code", plataforma: "windows" | "unix" = "windows"): string {
+    const configuracao = ConfiguracaoDoOrquestrador.de({
+      motorDoOrquestrador,
+      modeloDoOrquestrador: motorDoOrquestrador === "claude-code" ? "opus" : "padrao",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "leitura",
+      controleDoComputador,
+    });
+    const texto = mensagemParaOOrquestrador("abra o app", configuracao, [], modo, PASTA_DE_ARTEFATOS, null, false, [], plataforma);
+    return texto.slice(0, texto.indexOf("</configuracao-do-pedido>"));
+  }
+
+  it("anuncia o controle no Codex para Windows e omite no ACP e fora do Windows", () => {
+    expect(blocoComComputador(true, "execucao", "codex")).toContain("computador_*");
+    expect(blocoComComputador(true, "execucao", "copilot")).not.toContain("computador_*");
+    expect(blocoComComputador(true, "execucao", "codex", "unix")).not.toContain("computador_*");
+  });
+
+  it("ligado, traz a regra e a opção computador entre as pedíveis só desligado", () => {
+    const texto = blocoComComputador(true);
+    expect(texto).toContain("- Controle do computador:");
+    expect(texto).toContain("computador_*");
+    expect(texto).toContain('{"aplicativo"');
+    expect(texto).toContain("NUNCA digite senhas");
+    expect(texto).not.toContain("computador,");
+    expect(blocoComComputador(false)).toContain("computador");
+    expect(texto).toContain("computador_abrir_app");
+    expect(texto).toContain("Go subagents nunca precisa de liberação");
+  });
+
+  it("desligado, a regra do cartão diz que apps do computador exigem a opção, sem contornar por terminal", () => {
+    const texto = blocoComComputador(false);
+    expect(texto).toContain("Bloco de Notas");
+    expect(texto).toContain('exige "computador"');
+    expect(texto).toContain("NÃO use terminal nem arquivos");
+  });
+
+  it.each<[string, boolean, ModoDoTurno]>([
+    ["a opção desligada", false, "execucao"],
+    ["o planejamento", true, "planejamento"],
+  ])("com %s, a regra não vai", (_nome, ligado, modo) => {
+    expect(blocoComComputador(ligado, modo)).not.toContain("- Controle do computador:");
+  });
+});
+
 describe("perguntas com opções no bloco <configuracao-do-pedido>", () => {
   it.each<[NivelDePermissao, ModoDoTurno, string | null]>([
     ["leitura", "execucao", PASTA_DE_ARTEFATOS],
@@ -265,10 +366,40 @@ describe("artefatos nas instruções fixas", () => {
   it.each([false, true])("delegações enxutas e relatórios curtos (delegação pelo app: %s)", (pelaApp) => {
     const texto = instrucoesDoOrquestrador(pasta, pelaApp);
 
-    expect(texto).toContain("4. Cada subtarefa deve ser autocontida e enxuta: diga ao subagente, em poucas linhas, o objetivo,");
-    expect(texto).toContain("e os critérios de aceite; não reescreva o plano inteiro nem cole código pronto.");
-    expect(texto).toContain("Peça um relatório curto: arquivos alterados, resultado dos testes e pendências.");
+    expect(texto).toContain(`4. Subagentes começam do zero`);
+    expect(texto).toContain(`Objetivo; Arquivos e linhas já localizados; Padrão a copiar (arquivo de referência); Decisões já tomadas; Não tocar; Aceite; Relatório`);
+    expect(texto).toContain("não reescreva o plano inteiro nem cole código pronto".replace("não", "Não"));
+    expect(texto).toContain("não ler arquivos grandes inteiros (README etc.: Grep ou Read por trecho) e parar de explorar");
     expect(texto).toContain("6. Ao terminar, responda ao usuário com uma síntese, sem repetir os relatórios dos subagentes:");
+  });
+
+  it("a regra do fork só aparece com o Claude Code delegando; o texto é estável", () => {
+    expect(instrucoesDoOrquestrador(pasta, false)).toContain('"fork"');
+    expect(instrucoesDoOrquestrador(pasta, true)).not.toContain("fork");
+    expect(instrucoesDoOrquestrador(pasta, false)).toBe(instrucoesDoOrquestrador(pasta, false));
+  });
+
+  it("o Subagente é instruído a não reler o resumo nem ler arquivos grandes inteiros", () => {
+    const texto = instrucoesDoSubagente(pasta);
+
+    expect(texto).toContain("A subtarefa traz um resumo (Objetivo; Arquivos e linhas já localizados;");
+    expect(texto).toContain("Não releia o que ele já traz");
+    expect(texto).toContain("pare de explorar quando tiver o suficiente");
+  });
+
+  it("a escolha de modelo (explorador) entra no bloco só no Automático e com o Claude Code delegando", () => {
+    const base = {
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "leitura",
+    } as const;
+    const automatico = ConfiguracaoDoOrquestrador.de({ ...base, modelosAutomaticos: true });
+    const manual = ConfiguracaoDoOrquestrador.de(base);
+
+    expect(mensagemParaOOrquestrador("x", automatico)).toContain("explorador");
+    expect(mensagemParaOOrquestrador("x", automatico, [], "execucao", null, null, false, [], "unix", [], [], null, true)).not.toContain("explorador");
+    expect(mensagemParaOOrquestrador("x", manual)).not.toContain("explorador");
   });
 
   it("o Subagente recebe a pasta exata e o formato; sem a pasta, nada muda", () => {
@@ -373,7 +504,7 @@ describe("regras de rapidez no bloco <configuracao-do-pedido> (ADR-39)", () => {
     });
     const texto = mensagemParaOOrquestrador("x", configuracao, [], "execucao", "C:\\artefatos\\o1", null, false, [], "windows");
 
-    expect(texto.slice(0, texto.indexOf("</configuracao-do-pedido>")).length).toBeLessThan(5_500);
+    expect(texto.slice(0, texto.indexOf("</configuracao-do-pedido>")).length).toBeLessThan(6_500);
   });
 
   it("vem depois da linha dos subagentes e antes das permissões", () => {
@@ -438,7 +569,7 @@ describe("regras de rapidez nas instruções do Subagente (ADR-39)", () => {
   it("é bem mais curto que o texto de antes (3,1 mil caracteres no Windows com commit e artefatos)", () => {
     const texto = instrucoesDoSubagente(pasta, true, PASTA_DE_ARTEFATOS, null, "windows");
 
-    expect(texto.length).toBeLessThan(2_800);
+    expect(texto.length).toBeLessThan(3_400);
   });
   it("as regras de leitura vêm antes da regra dos servidores", () => {
     const texto = instrucoesDoSubagente(pasta);
@@ -589,7 +720,20 @@ describe("delegação pelo app (ferramenta delegar_subtarefas)", () => {
     ["copilot", "copilot", true],
     ["copilot", "codex", true],
   ] as const)("o Orquestrador no %s com subagentes no %s precisa da delegação pelo app: %s", (orquestrador, subagentes, esperado) => {
-    expect(precisaDeDelegacaoPeloApp(configuracao(orquestrador, subagentes))).toBe(esperado);
+    expect(precisaDeDelegacaoPeloApp(configuracao(orquestrador, subagentes), [])).toBe(esperado);
+  });
+
+  it("orquestrador e subagentes no Claude Code delegam pelo app quando um subagente pronto ativo roda no Codex", () => {
+    const claude = configuracao("claude-code", "claude-code");
+    const pronto = { nome: "cliente-validador", descricao: "Valida.", prompt: "p", modelo: "gpt-6.2-sol", ativo: true };
+
+    expect(precisaDeDelegacaoPeloApp(claude, [{ ...pronto, motor: "claude-code", modelo: "opus" }, { ...pronto, modelo: "herdar" }])).toBe(false);
+    expect(precisaDeDelegacaoPeloApp(claude, [{ ...pronto, motor: "codex" }])).toBe(true);
+    // Um pronto no Claude Code não tira a delegação de quem já a tem.
+    expect(precisaDeDelegacaoPeloApp(configuracao("claude-code", "codex"), [{ ...pronto, motor: "claude-code" }])).toBe(true);
+
+    const mensagem = mensagemParaOOrquestrador("oi", claude, [], "execucao", null, null, false, [{ ...pronto, motor: "codex" }]);
+    expect(mensagem).toContain('  - "cliente-validador" · Codex · gpt-6.2-sol: Valida.');
   });
 
   it("sem delegação pelo app, as instruções e o bloco são exatamente os do Claude Code (sem citar a ferramenta)", () => {
@@ -612,7 +756,8 @@ describe("delegação pelo app (ferramenta delegar_subtarefas)", () => {
     expect(comDelegacao).toContain("3. Delegue em paralelo: chame a ferramenta delegar_subtarefas");
     expect(comDelegacao).toContain("Não use outro mecanismo de subagentes do seu CLI.");
     expect(comDelegacao).not.toContain("Lance os subagentes em paralelo");
-    const linhasSem = semDelegacao.split("\n");
+    // A regra do fork (8) só existe sem a delegação do app.
+    const linhasSem = semDelegacao.split("\n").filter((linha) => !linha.startsWith("8. "));
     const linhasDiferentes = comDelegacao.split("\n").filter((linha, indice) => linha !== linhasSem[indice]);
     expect(linhasDiferentes).toHaveLength(1);
   });

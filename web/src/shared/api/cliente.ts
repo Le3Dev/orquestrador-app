@@ -1,4 +1,6 @@
+import { t } from "../../i18n";
 import type {
+  ResolucaoDaAcao,
   AgenteAcp,
   ClassificacaoDaEscuta,
   ConsumoDoOrquestrador,
@@ -13,6 +15,7 @@ import type {
   EsforcosHerdados,
   EstadoDoChat,
   ListagemDaPasta,
+  ListaDeComandos,
   ContaDoClaude,
   ListagemDeAgentes,
   ListagemDeContasDoClaude,
@@ -30,6 +33,7 @@ import type {
   PastaDeProjeto,
   PedidoDeClassificacaoDaEscuta,
   PedidoDeMelhoria,
+  PedidoDePermissao,
   PluginInstalado,
   PreferenciasDoChat,
   PreviaDoPrompt,
@@ -50,11 +54,20 @@ function extrairMensagem(corpo: unknown): string | null {
   return null;
 }
 
-/** O servidor respondeu com erro: a mensagem preparada para o usuário e o status HTTP. */
+/** O `motivo` que algumas rotas mandam junto do `erro` (ex.: um comando de barra recusado). */
+function extrairMotivo(corpo: unknown): string | undefined {
+  if (typeof corpo === "object" && corpo !== null && "motivo" in corpo && typeof corpo.motivo === "string") {
+    return corpo.motivo;
+  }
+  return undefined;
+}
+
+/** O servidor respondeu com erro: a mensagem preparada para o usuário, o status HTTP e, se veio, o motivo. */
 export class ErroDaApi extends Error {
   constructor(
     mensagem: string,
     readonly status: number,
+    readonly motivo?: string,
   ) {
     super(mensagem);
     this.name = "ErroDaApi";
@@ -73,12 +86,16 @@ export async function requisitar<Resposta>(caminho: string, opcoes: RequestInit 
       headers: { "Content-Type": "application/json", ...opcoes.headers },
     });
   } catch {
-    throw new Error("Não foi possível falar com o servidor. Feche e abra o Go subagents de novo.");
+    throw new Error(t("chatETelas.erro.semServidor"));
   }
 
   const corpo: unknown = resposta.status === 204 ? null : await resposta.json().catch(() => null);
   if (!resposta.ok) {
-    throw new ErroDaApi(extrairMensagem(corpo) ?? `O servidor respondeu com erro ${resposta.status}.`, resposta.status);
+    throw new ErroDaApi(
+      extrairMensagem(corpo) ?? `O servidor respondeu com erro ${resposta.status}.`,
+      resposta.status,
+      extrairMotivo(corpo),
+    );
   }
   return corpo as Resposta;
 }
@@ -329,8 +346,32 @@ export const api = {
   limparConversa: (id: string) =>
     requisitar<ResumoDoOrquestrador>(`/orquestradores/${encodeURIComponent(id)}/conversa/limpar`, { method: "POST" }),
 
+  /** Os comandos de barra do prompt deste Orquestrador, para o motor dele (o do app, o do motor, skills e plugins). */
+  listarComandos: (id: string) => requisitar<ListaDeComandos>(`/orquestradores/${encodeURIComponent(id)}/comandos`),
+
+  /** Roda um comando de barra do motor (`texto` inteiro, com a barra). 400 com o motivo; 409 com um pedido rodando. */
+  enviarComando: (id: string, texto: string) =>
+    requisitar<{ aceito: true }>(`/orquestradores/${encodeURIComponent(id)}/comando`, {
+      method: "POST",
+      body: JSON.stringify({ texto }),
+    }),
+
+  /** Pergunta de lado (/btw): a resposta chega pelos eventos `btw_*` e não entra na conversa. */
+  perguntarDeLado: (id: string, pergunta: string) =>
+    requisitar<{ btwId: string }>(`/orquestradores/${encodeURIComponent(id)}/btw`, {
+      method: "POST",
+      body: JSON.stringify({ pergunta }),
+    }),
+
   cancelar: (id: string) =>
     requisitar<{ cancelando: boolean }>(`/orquestradores/${encodeURIComponent(id)}/cancelar`, { method: "POST" }),
+
+  /** Permite ou recusa o pedido de permissão para usar uma integração; ao permitir, o servidor retoma o Orquestrador. */
+  resolverPermissao: (orquestradorId: string, pedidoId: string, resolucao: "permitida" | "recusada") =>
+    requisitar<{ pedido: PedidoDePermissao }>(
+      `/orquestradores/${encodeURIComponent(orquestradorId)}/permissoes/${encodeURIComponent(pedidoId)}`,
+      { method: "POST", body: JSON.stringify({ resolucao }) },
+    ),
 
   /** Pausa o pedido em andamento sem perder onde estava. Recusado (409) sem pedido rodando ou já pausado. */
   pausar: (id: string) =>
@@ -521,6 +562,13 @@ export const api = {
   autorizarAlteracoesDoChat: (autorizado: boolean) =>
     requisitar<{ autorizado: boolean }>("/chat/autorizacao", { method: "PATCH", body: JSON.stringify({ autorizado }) }),
 
+  /** Grava no servidor como o usuário resolveu o cartão de ação `indice` da mensagem. */
+  resolverAcaoDoChat: (mensagemId: string, indice: number, resolucao: ResolucaoDaAcao) =>
+    requisitar<{ resolucao: ResolucaoDaAcao }>(`/chat/mensagens/${encodeURIComponent(mensagemId)}/acoes/${indice}`, {
+      method: "PUT",
+      body: JSON.stringify({ resolucao }),
+    }),
+
   cancelarRespostaDoChat: () => requisitar<{ cancelando: boolean }>("/chat/cancelar", { method: "POST" }),
 
   /** Congela a resposta em andamento; o servidor confirma com `resposta_pausada`. 409 sem o que pausar (ou no Windows). */
@@ -531,6 +579,9 @@ export const api = {
 
   /** Conversa nova ("/clear"): o servidor confirma com o evento `conversa_limpa`. Recusado (409) durante a resposta. */
   limparChat: () => requisitar<unknown>("/chat/limpar", { method: "POST" }),
+
+  /** Os comandos de barra que rodam no chat rápido agora (o /clear e os do motor que vão crus, pela autorização). */
+  listarComandosDoChat: () => requisitar<ListaDeComandos>("/chat/comandos"),
 
   enderecoDoAnexoDoChat: (arquivo: string) => `/api/chat/anexos/${encodeURIComponent(arquivo)}`,
 

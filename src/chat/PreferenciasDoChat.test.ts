@@ -26,9 +26,13 @@ describe("PreferenciasDoChat com o motor", () => {
     expect(() => PreferenciasDoChat.de({ motor: "codex", modelo: "opus", esforco: "medio" })).toThrow(
       /^Modelo inválido para o Codex\. Use "padrao"/,
     );
-    expect(() => PreferenciasDoChat.de({ motor: "gemini", modelo: "com espaço", esforco: "medio" })).toThrow(
-      /^Modelo inválido para o Gemini CLI/,
+    expect(() => PreferenciasDoChat.de({ motor: "antigravity", modelo: "com espaço", esforco: "medio" })).toThrow(
+      /^Modelo inválido para o Antigravity CLI/,
     );
+  });
+
+  it("preferências gravadas com o motor gemini passam para o antigravity", () => {
+    expect(PreferenciasDoChat.de({ motor: "gemini", modelo: "padrao", esforco: "medio" }).motor).toBe("antigravity");
   });
 
   it("recusa o motor mal formado", () => {
@@ -44,7 +48,7 @@ describe("PreferenciasDoChat com o motor", () => {
     const comId = noCodex.com({ modelo: "gpt-5-codex" });
     expect(comId.modeloPara("codex")).toBe("gpt-5-codex");
     // Outro motor que não o escolhido usa o modelo do próprio CLI.
-    expect(comId.modeloPara("gemini")).toBe("padrao");
+    expect(comId.modeloPara("antigravity")).toBe("padrao");
     // E no Claude Code, sem um modelo do Claude, o Sonnet.
     expect(comId.modeloPara("claude-code")).toBe("sonnet");
 
@@ -65,8 +69,8 @@ describe("motor do chat", () => {
   const codex = PreferenciasDoChat.padrao().com({ motor: "codex", modelo: "gpt-5-codex" });
 
   it("a pergunta vai ao motor escolhido; no Automático, ao padrão efetivo (falha na consulta: o Claude Code)", async () => {
-    expect(await motorDaPergunta(codex, async () => "gemini")).toEqual({ motor: "codex", modelo: "gpt-5-codex" });
-    expect(await motorDaPergunta(PreferenciasDoChat.padrao(), async () => "gemini")).toEqual({ motor: "gemini", modelo: "padrao" });
+    expect(await motorDaPergunta(codex, async () => "antigravity")).toEqual({ motor: "codex", modelo: "gpt-5-codex" });
+    expect(await motorDaPergunta(PreferenciasDoChat.padrao(), async () => "antigravity")).toEqual({ motor: "antigravity", modelo: "padrao" });
     expect(
       await motorDaPergunta(PreferenciasDoChat.padrao(), async () => {
         throw new Error("fora do ar");

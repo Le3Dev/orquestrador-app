@@ -18,6 +18,7 @@
 //   - não sobrescreve nada que já exista no destino;
 //   - ignora links simbólicos/junções (não segue para fora da origem).
 
+const { t } = require("./textos");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -96,10 +97,10 @@ function copiarSemSobrescrever(origem, destino, resumo, pular = []) {
 // Devolve { origem, pastas: [nomes copiados], arquivosCopiados, ignorados: [caminhos na origem] }.
 function importarHistorico(origem, destinoDados) {
   if (!ehPasta(origem)) {
-    throw new Error(`A pasta do histórico antigo não existe: ${origem}`);
+    throw new Error(t("config.origem", { origem }));
   }
   if (mesmoCaminho(origem, destinoDados)) {
-    throw new Error("A pasta do histórico antigo é a mesma pasta de dados do app; nada a importar.");
+    throw new Error(t("config.mesma"));
   }
   const resumo = { origem, pastas: [], arquivosCopiados: 0, ignorados: [] };
   for (const nome of PASTAS_IMPORTADAS) {
@@ -114,7 +115,7 @@ function importarHistorico(origem, destinoDados) {
         copiarSemSobrescrever(de, path.join(destinoDados, nome), resumo);
       }
     } catch (erro) {
-      throw new Error(`Falha ao importar "${nome}" de ${origem}: ${erro.message || erro}`);
+      throw new Error(t("config.importacao", { nome, origem, erro: erro.message || erro }));
     }
     resumo.pastas.push(nome);
   }

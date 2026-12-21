@@ -141,6 +141,21 @@ describe("ConversaDoChat", () => {
     expect(conversa.situacao).toBe("ocioso");
   });
 
+  it("resolverAcao guarda a resolução do cartão, não repete e sobrevive a reabrir", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    conversa.concluir("final", [abrirOrquestrador("app", "/p/app", null), abrirOrquestrador("api", "/p/api", null)], [], uso);
+
+    expect(conversa.mensagens[1]?.acoesResolvidas).toBeUndefined();
+    expect(conversa.resolverAcao("c1", 1, "feita")).toEqual({ tipo: "acao_resolvida", mensagemId: "c1", indice: 1, resolucao: "feita" });
+    expect(conversa.resolverAcao("c1", 1, "feita")).toBeNull();
+    expect(() => conversa.resolverAcao("c1", 2, "feita")).toThrow();
+    expect(() => conversa.resolverAcao("nao-existe", 0, "descartada")).toThrow();
+
+    const reaberta = ConversaDoChat.reconstituir(conversa.paraDados());
+    expect(reaberta.mensagens[1]?.acoesResolvidas).toEqual({ "1": "feita" });
+  });
+
   it("concluir com perguntas as leva ao evento e à mensagem, e elas sobrevivem a reabrir", () => {
     const conversa = ConversaDoChat.nova("s1");
     conversa.perguntar(pergunta());
@@ -179,6 +194,24 @@ describe("ConversaDoChat", () => {
     comUso.perguntar(pergunta());
     comUso.falhar("erro do modelo", uso);
     expect(comUso.sessaoIniciada).toBe(true);
+  });
+
+  it("a falha por login expirado leva a causa no evento e na mensagem gravada", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    const motivo = "Failed to authenticate: OAuth session expired and could not be refreshed";
+
+    expect(conversa.falhar(motivo, null, "login_expirado")).toEqual({
+      tipo: "resposta_falhou",
+      mensagemId: "c1",
+      motivo,
+      uso: null,
+      causa: "login_expirado",
+    });
+    const reaberta = ConversaDoChat.reconstituir(JSON.parse(JSON.stringify(conversa.paraDados())));
+    // A pergunta continua lá, para repetir, e o motivo técnico fica no aviso.
+    expect(reaberta.mensagens[0]).toMatchObject({ papel: "usuario" });
+    expect(reaberta.paraDados().mensagens[1]).toMatchObject({ situacao: "falhou", avisos: [motivo], causaDaFalha: "login_expirado" });
   });
 
   it("registrarSessaoIniciada vale uma vez e sobrevive ao cancelamento", () => {

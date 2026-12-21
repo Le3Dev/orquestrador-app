@@ -26,7 +26,7 @@ describe("PromptDoTurno e as instruções do usuário", () => {
   });
 
   it("vão nas regras do Orquestrador fora do Claude Code, e não no Claude Code", () => {
-    for (const motor of ["codex", "copilot", "gemini"] as const) {
+    for (const motor of ["codex", "copilot", "antigravity"] as const) {
       const regras = regrasDoOrquestrador(pedidoDeTeste(pastas, motor));
       expect(regras).toContain("<instrucoes-do-usuario>");
       expect(regras).toContain("Regra global do usuário.");

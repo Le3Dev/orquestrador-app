@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 /**
  * Quantos terminais de Orquestrador podem ficar abertos no canvas ao mesmo
  * tempo — o formulário de "Novo orquestrador" (rascunho) conta como um.
@@ -10,7 +11,7 @@
 export const LIMITE_DE_ORQUESTRADORES_ABERTOS = 20;
 
 /** O aviso mostrado quando alguém tenta abrir mais um terminal sem vaga. */
-export const AVISO_DO_LIMITE_DE_ORQUESTRADORES = `Limite de ${LIMITE_DE_ORQUESTRADORES_ABERTOS} orquestradores abertos. Feche um dos orquestradores (✕ na barra do terminal) antes de iniciar outro.`;
+export const AVISO_DO_LIMITE_DE_ORQUESTRADORES = t("chatETelas.limiteDeTerminais.upToOrchestratorsCanBe", { 0: LIMITE_DE_ORQUESTRADORES_ABERTOS });
 
 /**
  * Se cabe abrir o terminal pedido. Um Orquestrador que já está aberto sempre

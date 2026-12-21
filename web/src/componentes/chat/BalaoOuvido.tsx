@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { memo } from "react";
 
 import { HoraDaMensagem } from "./HoraDaMensagem";
@@ -51,13 +52,13 @@ export const BalaoOuvido = memo(function BalaoOuvido({
       <span className="marcas-da-mensagem-ouvida">
         <span
           className="marca-ouvida"
-          title={aberto ? "Frase sendo ouvida agora pela escuta do áudio" : "Frase ouvida pela escuta do áudio"}
+          title={aberto ? t("chatETelas.balaoOuvido.speechBeingTranscribedNow") : t("chatETelas.balaoOuvido.transcribedSpeech")}
         >
-          {aberto ? "ouvindo" : "ouvido"}
+          {aberto ? t("chatETelas.estado.ouvindo") : t("chatETelas.estado.ouvido")}
         </span>
         {pergunta && (
-          <span className="marca-da-pergunta-ouvida" role="img" aria-label="Pergunta detectada na escuta">
-            pergunta
+          <span className="marca-da-pergunta-ouvida" role="img" aria-label={t("chatETelas.balaoOuvido.questionDetectedInAudio")}>
+            {t("chatETelas.balaoOuvido.question")}
           </span>
         )}
       </span>

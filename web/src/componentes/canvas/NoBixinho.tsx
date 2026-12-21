@@ -12,6 +12,7 @@ import { Etiqueta } from "../Etiqueta";
 import { IconeFechar } from "../Icones";
 import { TextoFormatado } from "../TextoFormatado";
 import { Bixinho, FaiscasDaEdicao, IconeDaFerramenta, SeloDeConcluido } from "./Bixinho";
+import { t } from "../../i18n";
 
 /**
  * A ficha do bixinho selecionado. Com um subagente pronto, o título é o nome
@@ -45,19 +46,19 @@ function Ficha({
         </span>
         <Etiqueta situacao={pausado ? "pausado" : subagente.situacao} />
       </div>
-      <p className="font-titulo text-[12.5px] font-medium">{subagente.descricao || "Subagente"}</p>
+      <p className="font-titulo text-[12.5px] font-medium">{subagente.descricao || t("canvasNos.bixinho.subagente")}</p>
       <p className="mono text-muted">
         {formatarDecorrido(subagente.iniciadoEm, subagente.encerradoEm, agora)} · {subagente.ferramentasUsadas}{" "}
-        {subagente.ferramentasUsadas === 1 ? "ferramenta" : "ferramentas"} · {formatarTokens(subagente.tokens)} tokens
+        {subagente.ferramentasUsadas === 1 ? t("canvasNos.bixinho.ferramenta") : t("canvasNos.bixinho.ferramentas")} · {formatarTokens(subagente.tokens)} tokens
       </p>
       <div className="flex flex-col gap-1">
-        <span className="rotulo-tecnico">tarefa recebida do orquestrador</span>
+        <span className="rotulo-tecnico">{t("canvasNos.bixinho.tarefaRecebida")}</span>
         <p className="custom-scrollbar mono texto-longo max-h-32 overflow-y-auto text-caption">{subagente.tarefa || "—"}</p>
       </div>
       <div className="flex flex-col gap-1">
-        <span className="rotulo-tecnico">{executando ? "até agora" : "relatório"}</span>
+        <span className="rotulo-tecnico">{executando ? t("canvasNos.bixinho.ateAgora") : t("canvasNos.bixinho.relatorio")}</span>
         <div className="custom-scrollbar max-h-72 overflow-y-auto pr-1">
-          <TextoFormatado texto={conteudo || "Ainda sem resultado."} className="markdown-compacto" />
+          <TextoFormatado texto={conteudo || t("canvasNos.bixinho.semResultado")} className="markdown-compacto" />
         </div>
       </div>
     </div>
@@ -115,11 +116,11 @@ export const ConteudoDoBixinho = memo(function ConteudoDoBixinho({
   const fala = pausado
     ? "pausado"
     : executando
-    ? subagente.atividade || "pensando…"
+    ? subagente.atividade || t("canvasNos.bixinho.pensando")
     : subagente.situacao === "concluido"
       ? "pronto!"
       : subagente.situacao === "falhou"
-        ? "deu ruim…"
+        ? t("canvasNos.bixinho.deuRuim")
         : "zzz";
   // Um subagente pronto (ou outro tipo com papel) dá o nome ao bixinho, no
   // lugar do nome do bicho; o desenho continua o mesmo. O workflow segue com o
@@ -133,7 +134,7 @@ export const ConteudoDoBixinho = memo(function ConteudoDoBixinho({
   const papelQueDaNome = papelQueNomeia(subagente.papel);
   const papelNoRotulo =
     papelQueDaNome === null && subagente.papel !== null && subagente.papel !== "executor" ? subagente.papel : null;
-  const dica = "Clique para ver a tarefa e o relatório";
+  const dica = t("canvasNos.bixinho.dica");
   const nomeParaFechar = papelQueDaNome ?? aparencia.nome;
 
   return (
@@ -184,8 +185,8 @@ export const ConteudoDoBixinho = memo(function ConteudoDoBixinho({
           <button
             type="button"
             className="fechar-do-bixinho nodrag"
-            aria-label={`Fechar subagente ${nomeParaFechar}`}
-            title="Fechar subagente (o histórico continua no terminal)"
+            aria-label={t("canvasNos.bixinho.fecharAria", { nome: nomeParaFechar })}
+            title={t("canvasNos.bixinho.fecharTitle")}
             onClick={(evento) => {
               evento.stopPropagation();
               aoFechar(orquestradorId, subagente.id);

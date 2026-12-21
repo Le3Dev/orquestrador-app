@@ -46,8 +46,8 @@ describe("AdaptadorDeEventosDoCodex", () => {
       {
         tipo: "uso_da_cota",
         janelas: [
-          { nome: "5 horas", utilizacao: 0.3, renovaEm: new Date(1_794_936_160_000).toISOString(), situacao: "allowed" },
-          { nome: "3 dias", utilizacao: 1, renovaEm: null, situacao: "rejected" },
+          { motor: "codex", lidaEm: expect.any(String), nome: "5 horas", utilizacao: 0.3, renovaEm: new Date(1_794_936_160_000).toISOString(), situacao: "allowed" },
+          { motor: "codex", lidaEm: expect.any(String), nome: "3 dias", utilizacao: 1, renovaEm: null, situacao: "rejected" },
         ],
       },
     ]);

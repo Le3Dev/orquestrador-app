@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type ApiDoModoInvisivel, apiDoModoInvisivel, type CapturaDeTela } from "../ponteDoDesktop";
@@ -141,7 +142,7 @@ export function useModoInvisivel(): ModoInvisivel {
         await api.capturarMouse(true);
       }
     } catch (falha) {
-      setErro(`Não foi possível entrar no modo invisível: ${falha instanceof Error ? falha.message : String(falha)}`);
+      setErro(t("chatETelas.useModoInvisivel.couldNotEnterInvisibleMode", { 0: falha instanceof Error ? falha.message : String(falha) }));
     }
   }, [api]);
 
@@ -153,7 +154,7 @@ export function useModoInvisivel(): ModoInvisivel {
     try {
       await api.sair();
     } catch (falha) {
-      setErro(`Não foi possível sair do modo invisível: ${falha instanceof Error ? falha.message : String(falha)}`);
+      setErro(t("chatETelas.useModoInvisivel.couldNotExitInvisibleMode", { 0: falha instanceof Error ? falha.message : String(falha) }));
     }
   }, [api]);
 
@@ -169,14 +170,14 @@ export function useModoInvisivel(): ModoInvisivel {
 
   const capturarTela = useCallback(async () => {
     if (api === null) {
-      throw new Error("a captura de tela só existe no aplicativo desktop");
+      throw new Error(t("chatETelas.useModoInvisivel.screenshotsAreAvailableOnlyIn"));
     }
     return api.capturarTela();
   }, [api]);
 
   const capturarAgora = useCallback(async () => {
     if (api === null) {
-      throw new Error("a captura de tela só existe no aplicativo desktop");
+      throw new Error(t("chatETelas.useModoInvisivel.screenshotsAreAvailableOnlyIn"));
     }
     return api.capturarAgora();
   }, [api]);
@@ -194,7 +195,7 @@ export function useModoInvisivel(): ModoInvisivel {
     try {
       await api.alternar();
     } catch (falha) {
-      setErro(`Não foi possível alternar o modo invisível: ${falha instanceof Error ? falha.message : String(falha)}`);
+      setErro(t("chatETelas.useModoInvisivel.couldNotToggleInvisibleMode", { 0: falha instanceof Error ? falha.message : String(falha) }));
     }
   }, [api]);
 
@@ -245,7 +246,7 @@ export function useModoInvisivel(): ModoInvisivel {
         await api.definirEscutaLigada(false);
       }
     } catch (falha) {
-      setErro(`Não foi possível ${ligar ? "ligar" : "desligar"} a escuta: ${falha instanceof Error ? falha.message : String(falha)}`);
+      setErro(t("chatETelas.useModoInvisivel.couldNotListening", { 0: ligar ? t("chatETelas.estado.ligar") : t("chatETelas.estado.desligar"), 1: falha instanceof Error ? falha.message : String(falha) }));
     }
   }, [api, escutaManualLigada]);
 

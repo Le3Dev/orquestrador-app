@@ -7,6 +7,7 @@ import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
 import { EventoDoMotor, UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
 import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { rotuloDoMotor } from "../../orquestracao/Motor";
+import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { ABORTO_POR_SILENCIO, MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { ambienteSemSessaoPai } from "../claudecode/ArgumentosDoClaudeCode";
 import { INTERVALO_DOS_AVISOS_DE_LINHA_MS, limitarAvisos, motivoDoSilencio, prepararPastaDeArtefatos } from "../claudecode/MotorClaudeCodeCli";
@@ -123,7 +124,7 @@ function ehFaltaDeLoginNoTexto(texto: string): boolean {
 
 /**
  * `MotorDeAgentes` sobre um CLI que fala o Agent Client Protocol (o GitHub
- * Copilot CLI, o Gemini CLI e os agentes ACP cadastrados pelo usuário, cada um
+ * Copilot CLI, o Antigravity CLI e os agentes ACP cadastrados pelo usuário, cada um
  * com o seu `PerfilAcp`): um processo por turno, com o login do usuário.
  *
  * O ACP não tem prompt de sistema: as regras do Orquestrador e o bloco
@@ -249,7 +250,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       papel: "subagente",
       pedido,
       contexto: contextoDePermissaoDoPedido(pedido),
-      modelo: pedido.configuracao.modeloDosSubagentes,
+      modelo: modeloDoSubagentePronto(execucao.especialidade, pedido.configuracao),
       esforco: pedido.configuracao.esforcoDosSubagentesNo(this.perfil.motor),
       texto: promptDaSubtarefa(pedido, execucao.subtarefa, execucao.especialidade, this.plataforma),
       imagens: [],
@@ -310,7 +311,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       conferencia.conferirCitados();
     };
 
-    // A configuração por arquivo (perfil do Gemini): o token do servidor MCP do app vai num arquivo só do dono.
+    // A configuração por arquivo (perfil com configuração por arquivo): o token do servidor MCP do app vai num arquivo só do dono.
     let pastaDaConfiguracao: string | null = null;
     let ambienteDaConfiguracao: Record<string, string> = {};
     const configuracaoPorArquivo = perfil.configuracaoPorArquivo;

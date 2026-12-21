@@ -43,13 +43,23 @@ function nomeDaJanela(minutos: number): string {
   return minutos > 0 ? `${minutos} min` : "limite";
 }
 
-function janelaDaCota(janela: unknown, atingiu: boolean): JanelaDaCota | null {
-  if (!ehObjeto(janela)) {
+export function janelasDoCodex(limites: Objeto): JanelaDaCota[] {
+  const atingiu = texto(limites, "rateLimitReachedType") !== "";
+  const lidaEm = new Date().toISOString();
+  return [limites["primary"], limites["secondary"]]
+    .map((janela) => janelaDaCota(janela, atingiu, lidaEm))
+    .filter((janela): janela is JanelaDaCota => janela !== null);
+}
+
+function janelaDaCota(janela: unknown, atingiu: boolean, lidaEm: string): JanelaDaCota | null {
+  if (!ehObjeto(janela) || !Number.isFinite(janela["usedPercent"])) {
     return null;
   }
   const usado = numero(janela, "usedPercent");
   const renovaEm = numero(janela, "resetsAt");
   return {
+    motor: "codex",
+    lidaEm,
     nome: nomeDaJanela(numero(janela, "windowDurationMins")),
     utilizacao: Math.min(1, Math.max(0, usado / 100)),
     renovaEm: renovaEm > 0 ? epochEmIso(renovaEm) : null,
@@ -231,6 +241,16 @@ export class AdaptadorDeEventosDoCodex {
         this.opcoes.detector.citar(fala);
         return [{ tipo: "texto_do_orquestrador", texto: fala }];
       }
+      case "exitedReviewMode": {
+        // O fim do `review/start`: o texto da revisão é a resposta do turno.
+        const revisao = texto(item, "review").trim();
+        if (revisao === "") {
+          return [];
+        }
+        this.falas.push(revisao);
+        this.respostaMarcada = revisao;
+        return [{ tipo: "texto_do_orquestrador", texto: revisao }];
+      }
       case "commandExecution": {
         // A saída de um comando pode citar o servidor que acabou de subir; a de ler arquivo, não.
         const saida = texto(item, "aggregatedOutput");
@@ -275,9 +295,7 @@ export class AdaptadorDeEventosDoCodex {
 
   private traduzirCota(limites: Objeto): EventoDoMotor[] {
     const atingido = texto(limites, "rateLimitReachedType") !== "";
-    const janelas = [janelaDaCota(limites["primary"], atingido), janelaDaCota(limites["secondary"], atingido)].filter(
-      (janela): janela is JanelaDaCota => janela !== null,
-    );
+    const janelas = janelasDoCodex(limites);
     if (atingido) {
       const reposicoes = janelas.map((janela) => janela.renovaEm).filter((momento): momento is string => momento !== null);
       this.pistaDoLimite = { causa: "limite_de_uso", liberaEm: reposicoes.sort().at(-1) ?? null };

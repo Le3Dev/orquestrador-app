@@ -172,7 +172,7 @@ describe("VigiaDoTurno", () => {
     expect(travamentosDoCodex).toEqual(["sem saída há 2 min; o processo do Codex terminou sem fechar o turno"]);
 
     const outra = new VigiaDoTurno({
-      alvo: { orquestradorId: "o2", sessaoId: "s2", pastaDoTurno: "/w", motor: "gemini" },
+      alvo: { orquestradorId: "o2", sessaoId: "s2", pastaDoTurno: "/w", motor: "antigravity" },
       diagnosticador,
       agendador: relogio,
       agora: relogio.agora,

@@ -53,7 +53,7 @@ describe("PainelDoDitado", () => {
       const props = painel();
       render(<PainelDoDitado {...props} />);
       expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:00");
-      expect(screen.getByText("Enter conclui, Esc descarta")).toBeInTheDocument();
+      expect(screen.getByText("Enter ou Esc conclui")).toBeInTheDocument();
 
       avancar(7_050);
       expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:07");
@@ -64,6 +64,23 @@ describe("PainelDoDitado", () => {
       fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
       expect(props.aoConcluir).toHaveBeenCalledTimes(1);
       expect(props.aoDescartar).toHaveBeenCalledTimes(1);
+    });
+
+    it("montado de novo com o início e a onda da gravação, segue de onde estava", () => {
+      const gravandoDesde = Date.now();
+      const onda = { historico: [] as number[], ultimaVoz: gravandoDesde };
+      const primeiro = render(<PainelDoDitado {...painel({ gravandoDesde, onda })} />);
+      avancar(5_050);
+      expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:05");
+      primeiro.unmount();
+
+      avancar(1_000); // a remontagem leva um instante: o tempo segue correndo
+      render(<PainelDoDitado {...painel({ gravandoDesde, onda, lerNivel: () => null })} />);
+      expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:06");
+      // A onda já desenhada volta na hora (o nível era 0,5).
+      expect(barras().at(-1)?.style.transform).toBe("scaleY(0.500)");
+      avancar(2_000);
+      expect(screen.getByTestId("cronometro-do-ditado")).toHaveTextContent("00:08");
     });
 
     it("as barras seguem o nível da voz, com a mais nova à direita", () => {

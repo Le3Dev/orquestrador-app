@@ -1,3 +1,4 @@
+import { copiarPedidoDePermissao, PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
 import { categoriaPeloTipoDeMidia, DadosDoAnexo } from "./Anexo";
@@ -13,6 +14,12 @@ import { DadosDoSubagente, Subagente } from "./Subagente";
  * novo, na mesma sessão, quando ele mandar continuar (ver ADR-51).
  */
 export type SituacaoDoTurno = "em_andamento" | "concluido" | "cancelado" | "falhou" | "interrompido" | "pausado";
+
+/**
+ * Quem originou o turno: `usuario` (mensagem dele) ou `continuacao` (mensagem
+ * automática do app ao retomar o pedido depois de um cartão de permissão).
+ */
+export type OrigemDoTurno = "usuario" | "continuacao";
 
 export interface DadosDoTurno {
   id: string;
@@ -30,6 +37,8 @@ export interface DadosDoTurno {
   decisaoDoPlano?: DecisaoDoPlano | null;
   /** Perguntas com opções da resposta final. Ausente em turnos gravados antes do campo: vale []. */
   perguntas?: PerguntaDoApp[];
+  /** Pedidos de permissão para integrações da resposta final. Ausente em turnos gravados antes do campo: vale []. */
+  permissoes?: PedidoDePermissao[];
   /**
    * O id do motor que executou o turno (embutido ou agente cadastrado). Ausente
    * em turnos gravados antes dos outros motores: valem `claude-code`.
@@ -47,6 +56,10 @@ export interface DadosDoTurno {
    * contas, ou de outro motor).
    */
   conta?: ContaDoClaude | null;
+  /** Ausente (turnos antigos e os do usuário): vale "usuario". */
+  origem?: OrigemDoTurno | undefined;
+  /** O comando de barra que o turno executou (nome sem a barra). Ausente nos turnos normais. */
+  comando?: string | undefined;
 }
 
 /**
@@ -78,6 +91,10 @@ export class Turno {
     private sessaoAnunciada: boolean | null,
     /** A conta do Claude que atendeu o turno; nula no login padrão e nos outros motores. */
     public readonly conta: ContaDoClaude | null = null,
+    private pedidosDePermissao: PedidoDePermissao[] = [],
+    public readonly origem: OrigemDoTurno = "usuario",
+    /** O comando de barra que o turno executa (nome sem a barra); nulo nos turnos normais. */
+    public readonly comando: string | null = null,
   ) {}
 
   static iniciar(
@@ -88,8 +105,10 @@ export class Turno {
     modo: ModoDoTurno = "execucao",
     motor: Motor = MOTOR_PADRAO,
     conta: ContaDoClaude | null = null,
+    origem: OrigemDoTurno = "usuario",
+    comando: string | null = null,
   ): Turno {
-    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta);
+    return new Turno(id, texto, agora.getTime(), null, "em_andamento", "", null, null, [], anexos, modo, null, [], motor, false, conta, [], origem, comando);
   }
 
   static reconstituir(dados: DadosDoTurno): Turno {
@@ -118,6 +137,9 @@ export class Turno {
       // Nem os gravados antes da marca da sessão: não se sabe se o motor viu o pedido.
       dados.sessaoIniciada ?? null,
       dados.conta ?? null,
+      (dados.permissoes ?? []).map(copiarPedidoDePermissao),
+      dados.origem === "continuacao" ? "continuacao" : "usuario",
+      dados.comando ?? null,
     );
   }
 
@@ -156,6 +178,26 @@ export class Turno {
   /** As perguntas com opções que o Orquestrador fez na resposta final; vazio se nenhuma. */
   get perguntas(): readonly PerguntaDoApp[] {
     return this.perguntasDaResposta;
+  }
+
+  /** Os pedidos de permissão para integrações da resposta final; vazio se nenhum. */
+  get permissoes(): readonly PedidoDePermissao[] {
+    return this.pedidosDePermissao;
+  }
+
+  /** O pedido de permissão com esse id, ou nulo se não é deste turno. */
+  buscarPermissao(pedidoId: string): PedidoDePermissao | null {
+    return this.pedidosDePermissao.find((pedido) => pedido.id === pedidoId) ?? null;
+  }
+
+  /** Registra a decisão do usuário sobre um pedido de permissão deste turno. */
+  resolverPermissao(pedidoId: string, estado: "permitida" | "recusada"): PedidoDePermissao | null {
+    const pedido = this.buscarPermissao(pedidoId);
+    if (pedido === null) {
+      return null;
+    }
+    pedido.estado = estado;
+    return copiarPedidoDePermissao(pedido);
   }
 
   /**
@@ -210,9 +252,11 @@ export class Turno {
     agora: Date,
     planoProposto = false,
     perguntas: readonly PerguntaDoApp[] = [],
+    permissoes: readonly PedidoDePermissao[] = [],
   ): void {
     this.respostaFinal = resposta;
     this.perguntasDaResposta = perguntas.map(copiarPergunta);
+    this.pedidosDePermissao = permissoes.map(copiarPedidoDePermissao);
     this.usoFinal = uso;
     if (this.modo === "planejamento" || planoProposto) {
       // A resposta é o Plano: nada foi executado ainda, o usuário decide.
@@ -262,9 +306,12 @@ export class Turno {
       modo: this.modo,
       decisaoDoPlano: this.decisao,
       perguntas: this.perguntasDaResposta.map(copiarPergunta),
+      permissoes: this.pedidosDePermissao.map(copiarPedidoDePermissao),
       motor: this.motor,
       sessaoIniciada: this.sessaoAnunciada,
       ...(this.conta === null ? {} : { conta: this.conta }),
+      ...(this.origem === "continuacao" ? { origem: this.origem } : {}),
+      ...(this.comando === null ? {} : { comando: this.comando }),
     };
   }
 

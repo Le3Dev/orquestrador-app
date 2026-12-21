@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { Anexo } from "../orquestracao/Anexo";
@@ -304,7 +304,9 @@ describe("ServicoDeChat", () => {
     await aguardarMotor();
 
     const enviada = motor.perguntas[0]?.mensagem ?? "";
-    expect(enviada).toContain("Subagentes prontos (nome · modelo: quando usar):\n- revisor · herdar: Revisa o diff procurando bugs");
+    expect(enviada).toContain(
+      "Subagentes prontos (nome · motor · modelo: quando usar):\n- revisor · motor do orquestrador · herdar: Revisa o diff procurando bugs",
+    );
     expect(enviada).toContain('"tipo":"criar_subagente"');
 
     motor.concluir(
@@ -341,7 +343,7 @@ describe("ServicoDeChat", () => {
     const { conclusao } = await servico.perguntar({ texto: "oi" });
     await aguardarMotor();
 
-    expect(motor.perguntas[0]?.mensagem).toContain("Subagentes prontos (nome · modelo: quando usar):\n- (nenhum)");
+    expect(motor.perguntas[0]?.mensagem).toContain("Subagentes prontos (nome · motor · modelo: quando usar):\n- (nenhum)");
     motor.concluir(sucesso("olá"));
     await conclusao;
     expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_concluida", texto: "olá" });
@@ -569,7 +571,7 @@ describe("ServicoDeChat", () => {
     await conclusao;
 
     expect(publicados.map((evento) => evento.tipo)).toContain("uso_da_cota");
-    expect(servico.estado().cota).toEqual(janelas);
+    expect(servico.estado().cota).toEqual([{ ...janelas[0], motor: "claude-code", lidaEm: expect.any(String) }]);
   });
 
   it("guarda as imagens no armazém do chat e passa os caminhos ao motor", async () => {
@@ -871,5 +873,47 @@ describe("ServicoDeChat", () => {
     expect(await servico.interromperRespostaPendente()).toBe(true);
     expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_falhou", mensagemId: "c", motivo: "interrompida" });
     expect(await servico.interromperRespostaPendente()).toBe(false);
+  });
+
+  describe("comandos do chat rápido", () => {
+    const listaDoMotor = [
+      { nome: "clear", descricao: "", grupo: "app", acao: "app", disponivel: true },
+      { nome: "model", descricao: "", grupo: "app", acao: "app", disponivel: true },
+      { nome: "btw", descricao: "", grupo: "app", acao: "btw", disponivel: true },
+      { nome: "compact", descricao: "Resume", grupo: "motor", acao: "turno", disponivel: true },
+      { nome: "init", descricao: "CLAUDE.md", grupo: "motor", acao: "turno", disponivel: true },
+      { nome: "config", descricao: "", grupo: "motor", acao: "turno", disponivel: false, motivo: "bloqueado" },
+      { nome: "revisar", descricao: "Skill", grupo: "skill", acao: "turno", disponivel: true },
+      { nome: "deploy", descricao: "Personalizado", grupo: "personalizado", acao: "turno", disponivel: true },
+    ] as const;
+
+    it("sem autorização, lista o /clear e os embutidos que não gravam; pede a lista em leitura na pasta da sessão", async () => {
+      const listar = vi.fn(async () => listaDoMotor.map((comando) => ({ ...comando })));
+      servico = new ServicoDeChat({ ...dependencias, comandos: { listar } });
+      const lista = await servico.comandos();
+      expect(lista.motor).toBe("claude-code");
+      expect(lista.comandos.map((comando) => comando.nome)).toEqual(["clear", "compact"]);
+      expect(listar).toHaveBeenCalledWith(
+        expect.objectContaining({ orquestradorId: "chat", pastaDoProjeto: "/dados/chat/sessao", modo: "execucao", nivelDePermissao: "leitura" }),
+      );
+    });
+
+    it("com as alterações autorizadas, entram skills, personalizados e o /init", async () => {
+      const listar = vi.fn(async () => listaDoMotor.map((comando) => ({ ...comando })));
+      servico = new ServicoDeChat({ ...dependencias, comandos: { listar } });
+      await servico.alterarAutorizacao(true);
+      const lista = await servico.comandos();
+      expect(lista.comandos.map((comando) => comando.nome)).toEqual(["clear", "compact", "init", "revisar", "deploy"]);
+      expect(listar).toHaveBeenCalledWith(expect.objectContaining({ nivelDePermissao: "edicao_e_comandos" }));
+    });
+
+    it("em outro motor (ou sem a fonte), só o /clear", async () => {
+      const listar = vi.fn(async () => listaDoMotor.map((comando) => ({ ...comando })));
+      servico = new ServicoDeChat({ ...dependencias, comandos: { listar } });
+      await servico.alterarPreferencias({ motor: "codex" });
+      expect((await servico.comandos()).comandos.map((comando) => comando.nome)).toEqual(["clear"]);
+      expect(listar).not.toHaveBeenCalled();
+      expect((await new ServicoDeChat(dependencias).comandos()).comandos.map((comando) => comando.nome)).toEqual(["clear"]);
+    });
   });
 });

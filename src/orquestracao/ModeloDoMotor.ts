@@ -8,7 +8,7 @@ import { Motor, rotuloDoMotor } from "./Motor";
  * `modeloDoMotorValido`, que confere se ele serve ao motor.
  *
  * - `claude-code`: um apelido de `ModeloClaude` (fable, opus, sonnet, haiku).
- * - qualquer outro motor (`codex`, `copilot`, `gemini` e os agentes ACP
+ * - qualquer outro motor (`codex`, `copilot`, `antigravity` e os agentes ACP
  *   cadastrados): `MODELO_PADRAO_DO_CLI` (o modelo que o próprio CLI já tem
  *   configurado) ou o id de um modelo, repassado ao CLI como veio. Num agente
  *   cadastrado o app não tem como repassar o id (o ACP não tem um jeito estável

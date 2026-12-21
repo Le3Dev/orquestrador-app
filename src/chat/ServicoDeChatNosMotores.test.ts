@@ -138,18 +138,18 @@ describe("ServicoDeChat em qualquer motor", () => {
 
   it("o motor escolhido vence o padrão, e a sessão que ele abre é retomada na pergunta seguinte", async () => {
     padrao = "codex";
-    repositorio.prefs = PreferenciasDoChat.padrao().com({ motor: "gemini", modelo: "gemini-2.5-pro" });
-    motor.eventos = () => [{ tipo: "sessao_aberta", sessaoDoMotor: "sessao-do-gemini" }];
+    repositorio.prefs = PreferenciasDoChat.padrao().com({ motor: "antigravity", modelo: "antigravity-2.5-pro" });
+    motor.eventos = () => [{ tipo: "sessao_aberta", sessaoDoMotor: "sessao-do-antigravity" }];
 
     const primeira = await perguntar("um");
     const segunda = await perguntar("dois");
 
-    expect(primeira).toMatchObject({ motor: "gemini", modelo: "gemini-2.5-pro", sessaoDoMotor: null });
-    expect(segunda).toMatchObject({ motor: "gemini", sessaoDoMotor: "sessao-do-gemini" });
-    expect(segunda.historico).toEqual({ trocas: [{ pergunta: "um", resposta: "resposta 1 do gemini" }], vistasPelaSessao: 1 });
+    expect(primeira).toMatchObject({ motor: "antigravity", modelo: "antigravity-2.5-pro", sessaoDoMotor: null });
+    expect(segunda).toMatchObject({ motor: "antigravity", sessaoDoMotor: "sessao-do-antigravity" });
+    expect(segunda.historico).toEqual({ trocas: [{ pergunta: "um", resposta: "resposta 1 do antigravity" }], vistasPelaSessao: 1 });
     // A sessão do Claude Code (a `sessaoId`) continua sem existir.
     expect(repositorio.conversa().sessaoIniciada).toBe(false);
-    expect(repositorio.conversa().paraDados().sessoesDosMotores).toEqual({ gemini: { sessao: "sessao-do-gemini", trocasVistas: 2 } });
+    expect(repositorio.conversa().paraDados().sessoesDosMotores).toEqual({ antigravity: { sessao: "sessao-do-antigravity", trocasVistas: 2 } });
   });
 
   it("trocando de motor no meio da conversa, cada um recebe as trocas que não viu", async () => {
@@ -168,6 +168,34 @@ describe("ServicoDeChat em qualquer motor", () => {
     expect(deVolta).toMatchObject({ motor: "claude-code", sessaoIniciada: true, sessaoDoMotor: "sessao-1" });
     expect(deVolta.historico.trocas).toHaveLength(2);
     expect(deVolta.historico.vistasPelaSessao).toBe(1);
+  });
+
+  it("um comando de barra da lista vai cru ao Claude Code, e o histórico que a sessão não viu fica para a próxima pergunta", async () => {
+    const lista = ["cost", "usage", "context", "compact"].map((nome) => ({ nome, descricao: "", grupo: "motor", acao: "turno", disponivel: true }) as const);
+    servico = new ServicoDeChat({ ...dependencias, comandos: { listar: async () => lista.map((comando) => ({ ...comando })) } });
+    motor.eventos = (pergunta) => [
+      pergunta.motor === "claude-code" ? { tipo: "sessao_aberta" } : { tipo: "sessao_aberta", sessaoDoMotor: "thread-1" },
+    ];
+
+    // O caso do usuário: uma troca no Codex que a sessão do Claude não viu, e então /cost no Claude.
+    repositorio.prefs = repositorio.prefs.com({ motor: "codex" });
+    await perguntar("no codex");
+    repositorio.prefs = repositorio.prefs.com({ motor: "claude-code" });
+    const custo = await perguntar("/cost");
+    const contexto = await perguntar("/context");
+    const depois = await perguntar("e agora?");
+
+    expect(custo).toMatchObject({ motor: "claude-code", mensagem: "/cost", historico: { trocas: [], vistasPelaSessao: 0 } });
+    expect(contexto).toMatchObject({ mensagem: "/context", sessaoIniciada: true, historico: { trocas: [], vistasPelaSessao: 0 } });
+    // A troca do Codex (e as dos comandos) continuam não vistas: vão no histórico da pergunta comum.
+    expect(depois.mensagem).toContain("<contexto-do-app>");
+    expect(depois.historico.trocas.map((troca) => troca.pergunta)).toEqual(["no codex", "/cost", "/context"]);
+    expect(depois.historico.vistasPelaSessao).toBe(0);
+
+    // Texto que só começa com barra, um comando fora da lista e o /clear não vão crus.
+    for (const texto of ["/Users/pedro explica", "/config", "/clear"]) {
+      expect((await perguntar(texto)).mensagem).not.toBe(texto);
+    }
   });
 
   it("limpar a conversa esquece as sessões dos motores", async () => {

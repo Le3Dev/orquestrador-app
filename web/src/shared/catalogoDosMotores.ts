@@ -26,7 +26,7 @@ export const MOTORES_EMBUTIDOS: readonly DescricaoDoMotor[] = [
   { motor: "claude-code", rotulo: "Claude Code", nomeCurto: "Claude", tipo: "embutido", aceitaModelosClaude: true },
   { motor: "codex", rotulo: "Codex", nomeCurto: "Codex", tipo: "embutido", aceitaModelosClaude: false },
   { motor: "copilot", rotulo: "GitHub Copilot CLI", nomeCurto: "Copilot", tipo: "embutido", aceitaModelosClaude: false },
-  { motor: "gemini", rotulo: "Gemini CLI", nomeCurto: "Gemini", tipo: "embutido", aceitaModelosClaude: false },
+  { motor: "antigravity", rotulo: "Antigravity CLI", nomeCurto: "Antigravity", tipo: "embutido", aceitaModelosClaude: false },
 ];
 
 let catalogo: readonly DescricaoDoMotor[] = MOTORES_EMBUTIDOS;

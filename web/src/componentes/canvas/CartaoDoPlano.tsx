@@ -4,6 +4,7 @@ import type { DadosDaConfiguracao, DecisaoDoPlano } from "../../shared/api/tipos
 import type { TurnoNaTela } from "../../shared/estado/aplicarEvento";
 import { descreverConfiguracao } from "../../shared/formatacao";
 import { TextoFormatado } from "../TextoFormatado";
+import { t } from "../../i18n";
 
 /** O que o usuário pode fazer com o plano pendente. Os erros ficam a cargo de quem executa. */
 export interface AcoesDoPlano {
@@ -16,8 +17,8 @@ export interface AcoesDoPlano {
 
 const SUFIXOS_DA_DECISAO: Readonly<Record<DecisaoDoPlano, string>> = {
   pendente: "",
-  aprovado: " · aprovado",
-  descartado: " · descartado",
+  aprovado: t("canvasNos.plano.sufixoAprovado"),
+  descartado: t("canvasNos.plano.sufixoDescartado"),
 };
 
 interface Props {
@@ -57,16 +58,15 @@ export const CartaoDoPlano = memo(function CartaoDoPlano({ turno, configuracao, 
   return (
     <div className="cartao-do-plano">
       <span className="rotulo-tecnico">
-        plano proposto{turno.decisaoDoPlano === null ? "" : SUFIXOS_DA_DECISAO[turno.decisaoDoPlano]}
+        {t("canvasNos.plano.proposto")}{turno.decisaoDoPlano === null ? "" : SUFIXOS_DA_DECISAO[turno.decisaoDoPlano]}
       </span>
       <TextoFormatado texto={turno.resposta ?? ""} className="markdown-terminal" />
       {pendente && (
         <>
-          <p className="hint">Será executado com: {descreverConfiguracao(configuracao)}</p>
+          <p className="hint">{t("canvasNos.plano.serExecutado", { configuracao: descreverConfiguracao(configuracao) })}</p>
           {configuracao.nivelDePermissao === "leitura" && (
             <div className="alert alert-warning">
-              As permissões estão em somente leitura: a execução não poderá alterar arquivos. Ajuste na engrenagem do terminal antes de
-              aprovar.
+              {t("canvasNos.plano.somenteLeitura")}
             </div>
           )}
           {podeCommitar && (
@@ -77,8 +77,8 @@ export const CartaoDoPlano = memo(function CartaoDoPlano({ turno, configuracao, 
                 onChange={(evento) => setCommitarAoFinal(evento.target.checked)}
                 disabled={bloqueado}
               />
-              Commitar ao final
-              <span className="hint">(commit na branch do worktree, pela regra por feature)</span>
+              {t("canvasNos.plano.commitarAoFinal")}
+              <span className="hint">{t("canvasNos.plano.commitHint")}</span>
             </label>
           )}
           <div className="flex flex-wrap gap-2">
@@ -88,10 +88,10 @@ export const CartaoDoPlano = memo(function CartaoDoPlano({ turno, configuracao, 
               onClick={() => void decidir("aprovar", () => acoes.aoAprovar(podeCommitar && commitarAoFinal))}
               disabled={bloqueado}
             >
-              {decidindo === "aprovar" ? "Aprovando…" : "Aprovar e executar"}
+              {decidindo === "aprovar" ? t("canvasNos.plano.aprovando") : t("canvasNos.plano.aprovar")}
             </button>
             <button type="button" className="btn btn-sm btn-outline" onClick={acoes.aoAjustar} disabled={bloqueado}>
-              Ajustar plano
+              {t("canvasNos.plano.ajustar")}
             </button>
             <button
               type="button"
@@ -99,7 +99,7 @@ export const CartaoDoPlano = memo(function CartaoDoPlano({ turno, configuracao, 
               onClick={() => void decidir("descartar", acoes.aoDescartar)}
               disabled={bloqueado}
             >
-              {decidindo === "descartar" ? "Descartando…" : "Descartar"}
+              {decidindo === "descartar" ? t("canvasNos.plano.descartando") : t("canvasNos.plano.descartar")}
             </button>
           </div>
         </>

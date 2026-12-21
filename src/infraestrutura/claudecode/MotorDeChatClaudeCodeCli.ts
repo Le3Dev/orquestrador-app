@@ -10,12 +10,14 @@ import type {
   PerguntaAoMotorDeChat,
   ResultadoDaResposta,
 } from "../../chat/MotorDeChat";
+import { textoSeguroParaOChatDoClaude } from "../../orquestracao/ComandosDoMotor";
 import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { AdaptadorDeEventosDoChat } from "./AdaptadorDeEventosDoChat";
 import { configuracoesDaSessaoDoChat, montarAmbienteDoChat, montarArgumentosDoChat } from "./ArgumentosDoChat";
 import { linhaDeEntrada } from "./ArgumentosDoClaudeCode";
 import { FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
 import { prepararPastaDeArtefatos, sessaoJaGravada } from "./MotorClaudeCodeCli";
+import { ehLoginExpirado } from "../motores/ClassificadorDeFalhasDosMotores";
 
 /** Dono dos processos do chat no registro de processos (não é um Orquestrador). */
 export const DONO_DOS_PROCESSOS_DO_CHAT = "chat";
@@ -91,8 +93,17 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
           argumentos: montarArgumentosDoChat({ ...pergunta, modelo: comoModeloClaude(pergunta.modelo), pastaDeArtefatos, sessaoIniciada }, arquivos),
           pasta: pergunta.pastaDaSessao,
           ambiente: montarAmbienteDoChat(this.ambienteBase, pergunta.esforco, pergunta.permitirArtefatosOnline),
-          // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem.
-          entrada: linhaDeEntrada(mensagemComHistorico(pergunta.mensagem, pergunta.historico, sessaoIniciada), imagens),
+          // As trocas que a sessão não viu (a conversa passou por outro motor) vão antes da mensagem. Um comando de
+          // barra bloqueado (`/config`, `/clear`, `/model X`; sem as alterações autorizadas, também skills,
+          // personalizados e o `/init`) vai como texto comum, com um espaço na frente.
+          entrada: linhaDeEntrada(
+            mensagemComHistorico(
+              textoSeguroParaOChatDoClaude(pergunta.mensagem, pergunta.alteracoesAutorizadas),
+              pergunta.historico,
+              sessaoIniciada,
+            ),
+            imagens,
+          ),
           dono: { orquestradorId: DONO_DOS_PROCESSOS_DO_CHAT, sessaoId: pergunta.sessaoId },
         },
         (mensagem) => {
@@ -108,7 +119,11 @@ export class MotorDeChatClaudeCodeCli implements MotorDeChat {
         return { sucesso: false, motivo: MOTIVO_DO_CANCELAMENTO, uso: resultado?.uso ?? null };
       }
       if (resultado === null) {
-        return { sucesso: false, motivo: descreverSaidaSemResultado(saida), uso: null };
+        // Sem `result`, o motivo está no stderr (ex.: o login que expirou antes de a sessão começar).
+        const motivo = descreverSaidaSemResultado(saida);
+        return ehLoginExpirado(saida.erroPadrao)
+          ? { sucesso: false, motivo, uso: null, causa: "login_expirado" }
+          : { sucesso: false, motivo, uso: null };
       }
       // O tempo que interessa à tela é o de relógio, do início ao fim do processo.
       return resultado.uso === null

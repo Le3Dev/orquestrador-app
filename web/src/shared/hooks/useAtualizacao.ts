@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -187,7 +188,7 @@ export function useAtualizacao(): Atualizacao {
       try {
         return lerResultado(await (opcoes === undefined ? api.instalarAgora() : api.instalarAgora(opcoes)));
       } catch (falha) {
-        setErroAoInstalar(`Não foi possível reiniciar para instalar: ${motivoDa(falha)}`);
+        setErroAoInstalar(t("chatETelas.useAtualizacao.couldNotRestartToInstall", { 0: motivoDa(falha) }));
         return null;
       }
     },
@@ -202,7 +203,7 @@ export function useAtualizacao(): Atualizacao {
     try {
       await api.instalarQuandoLivre();
     } catch (falha) {
-      setErroAoInstalar(`Não foi possível agendar o reinício: ${motivoDa(falha)}`);
+      setErroAoInstalar(t("chatETelas.useAtualizacao.couldNotScheduleRestart", { 0: motivoDa(falha) }));
     }
   }, [api]);
 
@@ -214,7 +215,7 @@ export function useAtualizacao(): Atualizacao {
     try {
       await api.cancelarEspera();
     } catch (falha) {
-      setErroAoInstalar(`Não foi possível cancelar a espera: ${motivoDa(falha)}`);
+      setErroAoInstalar(t("chatETelas.useAtualizacao.couldNotCancelTheWait", { 0: motivoDa(falha) }));
     }
   }, [api]);
 

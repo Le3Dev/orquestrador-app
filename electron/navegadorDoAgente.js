@@ -176,9 +176,21 @@ function particaoDoOrquestrador(id) {
   return `${PREFIXO_DA_PARTICAO}${id}`;
 }
 
-/** O endereço normalizado se for http/https sem usuário e senha (qualquer host); nulo para todo o resto. */
+/**
+ * O endereço que o agente pede (navegador_abrir), normalizado se for http/https sem usuário e senha
+ * (qualquer host) e de até TAMANHO_MAXIMO_DA_URL caracteres; nulo para todo o resto.
+ */
 function enderecoPermitido(bruto) {
-  if (typeof bruto !== "string" || bruto.length === 0 || bruto.length > TAMANHO_MAXIMO_DA_URL) return null;
+  if (typeof bruto === "string" && bruto.length > TAMANHO_MAXIMO_DA_URL) return null;
+  return enderecoHttp(bruto);
+}
+
+/**
+ * O endereço normalizado se for http/https sem usuário e senha, sem limite de tamanho: é o que vale
+ * para as navegações da própria página (redirecionamentos de login passam fácil de 2048 caracteres).
+ */
+function enderecoHttp(bruto) {
+  if (typeof bruto !== "string" || bruto.length === 0) return null;
   let url;
   try {
     url = new URL(bruto);
@@ -197,7 +209,7 @@ function enderecoPermitido(bruto) {
  * blob: e data:.
  */
 function navegacaoPermitida(url, ehQuadroPrincipal) {
-  if (enderecoPermitido(url) !== null) return true;
+  if (enderecoHttp(url) !== null) return true;
   if (ehQuadroPrincipal) return false;
   return /^(about:blank|blob:|data:)/i.test(String(url));
 }
@@ -288,6 +300,12 @@ function validarComando(bruto) {
   }
   switch (bruto.tipo) {
     case "abrir": {
+      if (typeof bruto.url === "string" && bruto.url.length > TAMANHO_MAXIMO_DA_URL) {
+        throw new ErroDoNavegadorDoAgente(
+          "recusado",
+          `O endereço passa do tamanho máximo de ${TAMANHO_MAXIMO_DA_URL} caracteres.`,
+        );
+      }
       const url = enderecoPermitido(bruto.url);
       if (url === null) {
         throw new ErroDoNavegadorDoAgente("recusado", "O navegador só abre endereços http e https, sem usuário e senha.");
@@ -959,7 +977,7 @@ function criarNavegadorDoAgente({
 
     // Pop-ups e target=_blank abrem na mesma vista (só http/https).
     conteudo.setWindowOpenHandler(({ url }) => {
-      const destino = enderecoPermitido(url);
+      const destino = enderecoHttp(url);
       if (destino === null) {
         registrar(`Pop-up bloqueado (orquestrador ${curto(id)}): ${origemParaLog(url)}`);
       } else {
@@ -1000,13 +1018,22 @@ function criarNavegadorDoAgente({
 
   function obterOuCriarVista(id) {
     const existente = vistas.get(id);
-    if (existente && !existente.view.webContents.isDestroyed()) return existente;
+    if (existente && !existente.view.webContents.isDestroyed()) {
+      // O nó foi fechado no canvas (a vista continua): a tela o reabre (e ignora se já estiver aberto).
+      if (!existente.mostrando) enviarParaATela("navegador-do-agente:ativado", { orquestradorId: id });
+      return existente;
+    }
     if (existente) fecharVista(id);
     return criarVista(id);
   }
 
   function fecharVista(id) {
     const vista = vistas.get(id);
+    // Sem a vista, ninguém mais está no controle dela: o agente volta a poder comandar.
+    if (pausados.delete(id)) {
+      registrar(`Navegador devolvido ao agente ao fechar a vista (orquestrador ${curto(id)}).`);
+      if (vista) avisarMudanca(vista);
+    }
     if (!vista) return;
     vistas.delete(id);
     for (const controlador of vista.controladores) controlador.abort();
@@ -1418,6 +1445,10 @@ function criarNavegadorDoAgente({
     );
   }
 
+  function semPagina(url) {
+    return !url || url === "about:blank";
+  }
+
   async function despachar(vista, comando, sinal) {
     switch (comando.tipo) {
       case "abrir":
@@ -1493,6 +1524,9 @@ function criarNavegadorDoAgente({
       const paginaAtual = vista.view.webContents.getURL();
       registrar(`Orquestrador ${curto(id)}: ${validado.tipo} (${paginaAtual ? origemParaLog(paginaAtual) : "sem página"})`);
       try {
+        if (semPagina(paginaAtual) && (validado.tipo === "ler_pagina" || validado.tipo === "capturar_tela")) {
+          throw new ErroDoNavegadorDoAgente("falhou", "Nenhuma página aberta. Chame navegador_abrir com a URL desejada e tente novamente.");
+        }
         const parcial = await despachar(vista, validado, controlador.signal);
         const conteudo = vista.view.webContents;
         const avisos = vista.avisos.splice(0);
@@ -1579,6 +1613,7 @@ function criarNavegadorDoAgente({
     const id = validarId(dados?.orquestradorId);
     if (id === null) return false;
     pausados.add(id);
+    registrar(`O usuário assumiu o navegador (orquestrador ${curto(id)}).`);
     const vista = vistas.get(id);
     if (vista) {
       // O comando em andamento termina agora, com o erro de "pausado".
@@ -1595,6 +1630,7 @@ function criarNavegadorDoAgente({
     const id = validarId(dados?.orquestradorId);
     if (id === null) return false;
     pausados.delete(id);
+    registrar(`O usuário devolveu o navegador ao agente (orquestrador ${curto(id)}).`);
     const vista = vistas.get(id);
     if (vista) avisarMudanca(vista);
     return true;
@@ -1662,7 +1698,7 @@ function criarNavegadorDoAgente({
   async function aoPedirFoto(evento, dados) {
     exigirPrincipal(evento);
     const vista = vistaDoPedido(dados);
-    if (!vista) return null;
+    if (!vista || semPagina(vista.view.webContents.getURL())) return null;
     try {
       const imagem = await capturar(vista, { larguraMaxima: LARGURA_MAXIMA_DA_FOTO, qualidade: QUALIDADE_DA_FOTO });
       vista.ultimaFoto = `data:${imagem.tipoDeMidia};base64,${imagem.base64}`;

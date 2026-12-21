@@ -10,6 +10,7 @@ import {
   TEMPO_PARADO_ATE_SAIR_MS,
   tirarServidores,
 } from "../../shared/servidoresDaFaixa";
+import { t } from "../../i18n";
 
 interface Props {
   /** Quem é o dono da faixa: os servidores tirados da lista são lembrados por Orquestrador. */
@@ -38,21 +39,21 @@ function Chip({ url, situacao, aoAbrir, aoTirar }: PropsDoChip) {
       <button
         type="button"
         className="faixa-chip-abrir"
-        title={`Abre ${url} numa prévia ao vivo no canvas`}
-        aria-label={parado ? `Abrir prévia de ${url} (servidor parado)` : `Abrir prévia de ${url}`}
+        title={t("canvasNos.servidores.chipTitle", { url })}
+        aria-label={parado ? t("canvasNos.servidores.abrirParadoAria", { url }) : t("canvasNos.servidores.abrirAria", { url })}
         onClick={() => aoAbrir(url)}
       >
         <span className="faixa-chip-ponto" aria-hidden="true" />
         <span className="faixa-chip-endereco" title={url}>
           {enderecoCurto(url)}
         </span>
-        <span className="faixa-chip-acao">{parado ? "parado" : "abrir"}</span>
+        <span className="faixa-chip-acao">{parado ? t("canvasNos.servidores.parado") : t("canvasNos.servidores.abrir")}</span>
       </button>
       <button
         type="button"
         className="faixa-chip-tirar"
-        title="Tirar da lista"
-        aria-label={`Tirar ${url} da lista`}
+        title={t("canvasNos.servidores.tirar")}
+        aria-label={t("canvasNos.servidores.tirarAria", { url })}
         onClick={() => aoTirar(url)}
       >
         <span aria-hidden="true">×</span>
@@ -177,9 +178,9 @@ export const FaixaDeServidores = memo(function FaixaDeServidores({ orquestradorI
     <div
       className={mostrarRestantes ? "faixa-de-servidores faixa-de-servidores-aberta nodrag" : "faixa-de-servidores nodrag"}
       role="group"
-      aria-label="Servidores locais"
+      aria-label={t("canvasNos.servidores.grupoAria")}
     >
-      <span className="faixa-de-servidores-rotulo">Servidores</span>
+      <span className="faixa-de-servidores-rotulo">{t("canvasNos.servidores.rotulo")}</span>
       {aVista.map(chip)}
       {mostrarRestantes && restantes.map(chip)}
       {restantes.length > 0 && (
@@ -187,20 +188,20 @@ export const FaixaDeServidores = memo(function FaixaDeServidores({ orquestradorI
           type="button"
           className="faixa-de-servidores-mais"
           aria-expanded={mostrarRestantes}
-          aria-label={mostrarRestantes ? "Mostrar menos servidores" : `Mostrar mais ${restantes.length} servidores`}
+          aria-label={mostrarRestantes ? t("canvasNos.servidores.menosAria") : t("canvasNos.servidores.maisN", { n: restantes.length })}
           onClick={() => setAberta((atual) => !atual)}
         >
-          {mostrarRestantes ? "menos" : `+${restantes.length}`}
+          {mostrarRestantes ? t("canvasNos.servidores.menos") : `+${restantes.length}`}
         </button>
       )}
       <button
         type="button"
         className="faixa-de-servidores-limpar"
-        title="Tirar todos da lista"
-        aria-label="Tirar todos os servidores da lista"
+        title={t("canvasNos.servidores.tirarTodos")}
+        aria-label={t("canvasNos.servidores.tirarTodosAria")}
         onClick={() => tirar(visiveis)}
       >
-        Limpar
+        {t("canvasNos.servidores.limpar")}
       </button>
     </div>
   );

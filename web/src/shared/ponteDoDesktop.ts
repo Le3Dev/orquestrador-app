@@ -293,3 +293,8 @@ export function rodandoNoDesktop(): boolean {
 export function rodandoNoMac(): boolean {
   return rodandoNoDesktop() && ponteDoDesktop()?.plataforma === "darwin";
 }
+
+/** true dentro do app desktop no Windows (o controle do computador só existe lá nesta versão). */
+export function rodandoNoWindows(): boolean {
+  return rodandoNoDesktop() && ponteDoDesktop()?.plataforma === "win32";
+}

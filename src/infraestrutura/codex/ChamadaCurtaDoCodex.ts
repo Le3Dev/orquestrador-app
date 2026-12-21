@@ -200,8 +200,8 @@ function tempoEsgotado(tempoLimiteMs: number): string {
   return `O Codex não respondeu em ${Math.round(tempoLimiteMs / 1000)} s. Tente de novo.`;
 }
 
-/** Sem ferramentas: toda aprovação é negada e nenhuma pergunta é respondida. */
-function negarTudo(metodo: string): unknown {
+/** Sem ferramentas: toda aprovação é negada e nenhuma pergunta é respondida (também na pergunta de lado). */
+export function negarTudo(metodo: string): unknown {
   switch (metodo) {
     case "item/commandExecution/requestApproval":
     case "item/fileChange/requestApproval":

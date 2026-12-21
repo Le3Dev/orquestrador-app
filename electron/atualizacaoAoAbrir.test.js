@@ -643,8 +643,21 @@ describe("aviso da instalação ao abrir", () => {
     const pagina = paginaDoAvisoDeAtualizacao({ versao: "1.3.1", nomeDoApp: "Go subagents" });
     expect(pagina).toContain("Atualizando para a versão 1.3.1…");
     expect(pagina).toContain("<h1>Go subagents</h1>");
-    expect(pagina).toContain("font-family: Arial, Helvetica, sans-serif");
-    expect(TOKENS_DO_AVISO).toEqual({ primary: "#3E3E3E", surface: "#FFFFFF", brand: "#E2241C", border: "#E7E7E7" });
+    expect(pagina).toContain("font-family: -apple-system, system-ui");
+    expect(pagina).not.toContain("Arial");
+    // Tema escuro do app, com as cores de web/src/theme/index.css.
+    expect(TOKENS_DO_AVISO).toEqual({
+      surface: "#201c18",
+      "surface-3": "#362f29",
+      primary: "#faf9f5",
+      caption: "#e8e6dc",
+      brand: "#d97757",
+      ambar: "#f3dfa0",
+    });
+    // Sem faixa colorida em uma borda só e sem emoji: o ícone é SVG em traço.
+    expect(pagina).not.toMatch(/border-(top|left|right|bottom):/);
+    expect(pagina).toContain('<svg viewBox="0 0 24 24"');
+    expect(pagina).not.toMatch(/\p{Extended_Pictographic}/u);
 
     const [, definicaoDosTokens] = pagina.match(/:root \{([^}]*)\}/);
     expect(definicaoDosTokens.match(/#[0-9A-Fa-f]{6}/g)).toEqual(Object.values(TOKENS_DO_AVISO));

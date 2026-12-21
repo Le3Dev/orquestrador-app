@@ -16,6 +16,7 @@ import { criarAlteracoesRoutes } from "./controllers/alteracoesRoutes";
 import { criarArquivosRoutes } from "./controllers/arquivosRoutes";
 import { temCorpoComLimiteProprio } from "./controllers/artefatosRoutes";
 import { CanalDoChat, criarChatRoutes } from "./controllers/chatRoutes";
+import { criarComandosRoutes } from "./controllers/comandosRoutes";
 import { criarContasDoClaudeRoutes } from "./controllers/contasDoClaudeRoutes";
 import { AcumuladorDeConsumoDoDia } from "./consumo-da-equipe/AcumuladorDeConsumoDoDia";
 import { AgendadorDoEnvioDoConsumo } from "./consumo-da-equipe/AgendadorDoEnvioDoConsumo";
@@ -51,7 +52,7 @@ import { MotorDeChatAcp } from "./infraestrutura/acp/MotorDeChatAcp";
 import { PerfilAcp } from "./infraestrutura/acp/PerfilAcp";
 import { criarPerfilAcpGenerico } from "./infraestrutura/acp/PerfilAcpGenerico";
 import { criarPerfilDoCopilot } from "./infraestrutura/acp/PerfilDoCopilot";
-import { criarPerfilDoGemini } from "./infraestrutura/acp/PerfilDoGemini";
+import { criarPerfilDoAntigravity } from "./infraestrutura/acp/PerfilDoAntigravity";
 import { ArmazemDeAnexosEmArquivo } from "./infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import {
   RoteadorDaMelhoriaDePrompt,
@@ -59,6 +60,7 @@ import {
   RoteadorDoMotorDeChat,
 } from "./infraestrutura/chatNosMotores/RoteadoresDoChat";
 import { ChamadaCurtaDoCodex } from "./infraestrutura/codex/ChamadaCurtaDoCodex";
+import { consultarUsoDoCodexInstalado } from "./infraestrutura/codex/ConsultorDeUsoDoCodex";
 import { MotorDeChatCodex } from "./infraestrutura/codex/MotorDeChatCodex";
 import { PastaDeEntradaDosArtefatos } from "./infraestrutura/arquivos/ColetorDeArtefatosEmPasta";
 import { ExploradorDePastas } from "./infraestrutura/arquivos/ExploradorDePastas";
@@ -74,6 +76,9 @@ import { ConfiguracoesDeEsforcoDoClaudeCode } from "./infraestrutura/claudecode/
 import { FachadaClaudeCodeCli } from "./infraestrutura/claudecode/FachadaClaudeCodeCli";
 import { MedidorDeConsumoPorTranscricoes } from "./infraestrutura/claudecode/MedidorDeConsumoPorTranscricoes";
 import { MotorClaudeCodeCli } from "./infraestrutura/claudecode/MotorClaudeCodeCli";
+import { PerguntaDeLadoNoClaudeCode } from "./infraestrutura/claudecode/PerguntaDeLadoNoClaudeCode";
+import { listarSkillsDoCodex, PerguntaDeLadoNoCodex } from "./infraestrutura/codex/PerguntaDeLadoNoCodex";
+import { CatalogoDeComandosDoMotor } from "./infraestrutura/comandos/CatalogoDeComandosDoMotor";
 import { MotorDeChatClaudeCodeCli } from "./infraestrutura/claudecode/MotorDeChatClaudeCodeCli";
 import { MotorDeMelhoriaDePromptClaudeCodeCli } from "./infraestrutura/claudecode/MotorDeMelhoriaDePromptClaudeCodeCli";
 import { sondarEnderecoLocal } from "./infraestrutura/claudecode/SondaDeEnderecoLocal";
@@ -90,8 +95,13 @@ import { montarArtefatos, pastaDeEntradaDosArtefatos } from "./infraestrutura/mo
 import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/FerramentasDoNavegador";
 import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
+import { FonteDeEventosDoGitHub } from "./infraestrutura/eventos/FonteDeEventosDoGitHub";
+import { FonteDeEventosDoSlack } from "./infraestrutura/eventos/FonteDeEventosDoSlack";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
-import { FERRAMENTAS_DO_APP_NO_TURNO } from "./infraestrutura/motores/ApoioDosMotores";
+import { montarComputador } from "./infraestrutura/montarComputador";
+import {
+  FERRAMENTAS_DO_APP_NO_TURNO,
+} from "./infraestrutura/motores/ApoioDosMotores";
 import { procurarExecutavel } from "./infraestrutura/motores/ExecutavelDoCli";
 import { caminhosDosMotoresDoAmbiente, montarMotores } from "./infraestrutura/motores/montarMotores";
 import { DiagnosticadorDoClaudeNoSistema } from "./infraestrutura/sistema/DiagnosticadorDoClaudeNoSistema";
@@ -108,6 +118,7 @@ import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "./orquestracao/InstrucoesDo
 import { Motor, MotorEmbutido } from "./orquestracao/Motor";
 import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
+import { ServicoDeComandos } from "./orquestracao/ServicoDeComandos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
 import { ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
 import { subagenteProntoDesligado, subagentesProntosAtivos } from "./orquestracao/SubagentesProntos";
@@ -121,6 +132,7 @@ import { LeitorDeSkills } from "./skills/LeitorDeSkills";
 import { ServicoDeTerminais } from "./terminais/ServicoDeTerminais";
 import { ServicoDeVinculos } from "./vinculos/ServicoDeVinculos";
 import { criarIntegracoesRoutes } from "./controllers/integracoesRoutes";
+import { criarIdiomaRoutes } from "./controllers/idiomaRoutes";
 import {
   abrirNoNavegadorDoSistema,
   CofreDeTokens,
@@ -342,6 +354,18 @@ async function iniciar(): Promise<void> {
   const navegador = montarNavegador({ portaDoProcessoPai: portaDoProcessoPai() });
   // Integrações: um grupo MCP por integração no mesmo servidor; cada turno liga só as do Orquestrador.
   const integracoes = montarIntegracoes({ servidorMcp: navegador.servidorMcp, avisador: canal });
+  // Controle do computador: o Electron vê a tela e usa mouse/teclado; as ferramentas `computador_*` vão só ao
+  // Orquestrador (Claude Code e Codex no Windows). `servico` é criado adiante; os callbacks só rodam depois.
+  const computador = montarComputador({
+    servidorMcp: navegador.servidorMcp,
+    portaDoProcessoPai: portaDoProcessoPai(),
+    aplicativoPermitido: (orquestradorId, aplicativo) => servico.aplicativoPermitido(orquestradorId, aplicativo),
+    aoParar: (orquestradorId) => {
+      servico.cancelar(orquestradorId).catch((erro: unknown) => {
+        console.warn("[computador] Não foi possível cancelar o turno após o pedido de parar:", erro);
+      });
+    },
+  });
 
   // Motores (ADR-48): o Claude Code, o Codex (`codex app-server`) e o GitHub Copilot CLI (ACP), e o
   // roteador que manda cada turno ao motor do papel (com a reserva). O roteador é o único ponto de entrada
@@ -350,6 +374,18 @@ async function iniciar(): Promise<void> {
   const fachadaDoClaudeCode = new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro, undefined, rastreador);
   const caminhosDosMotores = caminhosDosMotoresDoAmbiente(process.env, configuracao.caminhoDoClaudeCode);
   const ferramentasDoApp = [FERRAMENTA_DE_DELEGACAO, ...NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR];
+  // Comandos de barra do prompt: o que o Claude Code anuncia no `init` de cada turno, o disco e as skills do Codex.
+  const codexDosComandos = {
+    executavel: () => procurarExecutavel(caminhosDosMotores.codex, { ambiente: process.env }) ?? caminhosDosMotores.codex,
+    registro,
+    plataforma,
+  };
+  const catalogoDeComandos = new CatalogoDeComandosDoMotor({
+    pastaDoClaude: pastaDoClaude(),
+    leitorDeSkills: new LeitorDeSkills({ pastaDoClaude: pastaDoClaude() }),
+    listarSkillsDoCodex: (cwd) => listarSkillsDoCodex(codexDosComandos, cwd),
+    pastaDoOrquestrador: (id) => repositorio.buscarPorId(id)?.pastaDeTrabalho.caminho ?? null,
+  });
   const motores = montarMotores({
     motorClaudeCode: new MotorClaudeCodeCli(
       fachadaDoClaudeCode,
@@ -357,6 +393,7 @@ async function iniciar(): Promise<void> {
       plataforma,
       navegador.servidorMcp,
       FERRAMENTAS_DO_APP_NO_TURNO,
+      (orquestradorId, comandos) => catalogoDeComandos.registrarInit(orquestradorId, comandos),
     ),
     servidorMcp: navegador.servidorMcp,
     fachadaClaudeCode: fachadaDoClaudeCode,
@@ -439,6 +476,20 @@ async function iniciar(): Promise<void> {
     },
   });
 
+  // Comandos de barra e a pergunta de lado (`/btw`): os eventos dela vão como avisos passageiros do canal.
+  const servicoDeComandos = new ServicoDeComandos({
+    repositorio,
+    orquestracao: servico,
+    fonte: catalogoDeComandos,
+    perguntaDeLado: {
+      "claude-code": new PerguntaDeLadoNoClaudeCode(new FachadaClaudeCodeCli(configuracao.caminhoDoClaudeCode, registro)),
+      codex: new PerguntaDeLadoNoCodex(codexDosComandos),
+    },
+    avisos: canal,
+    contasDoClaude,
+    gerarId: randomUUID,
+  });
+
   const interrompidos = await servico.interromperTurnosPendentes();
   if (interrompidos > 0) {
     console.warn(`[orquestracao] ${interrompidos} turno(s) marcado(s) como interrompido(s) pelo reinício.`);
@@ -478,9 +529,10 @@ async function iniciar(): Promise<void> {
   // Adaptador: o chat vê os subagentes prontos ligados, sem o prompt, lidos a cada pergunta.
   const subagentesDoChat: SubagentesDoChat = {
     listarSubagentesProntos: async () =>
-      subagentesProntosAtivos(preferencias.atuais().subagentesProntos).map(({ nome, descricao, modelo }) => ({
+      subagentesProntosAtivos(preferencias.atuais().subagentesProntos).map(({ nome, descricao, motor, modelo }) => ({
         nome,
         descricao,
+        motor: motor ?? null,
         modelo,
       })),
   };
@@ -493,8 +545,8 @@ async function iniciar(): Promise<void> {
     if (motor === "copilot") {
       return criarPerfilDoCopilot(acharCli("copilot"), { ferramentasDoApp });
     }
-    if (motor === "gemini") {
-      return criarPerfilDoGemini(acharCli("gemini"), { ferramentasDoApp });
+    if (motor === "antigravity") {
+      return criarPerfilDoAntigravity(acharCli("antigravity"), { ferramentasDoApp });
     }
     const agente = repositorioDeAgentes.buscar(motor);
     return agente === null
@@ -561,6 +613,7 @@ async function iniciar(): Promise<void> {
     // O Automático do chat: o motor padrão efetivo, lido a cada pergunta (ADR-55).
     motorPadrao: () => motorPadraoDoChat.efetivo(),
     motorInstalado,
+    comandos: catalogoDeComandos,
     projetos: projetosDoChat,
     subagentes: subagentesDoChat,
     // dados/anexos/chat/: o mesmo armazém dos Orquestradores, com a chave "chat".
@@ -578,18 +631,25 @@ async function iniciar(): Promise<void> {
     console.warn("[chat] A resposta em andamento foi marcada como interrompida pelo reinício.");
   }
 
-  // Uso da assinatura do Claude (sessão de 5 h e semana): ao subir, a cada 5 min e depois de cada turno.
-  // Só vale quando o motor do chat é o Claude Code; o Codex traz o próprio uso.
+  // Consultas independentes do motor escolhido no chat. O usage_update do ACP
+  // (Copilot e Antigravity) mede contexto, não a cota da assinatura.
   const consultorDeUso = new ConsultorDeUsoDaConta({ lerToken: leitorDoTokenDoClaudeCode() });
   const agendadorDoUso = new AgendadorDoUsoDaConta({
+    consultar: () => consultorDeUso.consultar(),
+    publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
+  });
+  const cancelamentoDaCota = new AbortController();
+  const agendadorDoCodex = new AgendadorDoUsoDaConta({
     consultar: async () => {
-      const motorDoChat = repositorioDoChat.preferencias().motor ?? (await motorPadraoDoChat.efetivo());
-      return motorDoChat === "claude-code" ? consultorDeUso.consultar() : { tipo: "indisponivel", limitado: false };
+      const codex = await motores.catalogo.testar("codex");
+      return consultarUsoDoCodexInstalado(codex, doCodex, cancelamentoDaCota.signal);
     },
     publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
   });
-  aoTerminarUmTurno = () => agendadorDoUso.aoTerminarTurno();
-  agendadorDoUso.iniciar();
+  aoTerminarUmTurno = () => {
+    agendadorDoUso.aoTerminarTurno();
+    agendadorDoCodex.aoTerminarTurno();
+  };
 
   // Melhorar prompt: chamada curta, sem ferramentas, no motor do chat (no Claude Code, o Haiku). O
   // mesmo controle dos turnos: ao desligar, a melhoria em andamento é cancelada.
@@ -649,6 +709,12 @@ async function iniciar(): Promise<void> {
   const rotinas = await montarRotinas({
     pastaDeDados,
     executorDePedidos: new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal }),
+    // Rotinas por evento: consulta periódica ao GitHub e ao Slack com o token das Integrações (ADR-48).
+    fontesDeEventos: {
+      github: new FonteDeEventosDoGitHub({ obterToken: () => servicoDeIntegracoes.tokenValido("github") }),
+      slack: new FonteDeEventosDoSlack({ obterToken: () => servicoDeIntegracoes.tokenValido("slack") }),
+    },
+    fonteConectada: (fonte) => servicoDeIntegracoes.buscar(fonte).conectada,
   });
 
   // A tela consulta /api/saude a cada poucos segundos para saber se o servidor
@@ -672,6 +738,7 @@ async function iniciar(): Promise<void> {
         plataforma,
         motorExiste: (motor) => agentes.existe(motor),
         motorPadrao: () => motorPadrao.efetivo(),
+        comandos: servicoDeComandos,
         aoDesligarSubagentesProntos: (nomes) => {
           const cancelados = motores.cancelarSubagentesProntos(nomes);
           if (cancelados > 0) {
@@ -680,6 +747,7 @@ async function iniciar(): Promise<void> {
         },
       }),
     );
+    rotas.use("/api", criarComandosRoutes({ comandos: servicoDeComandos }));
     // Painel de alterações do worktree: só leitura, sobre o mesmo repositório dos Orquestradores.
     rotas.use(
       "/api",
@@ -707,6 +775,7 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", criarVinculosRoutes({ servico: vinculos }));
     rotas.use("/api", criarIntegracoesRoutes({ servico: servicoDeIntegracoes, confirmacoes: integracoes.confirmacoes }));
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
+    rotas.use("/api", criarIdiomaRoutes());
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEquipeRoutes({ servico: servicoDaEquipe }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));
@@ -769,7 +838,11 @@ async function iniciar(): Promise<void> {
     console.log(`Projetos em: ${configuracao.pastaRaizDosProjetos}`);
     // Depois do `listen`, e com uma folga para as primeiras requisições da tela serem atendidas: iniciar os
     // CLIs (`claude --version`...) trava o processo por segundos no Windows, e o SDK do MCP são centenas de arquivos.
-    setTimeout(() => motores.aquecer(), ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS).unref();
+    agendadorDoUso.iniciar();
+    setTimeout(() => {
+      motores.aquecer();
+      agendadorDoCodex.iniciar();
+    }, ESPERA_ANTES_DE_AQUECER_OS_MOTORES_MS).unref();
   });
 
   // WebSocket dos terminais: o upgrade não passa pelo Express, então a trava
@@ -808,6 +881,7 @@ async function iniciar(): Promise<void> {
     conexaoDosTerminais.encerrar();
     servidor.close();
     // Cancela os comandos do navegador em andamento, revoga os tokens e para o servidor MCP do app.
+    computador.encerrar();
     motores
       .encerrar()
       .then(() => navegador.encerrar())
@@ -815,6 +889,8 @@ async function iniciar(): Promise<void> {
     monitor.parar();
     agendadorDoUso.parar();
     agendadorDoConsumo.parar();
+    agendadorDoCodex.parar();
+    cancelamentoDaCota.abort();
     rastreador.parar();
     artefatos
       .encerrar()

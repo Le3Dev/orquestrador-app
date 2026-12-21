@@ -341,7 +341,10 @@ describe("NoRascunho", () => {
       esforcoDosSubagentes: "medio",
       ordemDeReserva: [],
       navegadorDoAgente: false,
+      controleDoComputador: false,
       compactarConversasLongas: false,
+      // Orquestradores novos nascem no Automático.
+      modelosAutomaticos: true,
       quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
       nivelDePermissao: "leitura",
       permitirCommitEPush: false,
@@ -356,7 +359,8 @@ describe("NoRascunho", () => {
     await abrirComPasta();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do orquestrador" }), { target: { value: "outro" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Modelo do orquestrador:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt-5" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Ordem de reserva" })).getByRole("checkbox", { name: "Claude Code" }));
     fireEvent.click(screen.getByRole("switch", { name: "Navegador do agente" }));
@@ -381,7 +385,8 @@ describe("NoRascunho", () => {
     await abrirComPasta();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "copilot" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo dos subagentes" }), { target: { value: "outro" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Modelo dos subagentes:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
 
     expect(screen.getByText("Informe o modelo dos subagentes (ou escolha o padrão do CLI).")).toBeInTheDocument();
     expect(botaoDeComecar()).toBeDisabled();
@@ -415,7 +420,8 @@ describe("NoRascunho", () => {
     const criar = espiarCriacao();
     await abrirComPasta();
     fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Modelo do orquestrador" }), { target: { value: "outro" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Modelo do orquestrador:/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt-5" } });
 
     fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));
@@ -472,12 +478,12 @@ describe("NoRascunho", () => {
       vi.spyOn(api, "listarMotores").mockResolvedValue([
         situacao("claude-code", "Claude Code", false, null),
         situacao("codex", "Codex", true, false),
-        situacao("gemini", "Gemini CLI", true, null),
+        situacao("antigravity", "Antigravity CLI", true, null),
       ]);
       abrir();
 
-      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("gemini"));
-      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("antigravity"));
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("antigravity");
     });
 
     it("não troca os motores que o usuário já escolheu antes de a resposta chegar", async () => {
@@ -486,12 +492,12 @@ describe("NoRascunho", () => {
       vi.spyOn(api, "listarMotores").mockReturnValue(new Promise((resolver) => (responder = resolver)));
       abrir();
       await screen.findByRole("option", { name: "app" });
-      fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "gemini" } });
+      fireEvent.change(screen.getByRole("combobox", { name: "Motor dos subagentes" }), { target: { value: "antigravity" } });
 
       await act(async () => responder([situacao("claude-code", "Claude Code", true, true), situacao("codex", "Codex", true, true)]));
 
       expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
-      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("gemini");
+      expect(screen.getByRole("combobox", { name: "Motor dos subagentes" })).toHaveValue("antigravity");
     });
   });
 

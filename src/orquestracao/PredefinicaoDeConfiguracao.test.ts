@@ -27,7 +27,7 @@ function economico() {
 
 describe("PredefinicaoDeConfiguracao", () => {
   it("o catálogo tem o modo econômico e nome desconhecido devolve null", () => {
-    expect(PREDEFINICOES.map((predefinicao) => predefinicao.nome)).toEqual(["economico"]);
+    expect(PREDEFINICOES.map((predefinicao) => predefinicao.nome)).toEqual(["automatico", "economico"]);
     expect(economico().rotulo).toBe("Modo econômico");
     expect(predefinicaoPorNome("turbo")).toBeNull();
     expect(predefinicaoPorNome("")).toBeNull();
@@ -56,8 +56,10 @@ describe("PredefinicaoDeConfiguracao", () => {
       ordemDeReserva: [],
       // Nem o navegador do agente.
       navegadorDoAgente: false,
+      controleDoComputador: false,
       // Nem a compactação de conversas longas: a predefinição não a liga.
       compactarConversasLongas: false,
+      modelosAutomaticos: false,
     });
     // A configuração de origem não muda (objeto de valor).
     expect(configuracao.modeloDoOrquestrador).toBe("fable");
@@ -90,18 +92,18 @@ describe("PredefinicaoDeConfiguracao", () => {
   });
 
   it("com um papel só fora do Claude Code, só ele vai para o padrão do CLI", () => {
-    const misto = configuracao.com({ motorDosSubagentes: "gemini" });
+    const misto = configuracao.com({ motorDosSubagentes: "antigravity" });
 
     expect(economico().aplicarEm(misto).paraDados()).toMatchObject({
       motorDoOrquestrador: "claude-code",
       modeloDoOrquestrador: "opus",
-      motorDosSubagentes: "gemini",
+      motorDosSubagentes: "antigravity",
       modeloDosSubagentes: "padrao",
     });
   });
 
   it("é reconhecida também nos outros motores, inclusive num agente cadastrado", () => {
-    for (const motor of ["codex", "copilot", "gemini", "qwen-code"]) {
+    for (const motor of ["codex", "copilot", "antigravity", "qwen-code"]) {
       const noMotor = configuracao.com({ motorDoOrquestrador: motor, motorDosSubagentes: motor });
       const aplicada = economico().aplicarEm(noMotor);
 
@@ -130,6 +132,7 @@ describe("PredefinicaoDeConfiguracao", () => {
         "modeloDoOrquestrador",
         "modeloDosSubagentes",
         "quantidadeDeSubagentes",
+        "modelosAutomaticos",
       ].sort(),
     );
     expect(predefinicao.descricao).not.toMatch(/plano|trivial/i);

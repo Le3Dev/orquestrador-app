@@ -30,7 +30,7 @@ describe("SecaoContasDoClaude", () => {
     vi.restoreAllMocks();
   });
 
-  it("mostra cada conta: conectada com e-mail e plano, e esgotada até a hora", async () => {
+  it("mostra cada conta: conectada com e-mail e plano, e no limite até a hora", async () => {
     vi.spyOn(api, "listarContasDoClaude").mockResolvedValue({
       contas: [conectada(PRINCIPAL), conectada(SECUNDARIA, { esgotadaAte: new Date(2026, 9, 29, 15, 0).toISOString() })],
     });
@@ -40,18 +40,20 @@ describe("SecaoContasDoClaude", () => {
     const principal = screen.getByRole("article", { name: "Conta principal do Claude" });
     expect(principal).toHaveTextContent("Conectada");
     expect(principal).toHaveTextContent("principal@exemplo.com · plano Max");
-    expect(screen.getByRole("article", { name: "Conta secundária do Claude" })).toHaveTextContent(/Esgotada até/);
+    expect(screen.getByRole("article", { name: "Conta secundária do Claude" })).toHaveTextContent(/No limite até/);
     expect(screen.getByRole("button", { name: "Sair da conta principal" })).toBeEnabled();
   });
 
-  it("sem login, Sair fica desabilitado e o texto explica as regras das contas", async () => {
+  it("sem login, só Entrar aparece, cada conta diz o papel dela e a dica explica as regras", async () => {
     vi.spyOn(api, "listarContasDoClaude").mockResolvedValue({ contas: SEM_LOGIN });
     render(<SecaoContasDoClaude />);
     await avancar(0);
 
     expect(screen.getAllByText("Sem login")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Sair da conta secundária" })).toBeDisabled();
-    expect(screen.getByText(/A conta principal é usada primeiro/)).toHaveTextContent(/só assinaturas/i);
+    expect(screen.queryByRole("button", { name: "Sair da conta secundária" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar na conta secundária" })).toHaveClass("btn-cta");
+    expect(screen.getByRole("article", { name: "Conta secundária do Claude" })).toHaveTextContent("Assume quando a principal bate o limite.");
+    expect(screen.getByText(/A principal é usada primeiro/)).toHaveTextContent(/só assinaturas/i);
   });
 
   it("Entrar abre o login, mostra 'Aguardando login…' e consulta a cada 3 s até conectar", async () => {
@@ -92,7 +94,7 @@ describe("SecaoContasDoClaude", () => {
     await avancar(0);
     await avancar(LIMITE_DO_LOGIN_MS + INTERVALO_DO_LOGIN_MS);
 
-    expect(screen.getByText(/Não vi o login terminar em 3 minutos/)).toBeInTheDocument();
+    expect(screen.getByText("O login passou de 3 minutos e foi cancelado.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Entrar na conta principal" })).toBeEnabled();
   });
 

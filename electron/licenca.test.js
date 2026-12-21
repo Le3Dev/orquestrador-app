@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 // O vitest não pode ser carregado por require(); o resto do arquivo segue em CommonJS.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { criarServicoDeLicenca, normalizarCodigoDeAtivacao, ENTRADA_POR_EMAIL, TESTE_GRATIS } = require("./licenca");
 
@@ -148,6 +148,50 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
   });
 
   const conectar = (servico) => servico.ativar({ email: "a@b.com", codigo: CODIGO });
+
+  describe("teste Stripe com cartão", () => {
+    it.each(["mensal", "anual"])("ativa por código, atualiza o cancelamento e mantém a contagem offline (%s)", async (plano) => {
+      const servico = criar({ testeGratis: false });
+      const testeAte = INICIO + 7 * DIA;
+      const dados = { plano, testeAte, cancelamentoAgendado: false };
+      respostaDoServidor = () => resposta(200, { token: emitirToken(dados), sessao: "s" });
+      expect((await conectar(servico)).status).toMatchObject({ ...dados, diasRestantesDoTeste: 7 });
+      expect(chamadas[0].rota).toBe("/v1/entrar/ativar");
+
+      dados.cancelamentoAgendado = true;
+      agoraMs += DIA + HORA;
+      expect(await servico.validar()).toMatchObject({ ok: true, ...dados, diasRestantesDoTeste: 6 });
+      respostaDoServidor = semRede;
+      agoraMs = testeAte - 1;
+      expect(await servico.validar()).toMatchObject({ ok: true, online: false, ...dados, diasRestantesDoTeste: 1 });
+      expect(servico.status()).toMatchObject({ ...dados, diasRestantesDoTeste: 1 });
+      agoraMs = testeAte;
+      expect(await servico.validar()).toMatchObject({ ok: false, motivo: "token-expirado" });
+      expect(servico.status()).not.toHaveProperty("testeAte");
+    });
+
+    it("remove o teste na conversão sem trocar a sessão", async () => {
+      const servico = criar();
+      respostaDoServidor = () => resposta(200, { token: emitirToken({ testeAte: INICIO + DIA }), sessao: "s" });
+      await conectar(servico);
+      expect(servico.status().diasRestantesDoTeste).toBe(1);
+      respostaDoServidor = () => resposta(200, { token: emitirToken() });
+      expect(await servico.validar()).toMatchObject({ ok: true, plano: "mensal" });
+      expect(servico.status()).not.toHaveProperty("testeAte");
+      expect(servico.status()).not.toHaveProperty("diasRestantesDoTeste");
+    });
+
+    it.each([undefined, String(INICIO + DIA), 9e15])("preserva a licença sem teste vigente (%s)", async (testeAte) => {
+      const servico = criar();
+      respostaDoServidor = () => resposta(200, { token: emitirToken({ testeAte }), sessao: "s", testeAte: INICIO + DIA });
+      await conectar(servico);
+      respostaDoServidor = semRede;
+      expect(await servico.validar()).toMatchObject({ ok: true, online: false });
+      expect(servico.status()).not.toHaveProperty("testeAte");
+      expect(servico.status()).not.toHaveProperty("diasRestantesDoTeste");
+      expect(servico.status()).not.toHaveProperty("cancelamentoAgendado");
+    });
+  });
 
   describe("ativar (cliente que pagou)", () => {
     it("sucesso: normaliza e-mail e código, chama /v1/entrar/ativar e grava a sessão cifrada", async () => {
@@ -560,6 +604,105 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
     expect(chamadas).toHaveLength(0);
   });
 
+  describe("pagamento do teste Stripe", () => {
+    const prazo = INICIO + DIA;
+    const pendente = { motivo: "pagamento-pendente" };
+    const pagamento = () => resposta(200, { token: emitirToken() });
+
+    it("na entrada, 202 e teste encerrado sem pagamento nunca gravam dados", async () => {
+      const servico = criar();
+      for (const retorno of [resposta(202, pendente), resposta(200, {
+        token: emitirToken({ testeAte: INICIO }), sessao: "nova",
+      })]) {
+        respostaDoServidor = () => retorno;
+        expect(await conectar(servico)).toMatchObject({ ok: false, ...pendente });
+        expect(servico.status()).toMatchObject({ conectado: false, email: null, codigoDeAtivacao: null });
+        expect(servico.status().pagamentoPendente).toBeFalsy();
+      }
+    });
+
+    it("202 invalida o cache mesmo offline e permite converter na mesma sessao", async () => {
+      const servico = criar();
+      await conectar(servico);
+      respostaDoServidor = () => resposta(202, pendente);
+      expect(await servico.validar()).toMatchObject({ ok: false, ...pendente });
+      const reiniciado = criar();
+      for (const falha of [semRede, () => resposta(503, {})]) {
+        respostaDoServidor = falha;
+        expect(await reiniciado.validar()).toMatchObject({ ok: false, online: false, ...pendente });
+        expect(reiniciado.status()).toMatchObject({ conectado: false, pagamentoPendente: true });
+      }
+      respostaDoServidor = pagamento;
+      expect(await reiniciado.validar()).toMatchObject({ ok: true, online: true });
+      expect(reiniciado.status().pagamentoPendente).toBeFalsy();
+      expect(chamadas.at(-1).corpo.sessao).toBe(chamadas[1].corpo.sessao);
+    });
+
+    it.each(["mensal", "anual"])("aceita somente a conversao confirmada (%s)", async (plano) => {
+      const servico = criar();
+      const token = emitirToken({ plano, testeAte: prazo, expiraEm: prazo });
+      respostaDoServidor = () => resposta(200, { token, sessao: "s" });
+      await conectar(servico);
+      agoraMs = prazo;
+      expect(await servico.validar()).toMatchObject({ ok: false, ...pendente });
+      expect(servico.status().pagamentoPendente).toBe(true);
+      respostaDoServidor = () => resposta(403, { motivo: "assinatura-inativa" });
+      expect(await servico.validar()).toMatchObject({ ok: false, motivo: "assinatura-inativa" });
+      expect(servico.status().pagamentoPendente).toBeFalsy();
+      expect(await servico.validar()).toMatchObject({ motivo: "sem-licenca" });
+    });
+
+    it.each([{ cancelamentoAgendado: true }, { maquina: "outra" }, { v: 2 }, { plano: "teste" }])(
+      "nao trata token recusado como pendente %j", async (dados) => {
+        const servico = criar();
+        await conectar(servico);
+        const token = emitirToken({ testeAte: INICIO, expiraEm: INICIO, ...dados });
+        respostaDoServidor = () => resposta(200, { token });
+        expect((await servico.validar()).ok).toBe(false);
+        expect(servico.status().pagamentoPendente).toBeFalsy();
+        expect(await servico.validar()).toMatchObject({ motivo: "sem-licenca" });
+      },
+    );
+
+    it("deduplica e descarta resposta recebida depois de sair", async () => {
+      const servico = criar();
+      await conectar(servico);
+      let concluir;
+      respostaDoServidor = () => new Promise((resolve) => { concluir = resolve; });
+      const a = servico.validar();
+      const b = servico.validar();
+      expect(chamadas).toHaveLength(2);
+      respostaDoServidor = pagamento;
+      await servico.sair();
+      concluir(pagamento());
+      expect((await a).ok).toBe(false);
+      expect((await b).ok).toBe(false);
+      expect(servico.status().email).toBeNull();
+    });
+
+    it("bloqueia no prazo antes do intervalo e aguarda a tela para repetir", async () => {
+      vi.useFakeTimers();
+      try {
+        const servico = criar();
+        const token = emitirToken({ testeAte: INICIO + 500 });
+        respostaDoServidor = () => resposta(200, { token, sessao: "s" });
+        await conectar(servico);
+        const aoBloquear = vi.fn();
+        const aoVerificarPrazo = vi.fn();
+        servico.iniciarRevalidacaoPeriodica({ aoBloquear, aoVerificarPrazo });
+        respostaDoServidor = semRede;
+        agoraMs += 500;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(aoVerificarPrazo).toHaveBeenCalledWith(true);
+        expect(aoBloquear).toHaveBeenCalledWith(expect.objectContaining(pendente));
+        await vi.advanceTimersByTimeAsync(DIA);
+        expect(chamadas).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("revalidação periódica bloqueia e chama aoBloquear", async () => {
     let tarefa = null;
     const servico = criar({
@@ -576,5 +719,135 @@ describe("serviço de licença (ativação por código e teste grátis)", () => 
     await tarefa();
     expect(bloqueios).toHaveLength(1);
     expect(bloqueios[0].motivo).toBe("maquina-substituida");
+  });
+
+  describe("id da máquina estável no Mac", () => {
+    const sha = (t) => crypto.createHash("sha256").update(t).digest("hex");
+    const ID_DO_MAC = sha("UUID-DO-MAC");
+    let hostname;
+    let mac;
+
+    // Servidor que ecoa o id recebido no token (como o serviço real faz).
+    function servidorQueEcoa() {
+      respostaDoServidor = (rota, corpo) => {
+        if (rota === "/v1/licencas/validar") return resposta(200, { token: emitirToken({ maquina: corpo.maquina.id }) });
+        if (rota === "/v1/entrar/ativar") {
+          return resposta(200, { token: emitirToken({ maquina: corpo.maquina.id }), sessao: "s", email: "a@b.com" });
+        }
+        if (rota === "/v1/sair") return resposta(200, { ok: true });
+        return resposta(404, {});
+      };
+    }
+
+    const criarMac = (opcoes = {}) => criar({
+      lerMachineGuid: () => "",
+      lerUuidDoMac: () => "UUID-DO-MAC",
+      nomeDoComputador: () => hostname,
+      lerMacFisico: () => mac,
+      ...opcoes,
+    });
+
+    beforeEach(() => {
+      hostname = "MacBook-Air-de-Pedro.local";
+      mac = "aa:97:95:0d:2b:f8";
+      servidorQueEcoa();
+    });
+
+    it("usa o IOPlatformUUID e grava o id da entrada no arquivo", async () => {
+      const servico = criarMac();
+      expect(servico.idDaMaquina()).toBe(ID_DO_MAC);
+      expect((await conectar(servico)).ok).toBe(true);
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DO_MAC);
+      expect(lerArquivo().maquina).toBe(ID_DO_MAC);
+    });
+
+    it("cai em hostname::MAC quando o ioreg falha ou não traz o UUID", () => {
+      const reserva = sha(`${hostname}::${mac}`);
+      expect(criarMac({ lerUuidDoMac: () => { throw new Error("ioreg"); } }).idDaMaquina()).toBe(reserva);
+      expect(criarMac({ lerUuidDoMac: () => "" }).idDaMaquina()).toBe(reserva);
+    });
+
+    it("hostname e MAC mudando com sessão ativa não derrubam a sessão (local e /validar)", async () => {
+      // Pior caso: ioreg falhou na entrada, então o id dependia de hostname::MAC.
+      const semUuid = { lerUuidDoMac: () => "" };
+      await conectar(criarMac(semUuid));
+      const idDaEntrada = lerArquivo().maquina;
+      expect(idDaEntrada).toBe(sha("MacBook-Air-de-Pedro.local::aa:97:95:0d:2b:f8"));
+
+      hostname = "MacBook-Air-de-Pedro-5.local";
+      mac = "3e:11:22:33:44:55";
+      const depois = criarMac(semUuid); // app reaberto: sem cache do id
+      expect(depois.status().conectado).toBe(true);
+
+      respostaDoServidor = semRede;
+      expect(await depois.validar()).toMatchObject({ ok: true, online: false });
+
+      servidorQueEcoa();
+      chamadas = [];
+      expect(await depois.validar()).toMatchObject({ ok: true, online: true });
+      expect(chamadas[0].corpo.maquina.id).toBe(idDaEntrada);
+      expect(lerArquivo().maquina).toBe(idDaEntrada);
+    });
+
+    it("arquivo antigo sem `maquina` e com o id legado é adotado e gravado", async () => {
+      const legado = sha(`${hostname}::${mac}`);
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), token: emitirToken({ maquina: legado }), ultimaHoraVista: INICIO });
+      const servico = criarMac();
+      expect(servico.status().conectado).toBe(true);
+      expect(await servico.validar()).toMatchObject({ ok: true, online: true });
+      expect(chamadas[0].corpo.maquina.id).toBe(legado);
+      expect(lerArquivo().maquina).toBe(legado);
+
+      hostname = "MacBook-Air-de-Pedro-6.local";
+      respostaDoServidor = semRede;
+      expect(await criarMac().validar()).toMatchObject({ ok: true, online: false });
+    });
+
+    it("arquivo antigo com token de outra máquina continua recusado", async () => {
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), token: emitirToken({ maquina: "outra" }), ultimaHoraVista: INICIO });
+      respostaDoServidor = semRede;
+      expect(await criarMac().validar()).toMatchObject({ ok: false, motivo: "outra-maquina" });
+      expect(lerArquivo().maquina).toBeUndefined();
+    });
+
+    it("entrada nova (depois de sair) usa o id estável, não o guardado", async () => {
+      const legado = sha(`${hostname}::${mac}`);
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), maquina: legado, token: emitirToken({ maquina: legado }), ultimaHoraVista: INICIO });
+      const servico = criarMac();
+      await servico.sair();
+      expect(chamadas[0]).toMatchObject({ rota: "/v1/sair", corpo: { maquina: { id: legado } } });
+      expect(fs.existsSync(arquivo())).toBe(false);
+
+      chamadas = [];
+      expect((await conectar(servico)).ok).toBe(true);
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DO_MAC);
+      expect(lerArquivo().maquina).toBe(ID_DO_MAC);
+    });
+
+    it("recusa do servidor limpa o id guardado junto com a sessão", async () => {
+      const servico = criarMac();
+      await conectar(servico);
+      respostaDoServidor = () => resposta(403, { motivo: "assinatura-inativa" });
+      await servico.validar();
+      expect(lerArquivo()).toMatchObject({ sessao: null, token: null });
+      expect(lerArquivo().maquina).toBeUndefined();
+    });
+
+    it("Windows sem mudança: MachineGuid, sem consultar o ioreg", async () => {
+      const lerUuidDoMac = vi.fn(() => "UUID-DO-MAC");
+      const servico = criar({ lerUuidDoMac });
+      expect(servico.idDaMaquina()).toBe(ID_DESTA_MAQUINA);
+      await conectar(servico);
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DESTA_MAQUINA);
+      expect(lerArquivo().maquina).toBe(ID_DESTA_MAQUINA);
+      expect(lerUuidDoMac).not.toHaveBeenCalled();
+
+      // Arquivo antigo do Windows (sem `maquina`) segue valendo pelo MachineGuid.
+      gravarArquivo({ email: "a@b.com", sessao: cifrado("s"), token: emitirToken(), ultimaHoraVista: INICIO });
+      chamadas = [];
+      respostaDoServidor = (rota) => resposta(200, { token: emitirToken() });
+      expect(await criar({ lerUuidDoMac }).validar()).toMatchObject({ ok: true, online: true });
+      expect(chamadas[0].corpo.maquina.id).toBe(ID_DESTA_MAQUINA);
+    });
   });
 });

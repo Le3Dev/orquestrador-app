@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CofreDeTokens } from "./cofre";
 import { RepositorioDeIntegracoes } from "./repositorio";
-import { gerarPKCE, ServicoDeIntegracoes } from "./servico";
+import { descreverFalhaDeRede, gerarPKCE, ServicoDeIntegracoes } from "./servico";
 import { ErroDeIntegracao } from "./tipos";
 import { integracoesLigadas, registrarServicoDeIntegracoes, tokenValido } from "./index";
 import { createHash } from "node:crypto";
@@ -41,6 +41,9 @@ describe("núcleo das integrações", () => {
     INTEGRACAO_GOOGLE_CLIENT_ID: "g-id",
     INTEGRACAO_NOTION_CLIENT_ID: "n-id",
     INTEGRACAO_NOTION_CLIENT_SECRET: "n-seg",
+    INTEGRACAO_MICROSOFT_CLIENT_ID: "m-id",
+    INTEGRACAO_ATLASSIAN_CLIENT_ID: "a-id",
+    INTEGRACAO_ATLASSIAN_CLIENT_SECRET: "a-seg",
   };
 
   beforeEach(async () => {
@@ -59,6 +62,7 @@ describe("núcleo das integrações", () => {
       agora: () => agora,
       abrirNavegador: (url) => void abertas.push(url),
       redirectDoPopup: "http://127.0.0.1:3200/api/integracoes/retorno",
+      pausaDaNovaTentativaMs: 0,
     });
   });
 
@@ -152,6 +156,58 @@ describe("núcleo das integrações", () => {
       expect(chamadas[0]?.cabecalhos.Authorization).toMatch(/^Basic /);
       expect(JSON.parse(chamadas[0]?.corpo ?? "{}")).toMatchObject({ grant_type: "authorization_code", code: "c" });
       expect(servico.buscar("notion").conta).toBe("Bot");
+    });
+
+    it("Drive, Docs e Planilhas pedem só o escopo próprio no Google", async () => {
+      for (const [id, escopo] of [
+        ["drive", "https://www.googleapis.com/auth/drive.readonly"],
+        ["docs", "https://www.googleapis.com/auth/documents"],
+        ["planilhas", "https://www.googleapis.com/auth/spreadsheets"],
+      ] as const) {
+        const inicio = await servico.iniciarConexao(id);
+        expect(inicio.modo).toBe("navegador");
+        const escopos = (new URL(inicio.url).searchParams.get("scope") ?? "").split(" ");
+        expect(escopos).toContain(escopo);
+        expect(escopos).toContain("email");
+        servico.cancelarConexao(id);
+      }
+    });
+
+    it("Outlook usa a janela do app, a Microsoft (tenant common) e PKCE", async () => {
+      const inicio = await servico.iniciarConexao("outlook");
+      const url = new URL(inicio.url);
+      expect(inicio.modo).toBe("popup");
+      expect(url.origin + url.pathname).toBe("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+      expect(url.searchParams.get("client_id")).toBe("m-id");
+      expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+      expect(url.searchParams.get("scope")).toContain("Mail.Send");
+      respostas.push(() => ({ json: { access_token: "mt", refresh_token: "mr", expires_in: 3600 } }));
+      respostas.push(() => ({ json: { userPrincipalName: "eu@empresa.com" } }));
+      const estado = url.searchParams.get("state");
+      const retorno = `${inicio.redirectUri}?code=c&state=${estado}`;
+      await servico.concluir(retorno);
+      expect(new URLSearchParams(chamadas[0]?.corpo).get("code_verifier")).toBeTruthy();
+      expect(servico.buscar("outlook")).toMatchObject({ conectada: true, conta: "eu@empresa.com" });
+    });
+
+    it("Jira e Confluence compartilham o app da Atlassian (JSON, audience e consent)", async () => {
+      const inicio = await servico.iniciarConexao("jira");
+      const url = new URL(inicio.url);
+      expect(inicio.modo).toBe("popup");
+      expect(url.searchParams.get("audience")).toBe("api.atlassian.com");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+      expect(url.searchParams.get("code_challenge")).toBeNull();
+      expect(url.searchParams.get("scope")).toContain("write:jira-work");
+      respostas.push(() => ({ json: { access_token: "at", refresh_token: "ar", expires_in: 3600 } }));
+      respostas.push(() => ({ json: { email: "eu@empresa.com" } }));
+      await servico.concluir(`${inicio.redirectUri}?code=c&state=${url.searchParams.get("state")}`);
+      expect(JSON.parse(chamadas[0]?.corpo ?? "{}")).toMatchObject({ grant_type: "authorization_code", client_id: "a-id", client_secret: "a-seg" });
+      expect(servico.buscar("jira").conta).toBe("eu@empresa.com");
+      expect(servico.buscar("confluence").configurada).toBe(true);
+    });
+
+    it("Netlify sem client ID fica não configurada", () => {
+      expect(servico.buscar("netlify")).toMatchObject({ provedor: "netlify", configurada: false, escopos: [] });
     });
 
     it("Google abre o navegador e conclui pelo retorno em loopback", async () => {
@@ -267,6 +323,70 @@ describe("núcleo das integrações", () => {
       expect(await servico.testar("github")).toEqual({ conta: "leandro" });
       respostas.push(() => ({ status: 401, json: {} }));
       await expect(servico.testar("github")).rejects.toMatchObject({ motivo: "falha_oauth" });
+    });
+  });
+
+  describe("falhas de rede e nome da conta", () => {
+    const falhaDeRede = (causa: unknown): (() => never) => () => {
+      throw new TypeError("fetch failed", { cause: causa });
+    };
+
+    it("DNS: a mensagem do Testar traz o host e a causa", async () => {
+      await conectarGitHub();
+      respostas.push(falhaDeRede(Object.assign(new Error("getaddrinfo ENOTFOUND api.github.com"), { code: "ENOTFOUND" })));
+      const erro = await servico.testar("github").catch((e: unknown) => e);
+      expect(erro).toMatchObject({ motivo: "falha_oauth" });
+      expect((erro as Error).message).toMatch(/api\.github\.com/);
+      expect((erro as Error).message).toMatch(/DNS/);
+      expect((erro as Error).message).not.toMatch(/fetch failed/);
+    });
+
+    it("certificado (inclusive dentro de AggregateError) vira mensagem de certificado", () => {
+      const causa = new AggregateError([Object.assign(new Error("x"), { code: "SELF_SIGNED_CERT_IN_CHAIN" })]);
+      expect(descreverFalhaDeRede(new TypeError("fetch failed", { cause: causa }), "api.github.com")).toMatch(/certificado não confiável em api\.github\.com/);
+      expect(descreverFalhaDeRede(new TypeError("fetch failed", { cause: { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" } }), "h")).toMatch(/certificado/);
+      expect(descreverFalhaDeRede(new TypeError("fetch failed", { cause: { code: "EQUALQUER" } }), "h")).toMatch(/EQUALQUER/);
+    });
+
+    it("Testar com sucesso grava a conta e avisa a mudança", async () => {
+      const mudancas: string[] = [];
+      servico = new ServicoDeIntegracoes({
+        repositorio,
+        cofre,
+        ambiente,
+        busca,
+        agora: () => agora,
+        abrirNavegador: () => undefined,
+        redirectDoPopup: "http://127.0.0.1:3200/api/integracoes/retorno",
+        pausaDaNovaTentativaMs: 0,
+        aoMudar: (id) => void mudancas.push(id),
+      });
+      const inicio = await servico.iniciarConexao("github");
+      respostas.push(() => ({ json: { access_token: "tok1" } }));
+      respostas.push(falhaDeRede({ code: "ECONNRESET" }));
+      respostas.push(falhaDeRede({ code: "ECONNRESET" }));
+      await servico.concluir(`${inicio.redirectUri}?code=abc&state=${new URL(inicio.url).searchParams.get("state")}`);
+      expect(servico.buscar("github").conta).toBeNull();
+      mudancas.length = 0;
+      respostas.push(() => ({ json: { login: "leandro" } }));
+      expect(await servico.testar("github")).toEqual({ conta: "leandro" });
+      expect(repositorio.buscar("github")?.conta).toBe("leandro");
+      expect(mudancas).toContain("github");
+    });
+
+    it("login tenta a conta de novo quando a primeira consulta falha", async () => {
+      const inicio = await servico.iniciarConexao("github");
+      respostas.push(() => ({ json: { access_token: "tok1" } }));
+      respostas.push(falhaDeRede({ code: "ETIMEDOUT" }));
+      respostas.push(() => ({ json: { login: "leandro" } }));
+      await servico.concluir(`${inicio.redirectUri}?code=abc&state=${new URL(inicio.url).searchParams.get("state")}`);
+      expect(servico.buscar("github").conta).toBe("leandro");
+    });
+
+    it("401 no Testar diz que o token foi recusado e sugere reconectar", async () => {
+      await conectarGitHub();
+      respostas.push(() => ({ status: 401, json: {} }));
+      await expect(servico.testar("github")).rejects.toThrow(/recusou o token.*conecte de novo/);
     });
   });
 });

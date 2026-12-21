@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./vidro-dos-modais.css";
 
 /* ==========================================================================
    Tema Claude — escuro
@@ -36,6 +37,11 @@
   --claude-vermelho: #bf4d43;
   --claude-kraft: #e0c4a0;
   --preto: #000000;
+  /* Véu: a tinta das camadas translúcidas sobre as superfícies (claro no escuro; escuro no modo claro).
+   * Realce: o alvo dos textos clareados. Sombra: a cor das sombras projetadas. */
+  --veu: var(--claude-claro);
+  --realce: var(--claude-claro);
+  --sombra-cor: #000000;
 
   /* Superfícies (do fundo para cima). O fundo da tela segue #141413: é a cor fixa da janela do
    * Electron (COR_BARRA em electron/main.js). */
@@ -43,8 +49,8 @@
   --surface: #201c18;
   --surface-2: #2a2520;
   --surface-3: #362f29;
-  --border: color-mix(in srgb, var(--claude-claro) 10%, transparent);
-  --border-forte: color-mix(in srgb, var(--claude-claro) 20%, transparent);
+  --border: color-mix(in srgb, var(--veu) 10%, transparent);
+  --border-forte: color-mix(in srgb, var(--veu) 20%, transparent);
   /* Barra de título do app desktop: a mesma cor de COR_BARRA em
    * electron/main.js (fundo da janela e overlay das janelas pequenas). */
   --barra-de-titulo: #141413;
@@ -70,8 +76,8 @@
   --radius-card: 10px;
   --radius-input: 8px;
   --radius-button: 8px;
-  --shadow-card: 0 1px 0 color-mix(in srgb, var(--claude-claro) 4%, transparent) inset,
-    0 12px 32px -16px rgba(0, 0, 0, .6);
+  --shadow-card: 0 1px 0 color-mix(in srgb, var(--veu) 4%, transparent) inset,
+    0 12px 32px -16px color-mix(in srgb, var(--sombra-cor) 60%, transparent);
 
   /* ---- Visual Aurora (fosca), fundo Suave, cor Alvorada ---- */
   /* Formas: janelas de canto 20 px; ilhas 22 px; barras, controles e fichas em pílula. */
@@ -86,15 +92,16 @@
   --ilha-desfoque: blur(24px) saturate(1.6);
   --ilha-borda: color-mix(in srgb, var(--ambar) 22%, transparent);
   --ilha-sombra:
-    0 1px 0 color-mix(in srgb, var(--claude-claro) 12%, transparent) inset,
+    0 1px 0 color-mix(in srgb, var(--veu) 12%, transparent) inset,
     0 20px 48px -16px color-mix(in srgb, var(--preto) 85%, transparent);
 
   /* Janelas do canvas. Selecionada: borda dourada e o brilho laranja em volta, sem o anel largo
    * colado na borda. */
   --no-fundo: color-mix(in srgb, var(--surface) 90%, transparent);
   /* Barra de título: lisa, um véu claro sobre o fundo da própria janela (sem degradê, em todos os tipos). */
-  --no-barra-fundo: color-mix(in srgb, var(--claude-claro) 4%, transparent);
-  --no-borda: color-mix(in srgb, var(--claude-claro) 12%, transparent);
+  --no-barra-altura: 44px;
+  --no-barra-fundo: color-mix(in srgb, var(--veu) 4%, transparent);
+  --no-borda: color-mix(in srgb, var(--veu) 12%, transparent);
   --no-borda-ativa: color-mix(in srgb, var(--ambar) 80%, transparent);
   --no-sombra: 0 30px 60px -24px color-mix(in srgb, var(--preto) 90%, transparent);
   --no-sombra-ativa:
@@ -116,7 +123,7 @@
   --lig-brilho: drop-shadow(0 0 8px color-mix(in srgb, var(--claude-laranja) 70%, transparent));
 
   /* Fichas (chips). */
-  --ficha-fundo: color-mix(in srgb, var(--claude-claro) 7%, transparent);
+  --ficha-fundo: color-mix(in srgb, var(--veu) 7%, transparent);
   --ficha-borda: transparent;
 
   /* Botões de ação: o degradê terracota → champanhe, com texto escuro. */
@@ -383,20 +390,34 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
    Alertas
    -------------------------------------------------------------------------- */
 
+/* Borda inteira sutil na cor do tom, sem faixa colorida na lateral. Sem tom, a borda comum. */
 .alert {
   padding: 9px 12px;
   border-radius: var(--radius-input);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--secondary);
   font-size: 12.5px;
   color: var(--caption);
 }
 
-.alert-success { border-left-color: var(--success); }
-.alert-error   { border-left-color: var(--error); background: color-mix(in srgb, var(--error) 8%, var(--surface-2)); }
-.alert-info    { border-left-color: var(--info); }
-.alert-warning { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, var(--surface-2)); }
+.alert-success { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.alert-error   { border-color: color-mix(in srgb, var(--error) 40%, var(--border)); background: color-mix(in srgb, var(--error) 8%, var(--surface-2)); }
+.alert-info    { border-color: color-mix(in srgb, var(--info) 40%, var(--border)); }
+.alert-warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); background: color-mix(in srgb, var(--warning) 7%, var(--surface-2)); }
+
+/* Aviso do canvas na coluna da esquerda (ErroDoCanvas): compacto, largura pelo texto, X no canto. */
+.aviso-do-canvas {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  width: fit-content;
+  max-width: min(480px, 100%);
+  margin-top: 6px;
+  padding: 4px 4px 4px 10px;
+  line-height: 1.4;
+}
+.aviso-do-canvas > span { flex: 1; min-width: 0; padding: 2px 0; }
+.aviso-do-canvas > .botao-icone { width: 22px; height: 22px; }
 
 /* --------------------------------------------------------------------------
    Barras de rolagem
@@ -425,7 +446,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   letter-spacing: .04em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--cor-da-etiqueta) 85%, var(--claude-claro));
+  color: color-mix(in srgb, var(--cor-da-etiqueta) 85%, var(--realce));
   background: color-mix(in srgb, var(--cor-da-etiqueta) 13%, transparent);
   border: 1px solid color-mix(in srgb, var(--cor-da-etiqueta) 35%, transparent);
 }
@@ -506,7 +527,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: var(--radius-card);
   font-size: 12.5px;
   color: var(--primary);
-  box-shadow: 0 18px 50px -12px rgba(0, 0, 0, .85);
+  box-shadow: 0 18px 50px -12px color-mix(in srgb, var(--sombra-cor) 85%, transparent);
   animation: descer .3s ease-out both;
 }
 .aviso-de-conexao .ponto-de-status { margin-top: 4px; }
@@ -969,7 +990,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--surface) 96%, transparent);
   border: 1px solid var(--border);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
 }
 
 /* ---------------- Janela de terminal (Orquestrador) ---------------- */
@@ -983,7 +1004,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: var(--raio-no);
   /* Vidro fosco sem desfoque: 90% opaco. O `backdrop-filter` ficou de fora das janelas porque o
    * desfoque do que passa por baixo seria refeito a cada quadro de pan, zoom e arraste. */
-  background: var(--no-fundo);
+  background: linear-gradient(var(--no-fundo), var(--no-fundo)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid var(--no-borda);
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -1024,13 +1045,39 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 }
 .canvas-desconectado .janela-terminal-entrega { animation: none; }
 
+/* Barra de título das janelas do canvas: vidro fosco como as ilhas. O contêiner não pinta fundo atrás
+ * dela (o fundo começa abaixo de --no-barra-altura), então o desfoque pega o canvas. Fundo e
+ * `backdrop-filter` ficam no ::before: direto na barra, o filtro viraria bloco de contenção de
+ * `fixed` (menus e dicas). Só esta faixa desfoca; o corpo continua sem `backdrop-filter`. */
+.barra-do-terminal, .barra-da-nota, .barra-do-artefato, .barra-da-previa, .barra-do-shell, .barra-do-navegador {
+  position: relative;
+  isolation: isolate;
+}
+.barra-do-terminal::before, .barra-da-nota::before, .barra-do-artefato::before,
+.barra-da-previa::before, .barra-do-shell::before, .barra-do-navegador::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(var(--barra-tinta, var(--no-barra-fundo)), var(--barra-tinta, var(--no-barra-fundo))), var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+/* Modo invisível: sem canvas atrás, o fundo volta a ser cheio e sem desfoque. */
+html.modo-invisivel :is(.barra-do-terminal, .barra-da-nota, .barra-do-artefato, .barra-da-previa, .barra-do-shell, .barra-do-navegador)::before {
+  background: linear-gradient(var(--barra-tinta, var(--no-barra-fundo)), var(--barra-tinta, var(--no-barra-fundo))), var(--surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .barra-do-terminal {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
   padding: 0 10px 0 var(--no-espaco);
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid var(--no-borda);
   cursor: grab;
 }
@@ -1445,7 +1492,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   color: var(--primary);
   background: color-mix(in srgb, var(--warning) 18%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--warning) 70%, transparent);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
 }
 .aviso-de-memoria-critica {
   background: color-mix(in srgb, var(--error) 20%, var(--surface));
@@ -1480,7 +1527,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   overflow: hidden;
   border-radius: var(--raio-no);
-  background: color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface));
+  background: linear-gradient(color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface)), color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface))) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   /* Sem borda externa: transparente (o tamanho não muda); a seleção a pinta de dourado. */
   border: 1px solid transparent;
   box-shadow: var(--no-sombra);
@@ -1508,7 +1555,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-shrink: 0;
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-da-nota) 20%, var(--no-borda));
   cursor: grab;
 }
@@ -1663,7 +1709,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   overflow: hidden;
   border-radius: var(--raio-no);
-  background: var(--surface);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-do-artefato) 28%, var(--no-borda));
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -1680,7 +1726,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-shrink: 0;
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-do-artefato) 20%, var(--no-borda));
   cursor: grab;
 }
@@ -1948,7 +1993,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   /* Sem `overflow: hidden` aqui: o balão da dica sai da barra. Quem corta os cantos é o corpo. */
   border-radius: var(--raio-no);
-  background: var(--surface);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-da-previa) 28%, var(--no-borda));
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -1967,7 +2012,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
   border-radius: calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px) 0 0;
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-da-previa) 20%, var(--no-borda));
   cursor: grab;
 }
@@ -2075,7 +2119,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: 8px;
   border: 1px solid var(--border-forte);
   background: var(--surface-3);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, .5);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--sombra-cor) 50%, transparent);
   font-family: var(--fonte-texto);
   font-size: 12px;
   line-height: 1.5;
@@ -2202,7 +2246,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 100%;
   height: 100%;
   border-radius: var(--raio-no);
-  background: var(--surface);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
   border: 1px solid color-mix(in srgb, var(--cor-do-shell) 26%, var(--no-borda));
   box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
@@ -2220,7 +2264,6 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 44px;
   padding: 0 8px 0 var(--no-espaco);
   border-radius: calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px) 0 0;
-  background: var(--no-barra-fundo);
   border-bottom: 1px solid color-mix(in srgb, var(--cor-do-shell) 18%, var(--no-borda));
   cursor: grab;
 }
@@ -2675,7 +2718,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .bixinho-brilho { fill: var(--claude-claro); }
 .bixinho-destaque { fill: color-mix(in srgb, var(--cor-do-bixinho) 45%, var(--claude-claro)); }
 .bixinho-bochecha { fill: color-mix(in srgb, var(--claude-laranja) 60%, var(--claude-claro)); }
-.bixinho-sombra { fill: rgba(0, 0, 0, .45); }
+.bixinho-sombra { fill: color-mix(in srgb, var(--sombra-cor) 45%, transparent); }
 
 .bixinho-corpo-animado { transform-box: fill-box; transform-origin: 50% 100%; }
 
@@ -2919,7 +2962,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--radius-card);
   background: var(--surface);
   border: 1px solid var(--border-forte);
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .85);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--sombra-cor) 85%, transparent);
   cursor: auto;
   user-select: text;
 }
@@ -2937,7 +2980,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .markdown > :is(h1, h2, h3, h4) + * { margin-top: 5px; }
 /* Começando por um título, a resposta não ganha o respiro de cima dele. */
 .markdown > :first-child { margin-top: 0; }
-.markdown strong { font-weight: 600; color: var(--claude-claro); }
+.markdown strong { font-weight: 600; color: var(--primary); }
 /* Listas: o marcador laranja, um respiro entre os itens e as listas de dentro
  * (e os parágrafos de um item) com o mesmo espaço, sem a margem do bloco. */
 .markdown ul { list-style: disc; padding-left: 22px; }
@@ -2965,7 +3008,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--radius-input);
   border: 1px solid var(--border-forte);
   background: color-mix(in srgb, var(--claude-escuro) 70%, black);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--claude-claro) 4%, transparent) inset;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--veu) 4%, transparent) inset;
 }
 .faixa-do-codigo {
   display: flex;
@@ -3016,7 +3059,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   padding: 6px 12px;
   border-left: 3px solid color-mix(in srgb, var(--active) 55%, var(--border-forte));
   border-radius: 0 6px 6px 0;
-  background: color-mix(in srgb, var(--claude-claro) 3%, transparent);
+  background: color-mix(in srgb, var(--veu) 3%, transparent);
   color: var(--secondary);
 }
 .markdown blockquote > * + * { margin-top: 6px; }
@@ -3045,7 +3088,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   background: var(--surface-2);
   border-bottom-color: var(--border-forte);
 }
-.markdown tbody tr:nth-child(even) { background: color-mix(in srgb, var(--claude-claro) 3%, transparent); }
+.markdown tbody tr:nth-child(even) { background: color-mix(in srgb, var(--veu) 3%, transparent); }
 .markdown .task-list-item { list-style: none; }
 .markdown .task-list-item input { margin-right: 6px; accent-color: var(--active); }
 
@@ -3107,7 +3150,10 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-direction: column;
   max-height: 36vh;
   overflow: hidden;
-  animation: subir .2s ease-out both;
+  /* `backwards`, e não `both`: com o fim da animação retido, a opacidade e o transform continuam
+   * aplicados e a conversa vira raiz do fundo, e o vidro do ::before (ver abaixo) só desfocaria o
+   * que está dentro dela, sem pegar o canvas. */
+  animation: subir .2s ease-out backwards;
 }
 .conversa-do-chat[hidden] { display: none; }
 /* Flutuante, a conversa tem a pele das ilhas do canvas: fundo, borda, raio 14 e a mesma sombra.
@@ -3117,7 +3163,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--raio-ilha);
   border-color: var(--ilha-borda);
   background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
-  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px rgba(0, 0, 0, calc(.7 * var(--opacidade-do-chat, 1)));
+  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px color-mix(in srgb, var(--sombra-cor) calc(70% * var(--opacidade-do-chat, 1)), transparent);
 }
 @keyframes subir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
@@ -3195,7 +3241,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--radius-card);
   border: 1px solid var(--border-forte);
   background: var(--surface);
-  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, .9);
+  box-shadow: 0 24px 64px -20px color-mix(in srgb, var(--sombra-cor) 90%, transparent);
   cursor: auto;
 }
 .imagem-ampliada img { min-height: 0; max-height: calc(100vh - 120px); object-fit: contain; background: var(--claude-escuro); }
@@ -3258,6 +3304,18 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 /* O botão (ou a dupla fila/outro) fica no meio da altura, à direita. */
 .cartao-de-acao > :last-child { align-self: center; }
+/* Estreito: os botões descem para baixo do conteúdo, em largura total. */
+@media (max-width: 480px) {
+  .cartao-de-acao { flex-wrap: wrap; }
+  .cartao-de-acao > :nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .cartao-de-acao > :last-child:not(:nth-child(2)) {
+    flex: 1 0 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-self: stretch;
+  }
+  .cartao-de-acao > :last-child:not(:nth-child(2)) > .btn { flex: 1 1 auto; }
+}
 .icone-do-cartao {
   display: grid;
   place-items: center;
@@ -3326,7 +3384,18 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 /* Travado, a escolha feita continua legível; só as outras opções apagam. */
 .opcao-marcada:disabled { opacity: 1; }
-.opcao-marcada .rotulo-da-opcao::before { content: "✓ "; color: var(--active); }
+/* O visto desenhado (o mesmo traço do IconeMarcado), pintado na cor do destaque pela máscara. */
+.opcao-marcada .rotulo-da-opcao::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  background: var(--active);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .rotulo-da-opcao { font-family: var(--fonte-titulo); font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
 .descricao-da-opcao { font-size: 11.5px; line-height: 1.4; color: var(--secondary); overflow-wrap: anywhere; }
 .outro-da-pergunta { display: flex; align-items: center; gap: 6px; }
@@ -3418,7 +3487,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--raio-ficha);
   border: 1px solid var(--ilha-borda);
   background: var(--surface-2);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
   color: var(--secondary);
   font: 500 12px/1 var(--fonte-texto);
   white-space: nowrap;
@@ -3434,11 +3503,11 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   padding: 1px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--border-forte) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
-  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px rgba(0, 0, 0, calc(.7 * var(--opacidade-do-chat, 1)));
+  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px color-mix(in srgb, var(--sombra-cor) calc(70% * var(--opacidade-do-chat, 1)), transparent);
 }
 .chat-rapido-respondendo .moldura-do-composer {
   background: color-mix(in srgb, var(--active) 70%, var(--border-forte));
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7), 0 0 24px -10px color-mix(in srgb, var(--active) 60%, transparent);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent), 0 0 24px -10px color-mix(in srgb, var(--active) 60%, transparent);
 }
 /* Foco no campo: o contorno da barra esquenta (o campo em si não tem outline). */
 .moldura-do-composer:has(.campo-do-chat:focus-visible) { background: color-mix(in srgb, var(--active) 55%, var(--border-forte)); }
@@ -3477,7 +3546,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .chat-rapido-respondendo:not(.chat-lateral) .moldura-do-composer { --cor-da-moldura: color-mix(in srgb, var(--active) 70%, var(--border-forte)); }
 .chat-rapido:not(.chat-lateral) .moldura-do-composer:has(.campo-do-chat:focus-visible) {
   --cor-da-moldura: var(--no-borda-ativa);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7), 0 0 40px -10px color-mix(in srgb, var(--claude-laranja) 45%, transparent);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent), 0 0 40px -10px color-mix(in srgb, var(--claude-laranja) 45%, transparent);
 }
 .chat-rapido:not(.chat-lateral) .composer-do-chat { border-radius: inherit; background: transparent; }
 .chat-rapido:not(.chat-lateral) .composer-do-chat > .faixa-de-progresso { inset: 0 24px auto; }
@@ -3487,6 +3556,8 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .moldura-do-composer::before
   background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  /* Borda e sombra suaves: o painel se destaca sobre fundos claros e escuros dos apps de trás. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 28px rgb(0 0 0 / .22);
 }
 
 .composer-do-chat {
@@ -3606,7 +3677,7 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .moldura-do-composer::before
   cursor: pointer;
 }
 .item-do-menu:hover, .item-do-menu:focus-visible, .item-do-menu[aria-expanded="true"] { background: var(--surface-3); outline: none; }
-.marca-do-item { width: 14px; flex-shrink: 0; color: var(--info); text-align: center; }
+.marca-do-item { display: flex; justify-content: center; width: 14px; flex-shrink: 0; color: var(--info); }
 .separador-do-menu { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
 
 /* Servidor fora: o chat congela e a borda perde a cor, como o resto do canvas. */
@@ -3649,6 +3720,31 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .moldura-do-composer::before
 .alca-da-altura-da-conversa:focus-visible::before,
 .alca-da-altura-da-conversa.alca-arrastando::before { background: var(--active); transition-delay: 0ms; }
 .conversa-do-chat.painel-flutuante { position: relative; }
+/* Visual Aurora: a conversa flutuante é do mesmo vidro fosco da barra de pedido (ver
+ * .moldura-do-composer acima). O fundo e o desfoque ficam num pseudo-elemento atrás do conteúdo,
+ * pelo mesmo motivo: com `backdrop-filter` na própria conversa, ela viraria o bloco de contenção
+ * dos `fixed` de dentro dela. */
+.chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante {
+  isolation: isolate;
+  background: none;
+}
+.chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface-2) calc(var(--opacidade-do-chat, 1) * 78%), transparent);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+html.modo-invisivel .chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante::before {
+  background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 28px rgb(0 0 0 / .22);
+}
 
 .canvas-desconectado .chat-rapido *,
 .canvas-desconectado .chat-rapido *::before,
@@ -3891,7 +3987,7 @@ html.modo-invisivel .canvas-modo-invisivel .react-flow__panel.painel-do-chat {
   border-radius: 999px;
   border: 1px solid var(--border-forte);
   background: var(--surface);
-  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, .7);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
 }
 .alca-de-mover-o-chat {
   display: grid;
@@ -4020,63 +4116,24 @@ html.modo-invisivel .barra-de-titulo * {
   animation-play-state: running !important;
 }
 
-/* ---------------- Atualização do app (barra de título) ----------------
- * À esquerda do status. Baixando: texto e medidor discretos. Pronta: uma
- * etiqueta clicável (sem caixa alta) que abre um cartão logo abaixo da
- * barra, sobre o canvas. */
+/* ---------------- Atualização do app (notificação da pilha do canvas) ----------------
+ * No padrão das outras notificações: o texto, que quebra a linha em vez de
+ * vazar, e as ações embaixo, à direita, no próprio cartão. */
 .aviso-de-atualizacao {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  color: var(--muted);
-  white-space: nowrap;
-  cursor: default;
-}
-.ancora-da-atualizacao { position: relative; display: flex; flex-shrink: 0; }
-.pilula-da-atualizacao {
-  cursor: pointer;
-  font-size: 10.5px;
-  letter-spacing: 0;
-  text-transform: none;
-  transition: background-color .15s, border-color .15s;
-}
-.pilula-da-atualizacao:hover {
-  background: color-mix(in srgb, var(--cor-da-etiqueta) 22%, transparent);
-  border-color: color-mix(in srgb, var(--cor-da-etiqueta) 60%, transparent);
-}
-.pilula-da-atualizacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.cartao-da-atualizacao {
-  position: absolute;
-  /* Logo abaixo da barra de título (36 px, a pílula centralizada nela). */
-  top: calc(100% + 12px);
-  right: 0;
-  z-index: 40;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 300px;
-  padding: 12px 14px;
-  background: var(--surface-2);
-  border-color: var(--border-forte);
-  font-size: 12.5px;
-  color: var(--caption);
-  white-space: normal;
-  user-select: text;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   cursor: default;
-  /* Desce da pílula, encostado à direita: cresce do canto de cima à direita. */
-  transform-origin: top right;
-  animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
-.cartao-da-atualizacao:focus { outline: none; }
-.texto-do-cartao-da-atualizacao { margin: 0; line-height: 1.45; }
-.botoes-do-cartao-da-atualizacao { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 /* Mac sem percentual: o medidor vira uma faixa que varre (a mesma de "trabalhando"). */
 .medidor-indeterminado { position: relative; }
 .medidor-indeterminado > span { width: 35%; animation: varrer 1.4s ease-in-out infinite; }
-/* Aguardando os orquestradores: o aviso e "Cancelar espera" na mesma linha. */
-.aviso-da-espera { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
-.linha-da-espera { display: flex; align-items: center; gap: 8px; }
 /* Erro longo (no Mac, o fim do log): a primeira linha e o resto recolhido. */
 .erro-compacto { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .erro-compacto > p { margin: 0; overflow-wrap: anywhere; }
@@ -4127,7 +4184,7 @@ html.modo-invisivel .barra-de-titulo * {
   padding: 12px 14px;
   background: var(--surface-2);
   border-color: var(--border-forte);
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--sombra-cor) 90%, transparent);
   font-size: 12.5px;
   color: var(--caption);
   white-space: normal;
@@ -4179,7 +4236,7 @@ html.modo-invisivel .barra-de-titulo * {
   padding: 6px;
   background: var(--surface-2);
   border-color: var(--border-forte);
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--sombra-cor) 90%, transparent);
   transform-origin: 24px top;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
@@ -4270,7 +4327,7 @@ html.modo-invisivel .barra-de-titulo * {
   border-radius: 8px;
   border: 1px solid var(--border-forte);
   background: var(--surface-3);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, .5);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--sombra-cor) 50%, transparent);
   font-family: var(--fonte-texto);
   font-size: 12px;
   font-weight: 400;
@@ -4345,6 +4402,19 @@ html.modo-invisivel .barra-de-titulo * {
   min-height: 0;
   border-right: 1px solid var(--border);
 }
+/* Tela estreita: lista em cima (altura limitada) e detalhe/editor embaixo. */
+@media (max-width: 640px) {
+  .subagentes-corpo {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+  }
+  .subagentes-lista {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .subagentes-corpo .subagentes-lista ul { flex: none; max-height: 30vh; }
+}
 .subagentes-lista ul {
   flex: 1;
   min-height: 0;
@@ -4386,6 +4456,17 @@ html.modo-invisivel .barra-de-titulo * {
   line-height: 16px;
 }
 .item-subagente[aria-pressed="true"] .chip-de-modelo { background: var(--surface-2); }
+/* Na lista, o nome tem prioridade: o chip encolhe primeiro (com reticências e o texto todo no title) e o
+ * nome só corta depois de chegar ao mínimo dele. */
+.item-subagente .item-subagente-nome { flex: 0 1 auto; min-width: min(10ch, 100%); }
+.item-subagente .chip-de-modelo {
+  flex: 0 1000 auto;
+  min-width: 4.5em;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* O interruptor tem coluna própria, ao lado do cartão (botão dentro de botão não vale): nada passa
  * por baixo dele. O fundo de passar o mouse e o de escolhido ficam na linha inteira, interruptor junto. */
 .item-subagente-linha {
@@ -4459,7 +4540,7 @@ html.modo-invisivel .barra-de-titulo * {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.botao-link:hover { color: color-mix(in srgb, var(--active) 75%, var(--claude-claro)); }
+.botao-link:hover { color: color-mix(in srgb, var(--active) 75%, var(--realce)); }
 
 /* ---------------- Criação do orquestrador (NoRascunho) ----------------
  * Tudo numa tela: rótulo à esquerda (com a Dica) e o controle à direita,
@@ -4578,17 +4659,15 @@ html.modo-invisivel .barra-de-titulo * {
   border-color: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .menu-de-modelo-botao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.menu-de-modelo-nome { font-weight: 500; flex: none; }
+.menu-de-modelo-nome { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-de-modelo-detalhe {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   color: var(--secondary);
   font-family: var(--fonte-texto);
   font-weight: 400;
 }
 /* Fora do padrão: o detalhe fica laranja suave. */
-.menu-de-modelo-detalhe-personalizado { color: color-mix(in srgb, var(--active) 75%, var(--claude-claro)); }
+.menu-de-modelo-detalhe-personalizado { color: color-mix(in srgb, var(--active) 75%, var(--realce)); }
 .menu-de-modelo-seta { flex: none; color: var(--muted); font-size: 10px; }
 
 .menu-de-modelo-lista {
@@ -4604,7 +4683,7 @@ html.modo-invisivel .barra-de-titulo * {
   border: 1px solid var(--border-forte);
   border-radius: 12px;
   background: var(--surface-2);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
   color: var(--primary);
   font-family: var(--fonte-texto);
   cursor: default;
@@ -4613,6 +4692,8 @@ html.modo-invisivel .barra-de-titulo * {
 }
 .menu-de-modelo-item {
   display: flex;
+  flex-shrink: 0;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -4630,7 +4711,7 @@ html.modo-invisivel .barra-de-titulo * {
 .menu-de-modelo-texto { display: flex; min-width: 0; flex-direction: column; }
 .menu-de-modelo-titulo { font-family: var(--fonte-titulo); font-size: 12.5px; font-weight: 500; color: var(--primary); }
 .menu-de-modelo-descricao { font-size: 11px; color: var(--secondary); }
-.menu-de-modelo-marca { width: 14px; flex-shrink: 0; color: var(--info); text-align: center; }
+.menu-de-modelo-marca { display: flex; justify-content: center; width: 14px; flex-shrink: 0; color: var(--info); }
 .menu-de-modelo-valor { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--secondary); font-size: 12px; }
 .menu-de-modelo-separador { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
 .menu-de-modelo-cabecalho { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px; }

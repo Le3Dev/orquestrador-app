@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aviso de memória sem piscar</title>
+<style>
+:root{--fundo:#fbf8f4;--texto:#2a2522;--suave:#6f665f;--borda:#e6ddd3;--laranja:#e8772e;--vermelho:#c8432f;--verde:#3d8b5a;--cartao:#fff}
+@media (prefers-color-scheme:dark){:root{--fundo:#1d1a18;--texto:#eee7e0;--suave:#a89d94;--borda:#3a332e;--cartao:#26221f}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--fundo);color:var(--texto)}
+main{max-width:860px;margin:0 auto;padding:32px 20px 60px}h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 10px}
+.sub{color:var(--suave);margin:0 0 24px}section{background:var(--cartao);border:1px solid var(--borda);border-radius:12px;padding:16px 20px;margin:14px 0}
+code{font:13px ui-monospace,Menlo,monospace;background:rgba(232,119,46,.12);padding:1px 5px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--borda);vertical-align:top}th{color:var(--suave);font-weight:600}
+svg{width:100%;height:auto;display:block}.eixo{font-size:11px;fill:var(--suave)}.rotulo{font-size:13px;font-weight:600;fill:var(--texto)}
+.limite{stroke:var(--laranja);stroke-dasharray:4 4}.folga{stroke:var(--verde);stroke-dasharray:4 4}.linha{fill:none;stroke:var(--suave);stroke-width:1.5}
+.ponto{fill:var(--suave)}.ponto-baixo{fill:var(--laranja)}.antes{fill:var(--laranja)}.depois{fill:var(--laranja)}.vazio{fill:none;stroke:var(--borda)}
+.legenda{display:flex;gap:18px;flex-wrap:wrap;color:var(--suave);font-size:13px;margin-top:8px}.num{font-size:28px;font-weight:700}
+.duas{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media (max-width:640px){.duas{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>Aviso de memória sem piscar</h1>
+<p class="sub">Branch <code>fix/aviso-de-memoria-recorrente</code>, sobre a upstream/main (58d11d3). Sem commit.</p>
+
+<h2>Sintoma</h2>
+<section><p>Com a memória do computador apertada, o cartão "Memória baixa" (ou "Memória crítica") da pilha do canvas some e volta a cada poucos segundos. Um usuário relatou: "fica piscando toda hora a notificação". Dispensar com o X também não resolvia: na próxima oscilação o cartão voltava.</p></section>
+
+<h2>Causa</h2>
+<section><ul>
+<li><code>web/src/shared/memoria.ts:12</code>: <code>nivelDaMemoria</code> tem um limite só, sem histerese (baixa abaixo de 1,5 GB ou 10% livres; crítica abaixo de 0,8 GB ou 5%). Uma leitura de 1,49 GB é baixa e a seguinte, de 1,51 GB, já é normal.</li>
+<li><code>web/src/componentes/canvas/IlhasDoCanvas.tsx:618</code> (versão anterior): o cartão seguia esse nível leitura a leitura.</li>
+<li><code>IlhasDoCanvas.tsx:626</code> (versão anterior): a dispensa do X voltava a <code>null</code> na primeira leitura normal, então a queda seguinte (linha 634) mostrava o cartão de novo.</li>
+<li>Ritmo das leituras: o servidor mede a memória a cada <strong>15 s</strong> (<code>src/infraestrutura/sistema/MonitorDeMemoria.ts:63</code>); a tela consulta <code>/api/saude</code> a cada 3 s (<code>web/src/shared/hooks/useServidor.ts:7</code>) e só muda o estado quando chega uma medição nova. Na prática, o cartão podia trocar de estado a cada 15 s.</li>
+</ul></section>
+
+<h2>Linha do tempo: memória oscilando em volta de 1,5 GB</h2>
+<section><svg viewBox="0 0 760 300" role="img" aria-labelledby="tl-t tl-d"><title id="tl-t">Linha do tempo de uma memória oscilando</title><desc id="tl-d">Vinte leituras de 15 s com a memória livre entre 1,3 e 1,8 GB. Antes, o cartão aparece ou some 14 vezes. Depois, aparece uma vez e fica.</desc><text x="8" y="91" class="eixo">1,5 GB</text><line x1="120" x2="740" y1="86.7" y2="86.7" class="limite"/><text x="8" y="32" class="eixo">2,0 GB (folga)</text><line x1="120" x2="740" y1="22.0" y2="22.0" class="folga"/><polyline points="135.5,60.0 166.5,73.3 197.5,100.0 228.5,73.3 259.5,100.0 290.5,113.3 321.5,100.0 352.5,73.3 383.5,100.0 414.5,60.0 445.5,100.0 476.5,113.3 507.5,73.3 538.5,100.0 569.5,46.7 600.5,100.0 631.5,73.3 662.5,113.3 693.5,100.0 724.5,73.3" class="linha"/><circle cx="135.5" cy="60.0" r="3.5" class="ponto"/><circle cx="166.5" cy="73.3" r="3.5" class="ponto"/><circle cx="197.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="228.5" cy="73.3" r="3.5" class="ponto"/><circle cx="259.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="290.5" cy="113.3" r="3.5" class="ponto-baixo"/><circle cx="321.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="352.5" cy="73.3" r="3.5" class="ponto"/><circle cx="383.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="414.5" cy="60.0" r="3.5" class="ponto"/><circle cx="445.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="476.5" cy="113.3" r="3.5" class="ponto-baixo"/><circle cx="507.5" cy="73.3" r="3.5" class="ponto"/><circle cx="538.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="569.5" cy="46.7" r="3.5" class="ponto"/><circle cx="600.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="631.5" cy="73.3" r="3.5" class="ponto"/><circle cx="662.5" cy="113.3" r="3.5" class="ponto-baixo"/><circle cx="693.5" cy="100.0" r="3.5" class="ponto-baixo"/><circle cx="724.5" cy="73.3" r="3.5" class="ponto"/><text x="8" y="197" class="rotulo">Antes</text><rect x="122.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="153.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="184.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="215.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="246.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="277.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="308.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="339.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="370.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="401.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="432.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="463.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="494.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="525.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="556.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="587.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="618.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><rect x="649.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="680.0" y="175" width="27.0" height="32" rx="4" class="antes"/><rect x="711.0" y="175" width="27.0" height="32" rx="4" class="vazio"/><text x="8" y="252" class="rotulo">Depois</text><rect x="122.0" y="230" width="27.0" height="32" rx="4" class="vazio"/><rect x="153.0" y="230" width="27.0" height="32" rx="4" class="vazio"/><rect x="184.0" y="230" width="27.0" height="32" rx="4" class="vazio"/><rect x="215.0" y="230" width="27.0" height="32" rx="4" class="vazio"/><rect x="246.0" y="230" width="27.0" height="32" rx="4" class="vazio"/><rect x="277.0" y="230" width="27.0" height="32" rx="4" class="vazio"/><rect x="308.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="339.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="370.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="401.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="432.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="463.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="494.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="525.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="556.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="587.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="618.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="649.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="680.0" y="230" width="27.0" height="32" rx="4" class="depois"/><rect x="711.0" y="230" width="27.0" height="32" rx="4" class="depois"/><text x="120" y="296" class="eixo">0 s</text><text x="740" y="296" text-anchor="end" class="eixo">285 s (uma leitura a cada 15 s)</text></svg>
+<div class="legenda"><span>Pontos laranja: leitura abaixo de 1,5 GB</span><span>Blocos cheios: cartão na tela</span></div>
+<div class="duas" style="margin-top:14px">
+<div><div class="num">14</div>vezes que o cartão apareceu ou sumiu antes</div>
+<div><div class="num">1</div>vez depois: aparece quando a queda se sustenta (3 leituras, 30 s) e fica, porque a memória não passou da folga de 2 GB</div>
+</div></section>
+
+<h2>Regras novas</h2>
+<section><table>
+<tr><th>Regra</th><th>Valor</th><th>Constante</th></tr>
+<tr><td>Cartão aparece só com a queda sustentada</td><td>20 s seguidos (na prática 3 leituras, cerca de 30 s)</td><td><code>SUSTENTO_PARA_AVISAR_MS</code></td></tr>
+<tr><td>Baixa volta a normal só com folga</td><td>acima de 2 GB <em>e</em> 13% livres, por 60 s</td><td><code>FOLGA_DA_BAIXA</code>, <code>SUSTENTO_PARA_NORMALIZAR_MS</code></td></tr>
+<tr><td>Crítica rebaixa para baixa só com folga</td><td>acima de 1,1 GB <em>e</em> 7% livres, por 60 s</td><td><code>FOLGA_DA_CRITICA</code></td></tr>
+<tr><td>X vale para o mesmo nível ou menor</td><td>30 min; oscilar nesse tempo não traz o cartão</td><td><code>DURACAO_DA_DISPENSA_MS</code></td></tr>
+<tr><td>Piorar de baixa para crítica</td><td>avisa uma vez, mesmo com a baixa dispensada</td><td></td></tr>
+<tr><td>Novo aviso depois do X</td><td>só depois de normal estável (regra da folga) <em>e</em> passados os 30 min</td><td></td></tr>
+<tr><td>Sem leitura (servidor fora)</td><td>o cartão fica como estava, sem piscar na reconexão</td><td></td></tr>
+</table>
+<p>Os limites de entrada (1,5 GB ou 10%; 0,8 GB ou 5%) não mudaram. O tempo é contado pelo <code>lidaEm</code> das leituras, não pelo relógio da tela: o estado só muda quando chega uma medição nova, e a mesma leitura nunca conta duas vezes. A lógica é pura, em <code>web/src/shared/memoria.ts</code> (<code>registrarLeituraDeMemoria</code>, <code>dispensarAvisoDeMemoria</code>, <code>avisoDaMemoriaVisivel</code>); o componente só a consome, com estado em memória da sessão. Textos e visual do cartão não mudaram.</p></section>
+
+<h2>Testes</h2>
+<section><ul>
+<li><code>web/src/shared/memoria.test.ts</code> (novo): sustento de 20 s, mesma leitura ignorada, subida ao nível mais brando visto, folga em porcentagem numa máquina de 64 GB, dispensa e expiração.</li>
+<li><code>IlhasDoCanvas.test.tsx</code>, bloco "sem piscar com a memória oscilando": oscilação em volta de 1,5 GB por 10 min não traz o cartão; com o cartão na tela, a oscilação não o faz sumir; saída da baixa só com folga; crítica para baixa só acima de 1,1 GB; dispensar e oscilar por 30 min não traz o cartão; piorar para crítica avisa uma vez; normal estável e 30 min permitem novo aviso; 30 min sem normalizar não bastam; servidor fora mantém o cartão.</li>
+<li>Os testes antigos do cartão passaram a alimentar leituras de 15 s em 15 s (um cartão só aparece depois de a queda se sustentar).</li>
+</ul></section>
+
+<h2>Ressalvas</h2>
+<section><ul>
+<li>O aviso chega cerca de 30 s depois da queda (antes era na primeira leitura). Uma queda brusca para crítica também espera esse tempo.</li>
+<li>Memória alternando leitura a leitura em volta de 1,5 GB, sem nunca ficar 3 leituras seguidas abaixo, não gera aviso.</li>
+<li>Se a memória segue baixa sem nunca voltar ao normal com folga, o X vale até ela voltar (como antes).</li>
+<li>O anel de memória da ilha e o medidor RAM do painel continuam usando o nível sem histerese: só mudam de cor e não foram tocados.</li>
+</ul></section>
+</main></body></html>

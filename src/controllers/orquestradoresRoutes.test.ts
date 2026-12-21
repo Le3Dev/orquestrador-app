@@ -7,6 +7,7 @@ import path from "node:path";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registrarServicoDeIntegracoes, ServicoDeIntegracoes } from "../integracoes";
 import { ArmazemDeAnexosEmArquivo } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { ExploradorDePastas } from "../infraestrutura/arquivos/ExploradorDePastas";
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
@@ -202,6 +203,14 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(orquestrador.ultimoTurno?.modo).toBe("execucao");
   });
 
+  it("GET /orquestradores/:id/comandos sem o serviço de comandos: lista vazia com o motor; id desconhecido dá 404", async () => {
+    const resposta = await fetch(`${base}/orquestradores/${orquestrador.id}/comandos?modo=planejamento`);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual({ motor: "claude-code", comandos: [] });
+
+    expect((await fetch(`${base}/orquestradores/nao-existe/comandos`)).status).toBe(404);
+  });
+
   describe("anexos", () => {
     const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
     const HTML = "<script>alert(1)</script>";
@@ -322,6 +331,56 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(aprovar.status).toBe(409);
     expect(await aprovar.json()).toEqual({ erro: '"Painel" não tem plano aguardando aprovação.' });
     expect(descartar.status).toBe(409);
+  });
+
+  describe("POST /orquestradores/:id/permissoes/:pedidoId", () => {
+    const ligadas: string[] = [];
+    const pedido = { id: "p1", integracao: "gmail", nomeDaIntegracao: "Gmail", motivo: "ler e-mails", estado: "pendente" as const };
+
+    beforeEach(() => {
+      ligadas.length = 0;
+      registrarServicoDeIntegracoes({
+        ligar: async (id: string, orquestradorId: string) => void ligadas.push(`${id}:${orquestradorId}`),
+        integracoesParaPedir: () => [],
+        integracoesLigadas: () => [],
+      } as unknown as ServicoDeIntegracoes);
+      orquestrador.iniciarTurno("tp", "leia meus e-mails", new Date());
+      orquestrador.concluirTurno("tp", "preciso de acesso", { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 0 }, new Date(), false, [], [], [pedido]);
+    });
+
+    afterEach(() => registrarServicoDeIntegracoes(null));
+
+    const url = (pedidoId: string): string => `/orquestradores/${orquestrador.id}/permissoes/${pedidoId}`;
+
+    it("recusar responde 200 e não liga nada; repetir é idempotente", async () => {
+      const primeira = await postar(url("p1"), { resolucao: "recusada" });
+      expect(primeira.status).toBe(200);
+      expect(await primeira.json()).toEqual({ pedido: { ...pedido, estado: "recusada" } });
+      expect((await postar(url("p1"), { resolucao: "recusada" })).status).toBe(200);
+      expect(ligadas).toEqual([]);
+      await aguardarOcioso();
+      // Integração recusada não retoma: segue só o turno do pedido.
+      expect(orquestrador.ultimoTurno?.id).toBe("tp");
+      expect((await postar(url("p1"), { resolucao: "permitida" })).status).toBe(400);
+    });
+
+    it("permitir liga a integração ao orquestrador e o retoma com a mensagem curta", async () => {
+      const resposta = await postar(url("p1"), { resolucao: "permitida" });
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toEqual({ pedido: { ...pedido, estado: "permitida" } });
+      expect(ligadas).toEqual([`gmail:${orquestrador.id}`]);
+      await aguardarOcioso();
+      expect(orquestrador.ultimoTurno?.texto).toMatch(/^Permissão para Gmail concedida\. Retome agora o pedido do usuário: ".*"\.$/);
+      expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
+    });
+
+    it("corpo inválido responde 400 e pedido desconhecido responde 404", async () => {
+      expect((await postar(url("p1"), { resolucao: "talvez" })).status).toBe(400);
+      const desconhecido = await postar(url("nada"), { resolucao: "permitida" });
+      expect(desconhecido.status).toBe(404);
+      expect(await desconhecido.json()).toEqual({ erro: "Pedido de permissão não encontrado." });
+    });
   });
 
   it("aprovar um plano pendente responde 202 com o turno de execução", async () => {
@@ -1240,7 +1299,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       const previa = (await (
         await requisitar("POST", "/previa-do-prompt", { configuracao: orquestrador.configuracao.paraDados() })
       ).json()) as { mensagem: string };
-      expect(previa.mensagem).toContain('  - "revisor": Revisa código.');
+      expect(previa.mensagem).toMatch(/  - "revisor" · .+: Revisa código\./);
     });
 
     it("PATCH /preferencias desliga um subagente pronto: some da prévia e o desligamento é avisado uma vez", async () => {
@@ -1259,7 +1318,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       const previa = (await (
         await requisitar("POST", "/previa-do-prompt", { configuracao: { ...configuracaoBasica, subagentesProntos: ["revisor", "testador"] } })
       ).json()) as { mensagem: string };
-      expect(previa.mensagem).toContain('  - "testador": Faz testador.');
+      expect(previa.mensagem).toMatch(/  - "testador" · .+: Faz testador\./);
       expect(previa.mensagem).not.toContain('"revisor"');
 
       // Continuar desligado ou mudar outro campo não avisa de novo.
@@ -1299,9 +1358,9 @@ describe("rotas de orquestradores — modo de planejamento", () => {
           mensagem: string;
         }).mensagem;
       expect(await previa("nenhum")).not.toContain("Subagentes prontos");
-      expect(await previa(["testador"])).toContain('  - "testador": Faz testador.');
+      expect(await previa(["testador"])).toMatch(/  - "testador" · .+: Faz testador\./);
       expect(await previa(["testador"])).not.toContain('"revisor"');
-      expect(await previa(undefined)).toContain('  - "revisor": Faz revisor.');
+      expect(await previa(undefined)).toMatch(/  - "revisor" · .+: Faz revisor\./);
     });
 
     it.each<[unknown]>([["alguns"], [42], [[1]], [Array.from({ length: 31 }, (_, i) => `s${i}`)]])(
@@ -1631,6 +1690,18 @@ describe("rotas de orquestradores — economia de tokens", () => {
     expect(resposta.status).toBe(200);
     expect(await resposta.json()).toEqual([
       {
+        nome: "automatico",
+        rotulo: "Automático",
+        descricao: expect.any(String),
+        configuracao: {
+          modelosAutomaticos: true,
+          modeloDoOrquestrador: "sonnet",
+          esforcoDoOrquestrador: "medio",
+          modeloDosSubagentes: "sonnet",
+          esforcoDosSubagentes: "medio",
+        },
+      },
+      {
         nome: "economico",
         rotulo: "Modo econômico",
         descricao: expect.any(String),
@@ -1640,6 +1711,7 @@ describe("rotas de orquestradores — economia de tokens", () => {
           modeloDosSubagentes: "sonnet",
           esforcoDosSubagentes: "medio",
           quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+          modelosAutomaticos: false,
         },
       },
     ]);
@@ -2508,7 +2580,7 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
   beforeEach(() => {
     repositorio.orquestradores.clear();
     preferencias.preferencias = PreferenciasGlobais.vazias();
-    situacao = [pronto("claude-code"), pronto("codex"), pronto("copilot"), pronto("gemini")];
+    situacao = [pronto("claude-code"), pronto("codex"), pronto("copilot"), pronto("antigravity")];
     listar.mockClear();
     consultas.length = 0;
   });
@@ -2562,6 +2634,39 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
     expect(await automatico.json()).toMatchObject({ motorPadrao: null, instrucoesPadrao: "Curto." });
   });
 
+  it("PATCH /preferencias aceita subagente pronto com motor próprio e recusa motor desconhecido ou mal formado", async () => {
+    const campos = { descricao: "Valida o cliente.", prompt: "Valide." };
+    const aceita = await requisitar("PATCH", "/preferencias", {
+      subagentesProntos: [
+        { ...campos, nome: "cliente-validador", motor: "codex", modelo: "gpt-6.2-sol" },
+        { ...campos, nome: "no-agente", motor: "qwen-code", modelo: "herdar" },
+        { ...campos, nome: "antigo", modelo: "haiku" },
+      ],
+    });
+    expect(aceita.status).toBe(200);
+    const prontos = ((await aceita.json()) as { subagentesProntos: Record<string, unknown>[] }).subagentesProntos;
+    expect(prontos.map(({ nome, motor, modelo }) => [nome, motor, modelo])).toEqual([
+      ["cliente-validador", "codex", "gpt-6.2-sol"],
+      ["no-agente", "qwen-code", "herdar"],
+      ["antigo", undefined, "haiku"],
+    ]);
+
+    for (const [subagente, erro] of [
+      [{ ...campos, nome: "x", motor: "grok" }, 'Motor desconhecido no subagente pronto "x": grok.'],
+      [{ ...campos, nome: "x", motor: "Não É Id" }, "Motor do subagente pronto inválido."],
+      [{ ...campos, nome: "x", motor: "qwen-code", modelo: "padrao" }, 'O subagente "x" roda no agente qwen-code, que usa o modelo configurado nele: o modelo deve ser "herdar".'],
+    ] as const) {
+      const recusada = await requisitar("PATCH", "/preferencias", { subagentesProntos: [subagente] });
+      expect(recusada.status).toBe(400);
+      expect(await recusada.json()).toEqual({ erro });
+    }
+    expect(preferencias.atuais().subagentesProntos.map((subagente) => subagente.nome)).toEqual([
+      "cliente-validador",
+      "no-agente",
+      "antigo",
+    ]);
+  });
+
   it("o POST sem motor cria na preferência instalada, com os modelos do Claude trocados pelo padrão do CLI", async () => {
     preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "codex" });
 
@@ -2575,15 +2680,15 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
   });
 
   it("sem preferência, ou com ela não instalada, o POST usa o primeiro motor pronto; sem nenhum, o Claude Code", async () => {
-    situacao = [ausente("claude-code"), { motor: "codex", instalado: true, logado: false }, pronto("copilot"), ausente("gemini")];
+    situacao = [ausente("claude-code"), { motor: "codex", instalado: true, logado: false }, pronto("copilot"), ausente("antigravity")];
     expect(await criar()).toMatchObject({ motorDoOrquestrador: "copilot", motorDosSubagentes: "copilot" });
 
     repositorio.orquestradores.clear();
-    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "gemini" });
+    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "antigravity" });
     expect(await criar()).toMatchObject({ motorDoOrquestrador: "copilot", modeloDoOrquestrador: "padrao" });
 
     repositorio.orquestradores.clear();
-    situacao = [ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("gemini")];
+    situacao = [ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("antigravity")];
     expect(await criar()).toMatchObject({
       motorDoOrquestrador: "claude-code",
       modeloDoOrquestrador: "opus",

@@ -1,7 +1,7 @@
 import { EsforcoDeRaciocinio, ehEsforcoDeRaciocinio } from "../orquestracao/EsforcoDeRaciocinio";
 import { ehModeloClaude, ModeloClaude } from "../orquestracao/ModeloClaude";
 import { ehModeloDoMotor, MODELO_PADRAO_DO_CLI, ModeloDoMotor } from "../orquestracao/ModeloDoMotor";
-import { ehMotor, Motor, MOTOR_PADRAO, rotuloDoMotor } from "../orquestracao/Motor";
+import { ehMotor, Motor, MOTOR_PADRAO, motorGravado, rotuloDoMotor } from "../orquestracao/Motor";
 import { ErroDoChat } from "./ErroDoChat";
 
 export interface DadosDasPreferenciasDoChat {
@@ -91,7 +91,7 @@ export class PreferenciasDoChat {
     esforco: unknown;
     permitirArtefatosOnline?: unknown;
   }): PreferenciasDoChat {
-    const motor = dados.motor ?? null;
+    const motor = motorGravado(dados.motor ?? null);
     if (motor !== null && !ehMotor(motor)) {
       throw new ErroDoChat("dados_invalidos", "Motor inválido.");
     }

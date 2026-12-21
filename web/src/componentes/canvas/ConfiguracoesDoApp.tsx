@@ -13,9 +13,13 @@ import type { AjustesDoAplicativo } from "../../shared/hooks/useAjustesDoAplicat
 import { useAtualizacao } from "../../shared/hooks/useAtualizacao";
 import {
   type EstiloDosControlesDasJanelas,
+  type PreferenciaDeTema,
   usePreferenciasDaTela,
 } from "../../shared/hooks/usePreferenciasDaTela";
+import { tocarSomDaPergunta, tocarSomDoErro, tocarSomDoTermino } from "../../shared/canvas/somDaPergunta";
+import { definirIdioma, type Idioma, obterEscolhaDoIdioma, t } from "../../i18n";
 import "../../theme/configuracoes-do-app.css";
+import { Dica } from "../Dica";
 import { IconeFechar } from "../Icones";
 import { AbaDaConta } from "./AbaDaConta";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
@@ -30,18 +34,39 @@ import {
   SegmentadoDaConfiguracao,
 } from "./ControlesDasConfiguracoes";
 
-export type AbaDasConfiguracoes = "padroes" | "agentes" | "integracoes" | "sistema" | "conta" | "atualizacao" | "aparencia";
+/** As abas, pelo assunto que a pessoa procura. */
+export type AbaDasConfiguracoes = "orquestradores" | "motores" | "uso" | "conexoes" | "aparencia" | "conta";
 
-/** As abas, na ordem do protótipo; os Agentes de IA logo depois dos Padrões (que escolhem o motor). */
+/** Os ids de antes da reorganização: quem ainda os passa cai na aba nova certa. */
+export type IdAntigoDaAba = "padroes" | "agentes" | "sistema" | "integracoes" | "atualizacao";
+
 const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
-  { aba: "padroes", rotulo: "Padrões" },
-  { aba: "agentes", rotulo: "Agentes de IA" },
-  { aba: "integracoes", rotulo: "Integrações" },
-  { aba: "sistema", rotulo: "Sistema" },
-  { aba: "conta", rotulo: "Conta" },
-  { aba: "atualizacao", rotulo: "Atualização" },
-  { aba: "aparencia", rotulo: "Aparência" },
+  { aba: "orquestradores", rotulo: t("canvasConfiguracoes.abas.orquestradores") },
+  { aba: "motores", rotulo: t("canvasConfiguracoes.abas.motores") },
+  { aba: "uso", rotulo: t("canvasConfiguracoes.abas.uso") },
+  { aba: "conexoes", rotulo: t("canvasConfiguracoes.abas.conexoes") },
+  { aba: "aparencia", rotulo: t("canvasConfiguracoes.abas.aparencia") },
+  { aba: "conta", rotulo: t("canvasConfiguracoes.abas.conta") },
 ];
+
+const ABA_DO_ID_ANTIGO: Record<IdAntigoDaAba, AbaDasConfiguracoes> = {
+  padroes: "orquestradores",
+  agentes: "motores",
+  sistema: "uso",
+  integracoes: "conexoes",
+  atualizacao: "conta",
+};
+
+/** A aba nova de um id (novo ou antigo); o que não existe vale Orquestradores. */
+function resolverAbaDasConfiguracoes(id: string | undefined): AbaDasConfiguracoes {
+  const nova = ABAS.find((item) => item.aba === id)?.aba;
+  if (nova !== undefined) {
+    return nova;
+  }
+  return id !== undefined && Object.hasOwn(ABA_DO_ID_ANTIGO, id)
+    ? ABA_DO_ID_ANTIGO[id as IdAntigoDaAba]
+    : "orquestradores";
+}
 
 /** O topo do painel por padrão: logo abaixo da ilha da direita (topo 16 + altura 50 + respiro de 8). */
 const TOPO_PADRAO = 74;
@@ -51,16 +76,18 @@ interface Props {
   ajustes: AjustesDoAplicativo;
   aberto: boolean;
   aoFechar: () => void;
-  /** A aba que abre selecionada; o que não existe vale Padrões. */
-  abaInicial?: AbaDasConfiguracoes;
-  /** Fallback da aba Sistema: o status antigo, mostrado no topo quando não há `memoria`. */
+  /** A aba que abre selecionada (aceita os ids antigos); o que não existe vale Orquestradores. */
+  abaInicial?: AbaDasConfiguracoes | IdAntigoDaAba;
+  /** Fallback da aba Uso: o status antigo, mostrado no topo quando não há `memoria`. */
   sistema?: ReactNode;
-  /** A leitura de memória do servidor (anel, nível e barra da aba Sistema). */
+  /** A leitura de memória do servidor (anel, nível e barra da aba Uso). */
   memoria?: LeituraDeMemoria | null;
-  /** As janelas da cota do Claude (aba Conta); nulo até o primeiro pedido. */
+  /** As janelas da cota por motor (aba Uso); nulo até o primeiro pedido. */
   cota?: JanelaDaCota[] | null;
-  /** Os orquestradores da tabela de uso da aba Sistema. */
+  /** Os orquestradores da tabela de uso da aba Uso. */
   orquestradores?: { id: string; nome: string; situacao: SituacaoDoOrquestrador }[];
+  /** Quantos orquestradores estão abertos no canvas (rodapé da tabela da aba Uso); sem ele, só o limite. */
+  abertos?: number;
   /** Pedidos rodando agora: reiniciar para instalar a atualização os cancela. */
   pedidosEmAndamento?: number;
   /** Depois de salvar as instruções gerais: a página recarrega o que depende delas. */
@@ -70,8 +97,8 @@ interface Props {
 }
 
 /**
- * Configurações do app como painel com abas (Padrões, Agentes de IA, Sistema, Conta,
- * Atualização e Aparência), à direita da área do canvas: o contêiner é `relative` e o painel
+ * Configurações do app como painel com abas (Orquestradores, Motores, Uso, Conexões,
+ * Aparência e Conta), à direita da área do canvas: o contêiner é `relative` e o painel
  * se posiciona sozinho, com 540 px, abaixo da ilha da direita. Esc e o botão
  * fechar chamam `aoFechar`; o foco vai para a aba ao abrir e volta para quem
  * abriu ao fechar. Fechado, não renderiza nada.
@@ -88,13 +115,12 @@ function PainelAberto({
   memoria = null,
   cota = null,
   orquestradores,
+  abertos,
   pedidosEmAndamento = 0,
   aoSalvarInstrucoes,
   topo = TOPO_PADRAO,
 }: Props) {
-  const [aba, setAba] = useState<AbaDasConfiguracoes>(() =>
-    ABAS.some((item) => item.aba === abaInicial) ? (abaInicial as AbaDasConfiguracoes) : "padroes",
-  );
+  const [aba, setAba] = useState<AbaDasConfiguracoes>(() => resolverAbaDasConfiguracoes(abaInicial));
   const id = useId();
   const painel = useRef<HTMLElement>(null);
   const corpo = useRef<HTMLDivElement>(null);
@@ -167,21 +193,20 @@ function PainelAberto({
     <section
       ref={painel}
       tabIndex={-1}
-      aria-label="Configurações"
-      className="configuracoes-do-app painel-flutuante surgir no-drag"
+      aria-label={t("canvasConfiguracoes.app.configuracoes")}
+      className="configuracoes-do-app painel-flutuante vidro-modal surgir no-drag"
       style={{ top: topo, maxHeight: `calc(100% - ${topo + 16}px)` }}
     >
       <header className="configuracoes-do-app-cabecalho">
         <div className="min-w-0">
-          <span className="text-support">Computador e app</span>
-          <h2 className="text-[16px]">Configurações</h2>
+          <h2 className="text-[16px]">{t("canvasConfiguracoes.app.configuracoes")}</h2>
         </div>
-        <button type="button" className="botao-icone shrink-0" aria-label="Fechar Configurações" title="Fechar (Esc)" onClick={aoFechar}>
+        <button type="button" className="botao-icone shrink-0" aria-label={t("canvasConfiguracoes.app.fecharConfiguracoes")} title={t("canvasConfiguracoes.app.fecharEsc")} onClick={aoFechar}>
           <IconeFechar tamanho={16} />
         </button>
       </header>
 
-      <div className="configuracoes-do-app-abas" role="tablist" aria-label="Seções de Configurações">
+      <div className="configuracoes-do-app-abas" role="tablist" aria-label={t("canvasConfiguracoes.app.secoes")}>
         {ABAS.map((item, indice) => (
           <button
             key={item.aba}
@@ -207,74 +232,42 @@ function PainelAberto({
       </div>
 
       <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
-        {/* Padrões fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
+        {/* Orquestradores fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
         <div
           role="tabpanel"
-          id={idDoPainelDaAba("padroes")}
-          aria-labelledby={idDaAba("padroes")}
-          hidden={aba !== "padroes"}
+          id={idDoPainelDaAba("orquestradores")}
+          aria-labelledby={idDaAba("orquestradores")}
+          hidden={aba !== "orquestradores"}
           className="configuracoes-do-app-aba"
         >
-          <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} />
+          <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} ajustes={ajustes} />
         </div>
-        {aba === "agentes" && (
+        {aba !== "orquestradores" && (
           <div
             role="tabpanel"
-            id={idDoPainelDaAba("agentes")}
-            aria-labelledby={idDaAba("agentes")}
+            id={idDoPainelDaAba(aba)}
+            aria-labelledby={idDaAba(aba)}
             className="configuracoes-do-app-aba"
           >
-            <AbaDosAgentes />
-          </div>
-        )}
-        {aba === "sistema" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("sistema")}
-            aria-labelledby={idDaAba("sistema")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDoSistema ajustes={ajustes} sistema={sistema} memoria={memoria} orquestradores={orquestradores} />
-          </div>
-        )}
-        {aba === "conta" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("conta")}
-            aria-labelledby={idDaAba("conta")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDaConta cota={cota} />
-          </div>
-        )}
-        {aba === "integracoes" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("integracoes")}
-            aria-labelledby={idDaAba("integracoes")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeIntegracoes orquestradores={orquestradores} />
-          </div>
-        )}
-        {aba === "atualizacao" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("atualizacao")}
-            aria-labelledby={idDaAba("atualizacao")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeAtualizacao pedidosEmAndamento={pedidosEmAndamento} />
-          </div>
-        )}
-        {aba === "aparencia" && (
-          <div
-            role="tabpanel"
-            id={idDoPainelDaAba("aparencia")}
-            aria-labelledby={idDaAba("aparencia")}
-            className="configuracoes-do-app-aba"
-          >
-            <AbaDeAparencia />
+            {aba === "motores" && <AbaDosAgentes />}
+            {aba === "uso" && (
+              <AbaDoSistema
+                cota={cota}
+                sistema={sistema}
+                memoria={memoria}
+                orquestradores={orquestradores}
+                abertos={abertos}
+              />
+            )}
+            {aba === "conexoes" && <AbaDeIntegracoes />}
+            {aba === "aparencia" && <AbaDeAparencia />}
+            {aba === "conta" && (
+              <>
+                <AbaDaConta />
+                <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.app.versao")}</h3>
+                <SecaoDaVersao pedidosEmAndamento={pedidosEmAndamento} />
+              </>
+            )}
           </div>
         )}
       </div>
@@ -282,14 +275,15 @@ function PainelAberto({
   );
 }
 
-// ---------------- Atualização ----------------
+// ---------------- Conta: Versão ----------------
 
 /** "0.2.1" (sem o "v" que algumas versões trazem). */
 function semPrefixo(versao: string): string {
   return versao.trim().replace(/^v/i, "");
 }
 
-function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
+/** A seção Versão da aba Conta: a versão do app, o estado da atualização e procurar ou instalar. */
+function SecaoDaVersao({ pedidosEmAndamento }: { pedidosEmAndamento: number }) {
   const { estado, erroAoInstalar, suportaEspera, verificar, instalarAgora, instalarQuandoLivre, cancelarEspera } =
     useAtualizacao();
   const [confirmando, setConfirmando] = useState(false);
@@ -305,18 +299,17 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
   if (estado === null) {
     return (
       <div className="cfgapp-cartao">
-        <LinhaDaConfiguracao
-          titulo="Atualizações automáticas"
-          descricao="Funcionam só no app instalado. Aqui, no navegador, não há o que verificar."
-        />
+        <LinhaDaConfiguracao titulo={t("canvasConfiguracoes.app.atualizacoesAuto")} descricao={t("canvasConfiguracoes.app.soNoAppInstalado")} />
       </div>
     );
   }
 
   const versaoAtual = semPrefixo(estado.versaoAtual);
-  const titulo = versaoAtual === "" ? "Versão do app" : `Versão ${versaoAtual}`;
-  const versaoNova = estado.versaoNova === null ? "A nova versão" : `A versão ${semPrefixo(estado.versaoNova)}`;
+  const titulo = versaoAtual === "" ? t("canvasConfiguracoes.app.versaoDoApp") : t("canvasConfiguracoes.app.versaoN", { versao: versaoAtual });
+  const versaoNova = estado.versaoNova === null ? t("canvasConfiguracoes.app.aNovaVersao") : t("canvasConfiguracoes.app.aVersaoN", { versao: semPrefixo(estado.versaoNova) });
+  const versaoNovaNoInicio = versaoNova.charAt(0).toUpperCase() + versaoNova.slice(1);
   const percentual = percentualDoDownload(estado.progresso);
+  const comPercentual = percentual === null ? "" : ` (${percentual}%)`;
   const etapa = textoDaEtapa(estado.etapa);
   const podeVerificar = estado.situacao === "em-dia" || estado.situacao === "erro";
   // No Mac a mensagem de erro pode ser o fim do log: a descrição leva só a primeira linha.
@@ -325,29 +318,28 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
   let descricao: ReactNode;
   switch (estado.situacao) {
     case "indisponivel":
-      descricao = "As atualizações só funcionam no app instalado.";
+      descricao = t("canvasConfiguracoes.app.atualizacaoSoNoApp");
       break;
     case "verificando":
-      descricao = etapa ?? "Procurando atualizações…";
+      descricao = etapa ?? t("canvasConfiguracoes.app.procurando");
       break;
     case "em-dia":
-      descricao = "Você está na versão mais recente.";
+      descricao = t("canvasConfiguracoes.app.naMaisRecente");
       break;
     case "baixando":
       descricao =
         etapa === null
-          ? `${versaoNova} está sendo baixada${percentual === null ? "" : ` (${percentual}%)`} e será instalada quando você fechar o app.`
-          : `${versaoNova} está sendo preparada. ${etapa}${percentual === null ? "" : ` (${percentual}%)`}`;
+          ? t("canvasConfiguracoes.app.baixando", { versao: versaoNova, pct: comPercentual })
+          : t("canvasConfiguracoes.app.preparando", { versao: versaoNova, etapa, pct: comPercentual });
       break;
     case "pronta":
-      descricao = `${versaoNova} foi baixada. Ela será instalada quando você fechar o app, ou reinicie agora.`;
+      descricao = t("canvasConfiguracoes.app.prontaInstala", { versao: versaoNovaNoInicio });
       break;
     case "aguardando":
-      descricao = `${versaoNova} está pronta. ${textoDaEspera(estado.orquestradoresTrabalhando)}.`;
+      descricao = t("canvasConfiguracoes.app.prontaEspera", { versao: versaoNovaNoInicio, espera: textoDaEspera(estado.orquestradoresTrabalhando) });
       break;
     case "erro":
-      descricao =
-        erro === null || erro.resumo === "" ? "Não foi possível verificar." : `Não foi possível verificar: ${erro.resumo}`;
+      descricao = erro === null || erro.resumo === "" ? t("canvasConfiguracoes.app.naoProcurou") : t("canvasConfiguracoes.app.naoProcurouMotivo", { motivo: erro.resumo });
       break;
   }
 
@@ -380,17 +372,17 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
       <LinhaDaConfiguracao titulo={titulo} descricao={descricao}>
         {podeVerificar && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => void verificar()}>
-            {estado.situacao === "erro" ? "Tentar de novo" : "Procurar agora"}
+            {estado.situacao === "erro" ? t("canvasConfiguracoes.app.tentarDeNovo") : t("canvasConfiguracoes.app.procurarAgora")}
           </button>
         )}
         {estado.situacao === "pronta" && !pedirConfirmacao && trabalhando === null && (
           <button type="button" className="btn btn-sm btn-cta" onClick={() => void reiniciarAgora()}>
-            Reiniciar agora
+            {t("canvasConfiguracoes.app.reiniciarAgora")}
           </button>
         )}
         {estado.situacao === "aguardando" && (
           <button type="button" className="btn btn-sm btn-outline" onClick={() => void cancelarEspera()}>
-            Cancelar espera
+            {t("canvasConfiguracoes.app.cancelarEspera")}
           </button>
         )}
       </LinhaDaConfiguracao>
@@ -402,14 +394,14 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
       {mostrarBarra && (
         <div className="cfgapp-progresso">
           {percentual === null ? (
-            <span className="medidor medidor-largo medidor-indeterminado" role="progressbar" aria-label="Preparo da atualização">
+            <span className="medidor medidor-largo medidor-indeterminado" role="progressbar" aria-label={t("canvasConfiguracoes.app.preparoAtualizacao")}>
               <span />
             </span>
           ) : (
             <span
               className="medidor medidor-largo"
               role="progressbar"
-              aria-label={etapa === null ? "Download da atualização" : "Preparo da atualização"}
+              aria-label={etapa === null ? t("canvasConfiguracoes.app.downloadAtualizacao") : t("canvasConfiguracoes.app.preparoAtualizacao")}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percentual}
@@ -424,13 +416,13 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
           <p role="alert">{avisoDosOrquestradoresTrabalhando(trabalhando)}</p>
           <div className="cfgapp-confirmacao-botoes">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTrabalhando(null)}>
-              Voltar
+              {t("canvasConfiguracoes.app.voltar")}
             </button>
             <button type="button" className="btn btn-sm btn-cta" onClick={reiniciarQuandoTerminarem}>
-              Reiniciar quando terminarem
+              {t("canvasConfiguracoes.app.reiniciarQuandoTerminarem")}
             </button>
             <button type="button" className="btn btn-sm btn-danger" onClick={() => void instalarAgora({ forcar: true })}>
-              Reiniciar mesmo assim
+              {t("canvasConfiguracoes.app.reiniciarMesmoAssim")}
             </button>
           </div>
         </div>
@@ -440,10 +432,10 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
           <p role="alert">{avisoDosPedidosEmAndamento(pedidosEmAndamento)}</p>
           <div className="cfgapp-confirmacao-botoes">
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmando(false)}>
-              Voltar
+              {t("canvasConfiguracoes.app.voltar")}
             </button>
             <button type="button" className="btn btn-sm btn-danger" onClick={() => void instalarAgora()}>
-              Reiniciar mesmo assim
+              {t("canvasConfiguracoes.app.reiniciarMesmoAssim")}
             </button>
           </div>
         </div>
@@ -463,18 +455,82 @@ function AbaDeAtualizacao({ pedidosEmAndamento }: { pedidosEmAndamento: number }
 type PosicaoDoChat = "embaixo" | "esquerda" | "direita";
 
 const POSICOES_DO_CHAT: readonly OpcaoDoSegmentado<PosicaoDoChat>[] = [
-  { valor: "embaixo", rotulo: "Embaixo", dica: "O chat rápido flutua no pé do canvas" },
-  { valor: "esquerda", rotulo: "Esquerda", dica: "O chat rápido vira uma coluna fixa à esquerda do canvas" },
-  { valor: "direita", rotulo: "Direita", dica: "O chat rápido vira uma coluna fixa à direita do canvas" },
+  { valor: "embaixo", rotulo: t("canvasConfiguracoes.app.embaixo"), dica: t("canvasConfiguracoes.app.embaixoDica") },
+  { valor: "esquerda", rotulo: t("canvasConfiguracoes.app.esquerda"), dica: t("canvasConfiguracoes.app.esquerdaDica") },
+  { valor: "direita", rotulo: t("canvasConfiguracoes.app.direita"), dica: t("canvasConfiguracoes.app.direitaDica") },
 ];
 
 const ESTILOS_DOS_CONTROLES: readonly OpcaoDoSegmentado<EstiloDosControlesDasJanelas>[] = [
-  { valor: "automatico", rotulo: "Automático", dica: "Os controles das janelas seguem o sistema" },
-  { valor: "mac", rotulo: "Estilo Mac", dica: "Bolinhas à esquerda do cabeçalho das janelas" },
-  { valor: "windows", rotulo: "Estilo Windows", dica: "Botões à direita do cabeçalho das janelas" },
+  { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico"), dica: t("canvasConfiguracoes.app.controlesAutoDica") },
+  { valor: "mac", rotulo: "Mac", dica: t("canvasConfiguracoes.app.macDica") },
+  { valor: "windows", rotulo: "Windows", dica: t("canvasConfiguracoes.app.windowsDica") },
 ];
 
+/** Play em traço, para o "Ouvir" dos sons. */
+function IconeOuvir() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5 3.5v9l7.5-4.5z" />
+    </svg>
+  );
+}
+
+interface PropsDaLinhaDoSom {
+  titulo: string;
+  ligado: boolean;
+  aoAlternar: () => void;
+  tocar: () => void;
+}
+
+/** Um som dos avisos: "Ouvir" toca na hora (mesmo desligado) e o interruptor liga ou desliga. */
+function LinhaDoSom({ titulo, ligado, aoAlternar, tocar }: PropsDaLinhaDoSom) {
+  const idDoTitulo = `${useId()}-titulo`;
+  return (
+    <LinhaDaConfiguracao titulo={titulo} idDoTitulo={idDoTitulo}>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost cfgapp-ouvir"
+        aria-label={t("canvasConfiguracoes.app.ouvirAria", { titulo: titulo.toLowerCase() })}
+        onClick={tocar}
+      >
+        <IconeOuvir />
+        {t("canvasConfiguracoes.app.ouvir")}
+      </button>
+      <button
+        type="button"
+        role="switch"
+        className="interruptor"
+        aria-checked={ligado}
+        aria-labelledby={idDoTitulo}
+        onClick={aoAlternar}
+      >
+        <span className="interruptor-trilho" aria-hidden="true" />
+      </button>
+    </LinhaDaConfiguracao>
+  );
+}
+
 function AbaDeAparencia() {
+  const opcoesDeIdioma: readonly OpcaoDoSegmentado<Idioma | "automatico">[] = [
+    { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico") },
+    { valor: "pt-BR", rotulo: t("canvasConfiguracoes.idioma.pt") },
+    { valor: "en", rotulo: t("canvasConfiguracoes.idioma.en") },
+  ];
+  const opcoesDeTema: readonly OpcaoDoSegmentado<PreferenciaDeTema>[] = [
+    { valor: "automatico", rotulo: t("canvasConfiguracoes.idioma.automatico") },
+    { valor: "escuro", rotulo: t("canvasConfiguracoes.tema.escuro") },
+    { valor: "claro", rotulo: t("canvasConfiguracoes.tema.claro") },
+  ];
   const { preferencias, mudarPreferencias } = usePreferenciasDaTela();
   const posicao: PosicaoDoChat = preferencias.chatFixoNaEsquerda ? preferencias.ladoDoChatFixo : "embaixo";
 
@@ -485,56 +541,84 @@ function AbaDeAparencia() {
     );
 
   return (
-    <div className="cfgapp-cartao">
-      <SegmentadoDaConfiguracao
-        titulo="Posição do chat"
-        descricao="Barra no pé do canvas ou coluna fixa ao lado."
-        opcoes={POSICOES_DO_CHAT}
-        valor={posicao}
-        aoEscolher={escolherPosicao}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Visualizador de código"
-        descricao="Mostra o botão Arquivos nos terminais."
-        ligado={preferencias.visualizadorDeCodigo}
-        aoAlternar={() => mudarPreferencias({ visualizadorDeCodigo: !preferencias.visualizadorDeCodigo })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Manter bixinhos até limpar à mão"
-        descricao="Desligado, os que terminam saem sozinhos do canvas."
-        ligado={preferencias.manterBixinhosAteLimpar}
-        aoAlternar={() => mudarPreferencias({ manterBixinhosAteLimpar: !preferencias.manterBixinhosAteLimpar })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Som ao receber uma pergunta"
-        descricao="Dois tons subindo quando o Claude pergunta e espera sua resposta."
-        ligado={preferencias.somDaPergunta}
-        aoAlternar={() => mudarPreferencias({ somDaPergunta: !preferencias.somDaPergunta })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Som ao terminar um pedido"
-        descricao="Um acorde suave quando o Orquestrador conclui sem perguntas."
-        ligado={preferencias.somDoTermino}
-        aoAlternar={() => mudarPreferencias({ somDoTermino: !preferencias.somDoTermino })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Som quando um pedido falha"
-        descricao="Dois tons descendo quando o pedido falha ou é interrompido."
-        ligado={preferencias.somDoErro}
-        aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
-      />
-      <InterruptorDaConfiguracao
-        titulo="Notificação no computador"
-        descricao="Avisa quando um pedido termina, pergunta ou falha com o app em segundo plano."
-        ligado={preferencias.notificacaoNoComputador}
-        aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
-      />
-      <SegmentadoDaConfiguracao
-        titulo="Controles das janelas"
-        opcoes={ESTILOS_DOS_CONTROLES}
-        valor={preferencias.controlesDasJanelas}
-        aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
-      />
-    </div>
+    <>
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.app.tela")}</h3>
+      <div className="cfgapp-cartao">
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.idioma.titulo")}
+          descricao={t("canvasConfiguracoes.idioma.descricao")}
+          opcoes={opcoesDeIdioma}
+          valor={obterEscolhaDoIdioma() ?? "automatico"}
+          aoEscolher={(escolha) => void definirIdioma(escolha === "automatico" ? null : escolha)}
+        />
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.tema.titulo")}
+          descricao={t("canvasConfiguracoes.tema.descricao")}
+          opcoes={opcoesDeTema}
+          valor={preferencias.tema}
+          aoEscolher={(tema) => mudarPreferencias({ tema })}
+        />
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.app.posicaoDoChat")}
+          opcoes={POSICOES_DO_CHAT}
+          valor={posicao}
+          aoEscolher={escolherPosicao}
+        />
+        <SegmentadoDaConfiguracao
+          titulo={t("canvasConfiguracoes.app.controlesDasJanelas")}
+          descricao={t("canvasConfiguracoes.app.automaticoSegue")}
+          opcoes={ESTILOS_DOS_CONTROLES}
+          valor={preferencias.controlesDasJanelas}
+          aoEscolher={(estilo) => mudarPreferencias({ controlesDasJanelas: estilo })}
+        />
+        <InterruptorDaConfiguracao
+          titulo={t("canvasConfiguracoes.app.botaoArquivos")}
+          descricao={t("canvasConfiguracoes.app.botaoArquivosDica")}
+          ligado={preferencias.visualizadorDeCodigo}
+          aoAlternar={() => mudarPreferencias({ visualizadorDeCodigo: !preferencias.visualizadorDeCodigo })}
+        />
+        <InterruptorDaConfiguracao
+          titulo={t("canvasConfiguracoes.app.manterBixinhos")}
+          descricao={t("canvasConfiguracoes.app.manterBixinhosDica")}
+          ligado={preferencias.manterBixinhosAteLimpar}
+          aoAlternar={() => mudarPreferencias({ manterBixinhosAteLimpar: !preferencias.manterBixinhosAteLimpar })}
+        />
+      </div>
+
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.app.avisos")}</h3>
+      <div className="cfgapp-cartao">
+        <InterruptorDaConfiguracao
+          titulo={t("canvasConfiguracoes.app.notificacao")}
+          descricao={
+            <>
+              {t("canvasConfiguracoes.app.emSegundoPlano")}
+              <Dica sobre={t("canvasConfiguracoes.app.notificacao")} titulo={t("canvasConfiguracoes.app.avisoDoSistema")}>
+                {t("canvasConfiguracoes.app.notificacaoQuando")}
+              </Dica>
+            </>
+          }
+          ligado={preferencias.notificacaoNoComputador}
+          aoAlternar={() => mudarPreferencias({ notificacaoNoComputador: !preferencias.notificacaoNoComputador })}
+        />
+        <LinhaDoSom
+          titulo={t("canvasConfiguracoes.app.somPergunta")}
+          ligado={preferencias.somDaPergunta}
+          aoAlternar={() => mudarPreferencias({ somDaPergunta: !preferencias.somDaPergunta })}
+          tocar={tocarSomDaPergunta}
+        />
+        <LinhaDoSom
+          titulo={t("canvasConfiguracoes.app.somConcluido")}
+          ligado={preferencias.somDoTermino}
+          aoAlternar={() => mudarPreferencias({ somDoTermino: !preferencias.somDoTermino })}
+          tocar={tocarSomDoTermino}
+        />
+        <LinhaDoSom
+          titulo={t("canvasConfiguracoes.app.somFalha")}
+          ligado={preferencias.somDoErro}
+          aoAlternar={() => mudarPreferencias({ somDoErro: !preferencias.somDoErro })}
+          tocar={tocarSomDoErro}
+        />
+      </div>
+    </>
   );
 }

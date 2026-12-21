@@ -92,7 +92,7 @@ describe("rotas dos agentes ACP", () => {
     ["sem corpo", undefined, 400, "Dê um nome ao agente."],
     ["sem comando", { nome: "Qwen" }, 400, "Informe o comando que inicia o agente."],
     ["argumentos que não são lista", { ...QWEN, argumentos: "--acp" }, 400, "Os argumentos do agente devem ser uma lista de textos."],
-    ["nome de um embutido", { ...QWEN, nome: "Gemini" }, 400, '"Gemini" é o nome de um motor que já vem com o app (Gemini CLI). Escolha outro nome.'],
+    ["nome de um embutido", { ...QWEN, nome: "Antigravity" }, 400, '"Antigravity" é o nome de um motor que já vem com o app (Antigravity CLI). Escolha outro nome.'],
     ["modelo pronto desconhecido", { ...QWEN, modeloPronto: "grok" }, 400, "Modelo pronto desconhecido: grok."],
     ["o nome curto de um embutido", { ...QWEN, nome: "Claude" }, 400, '"Claude" é o nome de um motor que já vem com o app (Claude Code). Escolha outro nome.'],
     ["id de volta que não é texto", { ...QWEN, id: 7 }, 400, "O id do agente deve ser um texto."],

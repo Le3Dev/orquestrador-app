@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { t } from "../../i18n";
 import { ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import { apiDeIntegracoes, type EstadoDaIntegracao } from "../../shared/api/integracoes";
 import "../../theme/integracoes.css";
@@ -7,15 +8,6 @@ import { IconeDeIntegracao } from "./IconesDeIntegracao";
 
 export const INTERVALO_DA_CONSULTA_MS = 2_000;
 const LIMITE_DA_ESPERA_MS = 5 * 60_000;
-
-interface Orquestrador {
-  id: string;
-  nome: string;
-}
-
-interface Props {
-  orquestradores?: readonly Orquestrador[];
-}
 
 interface Ponte {
   loginPopup?: (dados: { url: string; prefixoDeRetorno: string }) => Promise<unknown>;
@@ -36,7 +28,7 @@ function urlDeRetorno(resultado: unknown): string | null {
 
 function mensagemAmigavel(erro: unknown): string {
   if (erro instanceof ErroDaApi && erro.status === 409) {
-    return "Esta integração ainda não foi configurada neste app: falta o client ID do provedor. Veja o README (seção Integrações) e defina INTEGRACAO_<PROVEDOR>_CLIENT_ID e INTEGRACAO_<PROVEDOR>_CLIENT_SECRET no arquivo .env.";
+    return t("chatETelas.abaDeIntegracoes.thisIntegrationHasNoProvider");
   }
   return mensagemDeErro(erro);
 }
@@ -51,11 +43,11 @@ function situacaoDe(item: EstadoDaIntegracao, aguardando: boolean): Situacao {
 }
 
 const ROTULO: Record<Situacao, string> = {
-  desconectada: "desconectada",
-  conectando: "conectando",
-  conectada: "conectada",
-  erro: "com erro",
-  embreve: "em breve",
+  desconectada: t("canvasConfiguracoes.integracoes.desconectada"),
+  conectando: t("canvasConfiguracoes.integracoes.conectando"),
+  conectada: t("canvasConfiguracoes.integracoes.conectada"),
+  erro: t("canvasConfiguracoes.integracoes.comErro"),
+  embreve: t("canvasConfiguracoes.integracoes.emBreve"),
 };
 
 /** Configuradas (ou conectadas) primeiro; "em breve" depois; a ordem do catálogo vale dentro de cada grupo. */
@@ -64,8 +56,8 @@ function ordenar(lista: readonly EstadoDaIntegracao[]): EstadoDaIntegracao[] {
   return [...lista.filter(pronta), ...lista.filter((item) => !pronta(item))];
 }
 
-/** Integrações (GitHub, Gmail, Agenda, Slack, Notion): conectar, testar e escolher quais orquestradores as usam. */
-export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
+/** Integrações (GitHub, Gmail, Agenda, Slack, Notion): conectar, testar e desconectar. */
+export function AbaDeIntegracoes() {
   const [lista, setLista] = useState<EstadoDaIntegracao[] | null>(null);
   const [falhaAoListar, setFalhaAoListar] = useState<string | null>(null);
   const [aguardando, setAguardando] = useState<ReadonlySet<string>>(new Set());
@@ -137,7 +129,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
   /** Login pelo navegador do sistema: o backend recebe o retorno; aqui só se espera ficar conectado. */
   const esperarNavegador = (id: string) => {
     marcar("aguardando", id, true);
-    avisar(id, "Termine o login no navegador. Esta tela atualiza sozinha quando a conta for conectada.");
+    avisar(id, t("canvasConfiguracoes.integracoes.termineLogin"));
     const inicio = Date.now();
     const intervalo = setInterval(() => {
       apiDeIntegracoes
@@ -155,7 +147,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
           } else if (Date.now() - inicio > LIMITE_DA_ESPERA_MS) {
             pararConsulta(id);
             void abandonar(id);
-            avisar(id, "O login demorou demais e foi interrompido. Tente conectar de novo.", true);
+            avisar(id, t("canvasConfiguracoes.integracoes.loginDemorou"), true);
           }
         })
         .catch(() => {
@@ -179,14 +171,20 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
       const ponte = ponteDasIntegracoes();
       if (ponte?.loginPopup === undefined) {
         await abandonar(item.id);
-        avisar(item.id, "Este login só funciona no app desktop. Abra o Go subagents pelo aplicativo para conectar.", true);
+        avisar(item.id, t("canvasConfiguracoes.integracoes.soDesktop"), true);
         return;
       }
       marcar("aguardando", item.id, true);
-      const retorno = urlDeRetorno(await ponte.loginPopup({ url: inicio.url, prefixoDeRetorno: inicio.redirectUri }));
+      // Fechar a janela faz o Electron rejeitar com "Login cancelado." (embrulhado em "Error invoking remote method..."):
+      // trata como cancelamento, igual a um retorno vazio, em vez de mostrar o erro técnico.
+      const bruto = await ponte.loginPopup({ url: inicio.url, prefixoDeRetorno: inicio.redirectUri }).catch((erro: unknown) => {
+        if (erro instanceof Error && /login cancelado/i.test(erro.message)) return null;
+        throw erro;
+      });
+      const retorno = urlDeRetorno(bruto);
       if (retorno === null) {
         await abandonar(item.id);
-        avisar(item.id, "Login cancelado: a janela foi fechada antes do fim.");
+        avisar(item.id, t("canvasConfiguracoes.integracoes.loginCancelado"));
         return;
       }
       const { integracao } = await apiDeIntegracoes.concluir(item.id, retorno);
@@ -204,7 +202,7 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
 
   const cancelar = (id: string) => {
     pararConsulta(id);
-    avisar(id, "Conexão cancelada.");
+    avisar(id, t("canvasConfiguracoes.integracoes.conexaoCancelada"));
     void abandonar(id);
   };
 
@@ -223,7 +221,12 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
     executar(item.id, async () => {
       avisar(item.id, null);
       const resposta = await apiDeIntegracoes.testar(item.id);
-      avisar(item.id, resposta.conta ? `Conexão funcionando como ${resposta.conta}.` : "Conexão funcionando.");
+      const conta = resposta.conta;
+      // O backend grava a conta consultada; reflete aqui sem recarregar a lista.
+      if (conta && montada.current) {
+        setLista((atual) => atual?.map((outro) => (outro.id === item.id ? { ...outro, conta } : outro)) ?? atual);
+      }
+      avisar(item.id, resposta.conta ? t("canvasConfiguracoes.integracoes.funcionandoComo", { conta: resposta.conta }) : t("canvasConfiguracoes.integracoes.funcionando"));
     });
 
   const desconectar = (item: EstadoDaIntegracao) =>
@@ -232,33 +235,24 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
       trocar((await apiDeIntegracoes.desconectar(item.id)).integracao);
     });
 
-  const alternar = (item: EstadoDaIntegracao, orquestradorId: string, ligada: boolean) =>
-    executar(item.id, async () => {
-      trocar((await apiDeIntegracoes.ligar(item.id, orquestradorId, ligada)).integracao);
-    });
-
   if (falhaAoListar !== null) {
     return (
       <div className="alert alert-error" role="alert">
-        Não foi possível carregar as integrações: {falhaAoListar}
+        {t("canvasConfiguracoes.integracoes.naoCarregou", { motivo: falhaAoListar })}
       </div>
     );
   }
   if (lista === null) {
     return (
       <p className="integ-vazio" role="status">
-        Carregando integrações…
+        {t("canvasConfiguracoes.integracoes.carregando")}
       </p>
     );
   }
 
   return (
     <>
-      <p className="integ-intro">
-        Conecte contas para os orquestradores lerem e agirem nelas. Escritas (enviar e-mail, criar evento ou issue)
-        sempre pedem a sua confirmação no canvas.
-      </p>
-      <ul className="integ-lista" aria-label="Integrações">
+      <ul className="integ-lista" aria-label={t("canvasConfiguracoes.abas.conexoes")}>
         {ordenar(lista).map((item, indice) => {
           const espera = aguardando.has(item.id);
           const situacao = situacaoDe(item, espera);
@@ -288,12 +282,12 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
 
               {situacao === "conectada" && (
                 <p className="integ-conta">
-                  Conectada como <strong>{item.conta ?? "conta sem nome"}</strong>
+                  {t("canvasConfiguracoes.integracoes.conectadaComo")} <strong>{item.conta ?? t("canvasConfiguracoes.integracoes.contaSemNome")}</strong>
                 </p>
               )}
-              {situacao === "embreve" && <p className="integ-vazio">Disponível em breve.</p>}
+              {situacao === "embreve" && <p className="integ-vazio">{t("canvasConfiguracoes.integracoes.disponivelEmBreve")}</p>}
               {situacao === "desconectada" && (
-                <p className="integ-vazio">Depois de conectar, escolha aqui quais orquestradores podem usá-la.</p>
+                <p className="integ-vazio">{t("canvasConfiguracoes.integracoes.depoisDeConectar")}</p>
               )}
               {aviso !== undefined && (
                 <p className={aviso.erro ? "integ-aviso integ-aviso-erro" : "integ-aviso"} role={aviso.erro ? "alert" : "status"}>
@@ -311,15 +305,15 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                 {situacao === "conectada" ? (
                   <>
                     <button type="button" className="btn btn-outline" disabled={ocupada} onClick={() => void testar(item)}>
-                      Testar
+                      {t("canvasConfiguracoes.integracoes.testar")}
                     </button>
                     <button type="button" className="btn btn-outline" disabled={ocupada} onClick={() => void desconectar(item)}>
-                      Desconectar
+                      {t("canvasConfiguracoes.integracoes.desconectar")}
                     </button>
                   </>
                 ) : espera && consultas.current.has(item.id) ? (
                   <button type="button" className="btn btn-outline" onClick={() => cancelar(item.id)}>
-                    Cancelar
+                    {t("canvasConfiguracoes.integracoes.cancelar")}
                   </button>
                 ) : (
                   <button
@@ -329,41 +323,10 @@ export function AbaDeIntegracoes({ orquestradores = [] }: Props) {
                     aria-busy={ocupada || espera}
                     onClick={() => void conectar(item)}
                   >
-                    {ocupada || espera ? "Conectando…" : situacao === "erro" ? "Tentar de novo" : "Conectar"}
+                    {ocupada || espera ? t("canvasConfiguracoes.integracoes.conectandoReticencias") : situacao === "erro" ? t("canvasConfiguracoes.app.tentarDeNovo") : t("canvasConfiguracoes.integracoes.conectar")}
                   </button>
                 )}
               </div>
-              )}
-
-              {situacao === "conectada" && (
-                <fieldset className="integ-orquestradores">
-                  <legend>Orquestradores que podem usar</legend>
-                  {orquestradores.length === 0 ? (
-                    <p className="integ-vazio">Nenhum orquestrador no canvas ainda.</p>
-                  ) : (
-                    orquestradores.map((orq) => {
-                      const ligado = item.orquestradoresLigados.includes(orq.id);
-                      return (
-                        <div className="integ-orq" key={orq.id}>
-                          <span>{orq.nome}</span>
-                          <button
-                            type="button"
-                            role="switch"
-                            className="interruptor"
-                            aria-checked={ligado}
-                            aria-label={`${orq.nome} usa ${item.nome}`}
-                            aria-disabled={ocupada}
-                            onClick={() => {
-                              if (!ocupada) void alternar(item, orq.id, !ligado);
-                            }}
-                          >
-                            <span className="interruptor-trilho" aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </fieldset>
               )}
             </li>
           );

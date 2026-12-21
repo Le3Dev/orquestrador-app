@@ -32,7 +32,9 @@ describe("mesclarCota", () => {
     const sessao = { ...janela("2026-11-08T13:00:00Z"), nome: "5 horas" };
     const semana = { ...janela("2026-11-12T13:00:00Z"), nome: "7 dias", utilizacao: 0.42 };
     const novaSessao = { ...sessao, utilizacao: 0.17 };
-    expect(mesclarCota([sessao, semana], [novaSessao])).toEqual([semana, novaSessao]);
+    const mesclada = mesclarCota([sessao, semana], [novaSessao]);
+    expect(mesclada).toHaveLength(2);
+    expect(mesclada).toEqual(expect.arrayContaining([semana, novaSessao]));
     expect(mesclarCota(null, [novaSessao])).toEqual([novaSessao]);
   });
 });

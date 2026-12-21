@@ -51,14 +51,27 @@ async function preservarIlegivel(caminho: string): Promise<string> {
   return copia;
 }
 
+function mesclarCota(anterior: JanelaDaCota[] | null, novas: JanelaDaCota[]): JanelaDaCota[] {
+  const janelas = new Map<string, JanelaDaCota>();
+  for (const janela of [...(anterior ?? []), ...novas]) {
+    const chave = JSON.stringify([janela.motor ?? "claude-code", janela.nome]);
+    const atual = janelas.get(chave);
+    if (atual?.lidaEm && (!janela.lidaEm || Date.parse(janela.lidaEm) < Date.parse(atual.lidaEm))) {
+      continue;
+    }
+    janelas.set(chave, janela);
+  }
+  return [...janelas.values()];
+}
+
 function ultimaCotaDe(eventos: readonly EventoDoChatRegistrado[]): JanelaDaCota[] | null {
-  for (let indice = eventos.length - 1; indice >= 0; indice -= 1) {
-    const evento = eventos[indice];
-    if (evento?.tipo === "uso_da_cota") {
-      return evento.janelas;
+  let cota: JanelaDaCota[] | null = null;
+  for (const evento of eventos) {
+    if (evento.tipo === "uso_da_cota") {
+      cota = mesclarCota(cota, evento.janelas);
     }
   }
-  return null;
+  return cota;
 }
 
 /**
@@ -131,7 +144,7 @@ export class RepositorioDoChatEmArquivo implements RepositorioDoChat {
     };
     this.eventos.push(registrado);
     if (registrado.tipo === "uso_da_cota") {
-      this.cota = registrado.janelas;
+      this.cota = mesclarCota(this.cota, registrado.janelas);
     }
 
     const linha = `${JSON.stringify(registrado)}\n`;

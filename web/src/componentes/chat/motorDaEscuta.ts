@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 /**
  * O motor de transcrição e o download do modelo como o indicador da escuta os
  * mostra, desacoplados da sessão (o estado dela cabe nestes tipos).
@@ -43,8 +44,8 @@ export function rotuloDoMotor(motor: MotorDaEscuta): string {
 
 /** O balão (title) do selo, com o modelo e a precisão completos. */
 export function explicacaoDoMotor(motor: MotorDaEscuta): string {
-  const precisao = motor.precisao.trim() === "" ? "" : `, precisão ${motor.precisao.trim()}`;
-  return `Modelo ${motor.modelo}${precisao}, rodando em ${tipoDoDispositivo(motor.dispositivo)} (${motor.dispositivo})`;
+  const precisao = motor.precisao.trim() === "" ? "" : t("chatETelas.motorDaEscuta.precision", { 0: motor.precisao.trim() });
+  return t("chatETelas.motorDaEscuta.modelRunningOn", { 0: motor.modelo, 1: precisao, 2: tipoDoDispositivo(motor.dispositivo), 3: motor.dispositivo });
 }
 
 /** O progresso do download preso entre 0 e 100, inteiro. */
@@ -59,5 +60,5 @@ export function textoDoDownload(download: DownloadDoModelo): string {
     download.totalMb === null || !Number.isFinite(download.totalMb) || download.totalMb <= 0
       ? ""
       : ` de ${Math.round(download.totalMb)} MB`;
-  return `baixando o modelo ${progressoInteiro(download)}%${total}`;
+  return t("chatETelas.motorDaEscuta.downloadingModel", { 0: progressoInteiro(download), 1: total });
 }
