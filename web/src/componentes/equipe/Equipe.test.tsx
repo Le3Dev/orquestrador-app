@@ -1,11 +1,20 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ErroDaApi } from "../../shared/api/cliente";
 import { apiDaEquipe, type Assento, type DadosDaEquipe } from "../../shared/api/equipe";
 import { AvisoDoMembroDaEquipe } from "./AvisoDoMembroDaEquipe";
 import { BotaoDaMinhaEquipe } from "./BotaoDaMinhaEquipe";
-import { descreverUltimoUso, formatarCnpj } from "./formatacaoDaEquipe";
+import {
+  descreverUltimoUso,
+  diasNoMes,
+  formatarCnpj,
+  formatarConsumoDoMes,
+  formatarTokens,
+  formatarValor,
+  mesesRecentes,
+  nomeDoMes,
+} from "./formatacaoDaEquipe";
 import { PainelDaEquipe } from "./PainelDaEquipe";
 
 function assento(parcial: Partial<Assento> & { id: string }): Assento {
@@ -184,7 +193,155 @@ describe("PainelDaEquipe", () => {
   });
 });
 
+describe("consumo do mês na lista de assentos", () => {
+  it("mostra pedidos e tokens formatados", async () => {
+    const dados = dadosDaEquipe();
+    dados.assentos = dados.assentos.map((item) =>
+      item.id === "a2" ? { ...item, consumoDoMes: { pedidos: 42, subagentes: 7, tokens: 1_234_567 } } : item,
+    );
+    vi.spyOn(apiDaEquipe, "ler").mockResolvedValue(dados);
+    render(<PainelDaEquipe aoFechar={() => {}} />);
+    expect(within(await screen.findByTestId("assento-a2")).getByText("42 pedidos · 1,2 mi tokens")).toBeTruthy();
+  });
+});
+
+describe("aba Consumo", () => {
+  const [mesAtual = "", mesAnterior = ""] = mesesRecentes();
+
+  async function abrirConsumo() {
+    render(<PainelDaEquipe aoFechar={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Consumo" }));
+  }
+
+  it("só carrega ao abrir a aba e começa no mês atual", async () => {
+    const lerConsumo = vi.spyOn(apiDaEquipe, "lerConsumo").mockResolvedValue({
+      mes: mesAtual,
+      pessoas: [
+        {
+          email: "ana@acme.com",
+          assentoId: "a2",
+          dias: [
+            { dia: `${mesAtual}-01`, pedidos: 3, subagentes: 1, tokensDeEntrada: 1000, tokensDeSaida: 500 },
+            { dia: `${mesAtual}-02`, pedidos: 2, subagentes: 2, tokensDeEntrada: 10_000, tokensDeSaida: 1000 },
+          ],
+        },
+        { email: "ex@acme.com", assentoId: null, dias: [] },
+      ],
+    });
+    render(<PainelDaEquipe aoFechar={() => {}} />);
+    await screen.findByTestId("cabecalho-da-equipe");
+    expect(lerConsumo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "Consumo" }));
+    const ana = await screen.findByTestId("consumo-ana@acme.com");
+    expect(lerConsumo).toHaveBeenCalledWith(mesAtual);
+    expect((screen.getByLabelText("Mês") as HTMLSelectElement).value).toBe(mesAtual);
+    expect(ana.textContent).toContain("5");
+    expect(ana.textContent).toContain("12,5 mil");
+    expect(within(ana).queryByText("desvinculada")).toBeNull();
+    expect(within(screen.getByTestId("consumo-ex@acme.com")).getByText("desvinculada")).toBeTruthy();
+    expect(screen.getByText(/contagens, nunca o conteúdo/)).toBeTruthy();
+  });
+
+  it("troca de mês pede o consumo do mês escolhido", async () => {
+    const lerConsumo = vi
+      .spyOn(apiDaEquipe, "lerConsumo")
+      .mockImplementation((mes) => Promise.resolve({ mes, pessoas: [] }));
+    await abrirConsumo();
+    await screen.findByText("Ninguém usou o app neste mês ainda.");
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Mês"), { target: { value: mesAnterior } });
+      await Promise.resolve();
+    });
+    expect(lerConsumo).toHaveBeenLastCalledWith(mesAnterior);
+    expect(await screen.findByText("Ninguém usou o app neste mês ainda.")).toBeTruthy();
+    expect(screen.getAllByRole("option")).toHaveLength(13);
+  });
+
+  it("a API monta o endereço com ?mes=", async () => {
+    const buscar = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ mes: "2026-11", pessoas: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await apiDaEquipe.lerConsumo("2026-11");
+    expect(String(buscar.mock.calls[0]?.[0])).toBe("/api/equipe/consumo?mes=2026-11");
+  });
+
+  it("mostra o erro e tenta de novo", async () => {
+    const lerConsumo = vi
+      .spyOn(apiDaEquipe, "lerConsumo")
+      .mockRejectedValueOnce(new ErroDaApi("Mês inválido.", 400))
+      .mockResolvedValueOnce({ mes: mesAtual, pessoas: [] });
+    await abrirConsumo();
+    expect((await screen.findByRole("alert")).textContent).toContain("Mês inválido.");
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByText("Ninguém usou o app neste mês ainda.")).toBeTruthy();
+    expect(lerConsumo).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("aba Faturas", () => {
+  it("lista as faturas em R$ com selo e links", async () => {
+    const lerFaturas = vi.spyOn(apiDaEquipe, "lerFaturas").mockResolvedValue([
+      {
+        id: "f1",
+        numero: "ACME-0001",
+        criadaEm: new Date(2026, 10, 5).getTime(),
+        pagaEm: new Date(2026, 10, 6).getTime(),
+        valor: 123_456,
+        moeda: "brl",
+        situacao: "paga",
+        urlDoPdf: "https://pay.stripe.com/f1.pdf",
+        urlDaFatura: "https://invoice.stripe.com/f1",
+      },
+      {
+        id: "f2",
+        numero: null,
+        criadaEm: new Date(2026, 11, 5).getTime(),
+        pagaEm: null,
+        valor: 9900,
+        moeda: "brl",
+        situacao: "aberta",
+        urlDoPdf: null,
+        urlDaFatura: null,
+      },
+    ]);
+    render(<PainelDaEquipe aoFechar={() => {}} />);
+    await screen.findByTestId("cabecalho-da-equipe");
+    expect(lerFaturas).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "Faturas" }));
+    const f1 = await screen.findByTestId("fatura-f1");
+    expect(f1.textContent?.replace(/\s/g, " ")).toContain("R$ 1.234,56");
+    expect(f1.textContent).toContain("05/11/2026");
+    expect(within(f1).getByText("Paga")).toBeTruthy();
+    const pdf = within(f1).getByRole("link", { name: "PDF" });
+    expect(pdf.getAttribute("href")).toBe("https://pay.stripe.com/f1.pdf");
+    expect(pdf.getAttribute("target")).toBe("_blank");
+    expect(within(f1).getByRole("link", { name: "Ver fatura" }).getAttribute("href")).toBe("https://invoice.stripe.com/f1");
+    const f2 = screen.getByTestId("fatura-f2");
+    expect(f2.textContent?.replace(/\s/g, " ")).toContain("R$ 99,00");
+    expect(within(f2).queryByRole("link")).toBeNull();
+    expect(screen.getByText(/nota fiscal será emitida automaticamente/)).toBeTruthy();
+  });
+
+  it("mostra a mensagem do erro 502", async () => {
+    vi.spyOn(apiDaEquipe, "lerFaturas").mockRejectedValue(new ErroDaApi("O Stripe não respondeu. Tente de novo em instantes.", 502));
+    render(<PainelDaEquipe aoFechar={() => {}} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Faturas" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("O Stripe não respondeu.");
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
+  });
+});
+
 describe("formatação", () => {
+  it("formata tokens, consumo, meses e valores", () => {
+    expect(formatarTokens(950)).toBe("950");
+    expect(formatarTokens(12_500)).toBe("12,5 mil");
+    expect(formatarConsumoDoMes({ pedidos: 1, tokens: 1_200_000 })).toBe("1 pedido · 1,2 mi tokens");
+    expect(mesesRecentes(new Date(2026, 0, 15), 2)).toEqual(["2026-01", "2025-12", "2025-11"]);
+    expect(nomeDoMes("2026-12")).toBe("dezembro de 2026");
+    expect(diasNoMes("2028-02")).toBe(29);
+    expect(formatarValor(9900, "brl").replace(/\s/g, " ")).toBe("R$ 99,00");
+  });
+
   it("formata o CNPJ e o último uso", () => {
     expect(formatarCnpj("12345678000190")).toBe("12.345.678/0001-90");
     const agora = Date.UTC(2026, 11, 21, 12);

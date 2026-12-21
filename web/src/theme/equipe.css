@@ -70,3 +70,56 @@
 .quantidade-de-assentos { padding: 12px 14px; }
 .quantidade-de-assentos .field { display: flex; flex-direction: column; gap: 6px; }
 .campo-da-quantidade { width: 96px; }
+
+/* Abas: Assentos, Consumo e Faturas. */
+.abas-da-equipe { display: flex; gap: 24px; border-bottom: 1px solid var(--border); }
+.aba-da-equipe-botao {
+  position: relative;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.aba-da-equipe-botao:hover,
+.aba-da-equipe-botao[aria-selected="true"] { color: var(--primary); }
+.aba-da-equipe-botao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; border-radius: 4px; }
+.aba-da-equipe-botao[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--active);
+}
+.aba-da-equipe { display: flex; flex-direction: column; gap: 12px; }
+
+/* Consumo: totais do mês e barras de pedidos por dia. */
+.barra-do-consumo { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
+.barra-do-consumo .field { display: flex; flex-direction: column; gap: 4px; }
+.barra-do-consumo .hint { flex: 1; min-width: 200px; }
+.lista-do-consumo { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.consumo-da-pessoa { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.consumo-da-pessoa-cabecalho { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.grafico-do-consumo { display: flex; align-items: stretch; gap: 2px; height: 48px; }
+.coluna-do-grafico {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--screen-bg);
+}
+.barra-do-grafico {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--active);
+  transform-origin: bottom;
+}
+
+.links-da-fatura { display: flex; gap: 6px; justify-content: flex-end; }

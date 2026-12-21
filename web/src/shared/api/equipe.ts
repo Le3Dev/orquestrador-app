@@ -43,7 +43,46 @@ export interface DadosDaEquipe {
   assentos: Assento[];
 }
 
-const caminhoDoAssento = (id: string, acao: "vincular" | "desvincular") =>
+export interface ConsumoDoDia {
+  /** AAAA-MM-DD. */
+  dia: string;
+  pedidos: number;
+  subagentes: number;
+  tokensDeEntrada: number;
+  tokensDeSaida: number;
+}
+
+export interface ConsumoDaPessoa {
+  email: string;
+  /** Nulo quando a pessoa já foi desvinculada do assento. */
+  assentoId: string | null;
+  dias: ConsumoDoDia[];
+}
+
+export interface ConsumoDaEquipe {
+  /** AAAA-MM. */
+  mes: string;
+  pessoas: ConsumoDaPessoa[];
+}
+
+export type SituacaoDaFatura = "paga" | "aberta" | "falhou" | "cancelada" | "rascunho";
+
+export interface Fatura {
+  id: string;
+  numero: string | null;
+  /** Epoch em ms. */
+  criadaEm: number;
+  pagaEm: number | null;
+  /** Em centavos. */
+  valor: number;
+  /** Código ISO em minúsculas, ex.: "brl". */
+  moeda: string;
+  situacao: SituacaoDaFatura;
+  urlDoPdf: string | null;
+  urlDaFatura: string | null;
+}
+
+const caminhoDoAssento =(id: string, acao: "vincular" | "desvincular") =>
   `/equipe/assentos/${encodeURIComponent(id)}/${acao}`;
 
 /** Erros vêm como `ErroDaApi` com o campo `erro` (mensagem pt-BR do servidor). */
@@ -63,4 +102,8 @@ export const apiDaEquipe = {
       method: "PUT",
       body: JSON.stringify({ quantidade }),
     })).equipe,
+  /** Resumo de uso por pessoa e por dia no mês (AAAA-MM); 400 `mes-invalido`. */
+  lerConsumo: (mes: string) => requisitar<ConsumoDaEquipe>(`/equipe/consumo?mes=${encodeURIComponent(mes)}`),
+  /** Faturas do Stripe; 502 `stripe-indisponivel`. */
+  lerFaturas: async () => (await requisitar<{ faturas: Fatura[] }>("/equipe/faturas")).faturas,
 };

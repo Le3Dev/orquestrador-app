@@ -4,9 +4,18 @@ import { mensagemDeErro } from "../../shared/api/cliente";
 import { apiDaEquipe, type Assento, type DadosDaEquipe, type Equipe } from "../../shared/api/equipe";
 import "../../theme/equipe.css";
 import { IconeFechar } from "../Icones";
-import { descreverUltimoUso, EMAIL_VALIDO, formatarCnpj, MINIMO_DE_ASSENTOS } from "./formatacaoDaEquipe";
+import { ConsumoDaEquipe } from "./ConsumoDaEquipe";
+import { FaturasDaEquipe } from "./FaturasDaEquipe";
+import { descreverUltimoUso, EMAIL_VALIDO, formatarCnpj, formatarConsumoDoMes, MINIMO_DE_ASSENTOS } from "./formatacaoDaEquipe";
 
-const numero = new Intl.NumberFormat("pt-BR");
+type AbaDaEquipe = "assentos" | "consumo" | "faturas";
+
+const ABAS: { id: AbaDaEquipe; nome: string }[] = [
+  { id: "assentos", nome: "Assentos" },
+  { id: "consumo", nome: "Consumo" },
+  { id: "faturas", nome: "Faturas" },
+];
+
 const data = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 function textoDaSituacao(situacao: string): string {
@@ -25,6 +34,7 @@ export function PainelDaEquipe({ aoFechar }: Props) {
   const [dados, setDados] = useState<DadosDaEquipe | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erroDaCarga, setErroDaCarga] = useState<string | null>(null);
+  const [aba, setAba] = useState<AbaDaEquipe>("assentos");
   const painel = useRef<HTMLElement>(null);
 
   const carregar = useCallback(() => {
@@ -98,6 +108,36 @@ export function PainelDaEquipe({ aoFechar }: Props) {
           {dados !== null && (
             <>
               <CabecalhoDaEquipe equipe={dados.equipe} />
+              <div className="abas-da-equipe" role="tablist" aria-label="Seções da equipe">
+                {ABAS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    id={`aba-da-equipe-${item.id}`}
+                    aria-controls={`corpo-da-equipe-${item.id}`}
+                    aria-selected={aba === item.id}
+                    className="aba-da-equipe-botao"
+                    onClick={() => setAba(item.id)}
+                  >
+                    {item.nome}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {dados !== null && aba === "consumo" && (
+            <div role="tabpanel" id="corpo-da-equipe-consumo" aria-labelledby="aba-da-equipe-consumo">
+              <ConsumoDaEquipe />
+            </div>
+          )}
+          {dados !== null && aba === "faturas" && (
+            <div role="tabpanel" id="corpo-da-equipe-faturas" aria-labelledby="aba-da-equipe-faturas">
+              <FaturasDaEquipe />
+            </div>
+          )}
+          {dados !== null && aba === "assentos" && (
+            <div role="tabpanel" id="corpo-da-equipe-assentos" aria-labelledby="aba-da-equipe-assentos" className="aba-da-equipe">
               {dados.equipe.assentosExcedentes > 0 && (
                 <div className="alert alert-warning" role="alert">
                   Há {dados.equipe.assentosExcedentes}{" "}
@@ -118,7 +158,7 @@ export function PainelDaEquipe({ aoFechar }: Props) {
                 />
               )}
               <QuantidadeDeAssentos equipe={dados.equipe} aoTrocarEquipe={trocarEquipe} />
-            </>
+            </div>
           )}
         </div>
       </section>
@@ -320,9 +360,7 @@ function LinhaDoAssento({ assento, bloquearVinculo, aoTrocarAssento }: PropsDaLi
         {consumo === null ? (
           <span className="text-muted">—</span>
         ) : (
-          <span>
-            {numero.format(consumo.pedidos)} pedidos · {numero.format(consumo.tokens)} tokens
-          </span>
+          <span>{formatarConsumoDoMes(consumo)}</span>
         )}
       </td>
       <td>
