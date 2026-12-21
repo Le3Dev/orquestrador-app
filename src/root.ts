@@ -17,6 +17,10 @@ import { criarArquivosRoutes } from "./controllers/arquivosRoutes";
 import { temCorpoComLimiteProprio } from "./controllers/artefatosRoutes";
 import { CanalDoChat, criarChatRoutes } from "./controllers/chatRoutes";
 import { criarContasDoClaudeRoutes } from "./controllers/contasDoClaudeRoutes";
+import { AcumuladorDeConsumoDoDia } from "./consumo-da-equipe/AcumuladorDeConsumoDoDia";
+import { AgendadorDoEnvioDoConsumo } from "./consumo-da-equipe/AgendadorDoEnvioDoConsumo";
+import { EnviadorDoConsumoDaEquipe } from "./consumo-da-equipe/EnviadorDoConsumoDaEquipe";
+import { MedidorQueSomaOConsumoDoDia } from "./consumo-da-equipe/MedidorQueSomaOConsumoDoDia";
 import { AgendadorDoUsoDaConta } from "./infraestrutura/claudecode/AgendadorDoUsoDaConta";
 import { ConsultorDeUsoDaConta, leitorDoTokenDoClaudeCode } from "./infraestrutura/claudecode/ConsultorDeUsoDaConta";
 import { criarEquipeRoutes } from "./controllers/equipeRoutes";
@@ -258,6 +262,16 @@ async function iniciar(): Promise<void> {
   const repositorioDoChat = await RepositorioDoChatEmArquivo.abrir(configuracao.pastaDeDados, randomUUID);
   // Agentes ACP cadastrados pelo usuário (dados/agentes.json): viram motores como os embutidos.
   const repositorioDeAgentes = await RepositorioDeAgentesEmArquivo.abrir(configuracao.pastaDeDados);
+  // Consumo da equipe: resumo de uso por dia (pedidos, subagentes e tokens; nunca conteúdo), medido
+  // sempre aqui e enviado ao serviço de licenças só por quem ocupa um assento de equipe.
+  const consumoDoDia = await AcumuladorDeConsumoDoDia.abrir(configuracao.pastaDeDados);
+  const enviadorDoConsumo = new EnviadorDoConsumoDaEquipe({
+    base: process.env.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS,
+    licenca: licencaDoArquivo(process.env.ORQUESTRADOR_ARQUIVO_DA_LICENCA),
+    consumo: consumoDoDia,
+  });
+  const agendadorDoConsumo = new AgendadorDoEnvioDoConsumo({ enviar: () => enviadorDoConsumo.enviar() });
+  agendadorDoConsumo.iniciar();
   const agentes = new ServicoDeAgentes({
     repositorio: repositorioDeAgentes,
     // Adaptador: quem usa um motor, pela configuração de cada Orquestrador (motor, subagentes e reserva).
@@ -406,7 +420,7 @@ async function iniciar(): Promise<void> {
     agora: () => new Date(),
     // Economia de tokens (ADR-21): custo de cada turno lido das transcrições e
     // esforço que o Claude Code da máquina usa quando o app deixa "Padrão".
-    medidor: new MedidorDeConsumoPorTranscricoes(),
+    medidor: new MedidorQueSomaOConsumoDoDia(new MedidorDeConsumoPorTranscricoes(), consumoDoDia),
     esforcoDaMaquina: new ConfiguracoesDeEsforcoDoClaudeCode(),
     // Autorrecuperação (ADR-36): a vigia examina o Claude em silêncio pelo
     // mesmo registro de processos, e as esperas usam o relógio de verdade.
@@ -800,6 +814,7 @@ async function iniciar(): Promise<void> {
       .catch((erro: unknown) => console.warn("[mcp] Falha ao encerrar o servidor MCP do app:", erro));
     monitor.parar();
     agendadorDoUso.parar();
+    agendadorDoConsumo.parar();
     rastreador.parar();
     artefatos
       .encerrar()
