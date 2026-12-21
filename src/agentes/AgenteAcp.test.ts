@@ -76,7 +76,7 @@ describe("AgenteAcp", () => {
     // O rótulo ou o nome curto de um embutido, com outra caixa ou espaços, também duplicariam os seletores.
     ["o rótulo de um embutido", { nome: "GitHub Copilot CLI" }, /já vem com o app \(GitHub Copilot CLI\)/],
     ["o nome curto de um embutido", { nome: "Claude" }, /já vem com o app \(Claude Code\)/],
-    ["o rótulo de um embutido em outra caixa e com espaços", { nome: "  gemini   CLI " }, /já vem com o app \(Gemini CLI\)/],
+    ["o rótulo de um embutido em outra caixa e com espaços", { nome: "  antigravity   CLI " }, /já vem com o app \(Antigravity CLI\)/],
     ["nome que é uma propriedade de todo objeto", { nome: "constructor" }, /"constructor" é uma palavra reservada do app/],
     ["comando vazio", { comando: " " }, /Informe o comando/],
     ["comando com quebra de linha", { comando: "qwen\nrm -rf /" }, /quebras de linha/],
@@ -101,7 +101,7 @@ describe("AgenteAcp", () => {
     expect(editado.nome).toBe("Qwen (trabalho)");
     expect(editado.argumentos).toEqual(["--acp", "--experimental-skills"]);
     expect(agente.nome).toBe("Qwen Code");
-    expect(erroDe(() => agente.editar({ ...QWEN, nome: "Gemini" })).message).toMatch(/já vem com o app/);
+    expect(erroDe(() => agente.editar({ ...QWEN, nome: "antigravity" })).message).toMatch(/já vem com o app/);
   });
 
   it("com o id de volta (o Desfazer), o agente volta com o id que tinha, conferido", () => {

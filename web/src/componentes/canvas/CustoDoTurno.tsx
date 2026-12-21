@@ -52,7 +52,7 @@ export const EXPLICACAO_SEM_INDICE_DE_CUSTO =
   "os tokens que o CLI informa, sem cache nem índice; eles gastam a cota da assinatura de cada um.";
 
 /**
- * A linha do fim de um pedido feito noutro motor (Codex, Copilot, Gemini ou agente ACP), no lugar do custo: os
+ * A linha do fim de um pedido feito noutro motor (Codex, Copilot, Antigravity ou agente ACP), no lugar do custo: os
  * tokens de entrada e de saída que o CLI informou (com os dos subagentes delegados), ou que ele não informou, e
  * sempre que não há índice de custo. Nunca um zero que pareça custo.
  */

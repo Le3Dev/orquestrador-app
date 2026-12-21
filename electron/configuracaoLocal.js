@@ -2,11 +2,11 @@
 
 // Configuração local do app desktop, gravada em <userData>/config.json:
 //   { pastaRaizDosProjetos, caminhoDoClaudeCode, caminhoDoCodex, caminhoDoCopilot,
-//     caminhoDoGemini, historicoImportadoDe, porta }
+//     caminhoDoAntigravity, historicoImportadoDe, porta }
 // (pelo menos um dos quatro caminhos de motor de IA deve estar preenchido)
 //
 // O processo principal repassa estes valores ao servidor (PASTA_RAIZ_PROJETOS,
-// CLAUDE_CODE_BIN, CODEX_BIN, COPILOT_BIN, GEMINI_BIN e PORTA). As funções recebem o `fs`, o ambiente e o teste de
+// CLAUDE_CODE_BIN, CODEX_BIN, COPILOT_BIN, ANTIGRAVITY_BIN e PORTA). As funções recebem o `fs`, o ambiente e o teste de
 // existência por parâmetro, para serem testadas sem tocar no disco real.
 
 const fs = require("node:fs");
@@ -34,7 +34,8 @@ function normalizar(dados) {
     caminhoDoClaudeCode: textoOuVazio(origem.caminhoDoClaudeCode).trim(),
     caminhoDoCodex: textoOuVazio(origem.caminhoDoCodex).trim(),
     caminhoDoCopilot: textoOuVazio(origem.caminhoDoCopilot).trim(),
-    caminhoDoGemini: textoOuVazio(origem.caminhoDoGemini).trim(),
+    // Um `caminhoDoGemini` antigo é de outro executável: é descartado, e a detecção procura o `agy` no PATH.
+    caminhoDoAntigravity: textoOuVazio(origem.caminhoDoAntigravity).trim(),
     historicoImportadoDe:
       typeof origem.historicoImportadoDe === "string" && origem.historicoImportadoDe !== ""
         ? origem.historicoImportadoDe
@@ -117,7 +118,7 @@ function detectarClaudeCode(ambiente, existe) {
 const MOTORES_OPCIONAIS = [
   { campo: "caminhoDoCodex", executavel: "codex", rotulo: "Codex" },
   { campo: "caminhoDoCopilot", executavel: "copilot", rotulo: "GitHub Copilot CLI" },
-  { campo: "caminhoDoGemini", executavel: "gemini", rotulo: "Gemini CLI" },
+  { campo: "caminhoDoAntigravity", executavel: "agy", rotulo: "Antigravity CLI" },
 ];
 
 // No Windows, acha `<nome>.exe|.cmd|.bat` nas pastas do PATH e em %APPDATA%\npm
@@ -141,7 +142,7 @@ function detectarCliDoWindows(nome, ambiente, existe, plataforma = process.platf
 
 // O caminho de um motor opcional na tela de configuração: o gravado; vazio (um config.json
 // de antes do motor, ou o campo deixado em branco), o achado por `detectar`. É o que o
-// servidor faz: sem CODEX_BIN/COPILOT_BIN/GEMINI_BIN, ele procura o CLI no PATH.
+// servidor faz: sem CODEX_BIN/COPILOT_BIN/ANTIGRAVITY_BIN, ele procura o CLI no PATH.
 function caminhoDoMotorNaTela(atual, campo, detectar) {
   const gravado = atual && typeof atual[campo] === "string" ? atual[campo].trim() : "";
   if (gravado) return gravado;
@@ -175,7 +176,7 @@ function validarConfiguracao(dados, { ehPasta, ehArquivo }) {
     ...MOTORES_OPCIONAIS.map(({ campo, rotulo }) => ({ campo, rotulo: `O ${rotulo}` })),
   ];
   if (!motores.some(({ campo }) => configuracao[campo])) {
-    erros.push("Escolha pelo menos um motor de IA: Claude Code, Codex, GitHub Copilot CLI ou Gemini CLI.");
+    erros.push("Escolha pelo menos um motor de IA: Claude Code, Codex, GitHub Copilot CLI ou Antigravity CLI.");
   }
   for (const { campo, rotulo } of motores) {
     const caminho = configuracao[campo];

@@ -7,9 +7,9 @@ import { MotorDeAgentes } from "../../orquestracao/MotorDeAgentes";
 import { MotorAcp } from "../acp/MotorAcp";
 import { AgenteParaOPerfil, criarPerfilAcpGenerico } from "../acp/PerfilAcpGenerico";
 import { criarPerfilDoCopilot } from "../acp/PerfilDoCopilot";
-import { criarPerfilDoGemini } from "../acp/PerfilDoGemini";
+import { criarPerfilDoAntigravity } from "../acp/PerfilDoAntigravity";
 import { verificarLoginDoCopilot as verificadorPadraoDoCopilot } from "../acp/VerificadorDeLoginDoCopilot";
-import { verificarLoginDoGemini as verificadorPadraoDoGemini } from "../acp/VerificadorDeLoginDoGemini";
+import { verificarLoginDoAntigravity as verificadorPadraoDoAntigravity } from "../acp/VerificadorDeLoginDoAntigravity";
 import { verificarAgenteAcp as verificadorPadraoDeAgenteAcp, VerificadorDeAgenteAcp } from "../acp/VerificadorDeAgenteAcp";
 import { FachadaClaudeCodeCli } from "../claudecode/FachadaClaudeCodeCli";
 import { SondaDeEndereco, sondarEnderecoLocal } from "../claudecode/SondaDeEnderecoLocal";
@@ -30,7 +30,7 @@ import { ExecutorDeSubtarefa } from "./SubtarefaDoApp";
 
 /**
  * Onde cada CLI está: o nome (procurado no `PATH`) ou o caminho. O do Codex e o
- * do Copilot e o do Gemini podem ser trocados por `CODEX_BIN`, `COPILOT_BIN` e `GEMINI_BIN`; o do Claude
+ * do Copilot e o do Antigravity podem ser trocados por `CODEX_BIN`, `COPILOT_BIN` e `ANTIGRAVITY_BIN`; o do Claude
  * Code vem da configuração do app (`CLAUDE_CODE_BIN`), por `caminhoDoClaudeCode`.
  */
 export function caminhosDosMotoresDoAmbiente(
@@ -41,7 +41,7 @@ export function caminhosDosMotoresDoAmbiente(
     "claude-code": caminhoDoClaudeCode,
     codex: ambiente["CODEX_BIN"] || "codex",
     copilot: ambiente["COPILOT_BIN"] || "copilot",
-    gemini: ambiente["GEMINI_BIN"] || "gemini",
+    antigravity: ambiente["ANTIGRAVITY_BIN"] || "agy",
   };
 }
 
@@ -83,7 +83,7 @@ export interface OpcoesDeMontarMotores {
   /** Para testes: como o catálogo consulta os CLIs. */
   executarComando?: ExecutorDeComandoCurto | undefined;
   verificarLoginDoCopilot?: VerificadorDeLogin | undefined;
-  verificarLoginDoGemini?: VerificadorDeLogin | undefined;
+  verificarLoginDoAntigravity?: VerificadorDeLogin | undefined;
   verificarAgenteAcp?: VerificadorDeAgenteAcp | undefined;
 }
 
@@ -122,7 +122,7 @@ export interface MotoresMontados {
 
 /**
  * Monta todos os motores: o do Claude Code (recebido), o Codex (protocolo
- * `app-server`), o GitHub Copilot CLI e o Gemini CLI (ACP), os agentes ACP
+ * `app-server`), o GitHub Copilot CLI e o Antigravity CLI (ACP), os agentes ACP
  * cadastrados (um `MotorAcp` com o `PerfilAcpGenerico` por agente, montado do
  * cadastro a cada turno), o roteador que escolhe entre eles pelo `pedido.motor`,
  * a delegação de subtarefas (ferramenta MCP `delegar_subtarefas`, registrada no
@@ -154,8 +154,8 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     }),
     ...comuns,
   });
-  const motorGemini = new MotorAcp({
-    perfil: criarPerfilDoGemini(acharCli("gemini"), {
+  const motorAntigravity = new MotorAcp({
+    perfil: criarPerfilDoAntigravity(acharCli("antigravity"), {
       ferramentasDoApp: opcoes.ferramentasDoApp ?? [FERRAMENTA_DE_DELEGACAO],
     }),
     ...comuns,
@@ -183,7 +183,7 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
   const executores: Partial<Record<Motor, ExecutorDeSubtarefa>> = {
     codex: motorCodex,
     copilot: motorCopilot,
-    gemini: motorGemini,
+    antigravity: motorAntigravity,
     ...(opcoes.fachadaClaudeCode === undefined
       ? {}
       : { "claude-code": new SubtarefaNoClaudeCode(opcoes.fachadaClaudeCode, plataforma, opcoes.servidorMcp) }),
@@ -200,7 +200,7 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
     caminhos,
     ambiente,
     verificarLoginDoCopilot: opcoes.verificarLoginDoCopilot ?? verificadorPadraoDoCopilot,
-    verificarLoginDoGemini: opcoes.verificarLoginDoGemini ?? verificadorPadraoDoGemini,
+    verificarLoginDoAntigravity: opcoes.verificarLoginDoAntigravity ?? verificadorPadraoDoAntigravity,
     verificarAgenteAcp: opcoes.verificarAgenteAcp ?? verificadorPadraoDeAgenteAcp,
     ...(opcoes.agentes === undefined ? {} : { agentesCadastrados: () => opcoes.agentes?.todos() ?? [] }),
     ...(opcoes.executarComando === undefined ? {} : { executar: opcoes.executarComando }),
@@ -208,7 +208,7 @@ export function montarMotores(opcoes: OpcoesDeMontarMotores): MotoresMontados {
 
   return {
     motor: new RoteadorDeMotores({
-      motores: { "claude-code": opcoes.motorClaudeCode, codex: motorCodex, copilot: motorCopilot, gemini: motorGemini },
+      motores: { "claude-code": opcoes.motorClaudeCode, codex: motorCodex, copilot: motorCopilot, antigravity: motorAntigravity },
       agentesCadastrados: motorDoAgente,
       turnos,
     }),

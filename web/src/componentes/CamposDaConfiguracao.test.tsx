@@ -576,7 +576,7 @@ describe("CamposDaConfiguracao", () => {
           "Claude Code",
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(menuDoModelo(dono)).toBeInTheDocument();
       }
@@ -617,10 +617,10 @@ describe("CamposDaConfiguracao", () => {
     });
 
     it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
-      renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+      renderizar({ motorDoOrquestrador: "antigravity", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
 
-      expect(screen.getByRole("combobox", { name: "Esforço do orquestrador" })).toHaveValue("alto");
-      expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Esforço do orquestrador" })).toHaveValue("maximo");
+      expect(screen.getByText("Ultracode não existe no Antigravity CLI: vale máximo.")).toBeInTheDocument();
     });
 
     it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
@@ -723,7 +723,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
         expect(
@@ -744,7 +744,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
@@ -762,7 +762,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" }));
@@ -779,7 +779,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Claude Code",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" })).toBeChecked();
         expect(within(reserva()).getByRole("checkbox", { name: "Claude Code" })).not.toBeChecked();

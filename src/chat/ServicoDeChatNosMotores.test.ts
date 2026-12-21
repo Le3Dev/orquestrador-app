@@ -138,18 +138,18 @@ describe("ServicoDeChat em qualquer motor", () => {
 
   it("o motor escolhido vence o padrão, e a sessão que ele abre é retomada na pergunta seguinte", async () => {
     padrao = "codex";
-    repositorio.prefs = PreferenciasDoChat.padrao().com({ motor: "gemini", modelo: "gemini-2.5-pro" });
-    motor.eventos = () => [{ tipo: "sessao_aberta", sessaoDoMotor: "sessao-do-gemini" }];
+    repositorio.prefs = PreferenciasDoChat.padrao().com({ motor: "antigravity", modelo: "antigravity-2.5-pro" });
+    motor.eventos = () => [{ tipo: "sessao_aberta", sessaoDoMotor: "sessao-do-antigravity" }];
 
     const primeira = await perguntar("um");
     const segunda = await perguntar("dois");
 
-    expect(primeira).toMatchObject({ motor: "gemini", modelo: "gemini-2.5-pro", sessaoDoMotor: null });
-    expect(segunda).toMatchObject({ motor: "gemini", sessaoDoMotor: "sessao-do-gemini" });
-    expect(segunda.historico).toEqual({ trocas: [{ pergunta: "um", resposta: "resposta 1 do gemini" }], vistasPelaSessao: 1 });
+    expect(primeira).toMatchObject({ motor: "antigravity", modelo: "antigravity-2.5-pro", sessaoDoMotor: null });
+    expect(segunda).toMatchObject({ motor: "antigravity", sessaoDoMotor: "sessao-do-antigravity" });
+    expect(segunda.historico).toEqual({ trocas: [{ pergunta: "um", resposta: "resposta 1 do antigravity" }], vistasPelaSessao: 1 });
     // A sessão do Claude Code (a `sessaoId`) continua sem existir.
     expect(repositorio.conversa().sessaoIniciada).toBe(false);
-    expect(repositorio.conversa().paraDados().sessoesDosMotores).toEqual({ gemini: { sessao: "sessao-do-gemini", trocasVistas: 2 } });
+    expect(repositorio.conversa().paraDados().sessoesDosMotores).toEqual({ antigravity: { sessao: "sessao-do-antigravity", trocasVistas: 2 } });
   });
 
   it("trocando de motor no meio da conversa, cada um recebe as trocas que não viu", async () => {

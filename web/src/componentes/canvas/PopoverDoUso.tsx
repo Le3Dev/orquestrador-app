@@ -21,7 +21,7 @@ const EXPLICACAO_DO_CONSUMO =
 
 /** O índice só mede o Claude Code: os pedidos nos outros motores não entram na soma (e não contam como zero). */
 export const NOTA_DOS_OUTROS_MOTORES =
-  "Só os pedidos no Claude Code entram no índice. No Codex, no Copilot, no Gemini e nos agentes ACP, cada pedido " +
+  "Só os pedidos no Claude Code entram no índice. No Codex, no Copilot, no Antigravity e nos agentes ACP, cada pedido " +
   "mostra só os tokens que o CLI informa, sem índice de custo.";
 
 /** "7 dias (Opus)" → janela de um modelo só. */

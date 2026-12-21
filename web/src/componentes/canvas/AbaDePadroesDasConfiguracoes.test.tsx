@@ -29,7 +29,7 @@ const MOTORES: SituacaoDoMotor[] = [
   situacao("claude-code", "Claude Code", false, null),
   situacao("codex", "Codex", true, true),
   situacao("copilot", "GitHub Copilot CLI", true, false),
-  situacao("gemini", "Gemini CLI", true, null),
+  situacao("antigravity", "Antigravity CLI", true, null),
   situacao("qwen-code", "Qwen Code", true, true),
 ];
 
@@ -59,7 +59,7 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
       "Claude Code (não instalado)",
       "Codex (pronto)",
       "GitHub Copilot CLI (sem login)",
-      "Gemini CLI (instalado)",
+      "Antigravity CLI (instalado)",
       "Qwen Code (pronto)",
     ]);
   });
@@ -70,7 +70,7 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
     render(<AbaDePadroesDasConfiguracoes aoSalvar={aoSalvar} />);
     await esperar();
 
-    fireEvent.change(seletor(), { target: { value: "gemini" } });
+    fireEvent.change(seletor(), { target: { value: "antigravity" } });
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
     expect(seletor()).toHaveValue("");
 
@@ -113,6 +113,6 @@ describe("AbaDePadroesDasConfiguracoes — motor padrão dos novos", () => {
     render(<AbaDePadroesDasConfiguracoes />);
     await esperar();
 
-    expect(opcoes()).toEqual(["Automático (o primeiro pronto)", "Claude Code", "Codex", "GitHub Copilot CLI", "Gemini CLI"]);
+    expect(opcoes()).toEqual(["Automático (o primeiro pronto)", "Claude Code", "Codex", "GitHub Copilot CLI", "Antigravity CLI"]);
   });
 });

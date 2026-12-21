@@ -718,7 +718,7 @@ function AvisoDePausaLonga({ desde }: { desde: string }) {
 }
 
 /**
- * O chat rápido com o motor escolhido (o Claude Code, o Codex, o Copilot, o Gemini ou um agente cadastrado; no
+ * O chat rápido com o motor escolhido (o Claude Code, o Codex, o Copilot, o Antigravity ou um agente cadastrado; no
  * Automático, o motor padrão dos novos orquestradores), no centro de baixo do canvas: um composer
  * (Enter envia, Shift+Enter quebra linha, Esc cancela ou oculta, "/clear"
  * limpa) e, acima dele, a conversa. Respostas em Markdown, com o cursor

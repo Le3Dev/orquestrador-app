@@ -27,7 +27,7 @@ const EMBUTIDOS: SituacaoDoMotor[] = [
   situacao("claude-code", "Claude Code", { comandoDeLogin: "claude", aceitaModelosClaude: true }),
   situacao("codex", "Codex", { logado: false, comandoDeLogin: "codex login" }),
   situacao("copilot", "GitHub Copilot CLI", { instalado: false, versao: null, caminho: null, logado: null, mensagem: "Copilot não encontrado no PATH." }),
-  situacao("gemini", "Gemini CLI", { logado: null, comandoDeLogin: "gemini" }),
+  situacao("antigravity", "Antigravity CLI", { logado: null, comandoDeLogin: "antigravity" }),
 ];
 
 const MODELO_QWEN: ModeloProntoDeAgente = {
@@ -109,7 +109,7 @@ describe("AbaDosAgentes", () => {
       "claude-code",
       "codex",
       "copilot",
-      "gemini",
+      "antigravity",
     ]);
     expect(within(cartao("Claude Code")).getByText("Pronto")).toBeInTheDocument();
     expect(within(cartao("Claude Code")).getByText("v1.0.0 · C:\\bin\\claude-code.exe")).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("AbaDosAgentes", () => {
     expect(within(cartao("GitHub Copilot CLI")).getByText("Copilot não encontrado no PATH.")).toBeInTheDocument();
     // Não instalado: entrar não adianta.
     expect(within(cartao("GitHub Copilot CLI")).queryByRole("button", { name: /^Entrar/ })).not.toBeInTheDocument();
-    expect(within(cartao("Gemini CLI")).getByText("Instalado")).toBeInTheDocument();
+    expect(within(cartao("Antigravity CLI")).getByText("Instalado")).toBeInTheDocument();
     // O que falta fazer ganha o destaque: o Entrar de quem está sem login.
     expect(within(cartao("Codex")).getByRole("button", { name: "Entrar no Codex" })).toHaveClass("btn-cta");
     expect(within(cartao("Claude Code")).getByRole("button", { name: "Entrar no Claude Code" })).toHaveClass("btn-outline");
@@ -180,11 +180,11 @@ describe("AbaDosAgentes", () => {
     vi.spyOn(api, "testarMotor").mockRejectedValue(new ErroDaApi("Motor não encontrado.", 404));
     renderizar();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Testar a conexão do Gemini CLI" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Testar a conexão do Antigravity CLI" }));
 
     await waitFor(() =>
-      expect(within(cartao("Gemini CLI")).getByRole("status")).toHaveTextContent(
-        "O Gemini CLI não existe mais no servidor. Clique em Verificar de novo.",
+      expect(within(cartao("Antigravity CLI")).getByRole("status")).toHaveTextContent(
+        "O Antigravity CLI não existe mais no servidor. Clique em Verificar de novo.",
       ),
     );
   });

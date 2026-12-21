@@ -177,7 +177,7 @@ function ModeloDoCli({ id, papel, valor, aoMudar }: PropsDoModelo) {
 }
 
 /**
- * O esforço de um papel num CLI que o aceita e não fala os modelos do Claude (Codex, Copilot, Gemini), só com os
+ * O esforço de um papel num CLI que o aceita e não fala os modelos do Claude (Codex, Copilot, Antigravity), só com os
  * níveis dele (`esforcosDoMotor`). Mostra o nível que vale no motor: um escolhido que ele não tem (ex.: "Máximo"
  * vindo do Claude Code) aparece como o mais alto dele abaixo, com a explicação.
  */
@@ -237,7 +237,7 @@ interface PropsDosPapeis {
  * Uma linha de configuração com os dois papéis, cada um com o motor e o modelo: o Orquestrador (que conversa com o
  * usuário) e os Subagentes (que trabalham em paralelo). No motor que fala os modelos do Claude (o Claude Code), o
  * modelo vem com o menu de esforço; nos outros, "Padrão do CLI" ou um id e, nos CLIs que o aceitam (Codex, Copilot,
- * Gemini), o seletor de esforço com os níveis deles; num agente cadastrado, uma dica no lugar do esforço.
+ * Antigravity), o seletor de esforço com os níveis deles; num agente cadastrado, uma dica no lugar do esforço.
  */
 export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }: PropsDosPapeis) {
   const catalogo = useMotoresDoCatalogo();
@@ -252,7 +252,7 @@ export function LinhaDosPapeis({ idDoCampo, valor, aoMudar, motores, herdados }:
         htmlFor={`${idDoCampo}-orquestrador`}
         titulo="Orquestrador"
         dica="Quem conversa com você."
-        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Agentes de IA) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar; o Codex, o Copilot e o Gemini também recebem o esforço, nos níveis de cada CLI, e os agentes ACP cadastrados usam o deles."
+        explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Escolha o motor (o Claude Code, outro CLI embutido ou um agente ACP cadastrado em Configurações › Agentes de IA) e o modelo. No Claude Code, Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota; o esforço é quanto ele pensa antes de responder e, no automático, vale o padrão do Claude Code. Nos outros motores, vale o modelo do próprio CLI ou o id que você digitar; o Codex, o Copilot e o Antigravity também recebem o esforço, nos níveis de cada CLI, e os agentes ACP cadastrados usam o deles."
         alinharAoTopo
       />
       <div className="flex min-w-0 flex-col gap-1.5">

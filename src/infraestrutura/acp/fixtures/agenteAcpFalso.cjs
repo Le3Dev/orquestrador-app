@@ -24,8 +24,8 @@ registrar({ tipo: "argv", argv: process.argv.slice(2), cwd: process.cwd(), ambie
 }
 
 {
-  // O arquivo de configurações do sistema (Gemini CLI) também some no fim do turno.
-  const caminho = process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH;
+  // O arquivo de configurações do sistema (perfil com configuração por arquivo) também some no fim do turno.
+  const caminho = process.env.CONFIGURACAO_FALSA_PATH;
   if (caminho) {
     registrar({ tipo: "configuracao-por-arquivo", conteudo: JSON.parse(fs.readFileSync(caminho, "utf8")) });
   }

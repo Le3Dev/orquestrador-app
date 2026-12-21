@@ -42,13 +42,13 @@ export function promptDaChamadaCurta(instrucoes: string, mensagem: string): stri
 }
 
 /**
- * Chamada curta a um agente ACP (Copilot, Gemini ou um cadastrado) para a
+ * Chamada curta a um agente ACP (Copilot, Antigravity ou um cadastrado) para a
  * melhoria de prompt e a escuta: uma sessão nova numa pasta temporária vazia,
  * um prompt (a instrução num bloco antes da mensagem) e só o texto da fala.
  *
  * Sem ferramentas: todo `session/request_permission` é recusado, e as
  * negações do próprio CLI vão com o nível de leitura (o Copilot sem shell, o
- * Gemini com o shell excluído). A sessão é fechada no fim (`session/close`),
+ * CLI com o shell excluído). A sessão é fechada no fim (`session/close`),
  * para não ficar na lista do CLI. Com tempo limite (`tempoLimiteMs`) e
  * cancelamento (`session/cancel` e, sem reação, derruba o processo). Nunca rejeita.
  */

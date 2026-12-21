@@ -44,7 +44,7 @@ import { MotorDeChatAcp } from "./infraestrutura/acp/MotorDeChatAcp";
 import { PerfilAcp } from "./infraestrutura/acp/PerfilAcp";
 import { criarPerfilAcpGenerico } from "./infraestrutura/acp/PerfilAcpGenerico";
 import { criarPerfilDoCopilot } from "./infraestrutura/acp/PerfilDoCopilot";
-import { criarPerfilDoGemini } from "./infraestrutura/acp/PerfilDoGemini";
+import { criarPerfilDoAntigravity } from "./infraestrutura/acp/PerfilDoAntigravity";
 import { ArmazemDeAnexosEmArquivo } from "./infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import {
   RoteadorDaMelhoriaDePrompt,
@@ -476,8 +476,8 @@ async function iniciar(): Promise<void> {
     if (motor === "copilot") {
       return criarPerfilDoCopilot(acharCli("copilot"), { ferramentasDoApp });
     }
-    if (motor === "gemini") {
-      return criarPerfilDoGemini(acharCli("gemini"), { ferramentasDoApp });
+    if (motor === "antigravity") {
+      return criarPerfilDoAntigravity(acharCli("antigravity"), { ferramentasDoApp });
     }
     const agente = repositorioDeAgentes.buscar(motor);
     return agente === null

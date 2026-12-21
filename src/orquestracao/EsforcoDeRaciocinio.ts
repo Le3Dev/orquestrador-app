@@ -40,11 +40,11 @@ export function serveParaSubagentes(esforco: EsforcoDeRaciocinio): boolean {
 /**
  * Os motores que recebem o esforço escolhido: o Claude Code e os CLIs
  * embutidos que aceitam um nível de raciocínio (Codex, GitHub Copilot CLI e
- * Gemini CLI). Cada um o traduz para os níveis dele, rodando o mais alto
+ * Antigravity CLI). Cada um o traduz para os níveis dele, rodando o mais alto
  * disponível até o escolhido. Os agentes ACP cadastrados seguem o esforço
  * que tiverem configurado: o ACP não padroniza os níveis.
  */
-export const MOTORES_QUE_APLICAM_ESFORCO: readonly Motor[] = ["claude-code", "codex", "copilot", "gemini"];
+export const MOTORES_QUE_APLICAM_ESFORCO: readonly Motor[] = ["claude-code", "codex", "copilot", "antigravity"];
 
 export function motorAplicaEsforco(motor: Motor): boolean {
   return MOTORES_QUE_APLICAM_ESFORCO.includes(motor);

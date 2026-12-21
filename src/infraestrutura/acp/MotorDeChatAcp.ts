@@ -48,7 +48,7 @@ export interface DependenciasDoAcpNoChat {
 /**
  * A execução do CLI do perfil (compartilhada com a chamada curta): o comando,
  * os argumentos do turno para o `contexto` e, no perfil que lê a configuração
- * de um arquivo (Gemini), o arquivo só do dono, sem servidor MCP, apagado por `limpar`.
+ * de um arquivo, o arquivo só do dono, sem servidor MCP, apagado por `limpar`.
  */
 export async function montarExecucaoAcp(
   dependencias: DependenciasDoAcpNoChat,
@@ -134,7 +134,7 @@ export function promptComInstrucoesDoChat(instrucoes: string, mensagem: string, 
 
 /**
  * `MotorDeChat` sobre um CLI que fala o Agent Client Protocol (o GitHub
- * Copilot CLI, o Gemini CLI e os agentes cadastrados, cada um com o seu
+ * Copilot CLI, o Antigravity CLI e os agentes cadastrados, cada um com o seu
  * `PerfilAcp`): um processo por pergunta, com o login do usuário no CLI.
  *
  * Sessão: a primeira pergunta abre uma sessão (`session/new`) e a informa em
@@ -149,7 +149,7 @@ export function promptComInstrucoesDoChat(instrucoes: string, mensagem: string, 
  * passa pela política do chat (`PoliticaDoChatNosMotores`), nunca "permitir
  * sempre"; sem autorização, a edição ou o comando negado vira o pedido de
  * autorização na tela. Por isso as negações do próprio CLI (as flags do
- * Copilot, o `tools.exclude` do Gemini) vão com o contexto de quem pode tudo
+ * Copilot, uma negação por arquivo) vão com o contexto de quem pode tudo
  * (`contextoDosArgumentosDoChat`): quem nega é o app. Sem servidor MCP do app.
  *
  * Os trechos da resposta são os `agent_message_chunk`, na ordem em que chegam.

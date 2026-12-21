@@ -8,9 +8,9 @@ import { procurarExecutavel } from "./ExecutavelDoCli";
 export interface SituacaoDoMotor {
   /** O id: um embutido ou o de um agente ACP cadastrado. */
   motor: Motor;
-  /** "Gemini CLI"; num agente cadastrado, o nome dele. */
+  /** "Antigravity CLI"; num agente cadastrado, o nome dele. */
   rotulo: string;
-  /** "Gemini"; num agente cadastrado, o nome dele. */
+  /** "Antigravity"; num agente cadastrado, o nome dele. */
   nomeCurto: string;
   tipo: "embutido" | "acp";
   instalado: boolean;
@@ -40,9 +40,9 @@ export interface DependenciasDoCatalogo {
   ambiente?: NodeJS.ProcessEnv;
   executar?: ExecutorDeComandoCurto;
   procurar?: (nomeOuCaminho: string) => string | null;
-  /** Só o do Copilot e o do Gemini: o Claude Code e o Codex têm comando de status. */
+  /** Só o do Copilot e o do Antigravity: o Claude Code e o Codex têm comando de status. */
   verificarLoginDoCopilot?: VerificadorDeLogin;
-  verificarLoginDoGemini?: VerificadorDeLogin;
+  verificarLoginDoAntigravity?: VerificadorDeLogin;
   /** Conversa curta com um agente cadastrado (versão e login pelo ACP); sem ela, só se o comando existe. */
   verificarAgenteAcp?: VerificadorDeAgenteAcp;
   /** Por quanto tempo uma consulta vale; as seguintes devolvem a mesma resposta. */
@@ -57,14 +57,14 @@ const COMO_INSTALAR: Readonly<Record<MotorEmbutido, string>> = {
   "claude-code": "Instale o Claude Code (npm install -g @anthropic-ai/claude-code) e rode `claude` uma vez para entrar.",
   codex: "Instale o Codex (npm install -g @openai/codex) e rode `codex login` para entrar.",
   copilot: "Instale o GitHub Copilot CLI (npm install -g @github/copilot) e rode `copilot login` para entrar.",
-  gemini: "Instale o Gemini CLI (npm install -g @google/gemini-cli) e rode `gemini` uma vez para entrar (login com o Google) ou defina GEMINI_API_KEY.",
+  antigravity: "Instale o Antigravity CLI (no PowerShell: irm https://antigravity.google/cli/install.ps1 | iex) e rode `agy` uma vez para entrar (login com o Google) ou defina GEMINI_API_KEY.",
 };
 
 const COMO_ENTRAR: Readonly<Record<MotorEmbutido, string>> = {
   "claude-code": "Entre no Claude Code: rode `claude` no terminal e use /login.",
   codex: "Entre no Codex: rode `codex login` no terminal.",
   copilot: "Entre no GitHub Copilot CLI: rode `copilot login` no terminal.",
-  gemini: "Entre no Gemini CLI: rode `gemini` no terminal e escolha o login com o Google, ou defina GEMINI_API_KEY.",
+  antigravity: "Entre no Antigravity CLI: rode `agy` no terminal e escolha o login com o Google, ou defina GEMINI_API_KEY.",
 };
 
 /** O que rodar num terminal para entrar em cada embutido (o botão "Entrar" da tela). */
@@ -72,7 +72,7 @@ const COMANDO_DE_LOGIN: Readonly<Record<MotorEmbutido, string>> = {
   "claude-code": "claude",
   codex: "codex login",
   copilot: "copilot login",
-  gemini: "gemini",
+  antigravity: "agy",
 };
 
 /** O número de versão no que o `--version` escreve ("codex-cli 0.169.0", "GitHub Copilot CLI 1.0.83."). */
@@ -92,7 +92,7 @@ type ConsultaDoAgente = Pick<SituacaoDoMotor, "instalado" | "versao" | "caminho"
  * os quatro embutidos, na ordem, e depois os agentes ACP cadastrados, por nome.
  *
  * Só consulta, sem gastar cota: `--version` em todos os embutidos; para o login,
- * `claude auth status`, `codex login status` e, no Copilot e no Gemini (que não
+ * `claude auth status`, `codex login status` e, no Copilot e no Antigravity (que não
  * têm comando de status), uma sessão ACP aberta e fechada sem prompt. Num
  * agente cadastrado, o comando procurado no `PATH` e uma conversa ACP curta
  * (`initialize` e `session/new` sem prompt), que dá a versão e o login. O app
@@ -260,8 +260,8 @@ export class CatalogoDeMotores {
       }
       case "copilot":
         return this.dependencias.verificarLoginDoCopilot === undefined ? null : this.dependencias.verificarLoginDoCopilot(caminho);
-      case "gemini":
-        return this.dependencias.verificarLoginDoGemini === undefined ? null : this.dependencias.verificarLoginDoGemini(caminho);
+      case "antigravity":
+        return this.dependencias.verificarLoginDoAntigravity === undefined ? null : this.dependencias.verificarLoginDoAntigravity(caminho);
     }
   }
 

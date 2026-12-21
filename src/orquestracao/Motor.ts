@@ -1,6 +1,6 @@
 /**
  * Quem de fato executa um papel da orquestração: um dos motores embutidos (o
- * Claude Code, o Codex, o GitHub Copilot CLI ou o Gemini CLI) ou um agente ACP
+ * Claude Code, o Codex, o GitHub Copilot CLI ou o Antigravity CLI) ou um agente ACP
  * que o usuário cadastrou (contexto `agentes`). Cada motor é um CLI com o
  * próprio login e a própria sessão de conversa. Objeto de valor: o id do motor
  * é o próprio valor.
@@ -14,8 +14,8 @@
  */
 export type Motor = string;
 
-/** Os motores que vêm com o app, nesta ordem. Os ids não mudam: os dados gravados continuam valendo. */
-export const MOTORES_EMBUTIDOS = ["claude-code", "codex", "copilot", "gemini"] as const;
+/** Os motores que vêm com o app, nesta ordem. Os ids não mudam: os dados gravados continuam valendo (o `gemini` antigo vira `antigravity`: `motorGravado`). */
+export const MOTORES_EMBUTIDOS = ["claude-code", "codex", "copilot", "antigravity"] as const;
 
 export type MotorEmbutido = (typeof MOTORES_EMBUTIDOS)[number];
 
@@ -28,14 +28,14 @@ const ROTULOS: Readonly<Record<MotorEmbutido, string>> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   copilot: "GitHub Copilot CLI",
-  gemini: "Gemini CLI",
+  antigravity: "Antigravity CLI",
 };
 
 const NOMES_CURTOS: Readonly<Record<MotorEmbutido, string>> = {
   "claude-code": "Claude",
   codex: "Codex",
   copilot: "Copilot",
-  gemini: "Gemini",
+  antigravity: "Antigravity",
 };
 
 /**
@@ -52,13 +52,24 @@ export function ehMotor(valor: unknown): valor is Motor {
   );
 }
 
+/**
+ * O motor como foi gravado, já no id de hoje: o Gemini CLI (`gemini`) foi
+ * desligado pelo Google em 18/06/2026 e o Antigravity CLI (`antigravity`)
+ * o substitui. Todo ponto que lê um motor de dados persistidos (ou de uma
+ * configuração antiga) passa o valor por aqui antes de validá-lo; qualquer
+ * outro valor segue como veio.
+ */
+export function motorGravado(valor: unknown): unknown {
+  return valor === "gemini" ? "antigravity" : valor;
+}
+
 export function ehMotorEmbutido(valor: unknown): valor is MotorEmbutido {
   return typeof valor === "string" && (MOTORES_EMBUTIDOS as readonly string[]).includes(valor);
 }
 
 /**
  * O nome do motor como o usuário o conhece: "Claude Code", "Codex", "GitHub
- * Copilot CLI", "Gemini CLI". Num agente cadastrado, o próprio id (o slug do
+ * Copilot CLI", "Antigravity CLI". Num agente cadastrado, o próprio id (o slug do
  * nome dele): o nome de verdade é resolvido fora do domínio (o perfil ACP do
  * agente, o catálogo dos motores e a tela, pelo `GET /api/motores`).
  */
@@ -66,7 +77,7 @@ export function rotuloDoMotor(motor: Motor): string {
   return ehMotorEmbutido(motor) ? ROTULOS[motor] : motor;
 }
 
-/** O nome curto do motor ("Claude", "Codex", "Copilot", "Gemini"); num agente cadastrado, o id. */
+/** O nome curto do motor ("Claude", "Codex", "Copilot", "Antigravity"); num agente cadastrado, o id. */
 export function nomeCurtoDoMotor(motor: Motor): string {
   return ehMotorEmbutido(motor) ? NOMES_CURTOS[motor] : motor;
 }

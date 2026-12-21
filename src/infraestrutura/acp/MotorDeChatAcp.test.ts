@@ -10,7 +10,7 @@ import { ChamadaCurtaAcp } from "./ChamadaCurtaAcp";
 import { MotorDeChatAcp } from "./MotorDeChatAcp";
 import { PerfilAcp } from "./PerfilAcp";
 import { criarPerfilDoCopilot } from "./PerfilDoCopilot";
-import { criarPerfilDoGemini } from "./PerfilDoGemini";
+import { criarPerfilDoAntigravity } from "./PerfilDoAntigravity";
 
 const AGENTE_FALSO = path.join(__dirname, "fixtures", "agenteAcpFalso.cjs");
 
@@ -190,11 +190,17 @@ describe("agente ACP no chat e nas chamadas curtas, com um agente falso", { time
       expect(ambiente.resultado).toMatchObject({ autorizacaoPendente: null, avisos: ["Bloqueado pelas permissões do chat: PowerShell · cat .env"] });
     });
 
-    it("no perfil com configuração por arquivo (Gemini), o arquivo não exclui o shell: quem nega é o app", async () => {
-      await responder(pergunta("oi"), perfilFalso(criarPerfilDoGemini("gemini")));
-      const configuracao = lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo")?.conteudo;
-      expect(configuracao).toMatchObject({ tools: { exclude: [] }, security: { disableYoloMode: true } });
-      expect(configuracao).not.toHaveProperty("mcpServers");
+    it("no perfil com configuração por arquivo, o arquivo vai sem servidor MCP: quem nega é o app", async () => {
+      const base = criarPerfilDoAntigravity("agy");
+      const perfil = {
+        ...perfilFalso(base),
+        configuracaoPorArquivo: {
+          conteudo: ({ servidor }: { servidor: unknown }) => ({ semServidor: servidor === null }),
+          ambiente: (caminho: string) => ({ CONFIGURACAO_FALSA_PATH: caminho }),
+        },
+      };
+      await responder(pergunta("oi"), perfil);
+      expect(lerLog().find((linha) => linha.tipo === "configuracao-por-arquivo")?.conteudo).toEqual({ semServidor: true });
     });
 
     it("cancela com session/cancel", async () => {

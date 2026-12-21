@@ -252,8 +252,8 @@ export const TOLERANCIA_DA_CRIACAO_EM_MS = 15_000;
 const LINHA_DO_CODEX_DO_APP = /\bcodex\b[\s\S]*\bapp-server\b/i;
 /** `copilot … --acp`: o GitHub Copilot CLI como servidor ACP (`MotorAcp`). */
 const LINHA_DO_COPILOT_DO_APP = /\bcopilot\b[\s\S]*--acp\b/i;
-/** `gemini … --acp`: o Gemini CLI como servidor ACP (`MotorAcp`); o CLI é Node, então a linha leva `node …\gemini.js --acp`. */
-const LINHA_DO_GEMINI_DO_APP = /\bgemini\b[\s\S]*--acp\b/i;
+/** `agy … acp`: o Antigravity CLI como servidor ACP (`MotorAcp`); é um binário nativo, então a linha é `…\agy.exe acp`. */
+const LINHA_DO_ANTIGRAVITY_DO_APP = /\bagy(?:\.exe)?\b[\s\S]*\bacp\b/i;
 
 /**
  * O Codex (`app-server`) e o Copilot (`--acp`) que o app iniciou: a linha de
@@ -276,7 +276,7 @@ function ehCliDeOutroMotorDeixadoPorNos(
   return (
     LINHA_DO_CODEX_DO_APP.test(linhaDeComando) ||
     LINHA_DO_COPILOT_DO_APP.test(linhaDeComando) ||
-    LINHA_DO_GEMINI_DO_APP.test(linhaDeComando) ||
+    LINHA_DO_ANTIGRAVITY_DO_APP.test(linhaDeComando) ||
     // Um agente ACP cadastrado: a linha roda o executável que o registro guardou.
     (typeof processo.executavel === "string" && linhaTrazOExecutavel(linhaDeComando, processo.executavel))
   );

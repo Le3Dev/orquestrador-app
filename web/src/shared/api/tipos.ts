@@ -9,7 +9,7 @@ export type ModeloClaude = "fable" | "opus" | "sonnet" | "haiku";
 
 /**
  * Quem executa um papel da orquestração: cada motor é um CLI com o próprio login e a própria sessão. Os embutidos
- * são "claude-code", "codex", "copilot" e "gemini"; um agente ACP cadastrado pelo usuário vira um motor com o id dele.
+ * são "claude-code", "codex", "copilot" e "antigravity"; um agente ACP cadastrado pelo usuário vira um motor com o id dele.
  */
 export type Motor = string;
 
@@ -56,9 +56,9 @@ export interface ListagemDeContasDoClaude {
  */
 export interface SituacaoDoMotor {
   motor: Motor;
-  /** Ex.: "Gemini CLI"; num agente cadastrado, o nome dele. */
+  /** Ex.: "Antigravity CLI"; num agente cadastrado, o nome dele. */
   rotulo: string;
-  /** Ex.: "Gemini", para as frases curtas ("limite do Gemini atingido"); num agente cadastrado, o nome dele. */
+  /** Ex.: "Antigravity", para as frases curtas ("limite do Antigravity atingido"); num agente cadastrado, o nome dele. */
   nomeCurto: string;
   tipo: TipoDeMotor;
   instalado: boolean;
@@ -827,7 +827,7 @@ export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: s
 
 /* --------------------------------------------------------------------------
    Chat rápido (`/api/chat`): perguntas avulsas a um motor (o Claude Code, o Codex, o
-   Copilot, o Gemini ou um agente cadastrado), fora dos Orquestradores.
+   Copilot, o Antigravity ou um agente cadastrado), fora dos Orquestradores.
    Mantenha em sincronia com as rotas e os eventos do chat no servidor.
    -------------------------------------------------------------------------- */
 

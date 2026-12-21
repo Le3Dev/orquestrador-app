@@ -49,7 +49,7 @@ describe("roteadores do chat, da melhoria e da escuta", () => {
     const roteador = new RoteadorDoMotorDeChat({ motorDe });
 
     expect(await roteador.responder(pergunta("codex"), () => undefined, sinal)).toMatchObject({ sucesso: true, resposta: "codex" });
-    expect(await roteador.responder(pergunta("gemini"), () => undefined, sinal)).toMatchObject({ resposta: "gemini" });
+    expect(await roteador.responder(pergunta("antigravity"), () => undefined, sinal)).toMatchObject({ resposta: "antigravity" });
     expect(await roteador.responder(pergunta("desconhecido"), () => undefined, sinal)).toEqual({
       sucesso: false,
       motivo: "O agente desconhecido não está cadastrado.",
@@ -80,7 +80,7 @@ describe("roteadores do chat, da melhoria e da escuta", () => {
     const roteador = new RoteadorDoMotorDeChat({ motorDe, instrucoesDoUsuario });
 
     await roteador.responder(pergunta("codex"), () => undefined, sinal);
-    await roteador.responder({ ...pergunta("gemini"), pastaDoProjeto: "/projetos/app" }, () => undefined, sinal);
+    await roteador.responder({ ...pergunta("antigravity"), pastaDoProjeto: "/projetos/app" }, () => undefined, sinal);
     await roteador.responder({ ...pergunta("claude-code"), pastaDoProjeto: "/projetos/app" }, () => undefined, sinal);
 
     expect(recebidas.map((enviada) => enviada.instrucoesDoUsuario)).toEqual([

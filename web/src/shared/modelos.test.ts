@@ -58,11 +58,11 @@ describe("motores", () => {
     expect(rotuloDoMotor("claude-code")).toBe("Claude Code");
     expect(rotuloDoMotor("codex")).toBe("Codex");
     expect(rotuloDoMotor("copilot")).toBe("GitHub Copilot CLI");
-    expect(rotuloDoMotor("gemini")).toBe("Gemini CLI");
+    expect(rotuloDoMotor("antigravity")).toBe("Antigravity CLI");
     expect(nomeCurtoDoMotor("claude-code")).toBe("Claude");
     expect(nomeCurtoDoMotor("copilot")).toBe("Copilot");
     expect(ehMotor("codex")).toBe(true);
-    expect(ehMotor("gemini")).toBe(true);
+    expect(ehMotor("antigravity")).toBe(true);
     expect(ehMotor(undefined)).toBe(false);
   });
 
@@ -174,9 +174,9 @@ describe("motores", () => {
         modeloDoOrquestrador: "opus",
         modeloDosSubagentes: "sonnet",
       });
-      expect(comPredefinicao({ ...configuracao, motorDosSubagentes: "gemini", modeloDosSubagentes: "padrao" }, economico)).toMatchObject({
+      expect(comPredefinicao({ ...configuracao, motorDosSubagentes: "antigravity", modeloDosSubagentes: "padrao" }, economico)).toMatchObject({
         modeloDoOrquestrador: "opus",
-        motorDosSubagentes: "gemini",
+        motorDosSubagentes: "antigravity",
         modeloDosSubagentes: "padrao",
       });
     });

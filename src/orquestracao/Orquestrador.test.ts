@@ -1022,8 +1022,8 @@ describe("Orquestrador e os vários motores", () => {
       orquestrador.registrarLimiteDoMotor("codex", depois(30).toISOString());
       expect(orquestrador.motorParaComecar(depois(5), "codex")).toBe("claude-code");
 
-      const semGemini = novoOrquestrador();
-      expect(semGemini.motorParaComecar(agora, "codex")).toBe("claude-code");
+      const semantigravity = novoOrquestrador();
+      expect(semantigravity.motorParaComecar(agora, "codex")).toBe("claude-code");
     });
   });
 

@@ -84,7 +84,7 @@ describe("validarConfiguracao", () => {
       validarConfiguracao({ pastaRaizDosProjetos: "projetos", caminhoDoClaudeCode: "claude.exe" }, verificadores),
     ).toHaveLength(2);
     expect(validarConfiguracao({ pastaRaizDosProjetos: pasta }, verificadores)).toEqual([
-      "Escolha pelo menos um motor de IA: Claude Code, Codex, GitHub Copilot CLI ou Gemini CLI.",
+      "Escolha pelo menos um motor de IA: Claude Code, Codex, GitHub Copilot CLI ou Antigravity CLI.",
     ]);
     const erros = validarConfiguracao(
       { pastaRaizDosProjetos: pasta + "-x", caminhoDoClaudeCode: claude },
@@ -94,9 +94,9 @@ describe("validarConfiguracao", () => {
   });
 
   it("aceita qualquer motor sozinho, sem o Claude Code", () => {
-    const gemini = path.resolve(os.tmpdir(), "gemini.cmd");
-    const v = { ehPasta: existeSo(pasta), ehArquivo: existeSo(gemini) };
-    expect(validarConfiguracao({ pastaRaizDosProjetos: pasta, caminhoDoGemini: gemini }, v)).toEqual([]);
+    const agy = path.resolve(os.tmpdir(), "agy.exe");
+    const v = { ehPasta: existeSo(pasta), ehArquivo: existeSo(agy) };
+    expect(validarConfiguracao({ pastaRaizDosProjetos: pasta, caminhoDoAntigravity: agy }, v)).toEqual([]);
   });
 
   it("recusa um motor preenchido que não existe, nomeando-o", () => {
@@ -117,8 +117,8 @@ describe("detectarCliDoWindows", () => {
   });
 
   it("prefere .exe a .cmd e o PATH ao npm", () => {
-    expect(detectarCliDoWindows("gemini", ambiente, existeSo("C:\\bin\\gemini.exe", "C:\\bin\\gemini.cmd"), "win32")).toBe(
-      "C:\\bin\\gemini.exe",
+    expect(detectarCliDoWindows("agy", ambiente, existeSo("C:\\bin\\agy.exe", "C:\\bin\\agy.cmd"), "win32")).toBe(
+      "C:\\bin\\agy.exe",
     );
   });
 
@@ -173,7 +173,7 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
       caminhoDoClaudeCode: "C:\\c.exe",
       caminhoDoCodex: "C:\\codex.cmd",
       caminhoDoCopilot: "",
-      caminhoDoGemini: "",
+      caminhoDoAntigravity: "",
       historicoImportadoDe: null,
       porta: 51_234,
     };
@@ -190,10 +190,18 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
       caminhoDoClaudeCode: "y",
       caminhoDoCodex: "",
       caminhoDoCopilot: "",
-      caminhoDoGemini: "",
+      caminhoDoAntigravity: "",
       historicoImportadoDe: null,
       porta: null,
     });
+  });
+
+  it("descarta o caminhoDoGemini antigo, que é de outro executável", () => {
+    fs.writeFileSync(
+      caminhoDaConfiguracao(pastaDoUsuario),
+      JSON.stringify({ pastaRaizDosProjetos: "C:\\p", caminhoDoGemini: "C:\\gemini.cmd" }),
+    );
+    expect(lerConfiguracaoLocal(pastaDoUsuario).caminhoDoAntigravity).toBe("");
   });
 
   it("normaliza um arquivo editado à mão", () => {
@@ -206,7 +214,7 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
       caminhoDoClaudeCode: "",
       caminhoDoCodex: "",
       caminhoDoCopilot: "",
-      caminhoDoGemini: "",
+      caminhoDoAntigravity: "",
       historicoImportadoDe: null,
       porta: null,
     });

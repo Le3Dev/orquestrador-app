@@ -12,7 +12,7 @@ export interface FalhaClassificada {
  * Limite de uso ou de cota do plano: o Copilot fala em "Sorry, your request was
  * rate-limited", "user_weekly_rate_limited", "You have exceeded your premium
  * request allowance" e "AI credits" (textos vistos em relatos de usuários e na
- * documentação, sem lista oficial); o Gemini CLI devolve o 429 do ACP ("Rate limit
+ * documentação, sem lista oficial); o Antigravity CLI devolve o 429 do ACP ("Rate limit
  * exceeded. Try again later.") e, da API, "RESOURCE_EXHAUSTED" e "You have exhausted
  * your capacity on this model"; o Codex diz o motivo pelo `codexErrorInfo`
  * (`usageLimitExceeded`), tratado à parte, e em "usage limit"; ambos podem devolver

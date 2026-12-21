@@ -123,7 +123,7 @@ function ehFaltaDeLoginNoTexto(texto: string): boolean {
 
 /**
  * `MotorDeAgentes` sobre um CLI que fala o Agent Client Protocol (o GitHub
- * Copilot CLI, o Gemini CLI e os agentes ACP cadastrados pelo usuário, cada um
+ * Copilot CLI, o Antigravity CLI e os agentes ACP cadastrados pelo usuário, cada um
  * com o seu `PerfilAcp`): um processo por turno, com o login do usuário.
  *
  * O ACP não tem prompt de sistema: as regras do Orquestrador e o bloco
@@ -310,7 +310,7 @@ export class MotorAcp implements MotorDeAgentes, ExecutorDeSubtarefa {
       conferencia.conferirCitados();
     };
 
-    // A configuração por arquivo (perfil do Gemini): o token do servidor MCP do app vai num arquivo só do dono.
+    // A configuração por arquivo (perfil com configuração por arquivo): o token do servidor MCP do app vai num arquivo só do dono.
     let pastaDaConfiguracao: string | null = null;
     let ambienteDaConfiguracao: Record<string, string> = {};
     const configuracaoPorArquivo = perfil.configuracaoPorArquivo;

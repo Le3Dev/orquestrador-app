@@ -64,7 +64,7 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
 
 /* ---------------- Motores ----------------
  * Cada papel (Orquestrador e Subagentes) roda num motor: o Claude Code (o original e o padrão), outro CLI embutido
- * (Codex, GitHub Copilot CLI, Gemini CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
+ * (Codex, GitHub Copilot CLI, Antigravity CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
  * se fala os modelos do Claude) vem do catálogo (`catalogoDosMotores`); os modelos, a reserva e o esforço dependem
  * do motor. */
 

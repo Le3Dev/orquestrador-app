@@ -557,7 +557,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
         esforcoDosSubagentes: "medio",
       });
 
-      for (const motor of ["claude-code", "codex", "copilot", "gemini"]) {
+      for (const motor of ["claude-code", "codex", "copilot", "antigravity"]) {
         expect(configuracao.esforcoDoOrquestradorNo(motor)).toBe("alto");
         expect(configuracao.esforcoDosSubagentesNo(motor)).toBe("medio");
       }

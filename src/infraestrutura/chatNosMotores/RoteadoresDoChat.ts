@@ -31,7 +31,7 @@ export interface DependenciasDoRoteadorDoChat {
 
 /**
  * `MotorDeChat` que escolhe a implementação pelo `pergunta.motor` a cada
- * pergunta: o Claude Code, o Codex ou um agente ACP (Copilot, Gemini ou
+ * pergunta: o Claude Code, o Codex ou um agente ACP (Copilot, Antigravity ou
  * cadastrado). É o único motor que o `ServicoDeChat` recebe.
  */
 export class RoteadorDoMotorDeChat implements MotorDeChat {
