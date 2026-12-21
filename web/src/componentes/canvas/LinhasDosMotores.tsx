@@ -1,4 +1,6 @@
-import { t } from "../../i18n";
+import { useEffect, useState } from "react";
+
+import { t, type ChaveDeTexto } from "../../i18n";
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, EsforcosHerdados, Motor } from "../../shared/api/tipos";
 import { type DescricaoDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
 import {
@@ -20,7 +22,12 @@ import {
   ordemDeReservaDe,
   rotuloDoMotor,
 } from "../../shared/modelos";
-import { rodandoNoWindows } from "../../shared/ponteDoDesktop";
+import {
+  apiDasPermissoesDoComputador,
+  controleDoComputadorDisponivel,
+  type PermissaoDoComputador,
+  type PermissoesDoComputador,
+} from "../../shared/ponteDoDesktop";
 import "../../theme/motores.css";
 import { AvisoDoEsforcoHerdado, Rotulo } from "./LinhasDaConfiguracao";
 import { MenuDeModelo } from "./MenuDeModelo";
@@ -396,7 +403,73 @@ export function LinhaDaCompactacao({
   );
 }
 
-/** O liga e desliga do controle do computador (tela, mouse e teclado). Só no Windows nesta versão. */
+const PERMISSOES_DO_COMPUTADOR: ReadonlyArray<{ tipo: PermissaoDoComputador; rotulo: ChaveDeTexto }> = [
+  { tipo: "acessibilidade", rotulo: "canvasConfiguracoes.motores.permissaoAcessibilidade" },
+  { tipo: "gravacaoDeTela", rotulo: "canvasConfiguracoes.motores.permissaoGravacaoDeTela" },
+];
+
+/**
+ * No app do Mac, o estado das permissões do macOS que o controle do computador usa, com "Abrir Ajustes" em cada
+ * uma que falta. Consulta ao montar e de novo quando a janela volta ao foco (o usuário voltou dos Ajustes).
+ * Fora do Mac (ou com uma ponte antiga), não mostra nada.
+ */
+function PermissoesDoMac() {
+  const [api] = useState(apiDasPermissoesDoComputador);
+  const [permissoes, setPermissoes] = useState<PermissoesDoComputador | null>(null);
+
+  useEffect(() => {
+    if (api === null) return;
+    let ativo = true;
+    const consultar = () => {
+      api
+        .consultar()
+        .then((estado) => {
+          if (ativo) setPermissoes(estado);
+        })
+        .catch(() => undefined);
+    };
+    consultar();
+    window.addEventListener("focus", consultar);
+    return () => {
+      ativo = false;
+      window.removeEventListener("focus", consultar);
+    };
+  }, [api]);
+
+  if (api === null || permissoes === null || permissoes.plataforma !== "mac") return null;
+  return (
+    <ul className="flex min-w-0 flex-col gap-1" aria-label={t("canvasConfiguracoes.motores.permissoesDoMac")}>
+      {PERMISSOES_DO_COMPUTADOR.map(({ tipo, rotulo }) => {
+        const liberada = permissoes[tipo];
+        const nome = t(rotulo);
+        return (
+          <li key={tipo} className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <span className={liberada ? "hint" : "hint-warning"}>
+              {nome}:{" "}
+              {liberada
+                ? t("canvasConfiguracoes.motores.permissaoLiberada")
+                : t("canvasConfiguracoes.motores.permissaoFaltando")}
+            </span>
+            {!liberada && (
+              <button
+                type="button"
+                className="botao-de-texto"
+                aria-label={t("canvasConfiguracoes.motores.abrirAjustesDe", { permissao: nome })}
+                onClick={() => {
+                  api.abrirAjustes(tipo).catch(() => undefined);
+                }}
+              >
+                {t("canvasConfiguracoes.motores.abrirAjustes")}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** O liga e desliga do controle do computador (tela, mouse e teclado). No app do Windows e do Mac. */
 export function LinhaDoComputador({
   valor,
   aoMudar,
@@ -405,7 +478,7 @@ export function LinhaDoComputador({
   aoMudar: (configuracao: DadosDaConfiguracao) => void;
 }) {
   const ligado = valor.controleDoComputador === true;
-  const disponivel = rodandoNoWindows();
+  const disponivel = controleDoComputadorDisponivel();
   return (
     <div className="linha-da-criacao">
       <Rotulo
@@ -434,6 +507,7 @@ export function LinhaDoComputador({
             {t("canvasConfiguracoes.motores.computadorIndisponivel")}
           </span>
         )}
+        {disponivel && <PermissoesDoMac />}
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import {
   ComandoDoComputador,
   ControleDoComputador,
   ErroDoComputador,
+  MotivoDoErroDoComputador,
   MENSAGEM_DE_COMANDO_DO_COMPUTADOR_CANCELADO,
   MENSAGEM_DO_COMPUTADOR_SO_NO_DESKTOP,
   ResultadoDoComputador,
@@ -15,7 +16,7 @@ export const TEMPO_LIMITE_DO_COMANDO_DO_COMPUTADOR_EM_MS = 60_000;
 export interface OpcoesDoControleDoComputadorPeloElectron {
   /** Nula fora do aplicativo desktop. */
   porta: PortaParaOProcessoPai | null;
-  /** O usuário apertou Ctrl+Alt+Esc: `{ tipo: "computador:parar", orquestradorId }`. */
+  /** O usuário apertou Ctrl+Alt+Esc (no Mac, Ctrl+Option+Esc): `{ tipo: "computador:parar", orquestradorId }`. */
   aoParar?: (orquestradorId: string) => void;
   tempoLimiteEmMs?: number;
   gerarId?: () => string;
@@ -30,7 +31,8 @@ interface ComandoEmEspera {
 /**
  * Executa os comandos do computador no Electron. Protocolo pela `parentPort`:
  * servidor -> app `{ tipo: "computador:comando", id, orquestradorId, comando }` (e `computador:cancelar`);
- * app -> servidor `{ tipo: "computador:resposta", id, ok, resultado | erro: { mensagem } }`.
+ * app -> servidor `{ tipo: "computador:resposta", id, ok, resultado | erro: { motivo?, mensagem } }`.
+ * Do `motivo` do app só passa "sem_permissao" (permissão do macOS faltando); o resto vira "falhou".
  */
 export class ControleDoComputadorPeloElectron implements ControleDoComputador {
   private readonly emEspera = new Map<string, ComandoEmEspera>();
@@ -140,8 +142,9 @@ export class ControleDoComputadorPeloElectron implements ControleDoComputador {
       espera.resolver(typeof resultado === "object" && resultado !== null ? (resultado as ResultadoDoComputador) : {});
       return;
     }
-    const erro = mensagem["erro"];
-    const texto = typeof erro === "object" && erro !== null ? (erro as Record<string, unknown>)["mensagem"] : undefined;
-    espera.rejeitar(new ErroDoComputador("falhou", typeof texto === "string" && texto !== "" ? texto : "O computador falhou."));
+    const erro = typeof mensagem["erro"] === "object" && mensagem["erro"] !== null ? (mensagem["erro"] as Record<string, unknown>) : {};
+    const texto = erro["mensagem"];
+    const motivo: MotivoDoErroDoComputador = erro["motivo"] === "sem_permissao" ? "sem_permissao" : "falhou";
+    espera.rejeitar(new ErroDoComputador(motivo, typeof texto === "string" && texto !== "" ? texto : "O computador falhou."));
   }
 }

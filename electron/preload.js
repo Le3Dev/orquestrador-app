@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld("electron", {
   // Cópia de teste: string com o nome da cópia, ou null (sempre null no app instalado).
   copiaDeTeste,
 
+  // Controle do computador: { plataforma: "mac"|"windows"|"outra", acessibilidade, gravacaoDeTela }.
+  permissoesDoComputador: () => ipcRenderer.invoke("computador:permissoes"),
+  // Abre o painel do macOS da permissão ("acessibilidade" | "gravacaoDeTela"); false fora do Mac.
+  abrirAjustesDaPermissao: (tipo) => ipcRenderer.invoke("computador:abrir-ajustes-da-permissao", String(tipo)),
+
   janela: {
     minimizar: () => ipcRenderer.invoke("janela:minimizar"),
     // Alterna entre maximizado e restaurado.

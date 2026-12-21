@@ -37,9 +37,15 @@ export interface ResultadoDaCaptura extends AppEmFoco {
   altura: number;
 }
 
+/**
+ * Por que o comando falhou. "sem_permissao": o macOS não deu ao app a permissão
+ * do sistema (Acessibilidade ou Gravação de Tela); a mensagem diz qual ligar.
+ */
+export type MotivoDoErroDoComputador = "indisponivel" | "cancelado" | "tempo_esgotado" | "falhou" | "sem_permissao";
+
 export class ErroDoComputador extends Error {
   constructor(
-    public readonly motivo: "indisponivel" | "cancelado" | "tempo_esgotado" | "falhou",
+    public readonly motivo: MotivoDoErroDoComputador,
     mensagem: string,
   ) {
     super(mensagem);

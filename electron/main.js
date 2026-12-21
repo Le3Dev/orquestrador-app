@@ -94,6 +94,7 @@ const {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   utilityProcess,
   WebContentsView,
@@ -151,7 +152,7 @@ const {
 const { importarHistorico, localizarHistoricoAntigo } = require("./importacaoDoHistorico");
 const { criarVistasDaPrevia } = require("./vistaDaPrevia");
 const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
-const { criarControleDoComputador, criarExecutorDePowerShell } = require("./controleDoComputador");
+const { criarControleDoComputador, criarExecutorDePowerShell, criarExecutorDeJxa } = require("./controleDoComputador");
 const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
 const { CANAL_FIM_DO_PEDIDO, criarNotificacaoDoPedido } = require("./notificacaoDoPedido");
 const { baixarModelo, pastaDosModelos } = require("./modelosDaTranscricao");
@@ -1622,8 +1623,8 @@ const navegadorDoAgente = criarNavegadorDoAgente({
   registrar: (texto) => registrarNoLog("navegador", texto),
 });
 
-// Controle do computador (electron/controleDoComputador.js): só Windows nesta
-// versão. Ctrl+Alt+Esc (registrado só enquanto há controle) para tudo.
+// Controle do computador (electron/controleDoComputador.js): Windows e macOS.
+// Ctrl+Alt+Esc (no Mac Ctrl+Option+Esc; registrado só enquanto há controle) para tudo.
 const controleDoComputador = criarControleDoComputador({
   plataforma: process.platform,
   screen,
@@ -1632,6 +1633,9 @@ const controleDoComputador = criarControleDoComputador({
   BrowserWindow,
   carregarNut: () => require("@nut-tree-fork/nut-js"),
   executarPowerShell: criarExecutorDePowerShell(execFile),
+  executarJxa: criarExecutorDeJxa(execFile),
+  systemPreferences,
+  abrirUrl: (url) => shell.openExternal(url),
   fs,
   path,
   pastaDeVideos: () => path.join(app.getPath("videos"), "Go subagents"),
@@ -1642,6 +1646,10 @@ const controleDoComputador = criarControleDoComputador({
   idioma: () => obterIdioma(),
   registrar: (texto) => registrarNoLog("computador", texto),
 });
+
+// Permissões do macOS para o controle do computador (Acessibilidade e Gravação de Tela).
+ipcMain.handle("computador:permissoes", () => controleDoComputador.permissoes());
+ipcMain.handle("computador:abrir-ajustes-da-permissao", (_e, tipo) => controleDoComputador.abrirAjustesDaPermissao(tipo));
 
 ipcMain.on("navegador-do-agente:posicionar",(evento, dados) => navegadorDoAgente.aoPosicionar(evento, dados));
 ipcMain.handle("navegador-do-agente:mostrar", (evento, dados) => navegadorDoAgente.aoMostrar(evento, dados));

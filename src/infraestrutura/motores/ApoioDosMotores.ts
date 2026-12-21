@@ -2,7 +2,12 @@ import { readFile } from "node:fs/promises";
 
 import { integracoesLigadas } from "../../integracoes";
 import { UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
-import { FERRAMENTA_DE_DELEGACAO, precisaDeDelegacaoPeloApp, suportaControleDoComputador } from "../../orquestracao/InstrucoesDoOrquestrador";
+import {
+  FERRAMENTA_DE_DELEGACAO,
+  plataformaDoSistema,
+  precisaDeDelegacaoPeloApp,
+  suportaControleDoComputador,
+} from "../../orquestracao/InstrucoesDoOrquestrador";
 import { PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { NOME_DO_GRUPO_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
 import { NOME_DO_GRUPO_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
@@ -28,13 +33,13 @@ export const FERRAMENTAS_DO_APP_POR_PADRAO: FerramentasDoAppNoTurno = (pedido) =
  * subagentes sozinho (`precisaDeDelegacaoPeloApp`), e o navegador do agente,
  * só com a opção ligada, no nível "Editar e rodar comandos" e fora do
  * planejamento (`permiteNavegador`). É o `ferramentasDoTurno` que o `root.ts`
- * dá ao Claude Code e a `montarMotores`. Só Claude Code e Codex recebem imagens do computador.
+ * dá ao Claude Code e a `montarMotores`. Só Claude Code e Codex recebem imagens do computador (no Windows e no Mac).
  */
 export const FERRAMENTAS_DO_APP_NO_TURNO: FerramentasDoAppNoTurno = (pedido) => ({
   ...FERRAMENTAS_DO_APP_POR_PADRAO(pedido),
   [NOME_DO_GRUPO_DO_NAVEGADOR]: pedido.configuracao.permiteNavegador(pedido.modo),
   ...ferramentasDasIntegracoesDoPedido(pedido),
-  ...(suportaControleDoComputador(pedido.motor, process.platform === "win32" ? "windows" : "unix") &&
+  ...(suportaControleDoComputador(pedido.motor, plataformaDoSistema(process.platform)) &&
     pedido.configuracao.permiteComputador(pedido.modo)
     ? { [NOME_DO_GRUPO_DO_COMPUTADOR]: true }
     : {}),
