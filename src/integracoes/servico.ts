@@ -56,6 +56,74 @@ export interface DependenciasDoServico {
   agora?: () => number;
   /** Chamado a cada mudança de estado (conectar, desconectar, ligar...). */
   aoMudar?: (id: IdDaIntegracao) => void;
+  /** Pausa antes de consultar a conta de novo no login (padrão 1 s; curta nos testes). */
+  pausaDaNovaTentativaMs?: number;
+}
+
+/** Pausa antes da segunda consulta da conta no login. */
+const PAUSA_DA_NOVA_TENTATIVA_MS = 1000;
+
+/** Resposta HTTP de erro do provedor (guarda o status para mensagens específicas). */
+class FalhaHttp extends Error {
+  constructor(readonly status: number, detalhe?: string) {
+    super(detalhe ?? `HTTP ${status}`);
+  }
+}
+
+function codigoDaCausa(causa: unknown): string | null {
+  if (causa === null || typeof causa !== "object") return null;
+  const { code, errors } = causa as { code?: unknown; errors?: unknown };
+  if (typeof code === "string" && code !== "") return code;
+  if (Array.isArray(errors)) {
+    for (const interno of errors) {
+      const codigo = codigoDaCausa(interno);
+      if (codigo !== null) return codigo;
+    }
+  }
+  return null;
+}
+
+/**
+ * Traduz a falha de rede do `fetch` do Node ("fetch failed", com o motivo em `cause`)
+ * num texto em português com o host e a causa.
+ */
+export function descreverFalhaDeRede(erro: unknown, host: string): string {
+  const causa = erro instanceof Error ? erro.cause : undefined;
+  const codigo = codigoDaCausa(causa) ?? codigoDaCausa(erro);
+  if (codigo === null) {
+    const texto = causa instanceof Error ? causa.message : erro instanceof Error ? erro.message : String(erro);
+    return `falha de rede ao acessar ${host} (${texto})`;
+  }
+  if (codigo === "ENOTFOUND" || codigo === "EAI_AGAIN") {
+    return `não foi possível encontrar ${host} (DNS) — verifique a internet ou o proxy`;
+  }
+  if (codigo === "ECONNREFUSED") return `a conexão com ${host} foi recusada`;
+  if (codigo === "ECONNRESET" || codigo === "EPIPE" || codigo === "UND_ERR_SOCKET") {
+    return `a conexão com ${host} foi interrompida`;
+  }
+  if (codigo === "ETIMEDOUT" || codigo === "UND_ERR_CONNECT_TIMEOUT" || codigo === "UND_ERR_HEADERS_TIMEOUT") {
+    return `tempo esgotado ao conectar em ${host}`;
+  }
+  if (codigo === "ENETUNREACH" || codigo === "EHOSTUNREACH") return `${host} está inacessível a partir desta rede`;
+  if (
+    codigo.startsWith("CERT_") ||
+    codigo.startsWith("ERR_TLS_") ||
+    codigo === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
+    codigo === "UNABLE_TO_GET_ISSUER_CERT_LOCALLY" ||
+    codigo === "SELF_SIGNED_CERT_IN_CHAIN" ||
+    codigo === "DEPTH_ZERO_SELF_SIGNED_CERT"
+  ) {
+    return `certificado não confiável em ${host} (proxy ou inspeção de TLS da rede?) [${codigo}]`;
+  }
+  return `falha de rede ao acessar ${host} (${codigo})`;
+}
+
+function hostDe(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }
 
 const PAGINA_PRONTO = (titulo: string, mensagem: string): string =>
@@ -80,6 +148,16 @@ export class ServicoDeIntegracoes {
     return CATALOGO.map((definicao) => this.estadoDe(definicao));
   }
 
+  /** Como `listar()`, mas antes aguarda a configuração do servidor (cache vazio/velho); falha = responde com o que há. */
+  async listarAtualizado(): Promise<EstadoDaIntegracao[]> {
+    try {
+      await this.prepararServidor();
+    } catch {
+      // segue com a última configuração conhecida
+    }
+    return this.listar();
+  }
+
   buscar(id: IdDaIntegracao): EstadoDaIntegracao {
     return this.estadoDe(definicaoDe(id));
   }
@@ -90,6 +168,14 @@ export class ServicoDeIntegracoes {
       .todos()
       .filter((r) => r.orquestradores.includes(orquestradorId))
       .map((r) => r.id);
+  }
+
+  /** Integrações conectadas que ainda NÃO estão liberadas a este Orquestrador: o que ele pode pedir. */
+  integracoesParaPedir(orquestradorId: string): { id: IdDaIntegracao; nome: string }[] {
+    return this.dep.repositorio
+      .todos()
+      .filter((r) => !r.orquestradores.includes(orquestradorId))
+      .map((r) => ({ id: r.id, nome: definicaoDe(r.id).nome }));
   }
 
   private estadoDe(definicao: DefinicaoDeIntegracao): EstadoDaIntegracao {
@@ -283,16 +369,22 @@ export class ServicoDeIntegracoes {
         code: codigo,
         redirect_uri: pendente.redirectUri,
       };
-      if (definicao.endpoints.pkce) {
-        corpo.code_verifier = pendente.verifier;
-      }
+      // Vai sempre: o servidor de licenças exige o code_verifier no tipo "codigo" (e o ignora nos provedores
+      // sem PKCE). No modo direto, ele só é enviado ao provedor quando há PKCE (ver pedirToken).
+      corpo.code_verifier = pendente.verifier;
       const lido = await this.pedirToken(definicao, cliente, corpo);
       const credencial = this.paraCredencial(lido, null);
       let conta = lido.conta;
-      try {
-        conta = (await this.consultarConta(definicao, credencial.accessToken)) ?? conta;
-      } catch {
-        // A conta é só informativa: o token já vale.
+      // A conta é só informativa: o token já vale. Uma falha momentânea ganha uma nova tentativa.
+      for (let tentativa = 1; tentativa <= 2; tentativa++) {
+        try {
+          conta = (await this.consultarConta(definicao, credencial.accessToken)) ?? conta;
+          break;
+        } catch {
+          if (tentativa === 1) {
+            await new Promise((resolver) => setTimeout(resolver, this.dep.pausaDaNovaTentativaMs ?? PAUSA_DA_NOVA_TENTATIVA_MS));
+          }
+        }
       }
       const anterior = this.dep.repositorio.buscar(definicao.id);
       await this.dep.repositorio.salvar({
@@ -339,12 +431,25 @@ export class ServicoDeIntegracoes {
   async testar(id: IdDaIntegracao): Promise<{ conta: string | null }> {
     const definicao = definicaoDe(id);
     const token = await this.tokenValido(id);
+    let conta: string | null;
     try {
-      return { conta: await this.consultarConta(definicao, token) };
+      conta = await this.consultarConta(definicao, token);
     } catch (erro) {
+      if (erro instanceof FalhaHttp && (erro.status === 401 || erro.status === 403)) {
+        throw new ErroDeIntegracao(
+          "falha_oauth",
+          `${definicao.nome} recusou o token (HTTP ${erro.status}). Desconecte e conecte de novo para renovar o acesso.`,
+        );
+      }
       const mensagem = erro instanceof Error ? erro.message : "Falha ao testar.";
       throw new ErroDeIntegracao("falha_oauth", `A conexão com ${definicao.nome} não respondeu: ${mensagem}`);
     }
+    const registro = this.dep.repositorio.buscar(id);
+    if (conta !== null && registro !== null && registro.conta !== conta) {
+      await this.dep.repositorio.salvar({ ...registro, conta });
+      this.dep.aoMudar?.(id);
+    }
+    return { conta };
   }
 
   async ligar(id: IdDaIntegracao, orquestradorId: string, ligada: boolean): Promise<EstadoDaIntegracao> {
@@ -454,6 +559,7 @@ export class ServicoDeIntegracoes {
     }
     const cabecalhos: Record<string, string> = { Accept: "application/json" };
     const campos = { ...corpo };
+    if (!endpoints.pkce) delete campos.code_verifier;
     if (endpoints.autenticacaoDoCliente === "basic") {
       cabecalhos.Authorization = `Basic ${Buffer.from(`${cliente.id}:${cliente.segredo ?? ""}`).toString("base64")}`;
     } else {
@@ -470,7 +576,7 @@ export class ServicoDeIntegracoes {
       cabecalhos["Content-Type"] = "application/x-www-form-urlencoded";
       corpoDaRequisicao = new URLSearchParams(campos).toString();
     }
-    const resposta = await this.busca(endpoints.token, { method: "POST", headers: cabecalhos, body: corpoDaRequisicao });
+    const resposta = await this.buscarNaRede(endpoints.token, { method: "POST", headers: cabecalhos, body: corpoDaRequisicao });
     let json: Record<string, unknown> = {};
     try {
       json = (await resposta.json()) as Record<string, unknown>;
@@ -486,13 +592,22 @@ export class ServicoDeIntegracoes {
 
   private async consultarConta(definicao: DefinicaoDeIntegracao, token: string): Promise<string | null> {
     const { conta } = definicao.endpoints;
-    const resposta = await this.busca(conta.url, {
+    const resposta = await this.buscarNaRede(conta.url, {
       method: definicao.provedor === "slack" ? "POST" : "GET",
       headers: { ...(conta.cabecalhos ?? {}), Authorization: `Bearer ${token}` },
     });
     if (!resposta.ok) {
-      throw new Error(`HTTP ${resposta.status}`);
+      throw new FalhaHttp(resposta.status);
     }
     return conta.extrair((await resposta.json()) as Record<string, unknown>);
+  }
+
+  /** `fetch` com a falha de rede traduzida (host e causa real, em vez de "fetch failed"). */
+  private async buscarNaRede(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await this.busca(url, init);
+    } catch (erro) {
+      throw new Error(descreverFalhaDeRede(erro, hostDe(url)), { cause: erro });
+    }
   }
 }

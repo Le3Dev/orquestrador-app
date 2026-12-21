@@ -58,7 +58,11 @@ describe("ErroDoCanvas", () => {
     const aoFechar = vi.fn();
     render(<ErroDoCanvas erro="Não foi possível criar a nota: servidor fora." aoFechar={aoFechar} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Não foi possível criar a nota: servidor fora.");
+    const aviso = screen.getByRole("alert");
+    expect(aviso).toHaveTextContent("Não foi possível criar a nota: servidor fora.");
+    // Compacto e no tom de erro; o X no canto é um ícone desenhado, sem caractere.
+    expect(aviso).toHaveClass("alert", "alert-error", "aviso-do-canvas");
+    expect(screen.getByRole("button", { name: "Fechar aviso" }).querySelector("svg")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Fechar aviso" }));
     expect(aoFechar).toHaveBeenCalledTimes(1);
   });

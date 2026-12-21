@@ -1,10 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { classificarFalhaDoMotor, epochEmIso, falhaDoMotor, liberaEmDoTexto } from "./ClassificadorDeFalhasDosMotores";
+import { classificarFalhaDoMotor, ehLoginExpirado, epochEmIso, falhaDoMotor, liberaEmDoTexto } from "./ClassificadorDeFalhasDosMotores";
 
 const AGORA = Date.parse("2026-11-17T12:00:00.000Z");
 
 describe("classificarFalhaDoMotor", () => {
+  it.each([
+    ["Failed to authenticate: OAuth session expired and could not be refreshed"],
+    ["Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator."],
+    ["Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again."],
+  ])("login expirado: %s", (texto) => {
+    expect(classificarFalhaDoMotor([texto])).toEqual({ causa: "login_expirado", liberaEm: null });
+    expect(ehLoginExpirado(texto)).toBe(true);
+  });
+
+  it("falha comum não vira login expirado", () => {
+    expect(classificarFalhaDoMotor(["syntax error no arquivo"]).causa).toBe("outro");
+    expect(ehLoginExpirado("MCP server github requires OAuth authorization")).toBe(false);
+  });
+
+  it("falhaDoMotor diz que é preciso entrar de novo e guarda o texto original", () => {
+    const falha = falhaDoMotor("codex", "Failed to authenticate: OAuth token revoked.", [], null);
+    expect(falha).toMatchObject({ causa: "login_expirado", motivo: expect.stringContaining("entre de novo") });
+    expect(falha.motivo).toContain("OAuth token revoked");
+  });
+
   it.each([
     ["You've hit your usage limit. Upgrade to Pro"],
     ["429 Too Many Requests"],

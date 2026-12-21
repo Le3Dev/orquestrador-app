@@ -23,6 +23,24 @@ export interface FalhaClassificada {
 const SINAIS_DE_LIMITE_DE_USO =
   /usage limit|rate[ _-]?limit|limit (?:reached|exceeded)|(?:exceeded|reached|hit) (?:your |the )?(?:[\w'’-]+ )*(?:limit|quota|allowance)|\bquota\b|\ballowance\b|too many requests|\b429\b|insufficient[_ ]quota|out of (?:ai )?credits|credits? (?:exhausted|depleted)|premium requests?|ai credits|(?:monthly|weekly|session) (?:limit|quota)|resource[_ ]exhausted|exhausted your (?:[\w'’-]+ )*(?:capacity|quota)/i;
 
+/**
+ * A sessão de login da conta expirou ou foi revogada e o CLI não conseguiu
+ * renová-la: só um novo login resolve. Textos reais do Claude Code: "Failed to
+ * authenticate: OAuth session expired and could not be refreshed", "Failed to
+ * authenticate: OAuth token revoked. Please log in again or contact your
+ * administrator.", "Invalid API key · Please run /login"; do Codex: "Your access
+ * token could not be refreshed… Please log out and sign in again." "OAuth" sozinho
+ * não basta (um servidor MCP também fala em OAuth): precisa vir com
+ * expirou/revogou/renovar ou com o pedido de entrar de novo.
+ */
+export const SINAIS_DE_LOGIN_EXPIRADO =
+  /failed to authenticate|oauth (?:session|token|access token)[^\n]{0,40}?(?:expired|revoked|invalid|refresh)|token (?:has been |was )?revoked|(?:session|token) (?:has )?expired|could not be refreshed|please (?:log|sign) in again|(?:run|use) \/login|not logged in|authentication_failed/i;
+
+/** A falha pede um novo login da conta (sessão OAuth expirada ou revogada). */
+export function ehLoginExpirado(texto: string): boolean {
+  return SINAIS_DE_LOGIN_EXPIRADO.test(texto);
+}
+
 /** Servidores do provedor sobrecarregados ou com erro interno (5xx, "overloaded", "at capacity"). */
 const SINAIS_DE_SOBRECARGA =
   /overloaded|\b(?:50[0234]|529)\b|server error|internal (?:server )?error|bad gateway|service unavailable|gateway timeout|high demand|at capacity|temporarily unavailable|try again (?:later|in)/i;
@@ -87,6 +105,10 @@ export function liberaEmDoTexto(texto: string, agora: () => number = Date.now): 
 /** Classifica uma falha pelos textos (a mensagem do erro, o stderr...). */
 export function classificarFalhaDoMotor(textos: readonly string[], agora: () => number = Date.now): FalhaClassificada {
   const junto = textos.join("\n");
+  // Antes do limite: o texto do login expirado pode citar um 401/429 de passagem, e só o login resolve.
+  if (SINAIS_DE_LOGIN_EXPIRADO.test(junto)) {
+    return { causa: "login_expirado", liberaEm: null };
+  }
   if (SINAIS_DE_LIMITE_DE_USO.test(junto)) {
     return { causa: "limite_de_uso", liberaEm: liberaEmDoTexto(junto, agora) };
   }
@@ -106,7 +128,8 @@ function resumirDetalhe(original: string): string {
   return limpo.length <= TAMANHO_DO_DETALHE ? limpo : `${limpo.slice(0, TAMANHO_DO_DETALHE - 1)}…`;
 }
 
-const FRASES_DAS_CAUSAS: Readonly<Record<"limite_de_uso" | "sobrecarga" | "rede", (rotulo: string) => string>> = {
+const FRASES_DAS_CAUSAS: Readonly<Record<Exclude<CausaDaFalha, "outro" | "silencio">, (rotulo: string) => string>> = {
+  login_expirado: (rotulo) => `A sessão da conta do ${rotulo} expirou e não pôde ser renovada; entre de novo para continuar`,
   limite_de_uso: (rotulo) => `Limite de uso do ${rotulo} atingido`,
   sobrecarga: (rotulo) => `Os servidores do ${rotulo} estão sobrecarregados ou com erro`,
   rede: (rotulo) => `Falha de conexão com os servidores do ${rotulo}`,

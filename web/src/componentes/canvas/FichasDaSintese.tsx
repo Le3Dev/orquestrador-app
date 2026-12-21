@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import { fichasDaSintese } from "../../shared/canvas/fichasDaSintese";
 import "../../theme/animacao-sintese.css";
+import { t } from "../../i18n";
 
 /**
  * "sintetizado de": uma ficha por Subagente que trabalhou no pedido, acima da
@@ -13,9 +14,9 @@ export function FichasDaSintese({ subagentes }: { subagentes: readonly { id: str
     return null;
   }
   return (
-    <ul className="fichas-da-sintese" aria-label="Subagentes que alimentaram a resposta">
+    <ul className="fichas-da-sintese" aria-label={t("canvasNos.sintese.aria")}>
       <li className="rotulo-da-sintese mono" aria-hidden="true">
-        sintetizado de
+        {t("canvasNos.sintese.sintetizadoDe")}
       </li>
       {fichas.map((ficha, indice) => (
         <li

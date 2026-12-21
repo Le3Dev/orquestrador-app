@@ -11,6 +11,7 @@ import { ErroDoNavegador, MotivoDoErroDoNavegador } from "../../navegador/ErroDo
 import { ResultadoDoComando } from "../../navegador/ResultadoDoComando";
 import { ServicoDoNavegador } from "../../navegador/ServicoDoNavegador";
 import { ControleDoNavegadorPeloElectron } from "../navegador/ControleDoNavegadorPeloElectron";
+import { criarGrupoDeFerramentasDoComputador } from "./FerramentasDoComputador";
 import {
   NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR,
   NOME_DO_GRUPO_DO_NAVEGADOR,
@@ -177,6 +178,20 @@ describe("ServidorMcpDoApp", () => {
     clientes.push(novo);
     return novo;
   }
+
+  it("transporta a captura PNG sintética pelo MCP apenas no turno autorizado", async () => {
+    const imagemPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    servidor.registrarGrupoDeFerramentas("computador", criarGrupoDeFerramentasDoComputador({
+      controle: { executar: async () => ({ imagemPngBase64, largura: 1, altura: 1, app: "teste", titulo: "Teste" }) },
+      aplicativoPermitido: () => false,
+    }));
+    const autorizado = await cliente(turno("o1", { computador: true }));
+    const name = "computador_capturar_tela";
+    const resposta = await autorizado.callTool({ name, arguments: {} });
+    expect(resposta.content).toContainEqual({ type: "image", mimeType: "image/png", data: imagemPngBase64 });
+    const outro = await cliente(turno("o2", { navegador: true }));
+    expect((await outro.listTools()).tools.map((f) => f.name)).not.toContain(name);
+  });
 
   describe("rede e autenticação", () => {
     it("escuta só em 127.0.0.1, em /mcp, numa porta livre", () => {

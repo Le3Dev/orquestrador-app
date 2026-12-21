@@ -1,4 +1,5 @@
 import type { InventarioDoPlugin } from "../../shared/api/tipos";
+import { formatarNumero, t } from "../../i18n";
 
 /** "frontend-design" vira "FD"; um nome de uma palavra só usa as duas primeiras letras. */
 export function iniciaisDe(nome: string): string {
@@ -38,12 +39,12 @@ export function linkDaFonte(fonte: string | null): LinkDaFonte | null {
     return null;
   }
   const noGitHub = /^https?:\/\/(www\.)?github\.com\//i.test(url);
-  return { url, rotulo: noGitHub ? "Ver no GitHub" : "Ver o código" };
+  return { url, rotulo: noGitHub ? t("canvasNos.plugin.verGithub") : t("canvasNos.plugin.verCodigo") };
 }
 
 /** "3 skills", "1 subagente": o singular quando for 1. */
 export function contar(total: number, singular: string, plural: string): string {
-  return `${total.toLocaleString("pt-BR")} ${total === 1 ? singular : plural}`;
+  return `${formatarNumero(total)} ${total === 1 ? singular : plural}`;
 }
 
 /** O plugin espera o ok do usuário antes de ligar: hooks, pasta `bin/` ou inventário que não deu para provar. Igual ao do servidor. */
@@ -64,22 +65,22 @@ export function motivosDeConfirmacao(inventario: InventarioDoPlugin): MotivoDeCo
   if (inventario.hooks > 0) {
     motivos.push({
       chave: "hooks",
-      titulo: `Roda comandos sozinho ao abrir sessões (${contar(inventario.hooks, "hook", "hooks")})`,
-      explicacao: "Eles disparam em toda sessão do Claude Code, no app e no seu terminal, sem pedir licença a cada vez.",
+      titulo: t("canvasNos.plugin.motivoHooks", { hooks: contar(inventario.hooks, t("canvasNos.plugin.hook"), t("canvasNos.plugin.hooks")) }),
+      explicacao: t("canvasNos.plugin.motivoHooksExp"),
     });
   }
   if (inventario.temBin) {
     motivos.push({
       chave: "bin",
-      titulo: "Traz programas próprios que o terminal dos agentes pode chamar (pasta bin)",
-      explicacao: "Eles ficam ao alcance do terminal enquanto o plugin estiver ligado.",
+      titulo: t("canvasNos.plugin.motivoBin"),
+      explicacao: t("canvasNos.plugin.motivoBinExp"),
     });
   }
   if (!inventario.verificado) {
     motivos.push({
       chave: "naoVerificado",
-      titulo: "Não conseguimos ler tudo o que vem nele",
-      explicacao: "Por isso a contagem pode estar incompleta e pode haver algo que não aparece aqui.",
+      titulo: t("canvasNos.plugin.motivoNaoVerificado"),
+      explicacao: t("canvasNos.plugin.motivoNaoVerificadoExp"),
     });
   }
   return motivos;
@@ -167,11 +168,11 @@ export function acharNoTexto(texto: string, termo: string, margem = Number.POSIT
 /** A linha de resumo do que há dentro de um plugin instalado. Os hooks aparecem no selo, não aqui. */
 export function resumoDoInventario(inventario: InventarioDoPlugin): string {
   const partes = [
-    contar(inventario.skills.length, "skill", "skills"),
-    contar(inventario.subagentes, "subagente", "subagentes"),
+    contar(inventario.skills.length, t("canvasNos.plugin.skill"), t("canvasNos.plugin.skills")),
+    contar(inventario.subagentes, t("canvasNos.plugin.subagente"), t("canvasNos.plugin.subagentes")),
   ];
   if (inventario.servidoresMcp > 0) {
-    partes.push(contar(inventario.servidoresMcp, "servidor MCP", "servidores MCP"));
+    partes.push(contar(inventario.servidoresMcp, t("canvasNos.plugin.servidorMcp"), t("canvasNos.plugin.servidoresMcp")));
   }
   return partes.join(" · ");
 }

@@ -1,5 +1,10 @@
 import "@testing-library/jest-dom/vitest";
 
+import { fixarIdiomaParaTestes } from "../i18n";
+
+// Os testes rodam em pt-BR (os textos procurados são em português).
+fixarIdiomaParaTestes("pt-BR");
+
 // O jsdom não implementa URLs `blob:`; as miniaturas das imagens anexadas usam.
 if (typeof URL.createObjectURL !== "function") {
   let proxima = 0;

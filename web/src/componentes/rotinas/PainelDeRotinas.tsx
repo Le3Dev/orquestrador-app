@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { t } from "../../i18n";
 import type { RotinasAoVivo } from "../../shared/hooks/useRotinas";
 import { IconeFechar } from "../Icones";
 import { CartaoDeAprovacao } from "./CartaoDeAprovacao";
@@ -77,15 +78,13 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
   const editando = modo === "nova" || (modo === "editar" && escolhida !== null);
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra mt-2 w-[760px]" aria-label="Rotinas">
+    <section ref={painel} className="painel-flutuante vidro-modal painel-da-barra mt-2 w-[760px]" aria-label={t("chatETelas.rotinas.titulo")}>
       <header className="painel-da-barra-cabecalho">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="text-[14px]">Rotinas</h2>
-          <span className="text-support">
-            Fluxos que rodam sozinhos na hora marcada: pedidos aos orquestradores, aprovações e esperas.
-          </span>
+          <h2 className="text-[14px]">{t("chatETelas.rotinas.titulo")}</h2>
+          <span className="text-support">{t("chatETelas.rotinas.subtitulo")}</span>
         </div>
-        <button type="button" className="botao-icone shrink-0" aria-label="Fechar rotinas" onClick={aoFechar}>
+        <button type="button" className="botao-icone shrink-0" aria-label={t("chatETelas.rotinas.fechar")} onClick={aoFechar}>
           <IconeFechar tamanho={16} />
         </button>
       </header>
@@ -93,27 +92,28 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
       {indisponivel ? (
         <div className="painel-da-barra-corpo" role="alert">
           <div className="alert alert-warning flex flex-col gap-2">
-            <strong className="font-titulo text-[13px] text-primary">Rotinas indisponíveis</strong>
+            <strong className="font-titulo text-[13px] text-primary">{t("chatETelas.rotinas.indisponiveis")}</strong>
             <span>
-              Não foi possível carregar as rotinas{erro !== null ? `: ${erro}` : "."} O resto do Go subagents segue funcionando;
-              a tela tenta de novo sozinha.
+              {erro !== null
+                ? t("chatETelas.rotinas.erroCarregarComMotivo", { erro })
+                : t("chatETelas.rotinas.erroCarregar")}
             </span>
             <span>
               <button type="button" className="btn btn-sm btn-outline" onClick={rotinas.recarregar}>
-                Tentar de novo
+                {t("chatETelas.rotinas.tentarDeNovo")}
               </button>
             </span>
           </div>
         </div>
       ) : !carregada ? (
         <div className="painel-da-barra-corpo">
-          <span className="hint">carregando…</span>
+          <span className="hint">{t("chatETelas.rotinas.carregando")}</span>
         </div>
       ) : (
         <>
           {erro !== null && (
             <div className="alert alert-warning mx-4 mt-3" role="status">
-              Sem resposta do servidor: o que aparece pode estar desatualizado. Tentando de novo…
+              {t("chatETelas.rotinas.semResposta")}
             </div>
           )}
 
@@ -121,7 +121,7 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
             <div
               className="custom-scrollbar flex max-h-[45vh] shrink-0 flex-col gap-2 overflow-y-auto border-b border-border p-3"
               role="region"
-              aria-label="Aprovações pendentes"
+              aria-label={t("chatETelas.rotinas.aprovacoesPendentes")}
             >
               {aprovacoesPendentes.map(({ execucao }) => (
                 <CartaoDeAprovacao key={execucao.id} execucao={execucao} aoAprovar={rotinas.aprovar} aoRecusar={rotinas.recusar} />
@@ -131,19 +131,16 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
 
           {lista.length === 0 && modo !== "nova" ? (
             <div className="subagentes-vazio">
-              <strong className="font-titulo text-[13px]">Nenhuma rotina ainda</strong>
-              <span className="text-support max-w-sm">
-                Crie uma rotina para um orquestrador trabalhar sozinho, por exemplo: todo dia às 09:00, pedir um resumo do que mudou
-                no projeto e esperar sua aprovação antes de seguir.
-              </span>
+              <strong className="font-titulo text-[13px]">{t("chatETelas.rotinas.nenhuma")}</strong>
+              <span className="text-support max-w-sm">{t("chatETelas.rotinas.nenhumaExplicacao")}</span>
               <button type="button" className="btn btn-sm btn-outline" onClick={() => setModo("nova")}>
-                + Nova rotina
+                {t("chatETelas.rotinas.nova")}
               </button>
             </div>
           ) : (
             <div className="subagentes-corpo">
               <div className="subagentes-lista">
-                <ul className="custom-scrollbar" aria-label="Lista de rotinas">
+                <ul className="custom-scrollbar" aria-label={t("chatETelas.rotinas.lista")}>
                   {lista.map((rotina) => (
                     <li key={rotina.id}>
                       <button
@@ -155,7 +152,9 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
                         <span className="truncate text-[12.5px] font-medium text-primary">{rotina.nome}</span>
                         <span className="truncate text-[11.5px] text-muted">{descreverGatilho(rotina.gatilho)}</span>
                         <span className="truncate text-[11px] text-muted">
-                          {rotina.ativa ? `Ativa · ${descreverProximaExecucao(rotina)}` : "Desativada"}
+                          {rotina.ativa
+                            ? t("chatETelas.rotinas.ativaComProxima", { proxima: descreverProximaExecucao(rotina) })
+                            : t("chatETelas.rotinas.desativadaCurto")}
                         </span>
                         {rotina.execucaoAtiva !== null && (
                           <span className="mt-0.5 self-start">
@@ -168,7 +167,7 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
                 </ul>
                 <div className="flex flex-col gap-1.5 border-t border-border p-2">
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => setModo("nova")}>
-                    + Nova rotina
+                    {t("chatETelas.rotinas.nova")}
                   </button>
                 </div>
               </div>
@@ -176,7 +175,7 @@ export function PainelDeRotinas({ rotinas, orquestradores, aoFechar }: Props) {
               {editando ? (
                 <EditorDeRotina
                   key={modo === "nova" ? "nova" : escolhida?.id}
-                  titulo={modo === "nova" ? "Nova rotina" : "Editar rotina"}
+                  titulo={modo === "nova" ? t("chatETelas.cartaoRotina.titulo") : t("chatETelas.rotinas.editar")}
                   inicial={modo === "nova" || escolhida === null ? rotinaNova : emEdicao(escolhida)}
                   {...(modo === "editar" && escolhida !== null ? { gatilhoSalvo: escolhida.gatilho } : {})}
                   orquestradores={orquestradores}

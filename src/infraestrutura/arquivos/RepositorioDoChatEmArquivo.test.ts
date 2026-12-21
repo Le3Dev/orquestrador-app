@@ -51,6 +51,22 @@ describe("RepositorioDoChatEmArquivo", () => {
     expect(repositorio.ultimaCota()).toBeNull();
   });
 
+  it("restaura as cotas por motor e janela mesmo com histórico legado e leituras atrasadas", async () => {
+    const repositorio = await RepositorioDoChatEmArquivo.abrir(pasta, gerarSessao);
+    const legado = { nome: "5 horas", utilizacao: 0.2, renovaEm: null, situacao: "ok" };
+    const semanal = { ...legado, nome: "7 dias" };
+    const codex = { ...legado, motor: "codex", lidaEm: "2026-12-15T12:00:00Z", utilizacao: 0.6 };
+    const claude = { ...legado, motor: "claude-code", lidaEm: "2026-12-15T11:00:00Z", utilizacao: 0.3 };
+    const atrasada = { ...codex, lidaEm: "2026-12-15T08:00:00-03:00", utilizacao: 0.5 };
+    for (const janelas of [[legado, semanal], [codex], [claude], [atrasada]]) {
+      repositorio.anexarEvento({ tipo: "uso_da_cota", janelas });
+    }
+    expect(repositorio.ultimaCota()).toEqual([claude, semanal, codex]);
+    await repositorio.aguardarGravacoes();
+    const reaberto = await RepositorioDoChatEmArquivo.abrir(pasta, gerarSessao);
+    expect(reaberto.ultimaCota()).toEqual([claude, semanal, codex]);
+  });
+
   it("grava e relê conversa, eventos, preferências e a última cota", async () => {
     const repositorio = await RepositorioDoChatEmArquivo.abrir(pasta, gerarSessao);
     const conversa = repositorio.conversa();

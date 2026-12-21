@@ -59,6 +59,61 @@ describe("CartaoDeSubagente", () => {
     expect(alterar).not.toHaveBeenCalled();
   });
 
+  it("criar com motor: o chip mostra motor e modelo como o painel, e grava o motor", async () => {
+    vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias([]));
+    const alterar = vi.spyOn(api, "alterarPreferencias").mockResolvedValue(preferencias([]));
+    render(<CartaoDeSubagente acao={{ ...CRIAR, motor: "codex", modelo: "gpt-6.2-sol" }} />);
+
+    expect(screen.getByText("Codex · GPT-6.2 Sol")).toHaveClass("chip-de-modelo");
+
+    fireEvent.click(screen.getByRole("button", { name: "criar" }));
+
+    expect(await screen.findByRole("button", { name: "criado" })).toBeDisabled();
+    expect(alterar).toHaveBeenCalledWith({
+      subagentesProntos: [
+        {
+          nome: "documentador",
+          descricao: "Atualiza o README",
+          prompt: "Documente o que mudou.",
+          motor: "codex",
+          modelo: "gpt-6.2-sol",
+        },
+      ],
+    });
+  });
+
+  it("criar sem motor (nulo): igual a hoje, só o modelo no chip e nada de motor gravado", async () => {
+    vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias([]));
+    const alterar = vi.spyOn(api, "alterarPreferencias").mockResolvedValue(preferencias([]));
+    render(<CartaoDeSubagente acao={{ ...CRIAR, motor: null }} />);
+
+    expect(screen.getByText("haiku")).toHaveClass("chip-de-modelo");
+
+    fireEvent.click(screen.getByRole("button", { name: "criar" }));
+
+    expect(await screen.findByRole("button", { name: "criado" })).toBeDisabled();
+    expect(alterar).toHaveBeenCalledWith({
+      subagentesProntos: [
+        { nome: "documentador", descricao: "Atualiza o README", prompt: "Documente o que mudou.", modelo: "haiku" },
+      ],
+    });
+  });
+
+  it("editar com motor: mostra o antes e o depois com o motor e grava motor e modelo", async () => {
+    vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias([REVISOR]));
+    const alterar = vi.spyOn(api, "alterarPreferencias").mockResolvedValue(preferencias([REVISOR]));
+    render(<CartaoDeSubagente acao={editar({ motor: "codex", modelo: "gpt-6.2-sol" })} />);
+
+    expect(await screen.findByText("modelo: herda → Codex · GPT-6.2 Sol")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "aplicar" }));
+
+    expect(await screen.findByRole("button", { name: "alterado" })).toBeDisabled();
+    expect(alterar).toHaveBeenCalledWith({
+      subagentesProntos: [{ ...REVISOR, motor: "codex", modelo: "gpt-6.2-sol" }],
+    });
+  });
+
   it("criar: relê a lista no clique, acrescenta ao fim e mostra concluído", async () => {
     vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias([REVISOR]));
     const alterar = vi.spyOn(api, "alterarPreferencias").mockResolvedValue(preferencias([REVISOR]));
@@ -66,7 +121,7 @@ describe("CartaoDeSubagente", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "criar" }));
 
-    expect(await screen.findByRole("button", { name: "criado ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "criado" })).toBeDisabled();
     expect(alterar).toHaveBeenCalledWith({
       subagentesProntos: [
         REVISOR,
@@ -83,7 +138,7 @@ describe("CartaoDeSubagente", () => {
     render(<CartaoDeSubagente acao={CRIAR} />);
 
     fireEvent.click(screen.getByRole("button", { name: "criar" }));
-    await screen.findByRole("button", { name: "criado ✓" });
+    await screen.findByRole("button", { name: "criado" });
     expect(alterar).toHaveBeenCalledTimes(1);
     expect(aviso).toHaveBeenCalledTimes(1);
     cancelar();
@@ -126,7 +181,7 @@ describe("CartaoDeSubagente", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent('O nome "explore" é reservado; escolha outro.');
 
     fireEvent.click(screen.getByRole("button", { name: "tentar de novo" }));
-    expect(await screen.findByRole("button", { name: "criado ✓" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "criado" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(alterar).toHaveBeenCalledTimes(2);
   });
@@ -152,7 +207,7 @@ describe("CartaoDeSubagente", () => {
     expect(screen.queryByText(/prompt novo/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "aplicar" }));
 
-    expect(await screen.findByRole("button", { name: "alterado ✓" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "alterado" })).toBeDisabled();
     expect(alterar).toHaveBeenCalledWith({ subagentesProntos: [TESTADOR, { ...REVISOR, modelo: "opus" }] });
   });
 

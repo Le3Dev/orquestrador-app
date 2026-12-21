@@ -1,5 +1,7 @@
 "use strict";
 
+const { t } = require("./textos");
+
 // Modelos do Whisper para o motor nativo de transcrição (electron/transcritorNativo.js).
 //
 // O utilitário roda com `env.allowRemoteModels = false`: quem baixa é o
@@ -287,7 +289,7 @@ async function baixarModelo({ repositorio, precisao, dispositivo = null, pasta, 
     configuracao = JSON.parse(fs.readFileSync(caminhoDaConfiguracao, "utf8"));
   } catch (erro) {
     fs.rmSync(caminhoDaConfiguracao, { force: true });
-    throw new Error(`O config.json de ${repositorio} está corrompido e foi apagado; tente de novo. (${erro.message || erro})`);
+    throw new Error(t("erros.configCorrompido", { repositorio, detalhe: erro.message || erro }));
   }
 
   const faltando = arquivosDoModelo({ precisao, configuracao, dispositivo }).filter(

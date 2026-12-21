@@ -9,6 +9,7 @@ import { useAcoesDoCanvas } from "../../shared/canvas/contexto";
 import { TAMANHO_MINIMO_DO_SHELL } from "../../shared/canvas/layout";
 import { ALCA_DO_SHELL, type Ancora, type NoShell as TipoDoNo } from "../../shared/canvas/nos";
 import { escreverNoPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
+import { EVENTO_DE_TEMA } from "../../shared/tema";
 import {
   enderecoDoWebSocket,
   lerMensagemDoShell,
@@ -23,6 +24,7 @@ import { IconeOrquestrador, IconePasta, IconeShell } from "../Icones";
 import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
+import { t } from "../../i18n";
 
 /**
  * Quanto esperar antes de conferir se o terminal ainda existe e religar,
@@ -126,14 +128,29 @@ function aparenciaDoApp(): { fonte: string; tema: ITheme } {
   const estilo = getComputedStyle(document.documentElement);
   const ler = (variavel: string, reserva: string): string => estilo.getPropertyValue(variavel).trim() || reserva;
   const fundo = ler("--surface", "#1c1c1a");
+  const laranja = ler("--claude-laranja", "#ff7a1a");
   return {
     fonte: ler("--fonte-mono", '"JetBrains Mono", Consolas, "Courier New", monospace'),
     tema: {
       background: fundo,
-      foreground: ler("--claude-claro", "#faf9f5"),
-      cursor: ler("--claude-laranja", "#ff7a1a"),
+      foreground: ler("--primary", "#faf9f5"),
+      cursor: laranja,
       cursorAccent: fundo,
-      selectionBackground: "rgba(106, 155, 204, 0.4)",
+      selectionBackground: ler("--border-forte", "rgba(106, 155, 204, 0.4)"),
+      black: fundo,
+      white: ler("--secondary", "#b0aea5"),
+      brightBlack: ler("--muted", "#8a877d"),
+      red: ler("--claude-vermelho", "#d9534f"),
+      green: ler("--claude-verde", "#788c5d"),
+      yellow: ler("--ambar", "#e0a030"),
+      blue: ler("--claude-azul", "#6a9bcc"),
+      brightRed: ler("--claude-vermelho", "#d9534f"),
+      brightGreen: ler("--claude-verde", "#788c5d"),
+      brightYellow: ler("--ambar", "#e0a030"),
+      brightBlue: ler("--claude-azul", "#6a9bcc"),
+      brightWhite: ler("--primary", "#faf9f5"),
+      magenta: laranja,
+      brightMagenta: laranja,
     },
   };
 }
@@ -335,6 +352,13 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       assinaturas.push({ dispose: registrarSaidaDoShell(shellId, () => linhasDoBuffer(novo)) });
       reajustar.current = ajustar;
 
+      // O tema do app mudou (claro, escuro, Automático, modo invisível): o terminal relê as cores.
+      const aoMudarOTema = () => {
+        novo.options.theme = aparenciaDoApp().tema;
+      };
+      window.addEventListener(EVENTO_DE_TEMA, aoMudarOTema);
+      assinaturas.push({ dispose: () => window.removeEventListener(EVENTO_DE_TEMA, aoMudarOTema) });
+
       // Uma tecla, um colar: vai para o shell. O tamanho novo (o bloco mudou) também.
       assinaturas.push(
         novo.onData((dados) => enviar({ tipo: "entrada", dados })),
@@ -456,9 +480,9 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
   const sairDaTelaCheia = useCallback(() => setAmpliado(false), []);
 
   const controlesDaJanela = {
-    objeto: "o terminal",
+    objeto: t("canvasNos.objeto.terminal"),
     aoFechar: () => acoes.fecharShell(shellId),
-    dicaDoFechar: "Fechar o terminal (encerra o shell)",
+    dicaDoFechar: t("canvasNos.shell.fecharDica"),
     aoMinimizar: minimizarOuRestaurar,
     minimizada,
     aoAmpliar: () => setAmpliado(!ampliado),
@@ -467,9 +491,9 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
 
   const situacaoNaBarra = (
     <>
-      {situacao.tipo === "conectando" && <span className="mono shrink-0 text-muted">conectando…</span>}
-      {situacao.tipo === "reconectando" && <span className="mono shrink-0 text-error">reconectando…</span>}
-      {encerrado && <span className="chip shrink-0">encerrado</span>}
+      {situacao.tipo === "conectando" && <span className="mono shrink-0 text-muted">{t("canvasNos.shell.conectando")}</span>}
+      {situacao.tipo === "reconectando" && <span className="mono shrink-0 text-error">{t("canvasNos.shell.reconectando")}</span>}
+      {encerrado && <span className="chip shrink-0">{t("canvasNos.shell.encerrado")}</span>}
     </>
   );
   const botaoDeEnviar =
@@ -477,8 +501,8 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       <button
         type="button"
         className="botao-icone nodrag"
-        title={`Enviar ao orquestrador: a seleção (ou as últimas ${LINHAS_PARA_O_ORQUESTRADOR} linhas) vai para o prompt dele, sem enviar`}
-        aria-label="Enviar ao orquestrador"
+        title={t("canvasNos.shell.enviarTitle", { linhas: LINHAS_PARA_O_ORQUESTRADOR })}
+        aria-label={t("canvasNos.shell.enviarAria")}
         onClick={enviarAoOrquestrador}
       >
         <IconeOrquestrador tamanho={15} />
@@ -487,10 +511,10 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
   const avisoDeEncerrado = encerrado && (
     <div className="aviso-do-shell nodrag" role="status">
       <span className="mono">
-        {situacao.codigo === null ? "o shell encerrou" : `o shell encerrou (código ${situacao.codigo})`}
+        {situacao.codigo === null ? t("canvasNos.shell.encerrou") : t("canvasNos.shell.encerrouCodigo", { codigo: situacao.codigo })}
       </span>
       <button type="button" className="btn btn-sm btn-outline" onClick={() => acoes.reabrirShell(shellId)}>
-        abrir de novo
+        {t("canvasNos.shell.abrirDeNovo")}
       </button>
     </div>
   );
@@ -500,7 +524,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       <div className={`barra-do-shell ${ALCA_DO_SHELL}`}>
         <ControlesDoNo lado="inicio" {...controlesDaJanela} />
         <IconeShell className="shrink-0 text-success" />
-        <strong className="font-titulo text-[12.5px] font-semibold">Terminal</strong>
+        <strong className="font-titulo text-[12.5px] font-semibold">{t("canvasNos.shell.terminal")}</strong>
         <span className="flex min-w-0 items-center gap-1 mono text-muted" title={pasta}>
           <IconePasta className="shrink-0" />
           <span className="truncate">{nomeDaPasta}</span>
@@ -513,7 +537,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       {/* Minimizado, o corpo só fica escondido: o xterm e a conexão seguem, e restaurar mostra a tela inteira. */}
       {ampliado ? (
         <div key="em-tela-cheia" className="corpo-do-shell" hidden={minimizada}>
-          <p className="grid h-full place-items-center mono text-muted">Aberto em tela cheia.</p>
+          <p className="grid h-full place-items-center mono text-muted">{t("canvasNos.shell.telaCheia")}</p>
         </div>
       ) : (
         <div key="quadro" ref={encaixarQuadro} className="corpo-do-shell" hidden={minimizada}>
@@ -522,7 +546,7 @@ const JanelaDoShell = memo(function JanelaDoShell({ shellId, terminalId, pasta, 
       )}
       {ampliado && (
         <JanelaEmTelaCheia
-          titulo={`Terminal · ${nomeDaPasta}`}
+          titulo={t("canvasNos.shell.tituloTelaCheia", { pasta: nomeDaPasta })}
           icone={<IconeShell className="shrink-0 text-success" />}
           selo={situacaoNaBarra}
           acoes={botaoDeEnviar}

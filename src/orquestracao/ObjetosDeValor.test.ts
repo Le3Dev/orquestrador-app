@@ -124,8 +124,11 @@ describe("ConfiguracaoDoOrquestrador", () => {
     ordemDeReserva: [],
     // E sem o navegador do agente.
     navegadorDoAgente: false,
+    controleDoComputador: false,
     // E sem compactar as conversas longas.
     compactarConversasLongas: false,
+    // E sem os modelos automáticos (só os orquestradores novos nascem no Automático, pela tela).
+    modelosAutomaticos: false,
   } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
@@ -255,6 +258,30 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect(ligado.com({ nivelDePermissao: "edicao" }).permiteNavegador("execucao")).toBe(false);
       expect(ligado.com({ nivelDePermissao: "leitura" }).permiteNavegador("execucao")).toBe(false);
       expect(ligado.com({ navegadorDoAgente: false }).permiteNavegador("execucao")).toBe(false);
+    });
+  });
+
+  describe("controle do computador", () => {
+    it("nasce desligado e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).controleDoComputador).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().controleDoComputador).toBe(false);
+    });
+
+    it("com() liga e desliga, e a ausência mantém o valor; recusa valor inválido", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de(dados).com({ controleDoComputador: true });
+      expect(ligado.controleDoComputador).toBe(true);
+      expect(ligado.com({ nivelDePermissao: "leitura" }).controleDoComputador).toBe(true);
+      expect(ligado.com({ controleDoComputador: false }).controleDoComputador).toBe(false);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, controleDoComputador: "sim" as unknown as boolean })).toThrow(
+        ErroDeOrquestracao,
+      );
+    });
+
+    it("permiteComputador: opção ligada e execução, independe do nível", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, nivelDePermissao: "leitura", controleDoComputador: true });
+      expect(ligado.permiteComputador("execucao")).toBe(true);
+      expect(ligado.permiteComputador("planejamento")).toBe(false);
+      expect(ligado.com({ controleDoComputador: false }).permiteComputador("execucao")).toBe(false);
     });
   });
 
@@ -597,6 +624,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "motorDoOrquestrador",
           "motorDosSubagentes",
           "navegadorDoAgente",
+          "controleDoComputador",
           "nivelDePermissao",
           "ordemDeReserva",
           "permitirArtefatosOnline",
@@ -604,6 +632,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "quantidadeDeSubagentes",
           "subagentesProntos",
           "compactarConversasLongas",
+          "modelosAutomaticos",
         ].sort(),
       );
     });
@@ -684,7 +713,7 @@ describe("instrucoesDoOrquestrador", () => {
     expect(texto).toContain("Faça você mesmo o trivial quando o bloco <configuracao-do-pedido> permitir");
     expect(texto).toContain("Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único");
     expect(texto).toContain("as regras de delegação, a quantidade de subagentes e as permissões");
-    expect(texto).toContain("Responda sempre em português.");
+    expect(texto).toContain("Responda em português, salvo se o usuário pedir explicitamente outro idioma.");
   });
 });
 
@@ -795,7 +824,7 @@ describe("mensagemParaOOrquestrador", () => {
   describe("regra de commit e push", () => {
     const PROIBIDOS = "Commits e push são sempre proibidos.";
     const POR_FEATURE =
-      "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits, em português. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
+      "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
 
     function bloco(permitirCommitEPush: boolean, modo: "execucao" | "planejamento"): string {
       const configuracao = ConfiguracaoDoOrquestrador.de({

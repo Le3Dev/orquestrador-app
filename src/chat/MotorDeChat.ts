@@ -123,7 +123,16 @@ export type ResultadoDaResposta =
       /** Outras ações bloqueadas (leitura de `.env*`, regra fixa do app), já legíveis. */
       avisos: string[];
     }
-  | { sucesso: false; motivo: string; uso: UsoDaResposta | null };
+  | {
+      sucesso: false;
+      motivo: string;
+      uso: UsoDaResposta | null;
+      /** "login_expirado": a sessão da conta expirou ou foi revogada; a tela oferece entrar de novo e repetir. */
+      causa?: CausaDaFalhaDaResposta;
+    };
+
+/** As causas de falha que mudam o que a tela oferece; as demais ficam só no motivo. */
+export type CausaDaFalhaDaResposta = "login_expirado";
 
 /** Porta do chat rápido para o motor que gera as respostas. */
 export interface MotorDeChat {

@@ -154,6 +154,7 @@ export function aplicarEventoDoChat(estado: EstadoDoChatNaTela, evento: EventoDo
           ...mensagem,
           situacao: "falhou",
           motivoDaFalha: evento.motivo,
+          ...(evento.causa === undefined ? {} : { causaDaFalha: evento.causa }),
           uso: evento.uso ?? mensagem.uso,
         })),
         ultimaSequencia,
@@ -196,6 +197,15 @@ export function aplicarEventoDoChat(estado: EstadoDoChatNaTela, evento: EventoDo
       return { ...estado, ultimaSequencia, alteracoesAutorizadas: true };
     case "autorizacao_revogada":
       return { ...estado, ultimaSequencia, alteracoesAutorizadas: false };
+    case "acao_resolvida":
+      return {
+        ...estado,
+        ultimaSequencia,
+        mensagens: alterarMensagem(estado, evento.mensagemId, (mensagem) => ({
+          ...mensagem,
+          acoesResolvidas: { ...mensagem.acoesResolvidas, [String(evento.indice)]: evento.resolucao },
+        })),
+      };
     default:
       // Evento de uma versão mais nova do servidor: só avança a sequência.
       return { ...estado, ultimaSequencia };

@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useState } from "react";
 
 import type { DadosDoPedidoNaFila } from "../api/tipos";
@@ -18,7 +19,7 @@ export interface PedidoAnimadoDaFila {
 
 /** "3 na fila", ou "" sem pedidos (o chip da barra do terminal some). */
 export function textoDoContadorDaFila(total: number): string {
-  return total > 0 ? `${total} na fila` : "";
+  return total > 0 ? t("chatETelas.filaAnimada.queued", { 0: total }) : "";
 }
 
 /**

@@ -89,6 +89,7 @@ export function janelasDoEndpointDeUso(corpo: unknown): JanelaDaCota[] | null {
     return null;
   }
   const janelas: JanelaDaCota[] = [];
+  const lidaEm = new Date().toISOString();
   for (const [chave, nome] of Object.entries(NOMES_DAS_JANELAS)) {
     const janela = corpo[chave];
     if (!ehObjeto(janela) || typeof janela["utilization"] !== "number" || !Number.isFinite(janela["utilization"])) {
@@ -97,6 +98,8 @@ export function janelasDoEndpointDeUso(corpo: unknown): JanelaDaCota[] | null {
     const utilizacao = Math.min(1, Math.max(0, janela["utilization"] / 100));
     const renovacao = typeof janela["resets_at"] === "string" ? new Date(janela["resets_at"]) : null;
     janelas.push({
+      motor: "claude-code",
+      lidaEm,
       nome,
       utilizacao,
       renovaEm: renovacao !== null && !Number.isNaN(renovacao.getTime()) ? renovacao.toISOString() : null,

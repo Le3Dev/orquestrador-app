@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { DadosDaConfiguracao, EsforcoDeRaciocinio, ModeloDoMotor, Motor } from "./api/tipos";
 import { esforcoQueValeNoMotor } from "./esforcoDosMotores";
 import { ROTULOS_DAS_PERMISSOES, ROTULOS_DOS_MODELOS, rotuloDoEsforcoNaCriacao } from "./formatacao";
@@ -18,7 +19,7 @@ function nomeDoModeloClaude(modelo: ModeloDoMotor): string {
 
 /** Ex.: "Opus (esforço automático)". */
 export function modeloComEsforco(modelo: ModeloDoMotor, esforco: EsforcoDeRaciocinio): string {
-  return `${nomeDoModeloClaude(modelo)} (esforço ${rotuloDoEsforcoNaCriacao(esforco).toLowerCase()})`;
+  return t("chatETelas.resumoDaConfiguracao.effortTexto", { 0: nomeDoModeloClaude(modelo), 1: rotuloDoEsforcoNaCriacao(esforco).toLowerCase() });
 }
 
 /**
@@ -30,7 +31,7 @@ function motorComModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeR
   const vale = esforcoQueValeNoMotor(motor, esforco);
   const detalhes = [
     ...(modelo === MODELO_PADRAO_DO_CLI ? [] : [modelo]),
-    ...(vale === "padrao" ? [] : [`esforço ${rotuloDoEsforcoNaCriacao(vale).toLowerCase()}`]),
+    ...(vale === "padrao" ? [] : [t("chatETelas.resumoDaConfiguracao.effort", { 0: rotuloDoEsforcoNaCriacao(vale).toLowerCase() })]),
   ];
   return detalhes.length === 0 ? rotuloDoMotor(motor) : `${rotuloDoMotor(motor)} (${detalhes.join(", ")})`;
 }
@@ -46,7 +47,7 @@ function motorComModelo(motor: Motor, modelo: ModeloDoMotor, esforco: EsforcoDeR
  */
 export function resumoDaConfiguracao(configuracao: DadosDaConfiguracao): string {
   const { quantidadeDeSubagentes: quantidade } = configuracao;
-  const contagem = quantidade.modo === "automatica" ? `até ${quantidade.limite}` : `sempre ${quantidade.limite}`;
+  const contagem = quantidade.modo === "automatica" ? t("chatETelas.resumoDaConfiguracao.upTo", { 0: quantidade.limite }) : `sempre ${quantidade.limite}`;
   const subagentes = quantidade.limite === 1 ? "subagente" : "subagentes";
   const motorDoOrquestrador = motorDoOrquestradorDe(configuracao);
   const motorDosSubagentes = motorDosSubagentesDe(configuracao);
@@ -65,7 +66,7 @@ export function resumoDaConfiguracao(configuracao: DadosDaConfiguracao): string 
     `${doOrquestrador} ` +
     `com ${contagem} ${subagentes} ${dosSubagentes}.` +
     (reserva.length > 0 ? ` Reserva: ${reserva.map(rotuloDoMotor).join(", ")}.` : "") +
-    (configuracao.permitirArtefatosOnline ? " Artefatos online ligados." : "") +
-    (configuracao.navegadorDoAgente === true ? " Navegador do agente ligado." : "")
+    (configuracao.permitirArtefatosOnline ? t("chatETelas.resumoDaConfiguracao.onlineArtifactsEnabled") : "") +
+    (configuracao.navegadorDoAgente === true ? t("chatETelas.resumoDaConfiguracao.agentBrowserEnabled") : "")
   );
 }

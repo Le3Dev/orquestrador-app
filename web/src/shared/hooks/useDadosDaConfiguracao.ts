@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useState } from "react";
 
 import { api } from "../api/cliente";
@@ -47,9 +48,10 @@ export interface SituacaoDosMotores {
  * falhando, a tela segue: nenhum motor é desabilitado e aparece "não foi possível verificar os motores". A lista
  * também atualiza o catálogo (os nomes e os agentes cadastrados) da tela toda.
  */
-export function useMotores(): SituacaoDosMotores {
+export function useMotores(pausado = false): SituacaoDosMotores {
   const [situacao, setSituacao] = useState<SituacaoDosMotores>({ motores: null, naoVerificou: false });
   useEffect(() => {
+    if (pausado) return;
     let ativo = true;
     api
       .listarMotores()
@@ -69,7 +71,7 @@ export function useMotores(): SituacaoDosMotores {
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [pausado]);
   return situacao;
 }
 
@@ -87,7 +89,7 @@ export function motivoDoMotorIndisponivel(situacao: SituacaoDosMotores, motor: M
   if (estado === null || estado.instalado) {
     return null;
   }
-  return estado.mensagem ?? `${estado.rotulo || rotuloDoMotor(motor)} não está instalado neste computador.`;
+  return estado.mensagem ?? t("chatETelas.useDadosDaConfiguracao.isNotInstalledOnThis", { 0: estado.rotulo || rotuloDoMotor(motor) });
 }
 
 /**
@@ -99,7 +101,7 @@ export function avisoDoMotor(situacao: SituacaoDosMotores, motor: Motor): string
     return null;
   }
   if (estado.logado === false) {
-    return estado.mensagem ?? `Faça login no ${estado.rotulo || rotuloDoMotor(motor)} antes de usar.`;
+    return estado.mensagem ?? t("chatETelas.useDadosDaConfiguracao.signInToBeforeUsing", { 0: estado.rotulo || rotuloDoMotor(motor) });
   }
   return null;
 }

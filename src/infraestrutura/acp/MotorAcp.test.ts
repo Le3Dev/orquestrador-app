@@ -652,5 +652,23 @@ describe("MotorAcp com um agente ACP falso", () => {
       expect(resultado.situacao).toBe("falhou");
       expect(resultado.relatorio).toContain("Limite de uso");
     });
+
+    it("roda o subagente pronto com o modelo dele, e não com o dos subagentes de outro motor", async () => {
+      const configuracao = configuracaoDeTeste({ motorDoOrquestrador: "claude-code", motorDosSubagentes: "claude-code", modeloDosSubagentes: "opus" });
+      const especialidade = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", motor: "copilot", modelo: "gpt-5.5", ativo: true };
+
+      await criarMotor().executarSubtarefa({
+        pedido: pedidoCom("Pedido.", { configuracao }),
+        subtarefa: { descricao: "Revisar", prompt: "Revise.", subagente: "revisor" },
+        especialidade,
+        subagenteId: "sub-4",
+        aoProgredir: () => undefined,
+        sinal: new AbortController().signal,
+      });
+
+      const argv = lerLog().find((linha) => linha.tipo === "argv")?.argv ?? [];
+      expect(argv).toContain("gpt-5.5");
+      expect(argv).not.toContain("opus");
+    });
   });
 });

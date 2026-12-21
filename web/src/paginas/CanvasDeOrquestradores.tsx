@@ -1,3 +1,7 @@
+import { t } from "../i18n";
+import { mesclarCota } from "../shared/formatacao";
+import { MotoresDaCota, motoresComCota } from "../shared/hooks/useGruposDaCota";
+import { useMotores } from "../shared/hooks/useDadosDaConfiguracao";
 import {
   ControlButton,
   Controls,
@@ -329,7 +333,7 @@ const VIEWPORT_PADRAO: Viewport = { x: 0, y: 0, zoom: 1 };
 /** Os painéis que abrem logo abaixo da ilha do canto superior esquerdo; só um fica aberto por vez. */
 type PainelDaBarra = "subagentes" | "skills" | "rotinas";
 /** Nome e dica do botão do minimapa, no canto inferior direito. */
-const DICA_DO_MINIMAPA = { mostrar: "Mostrar minimapa", esconder: "Esconder minimapa" } as const;
+const DICA_DO_MINIMAPA = { mostrar: t("chatETelas.canvas.mostrarMinimapa"), esconder: t("chatETelas.canvas.esconderMinimapa") } as const;
 /**
  * Quanto do pé da área do canvas o chat rápido ocupa (compacto, com a
  * margem): a janela de um artefato aberta "no centro" fica acima dele.
@@ -429,21 +433,6 @@ function mesmosIds(anteriores: string[], novos: string[]): string[] {
   return anteriores.length === novos.length && anteriores.every((id, indice) => id === novos[indice]) ? anteriores : novos;
 }
 
-/**
- * O valor que mudou por último entre dois (nulo não conta como leitura). Ao
- * começar, vale o primeiro não nulo.
- */
-function useMaisRecente<Valor>(a: Valor | null, b: Valor | null): Valor | null {
-  const [registro, setRegistro] = useState({ a, b, atual: b ?? a });
-  if (registro.a !== a || registro.b !== b) {
-    // Ajuste durante o render (padrão do React para estado derivado de props).
-    const atual = registro.b !== b && b !== null ? b : registro.a !== a && a !== null ? a : registro.atual;
-    setRegistro({ a, b, atual });
-    return atual;
-  }
-  return registro.atual;
-}
-
 /** Atraso para o React Flow medir um nó recém-criado antes de enquadrá-lo. */
 const ESPERA_PARA_MEDIR_MS = 80;
 
@@ -464,17 +453,12 @@ function CanvasVazio({ aoCriar }: { aoCriar: () => void }) {
           <span className="sombra-do-mascote" />
         </div>
         <div className="flex flex-col gap-1.5">
-          <h2 className="text-[17px]">Seu canvas de agentes</h2>
-          <p className="text-secondary">
-            Cada orquestrador é um terminal: você conversa com ele, e cada subagente que ele instancia aparece como um
-            bixinho ligado ao terminal. Arraste pela barra de título, redimensione pelas bordas e espalhe quantos quiser.
-          </p>
+          <h2 className="text-[17px]">{t("chatETelas.canvas.vazioTitulo")}</h2>
+          <p className="text-secondary">{t("chatETelas.canvas.vazioTexto")}</p>
         </div>
-        <p className="mono text-muted">
-          arrastar o fundo move o canvas · shift + arrastar seleciona · ctrl + roda dá zoom
-        </p>
+        <p className="mono text-muted">{t("chatETelas.canvas.vazioDica")}</p>
         <button type="button" className="btn btn-cta" onClick={aoCriar}>
-          + Novo orquestrador
+          {t("chatETelas.canvas.novoOrquestrador")}
         </button>
       </div>
     </div>
@@ -630,7 +614,7 @@ function Canvas() {
 
   // A aba do navegador também avisa: o canvas pode estar atrás de outra janela.
   useEffect(() => {
-    document.title = servidor.conectado ? NOME_DO_PRODUTO : `⚠ Desconectado · ${NOME_DO_PRODUTO}`;
+    document.title = servidor.conectado ? NOME_DO_PRODUTO : t("chatETelas.canvas.tituloDesconectado", { produto: NOME_DO_PRODUTO });
   }, [servidor.conectado]);
   const porId = useMemo(
     () => new Map((orquestradores ?? []).map((orquestrador) => [orquestrador.id, orquestrador])),
@@ -905,7 +889,7 @@ function Canvas() {
       evento.preventDefault();
       void criarNota(
         // A nota guarda até 100.000 caracteres.
-        { titulo: "Resposta do chat", texto: markdownParaTexto(texto).slice(0, 100_000) },
+        { titulo: t("chatETelas.canvas.respostaDoChat"), texto: markdownParaTexto(texto).slice(0, 100_000) },
         fluxo.screenToFlowPosition({ x: evento.clientX, y: evento.clientY }),
       );
     },
@@ -1818,11 +1802,11 @@ function Canvas() {
           continue;
         }
         if (ehNota(no)) {
-          itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? "nota" });
+          itens.push({ id: no.id, tipo: "nota", titulo: lojaDasNotas.ler(no.data.notaId)?.titulo ?? t("chatETelas.canvas.itemNota") });
         } else if (ehArtefato(no)) {
-          itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? "artefato" });
+          itens.push({ id: no.id, tipo: "artefato", titulo: lojaDosArtefatos.ler(no.data.artefatoId)?.titulo ?? t("chatETelas.canvas.itemArtefato") });
         } else if (ehPrevia(no)) {
-          itens.push({ id: no.id, tipo: "previa", titulo: no.data.url === "" ? "sem endereço" : no.data.url });
+          itens.push({ id: no.id, tipo: "previa", titulo: no.data.url === "" ? t("chatETelas.canvas.semEndereco") : no.data.url });
         } else if (ehShell(no)) {
           itens.push({ id: no.id, tipo: "shell", titulo: nomeCurtoDaPasta(no.data.pasta) });
         } else if (ehNavegador(no)) {
@@ -1950,12 +1934,11 @@ function Canvas() {
       ),
     [conversas],
   );
-  const cotaDosTerminais = useMemo(
-    () => [...conversas.values()].find((conversa) => conversa.cota !== null)?.cota ?? null,
-    [conversas],
+  const leituras = useMemo(
+    () => mesclarCota(null, [...conversas.values()].flatMap((conversa) => conversa.cota ?? []).concat(chat.cota ?? [])),
+    [conversas, chat.cota],
   );
-  // Os medidores mostram a leitura mais recente, venha do chat ou dos terminais.
-  const cota = useCotaVigente(useMaisRecente(cotaDosTerminais, chat.cota));
+  const vigentes = useCotaVigente(leituras);
   const { aplicarPreferencias } = chatAoVivo;
   const atualizarOrquestradoresDoChat = useCallback(
     async (criado?: ResumoDoOrquestrador) => {
@@ -1987,23 +1970,41 @@ function Canvas() {
   // As Configurações (painel de 540 px à direita): a aba pedida e um número por pedido, que remonta o painel na aba certa.
   // O topo das Configurações: abaixo das notificações empilhadas (null: sem pilha, o padrão do painel).
   const [topoDasConfiguracoes, setTopoDasConfiguracoes] = useState<number | null>(null);
-  const [configuracoes, setConfiguracoes] = useState<{ aba: AbaDasConfiguracoes | undefined; pedido: number } | null>(
-    null,
+  // `anel`: qual anel da ilha abriu (os dois abrem a aba Uso), para a ilha marcar o botão certo.
+  const [configuracoes, setConfiguracoes] = useState<{
+    aba: AbaDasConfiguracoes | undefined;
+    anel?: "sistema" | "conta";
+    pedido: number;
+  } | null>(null);
+  const { motores, naoVerificou } = useMotores(configuracoes !== null);
+  const motoresDaCota = useMemo(
+    () => motores === null && !naoVerificou ? [] : motoresComCota(motores, vigentes),
+    [motores, naoVerificou, vigentes],
+  );
+  const cota = useMemo(
+    () => vigentes?.filter((j) => motoresDaCota.includes(j.motor ?? "claude-code")) ?? null,
+    [vigentes, motoresDaCota],
   );
   const abrirConfiguracoes = useCallback((aba?: AbaDasConfiguracoes) => {
     setConfiguracoes((atual) => ({ aba, pedido: (atual?.pedido ?? 0) + 1 }));
   }, []);
-  /** A engrenagem e os anéis de uso e de memória: abrem as Configurações; um segundo clique na mesma aba as fecha. */
-  const alternarConfiguracoes = useCallback((aba?: AbaDasConfiguracoes) => {
+  /**
+   * A engrenagem e os anéis de uso dos motores e de memória: abrem as Configurações (os anéis, na aba Uso);
+   * um segundo clique no mesmo botão as fecha.
+   */
+  const alternarConfiguracoes = useCallback((anel?: "sistema" | "conta") => {
+    const aba: AbaDasConfiguracoes | undefined = anel === undefined ? undefined : "uso";
     setConfiguracoes((atual) =>
-      atual !== null && atual.aba === aba ? null : { aba, pedido: (atual?.pedido ?? 0) + 1 },
+      atual !== null && atual.aba === aba && atual.anel === anel
+        ? null
+        : { aba, anel, pedido: (atual?.pedido ?? 0) + 1 },
     );
   }, []);
   const fecharConfiguracoes = useCallback(() => setConfiguracoes(null), []);
-  const verSistema = useCallback(() => abrirConfiguracoes("sistema"), [abrirConfiguracoes]);
-  // O atalho do aviso de troca de conta do Claude (dentro de um nó) abre as contas, na aba Agentes de IA.
+  const verSistema = useCallback(() => abrirConfiguracoes("uso"), [abrirConfiguracoes]);
+  // O atalho do aviso de troca de conta do Claude (dentro de um nó) abre as contas, na aba Motores.
   useEffect(() => {
-    const abrirContas = () => abrirConfiguracoes("agentes");
+    const abrirContas = () => abrirConfiguracoes("motores");
     window.addEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, abrirContas);
     return () => window.removeEventListener(EVENTO_PARA_ABRIR_AS_CONTAS, abrirContas);
   }, [abrirConfiguracoes]);
@@ -2317,7 +2318,7 @@ function Canvas() {
         <Controls
           position="bottom-right"
           className="controles-do-minimapa"
-          aria-label="Minimapa"
+          aria-label={t("chatETelas.canvas.minimapa")}
           showZoom={false}
           showFitView={false}
           showInteractive={false}
@@ -2343,7 +2344,7 @@ function Canvas() {
           cota={cota}
           aoAlternarConfiguracoes={alternarConfiguracoes}
           configuracoesAbertas={configuracoes !== null}
-          abaAberta={configuracoes?.aba ?? null}
+          abaAberta={configuracoes?.anel ?? configuracoes?.aba ?? null}
           controlesDaJanela={desktop && !mac}
         />
         <NotificacoesDoCanvas
@@ -2474,6 +2475,7 @@ function Canvas() {
   );
 
   return (
+    <MotoresDaCota.Provider value={motoresDaCota}>
     <ProvedorDoCanvas valor={valor}>
       <ProvedorDasNotas valor={notas.valor}>
         <ProvedorDosArtefatos valor={valorDosArtefatos}>
@@ -2577,6 +2579,7 @@ function Canvas() {
         </ProvedorDosArtefatos>
       </ProvedorDasNotas>
     </ProvedorDoCanvas>
+    </MotoresDaCota.Provider>
   );
 }
 

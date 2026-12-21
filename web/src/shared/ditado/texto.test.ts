@@ -55,7 +55,7 @@ describe("anuncioDoDitado", () => {
   it("anuncia cada fase para o leitor de tela", () => {
     expect(anuncioDoDitado("parado", null, false)).toBe("");
     expect(anuncioDoDitado("pedindo-microfone", null, false)).toMatch(/Permita o acesso ao microfone/);
-    expect(anuncioDoDitado("gravando", null, false)).toMatch(/Enter conclui, Esc descarta/);
+    expect(anuncioDoDitado("gravando", null, false)).toMatch(/Enter ou Esc conclui/);
     expect(anuncioDoDitado("transcrevendo", null, false)).toMatch(/Transcrevendo/);
     expect(anuncioDoDitado("transcrevendo", 30, false)).toMatch(/Baixando o modelo/);
     expect(anuncioDoDitado("parado", null, true)).toMatch(/Texto adicionado/);

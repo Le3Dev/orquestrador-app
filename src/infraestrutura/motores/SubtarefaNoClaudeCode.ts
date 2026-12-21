@@ -159,7 +159,10 @@ export function argumentosDaSubtarefa(
   const integracoes = ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp);
   const liberadas = [...liberadasComArtefatos(doNivel, pedido.pastaDeArtefatos), ...integracoes];
   const modeloBase = comoModeloClaude(pedido.configuracao.modeloDosSubagentes);
-  const modelo = execucao.especialidade === null ? modeloBase : modeloDoSubagentePronto(execucao.especialidade, modeloBase);
+  const modelo =
+    execucao.especialidade === null
+      ? modeloBase
+      : comoModeloClaude(modeloDoSubagentePronto(execucao.especialidade, pedido.configuracao), modeloBase);
   const esforco = nivelDeEsforcoDosSubagentes(pedido.configuracao.esforcoDosSubagentes, pedido.configuracao.esforcoDoOrquestrador);
   return [
     "-p",

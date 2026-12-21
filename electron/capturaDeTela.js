@@ -1,5 +1,7 @@
 "use strict";
 
+const { t } = require("./textos");
+
 // Captura da tela onde está a janela principal (modo invisível). Lógica pura:
 // desktopCapturer e screen são injetados para permitir teste sem Electron.
 
@@ -59,7 +61,7 @@ async function capturarTela({ desktopCapturer, screen, janela, janelaProtegida, 
 
   const alvo = String(display.id);
   const fonte = fonteDoMonitor(fontes, display);
-  if (!fonte) throw new Error("Não foi possível capturar a tela onde a janela está.");
+  if (!fonte) throw new Error(t("erros.capturaSemFonte"));
   if (!fonte.thumbnail || fonte.thumbnail.isEmpty?.()) throw new Error("A captura da tela veio vazia.");
 
   const buffer = paraJpeg(fonte.thumbnail);

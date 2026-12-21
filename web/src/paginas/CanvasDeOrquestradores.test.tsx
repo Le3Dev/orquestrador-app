@@ -988,10 +988,10 @@ describe("CanvasDeOrquestradores · abrir orquestrador pelo chat", () => {
     await waitFor(() => expect(noNaTela("o2")).toBeInTheDocument());
     const antes = posicaoNaTela("o2");
 
-    // Seleciona o1 e pede o o2 de novo pelo cartão ("aberto ✓" reabre).
+    // Seleciona o1 e pede o o2 de novo pelo cartão ("aberto" reabre).
     fireEvent.click(noNaTela("o1"));
     await waitFor(() => expect(noNaTela("o1")).toHaveClass("selected"));
-    fireEvent.click(screen.getByRole("button", { name: "aberto ✓" }));
+    fireEvent.click(screen.getByRole("button", { name: "aberto" }));
 
     await waitFor(() => expect(noNaTela("o2")).toHaveClass("selected"));
     expect(noNaTela("o1")).not.toHaveClass("selected");
@@ -1688,8 +1688,7 @@ describe("CanvasDeOrquestradores · zoom e barra de título", () => {
     // O aviso de atualização entra na pilha de notificações do canto superior direito.
     const pilha = await screen.findByRole("region", { name: "Notificações" });
 
-    fireEvent.click(await within(pilha).findByRole("button", { name: "Atualização pronta (v0.2.1)" }));
-    fireEvent.click(within(pilha).getByRole("button", { name: "Reiniciar agora" }));
+    fireEvent.click(await within(pilha).findByRole("button", { name: "Reiniciar agora" }));
 
     expect(within(pilha).getByRole("alert")).toHaveTextContent(
       "Há 1 pedido em andamento; reiniciar agora vai cancelá-lo.",
@@ -2779,7 +2778,7 @@ describe("CanvasDeOrquestradores · bolinha de ligação do terminal", () => {
     expect(aviso).toHaveTextContent("Ligação não feita");
     expect(aviso).toHaveTextContent("Janelas se ligam a um orquestrador, não entre si.");
 
-    fireEvent.click(within(aviso).getByRole("button", { name: "Fechar aviso" }));
+    fireEvent.click(within(aviso).getByRole("button", { name: "Dispensar aviso da ligação" }));
     await waitFor(() =>
       expect(screen.queryByText("Janelas se ligam a um orquestrador, não entre si.")).not.toBeInTheDocument(),
     );

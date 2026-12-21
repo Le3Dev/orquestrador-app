@@ -1,3 +1,4 @@
+import { localeAtual, t } from "../../i18n";
 import type { Edge, Node, NodeChange } from "@xyflow/react";
 
 import type { ResumoDoArtefato } from "../api/artefatos";
@@ -1519,8 +1520,8 @@ export type RecusaDaLigacao = "entre-janelas" | "repetida";
 
 /** O aviso de cada recusa, no topo do canvas. */
 export const AVISO_DA_RECUSA: Readonly<Record<RecusaDaLigacao, string>> = {
-  "entre-janelas": "Janelas se ligam a um orquestrador, não entre si.",
-  repetida: "Essas duas janelas já estão ligadas.",
+  "entre-janelas": t("chatETelas.nos.windowsConnectToAnOrchestrator"),
+  repetida: t("chatETelas.nos.theseWindowsAreAlreadyConnected"),
 };
 
 /**
@@ -1765,7 +1766,7 @@ export function textoDaNotaLigada(texto: string): string {
   if (texto.length <= TAMANHO_MAXIMO_DA_NOTA_LIGADA) {
     return texto;
   }
-  const aviso = `\n[… nota cortada aqui: ela tem ${texto.length.toLocaleString("pt-BR")} caracteres]`;
+  const aviso = `\n[… nota cortada aqui: ela tem ${texto.length.toLocaleString(localeAtual())} caracteres]`;
   return texto.slice(0, TAMANHO_MAXIMO_DA_NOTA_LIGADA - aviso.length) + aviso;
 }
 
@@ -1832,7 +1833,7 @@ export function itensLigadosParaEnvio(
       const { pasta, shellId } = item.data;
       itens.push({
         tipo: "shell",
-        titulo: `Terminal em ${nomeDaPasta(pasta)}`.slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO),
+        titulo: t("chatETelas.nos.terminalIn", { 0: nomeDaPasta(pasta) }).slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO),
         caminho: pasta,
         conteudo: saidaDoShellLigado(lerSaidaDoShell?.(shellId) ?? []),
       });

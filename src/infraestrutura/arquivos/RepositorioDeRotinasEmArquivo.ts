@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { MODOS_DO_PEDIDO, TIPOS_DE_ETAPA } from "../../rotinas/EtapaDaRotina";
+import { FONTES_DE_EVENTO, TIPOS_DE_EVENTO_POR_FONTE } from "../../rotinas/EventoExterno";
 import {
   DadosDaExecucao,
   ExecucaoDaRotina,
@@ -34,7 +35,34 @@ const esquemaDoGatilho = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("semanal"), dias: z.array(z.number()), hora: z.string() }),
   z.object({ tipo: z.literal("intervalo"), minutos: z.number() }),
   z.object({ tipo: z.literal("uma_vez"), em: z.string() }),
+  z.object({
+    tipo: z.literal("evento"),
+    fonte: z.enum(FONTES_DE_EVENTO),
+    evento: z.enum([...TIPOS_DE_EVENTO_POR_FONTE.github, ...TIPOS_DE_EVENTO_POR_FONTE.slack]),
+    filtro: z
+      .object({
+        repositorios: z.array(z.string()).optional(),
+        canais: z.array(z.string()).optional(),
+        palavraChave: z.string().optional(),
+        ignorarMinhasMensagens: z.boolean().optional(),
+      })
+      .optional(),
+  }),
 ]);
+
+/** O evento que disparou uma execução. A forma exata é conferida pelo domínio, ao reconstituir. */
+const esquemaDoEvento = z.object({
+  fonte: z.enum(FONTES_DE_EVENTO),
+  tipo: z.enum([...TIPOS_DE_EVENTO_POR_FONTE.github, ...TIPOS_DE_EVENTO_POR_FONTE.slack]),
+  id: z.string(),
+  titulo: z.string().nullable(),
+  texto: z.string(),
+  autor: z.string().nullable(),
+  url: z.string().nullable(),
+  ocorridoEm: z.string(),
+  repositorio: z.string().nullable(),
+  canal: z.string().nullable(),
+});
 
 const esquemaDaEtapa = z.discriminatedUnion("tipo", [
   z.object({
@@ -57,6 +85,10 @@ const esquemaDaRotina = z.object({
   criadaEm: instante,
   ultimaExecucaoEm: instante.nullable(),
   proximaExecucaoEm: instante.nullable(),
+  // Acréscimos das rotinas por evento: os arquivos antigos não os têm e continuam válidos.
+  planoNaPrimeiraEtapa: z.boolean().default(true),
+  marcadorDeEventos: instante.nullable().default(null),
+  disparosPorEventoEm: z.array(instante).default([]),
 });
 
 const esquemaDoResultadoDaEtapa = z.object({
@@ -87,6 +119,7 @@ const esquemaDaExecucao = z.object({
       z.object({ tipo: z.literal("plano"), plano: z.string() }),
     ])
     .nullable(),
+  evento: esquemaDoEvento.nullable().default(null),
 });
 
 function ativa(dados: DadosDaExecucao): boolean {

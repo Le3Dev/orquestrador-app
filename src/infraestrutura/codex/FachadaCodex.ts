@@ -1,7 +1,7 @@
 import { AcompanhamentoDeProcessos } from "../sistema/RastreadorDeProcessosDeixados";
 import { RegistroDeProcessos } from "../sistema/RegistroDeProcessos";
 import { ProcessoJsonRpc, SaidaDoProcessoJsonRpc } from "../motores/ProcessoJsonRpc";
-import { ehObjeto, Objeto, objeto, texto } from "../motores/LeituraDeJson";
+import { ehObjeto, Objeto, objeto, objetos, texto } from "../motores/LeituraDeJson";
 
 export interface ExecucaoDaFachadaCodex {
   executavel: string;
@@ -48,7 +48,20 @@ export interface ParametrosDoTurnoDoCodex {
   approvalPolicy: string;
   sandboxPolicy: Record<string, unknown>;
   model?: string;
+  /** Skill chamada explicitamente: vai como item `skill` ao lado do texto (que leva o `$nome`). */
+  skill?: { nome: string; caminho: string };
 }
+
+/** Uma skill que o Codex conhece (`skills/list`). */
+export interface SkillDoCodex {
+  nome: string;
+  descricao: string;
+  /** O `SKILL.md`, para o item `skill` do `turn/start`. */
+  caminho: string;
+}
+
+/** Revisão do `review/start`: as alterações não commitadas ou instruções livres. */
+export type AlvoDaRevisao = { type: "uncommittedChanges" } | { type: "custom"; instructions: string };
 
 function lerThread(resposta: unknown): ThreadDoCodex {
   const thread = objeto(resposta, "thread");
@@ -66,7 +79,7 @@ function lerThread(resposta: unknown): ThreadDoCodex {
  * e documenta para quem constrói clientes (https://developers.openai.com/codex/app-server):
  * JSON-RPC por stdio, uma mensagem por linha, sem o campo `"jsonrpc"`.
  *
- * O app usa quatro chamadas — `thread/start` ou `thread/resume`, `turn/start` e
+ * O app consulta a conta, usa `thread/start` ou `thread/resume`, `turn/start` e
  * `turn/interrupt` — e responde aos pedidos de aprovação do servidor. O formato
  * exato de cada mensagem vem do esquema gerado pelo próprio CLI
  * (`codex app-server generate-json-schema`), então muda junto com a versão
@@ -141,6 +154,11 @@ export class FachadaCodex {
     return { logado: ehObjeto(conta) || !exigeLogin };
   }
 
+  async lerLimites(): Promise<Objeto> {
+    const resposta = await this.processo.requisitar("account/rateLimits/read", {});
+    return ehObjeto(resposta) ? objeto(resposta, "rateLimits") : {};
+  }
+
   async iniciarThread(parametros: ParametrosDaThread): Promise<ThreadDoCodex> {
     return lerThread(await this.processo.requisitar("thread/start", paraParametros(parametros)));
   }
@@ -163,6 +181,7 @@ export class FachadaCodex {
       input: [
         { type: "text", text: parametros.texto },
         ...parametros.caminhosDeImagens.map((caminho) => ({ type: "localImage", path: caminho })),
+        ...(parametros.skill === undefined ? [] : [{ type: "skill", name: parametros.skill.nome, path: parametros.skill.caminho }]),
       ],
       cwd: parametros.cwd,
       approvalPolicy: parametros.approvalPolicy,
@@ -170,6 +189,55 @@ export class FachadaCodex {
       ...(parametros.model === undefined ? {} : { model: parametros.model }),
     });
     return texto(objeto(resposta, "turn"), "id");
+  }
+
+  /** `skills/list`: as skills habilitadas que o Codex carrega em `cwd`. */
+  async listarSkills(cwd: string): Promise<SkillDoCodex[]> {
+    const resposta = await this.processo.requisitar("skills/list", { cwds: [cwd] });
+    return objetos(resposta, "data")
+      .flatMap((entrada) => objetos(entrada, "skills"))
+      .filter((skill) => skill["enabled"] !== false)
+      .map((skill) => ({
+        nome: texto(skill, "name"),
+        descricao: texto(skill, "shortDescription") || texto(skill, "description"),
+        caminho: texto(skill, "path"),
+      }))
+      .filter((skill) => skill.nome !== "");
+  }
+
+  /** `thread/compact/start`: o resumo roda como um turno (`turn/started`, item `contextCompaction`, `turn/completed`). */
+  async compactar(threadId: string): Promise<void> {
+    await this.processo.requisitar("thread/compact/start", { threadId });
+  }
+
+  /** `review/start` na própria thread: devolve o id do turno; o texto final vem no item `exitedReviewMode`. */
+  async revisar(threadId: string, alvo: AlvoDaRevisao): Promise<string> {
+    const resposta = await this.processo.requisitar("review/start", { threadId, target: alvo, delivery: "inline" });
+    return texto(objeto(resposta, "turn"), "id");
+  }
+
+  /** `thread/goal/set` com o objetivo, ativo e pedido pelo usuário: o Codex começa um turno para persegui-lo. */
+  async definirObjetivo(threadId: string, objetivo: string): Promise<void> {
+    await this.processo.requisitar("thread/goal/set", { threadId, objective: objetivo, status: "active", origin: "user" });
+  }
+
+  /** `thread/goal/get`: o objetivo atual da thread e a situação dele; nulo sem objetivo. */
+  async lerObjetivo(threadId: string): Promise<{ objetivo: string; situacao: string } | null> {
+    const resposta = await this.processo.requisitar("thread/goal/get", { threadId });
+    const objetivo = objeto(resposta, "goal");
+    const descricao = texto(objetivo, "objective");
+    return descricao === "" ? null : { objetivo: descricao, situacao: texto(objetivo, "status") };
+  }
+
+  /** `thread/fork` efêmero: uma cópia da thread em memória, que não entra na lista nem no disco. */
+  async bifurcarThread(threadId: string, parametros: ParametrosDaThread): Promise<ThreadDoCodex> {
+    return lerThread(
+      await this.processo.requisitar("thread/fork", {
+        threadId,
+        excludeTurns: true,
+        ...paraParametros({ ...parametros, ephemeral: true }),
+      }),
+    );
   }
 
   /** `turn/interrupt`: o turno termina com `status: "interrupted"`. */

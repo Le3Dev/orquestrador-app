@@ -1,5 +1,7 @@
 "use strict";
 
+const { t } = require("./textos");
+
 // Atualização automática do app instalado (Releases públicas do GitHub, via
 // electron-updater).
 //
@@ -102,7 +104,7 @@ function proximoEstado(estado, evento) {
         return {
           ...limpo,
           situacao: "erro",
-          mensagemDeErro: evento.mensagem || "Não foi possível verificar a atualização.",
+          mensagemDeErro: evento.mensagem || t("atualizacao.falhaVerificar"),
         };
       }
       if (evento.anterior && evento.anterior.situacao && evento.anterior.situacao !== "indisponivel") {
@@ -143,7 +145,7 @@ function mensagemDoErro(erro) {
   const detalhe = detalheDoErro(erro);
 
   if (SEM_CONEXAO.test(codigo) || SEM_CONEXAO.test(detalhe)) {
-    return "Sem conexão com o GitHub para procurar atualizações. Verifique a internet e tente de novo.";
+    return t("atualizacao.semConexao");
   }
   if (
     codigo === "ERR_UPDATER_NO_PUBLISHED_VERSIONS" ||
@@ -151,18 +153,18 @@ function mensagemDoErro(erro) {
     codigo === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" ||
     status === 404
   ) {
-    return "Nenhuma versão publicada foi encontrada nas Releases do GitHub. Tente de novo mais tarde.";
+    return t("atualizacao.semVersao");
   }
   if (status === 403 || status === 429) {
-    return "O GitHub recusou a consulta agora (limite de acessos). Tente de novo daqui a alguns minutos.";
+    return t("atualizacao.limiteGitHub");
   }
   if (codigo === "ERR_UPDATER_INVALID_SIGNATURE") {
-    return "A versão baixada não passou na verificação de assinatura e foi descartada.";
+    return t("atualizacao.assinaturaInvalida");
   }
   if (codigo === "ERR_CHECKSUM_MISMATCH") {
-    return "O arquivo da atualização chegou corrompido e foi descartado. Tente de novo.";
+    return t("atualizacao.corrompido");
   }
-  return `Não foi possível verificar a atualização: ${detalhe}`;
+  return t("atualizacao.falhaVerificarDetalhe", { detalhe });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -224,8 +226,7 @@ function criarServicoDeAtualizacao({
     const manual = instalando || Boolean(ciclo && ciclo.manual);
     const anterior = ciclo ? ciclo.anterior : obter();
     const mensagem = instalando
-      ? `Não foi possível iniciar a instalação da versão ${estado.versaoNova || "nova"} (${detalheDoErro(erro)}). ` +
-        "Procure a atualização de novo para tentar outra vez."
+      ? t("atualizacao.falhaInstalar", { versao: estado.versaoNova || t("atualizacao.nova"), detalhe: detalheDoErro(erro) })
       : mensagemDoErro(erro);
     registrarSeguro(
       manual

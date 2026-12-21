@@ -14,8 +14,7 @@
   overflow: hidden;
   border-radius: 16px;
   border-color: var(--border-forte);
-  /* Opaco: abre por cima dos terminais, e o texto deles vazava pelo painel. */
-  background: var(--surface);
+  /* Vidro fosco: o fundo vem de .vidro-modal (vidro-dos-modais.css). */
   transform-origin: top right;
   cursor: default;
 }
@@ -41,7 +40,7 @@
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  /* Seis abas: numa janela estreita, rolam de lado em vez de espremer os nomes. */
+  /* Seis abas de nome curto cabem nos 540 px; abaixo disso, rolam de lado em vez de espremer os nomes. */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -69,8 +68,10 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  /* Sem respiro embaixo: a barra de ações da aba Padrões gruda na base. */
+  /* Sem respiro embaixo: a barra de ações da aba Orquestradores gruda na base. */
   padding: 12px 16px 0;
+  /* A tabela da aba Uso muda de layout pela largura do painel (container query). */
+  container: cfgapp-corpo / inline-size;
 }
 .configuracoes-do-app-aba { display: flex; flex-direction: column; gap: 4px; }
 /* Respiro no fim da rolagem, menos na Padrões, cuja barra de ações cola na base. */
@@ -84,6 +85,13 @@
   color: var(--secondary);
 }
 .cfgapp-titulo:first-child { margin-top: 2px; }
+/* O resumo ao lado do título ("12 · 2 trabalhando"), mais apagado. */
+.cfgapp-titulo-resumo { margin-left: 8px; font-weight: 400; color: var(--muted); }
+
+/* Avisos dentro do painel: borda inteira sutil, sem a faixa colorida na lateral. */
+.configuracoes-do-app .alert { border-left-width: 1px; border-left-color: var(--border); }
+.configuracoes-do-app .alert-error { border-color: color-mix(in srgb, var(--error) 40%, var(--border)); }
+.configuracoes-do-app .alert-warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); }
 
 /* O cartão de linhas: fundo uma superfície acima do painel. */
 .cfgapp-cartao {
@@ -146,7 +154,14 @@
   font-weight: 600;
 }
 
-/* Atualização. */
+/* O (i) ao fim de uma descrição curta: o detalhe fica no balão. */
+.cfgapp-linha-texto .dica { display: inline-flex; margin-left: 6px; vertical-align: -3px; }
+.cfgapp-linha-texto .dica-balao { display: block; line-height: 1.5; }
+
+/* Aparência: o "Ouvir" de cada som, antes do interruptor. */
+.cfgapp-ouvir { flex: none; gap: 5px; }
+
+/* Conta, seção Versão. */
 .cfgapp-progresso { padding: 0 14px 12px; }
 /* O medidor é um span: fora de um flex, sem display block ele some (largura e altura 0). */
 .cfgapp-progresso .medidor { display: block; }
@@ -162,9 +177,20 @@
 .cfgapp-confirmacao-botoes { display: flex; justify-content: flex-end; gap: 8px; }
 .cfgapp-erro-solto { padding: 0 14px 10px; }
 
-/* Padrões. */
+/* Orquestradores (antiga Padrões). */
 .cfgapp-padroes { display: flex; flex-direction: column; gap: 14px; }
-.cfgapp-nota { margin: 0; }
+/* A nota do topo: fundo sutil e borda inteira, sem faixa na lateral. */
+.cfgapp-nota {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--caption);
+}
+.cfgapp-funcionamento { display: flex; flex-direction: column; padding-top: 4px; }
 .cfgapp-perfis {
   display: flex;
   flex-direction: column;
@@ -191,7 +217,7 @@
 .cfgapp-acoes-botoes { display: flex; gap: 8px; }
 .cfgapp-acoes-botoes[data-oculto] { visibility: hidden; }
 
-/* Sistema: cartão de memória, como no protótipo aprovado. O nível pinta o
+/* Uso: cartão de memória, como no protótipo aprovado. O nível pinta o
  * anel (amarelo na baixa, vermelho na crítica) e, na crítica, a borda do cartão. */
 .cfgapp-memoria-cartao.cfgapp-critico { border-color: color-mix(in srgb, var(--error) 55%, transparent); }
 .cfgapp-memoria {
@@ -230,26 +256,87 @@
 .cfgapp-legenda span { display: inline-flex; align-items: center; gap: 6px; }
 .cfgapp-legenda i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
 
-/* Uso por orquestrador. */
-.cfgapp-tabela { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.cfgapp-tabela th {
+/* Uso por orquestrador: altura máxima, rolagem por dentro e cabeçalho fixo;
+ * chegar ao fim da lista não arrasta o painel. */
+.cfgapp-uso-cartao { overflow: hidden; }
+.cfgapp-uso-rolagem {
+  max-height: min(264px, 38vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cfgapp-uso-rolagem:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
+.cfgapp-tabela { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+.cfgapp-tabela thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 6px 14px;
-  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  /* Com border-collapse, a borda não acompanha o sticky: a linha vem da sombra. */
+  box-shadow: inset 0 -1px 0 var(--border);
   font-size: 12px;
   font-weight: 500;
   text-align: left;
   color: var(--secondary);
 }
+.cfgapp-tabela th.cfgapp-tabela-situacao { width: 118px; }
+.cfgapp-tabela th.cfgapp-numero { width: 86px; }
 .cfgapp-tabela td { padding: 6px 14px; border-bottom: 1px solid var(--border); color: var(--caption); }
 .cfgapp-tabela tr:last-child td { border-bottom: 0; }
-.cfgapp-tabela .cfgapp-tabela-nome { font-weight: 500; color: var(--primary); overflow-wrap: anywhere; }
+/* Nome longo: uma linha com reticências; o nome inteiro fica no title. */
+.cfgapp-tabela td.cfgapp-tabela-nome {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--primary);
+}
+.cfgapp-tabela td.cfgapp-situacao-trabalhando { color: var(--active); }
+.cfgapp-uso-rodape {
+  margin: 0;
+  padding: 7px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  text-align: right;
+  color: var(--secondary);
+}
+.cfgapp-uso-rodape-cheio { color: var(--warning); }
+
+/* Painel estreito: cada linha em duas (nome e, embaixo, a situação; a memória
+ * à direita), sem coluna espremida. O cabeçalho fica só com Orquestrador e Memória. */
+@container cfgapp-corpo (width < 420px) {
+  .cfgapp-tabela,
+  .cfgapp-tabela thead,
+  .cfgapp-tabela tbody { display: block; }
+  .cfgapp-tabela thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-2);
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  .cfgapp-tabela tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .cfgapp-tabela tbody tr:last-child { border-bottom: 0; }
+  .cfgapp-tabela thead th,
+  .cfgapp-tabela td { position: static; width: auto; padding: 0; border: 0; box-shadow: none; }
+  .cfgapp-tabela .cfgapp-tabela-nome { grid-column: 1; grid-row: 1; }
+  .cfgapp-tabela .cfgapp-tabela-situacao { grid-column: 1; grid-row: 2; font-size: 11.5px; }
+  .cfgapp-tabela .cfgapp-numero { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .cfgapp-tabela th.cfgapp-tabela-situacao { display: none; }
+}
 .cfgapp-tabela .cfgapp-numero,
 .cfgapp-numero { text-align: right; white-space: nowrap; }
 .cfgapp-tabela td.cfgapp-numero { font-family: var(--fonte-mono); font-size: 12px; }
 .cfgapp-vazio { margin: 0; padding: 10px 14px; font-size: 12px; color: var(--secondary); }
 .cfgapp-valor { flex: none; font-family: var(--fonte-mono); font-size: 12px; color: var(--caption); }
 
-/* Conta: a barra de cada janela da cota. */
+/* Uso: a barra de cada janela da cota do Claude. */
 .cfgapp-linha-texto .cfgapp-barra {
   height: 6px;
   margin: 6px 0 4px;

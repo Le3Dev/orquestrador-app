@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { api, ErroDaApi } from "../api/cliente";
 import type { ClassificacaoDaEscuta, PedidoDeClassificacaoDaEscuta } from "../api/tipos";
 import {
@@ -177,10 +178,10 @@ function mensagemDe(erro: unknown): string {
   return erro instanceof Error ? erro.message : String(erro);
 }
 
-function mensagemDoErroDeTranscricao(erro: unknown, prefixo = "A transcrição da escuta falhou"): string {
+function mensagemDoErroDeTranscricao(erro: unknown, prefixo = t("chatETelas.escuta.transcricaoFalhou")): string {
   const mensagem = mensagemDe(erro);
   if (/fetch|network|Failed to load|download/i.test(mensagem)) {
-    return "Não foi possível baixar o modelo de voz da escuta. Confira a internet; a escuta tenta de novo na próxima fala.";
+    return t("chatETelas.escuta.modeloNaoBaixou");
   }
   return `${prefixo}: ${mensagem}`;
 }
@@ -547,7 +548,7 @@ export class SessaoDaEscuta {
       (erro: unknown) => {
         // Parada, pausada ou já com erro (ex.: a captura falhou), a mensagem do motor não substitui a da tela.
         if (preparo !== this.preparo || (this.fase !== "iniciando" && this.fase !== "escutando")) return;
-        this.erro = mensagemDoErroDeTranscricao(erro, "O motor de transcrição da escuta não pôde ser preparado");
+        this.erro = mensagemDoErroDeTranscricao(erro, t("chatETelas.escuta.motorNaoPreparado"));
         this.emitir();
       },
     );
@@ -1012,7 +1013,7 @@ export class SessaoDaEscuta {
       if (controlador.signal.aborted || geracao !== this.geracao) return;
       falhou = true;
       const detalhe = erro instanceof ErroDaApi ? erro.message : mensagemDe(erro);
-      this.erro = `A escuta não conseguiu avaliar a pergunta: ${detalhe}`;
+      this.erro = t("chatETelas.escuta.naoAvaliou", { detalhe });
       this.emitir();
     } finally {
       if (this.classificacao === controlador) {
@@ -1081,7 +1082,7 @@ export class SessaoDaEscuta {
       try {
         opcoes.preencherComposer(texto);
       } catch (erro) {
-        this.erro = `A pergunta da escuta não foi para o campo de mensagem: ${mensagemDe(erro)}`;
+        this.erro = t("chatETelas.escuta.naoFoiParaCampo", { detalhe: mensagemDe(erro) });
         this.emitir();
       }
       return;
@@ -1096,7 +1097,7 @@ export class SessaoDaEscuta {
         this.devolverAPendente(pergunta, enviadaEmMs);
         return;
       }
-      this.erro = `A pergunta da escuta não foi enviada: ${mensagemDe(erro)}`;
+      this.erro = t("chatETelas.escuta.naoEnviada", { detalhe: mensagemDe(erro) });
       this.emitir();
     }
   }

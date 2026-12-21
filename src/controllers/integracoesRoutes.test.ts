@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CofreDeTokens } from "../integracoes/cofre";
 import { ServicoDeConfirmacoes } from "../integracoes/confirmacoes";
 import { RepositorioDeIntegracoes } from "../integracoes/repositorio";
+import { ClienteDoServidorDeLicencas } from "../integracoes/servidorDeLicencas";
 import { ServicoDeIntegracoes } from "../integracoes/servico";
 import { criarIntegracoesRoutes } from "./integracoesRoutes";
 
@@ -55,9 +56,49 @@ describe("rotas de integrações", () => {
 
   it("lista as cinco integrações sem tokens", async () => {
     const corpo = (await (await chamar("GET", "/integracoes")).json()) as { integracoes: Array<{ id: string; configurada: boolean }> };
-    expect(corpo.integracoes.map((i) => i.id)).toEqual(["github", "gmail", "agenda", "slack", "notion"]);
+    expect(corpo.integracoes.map((i) => i.id)).toEqual([
+      "github",
+      "gmail",
+      "agenda",
+      "slack",
+      "notion",
+      "drive",
+      "docs",
+      "planilhas",
+      "outlook",
+      "jira",
+      "confluence",
+      "netlify",
+    ]);
     expect(corpo.integracoes.find((i) => i.id === "github")?.configurada).toBe(true);
     expect(corpo.integracoes.find((i) => i.id === "slack")?.configurada).toBe(false);
+  });
+
+  it("com o cache do servidor vazio, a lista aguarda a configuração e já vem configurada", async () => {
+    const pastaB = await mkdtemp(path.join(tmpdir(), "rotas-integracoes-srv-"));
+    const busca = (async () =>
+      new Response(JSON.stringify({ provedores: { github: { clientId: "cid" } } }))) as unknown as typeof fetch;
+    const servicoB = new ServicoDeIntegracoes({
+      repositorio: await RepositorioDeIntegracoes.abrir(pastaB),
+      cofre: await CofreDeTokens.abrir(pastaB, {}),
+      ambiente: {},
+      abrirNavegador: () => undefined,
+      redirectDoPopup: "http://127.0.0.1:3200/api/integracoes/retorno",
+      servidor: new ClienteDoServidorDeLicencas({ base: "https://licencas.exemplo", licenca: () => "tok", busca }),
+    });
+    const app = express();
+    app.use("/api", criarIntegracoesRoutes({ servico: servicoB, confirmacoes }));
+    const srv = app.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    try {
+      const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/api/integracoes`;
+      const corpo = (await (await fetch(url)).json()) as { integracoes: Array<{ id: string; configurada: boolean }> };
+      expect(corpo.integracoes.find((i) => i.id === "github")?.configurada).toBe(true);
+      expect(corpo.integracoes.find((i) => i.id === "slack")?.configurada).toBe(false);
+    } finally {
+      srv.close();
+      await rm(pastaB, { recursive: true, force: true });
+    }
   });
 
   it("conectar sem client ID dá 409 com mensagem clara; id inválido dá 404", async () => {

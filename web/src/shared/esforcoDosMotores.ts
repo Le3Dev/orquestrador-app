@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { EsforcoDeRaciocinio, Motor } from "./api/tipos";
 
 /*
@@ -64,4 +65,4 @@ export function esforcoQueValeNoMotor(motor: Motor, esforco: EsforcoDeRaciocinio
 
 /** A dica no lugar do esforço, num motor que não o recebe (os agentes ACP cadastrados). */
 export const DICA_DO_ESFORCO_SEM_SUPORTE =
-  "Este agente não recebe o esforço do app: vale o que estiver configurado nele. O esforço vale no Claude Code, no Codex, no Copilot e no Antigravity.";
+  t("chatETelas.esforcoDosMotores.thisAgentUsesItsOwn");

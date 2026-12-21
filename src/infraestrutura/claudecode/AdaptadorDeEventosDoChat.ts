@@ -1,6 +1,7 @@
 import type { AcaoQuePedeAutorizacao, AutorizacaoPendente } from "../../chat/MensagemDoChat";
 import type { EventoDoMotorDeChat, ResultadoDaResposta, UsoDaResposta } from "../../chat/MotorDeChat";
 import { descreverFalha, detalheDaChamada, janelasDaCota, SINAIS_DE_LIMITE_DE_USO } from "./AdaptadorDeEventosDoClaudeCode";
+import { ehLoginExpirado } from "../motores/ClassificadorDeFalhasDosMotores";
 import { FERRAMENTAS_DE_COMANDO_DO_CHAT, FERRAMENTAS_DE_EDICAO_DO_CHAT } from "./ArgumentosDoChat";
 import { FERRAMENTA_DE_SUBAGENTES } from "./ArgumentosDoClaudeCode";
 
@@ -117,6 +118,9 @@ interface Negacao {
  * português com o texto original junto, que costuma dizer quando renova.
  */
 function motivoDaFalha(mensagem: Objeto, resposta: string): string {
+  if (ehLoginExpirado(resposta)) {
+    return `A sessão da conta do Claude expirou e não pôde ser renovada; entre de novo para continuar (${resposta.trim()}).`;
+  }
   if (SINAIS_DE_LIMITE_DE_USO.test(resposta)) {
     return `Limite de uso da assinatura do Claude atingido; tente de novo quando a cota renovar (${resposta.trim()}).`;
   }
@@ -127,11 +131,14 @@ function motivoDaFalha(mensagem: Objeto, resposta: string): string {
  * Consumo por modelo (ID → uso) de um `result`. Prefere
  * `model_usage_since_last_result`, o consumo desde o `result` anterior da
  * sessão: o `modelUsage` acumula a sessão inteira, inclusive as perguntas
- * anteriores retomadas com `--resume`.
+ * anteriores retomadas com `--resume`. Presente e vazio, o ciclo não chamou o
+ * modelo (um comando local como `/context`, testado no 2.1.322): zero, não o
+ * `modelUsage` das perguntas anteriores. Só um CLI antigo, sem o campo, cai no
+ * `modelUsage`.
  */
 function usoPorModelo(mensagem: Objeto): { porModelo: Objeto; ehDelta: boolean } {
-  const delta = objeto(mensagem, "model_usage_since_last_result");
-  if (Object.keys(delta).length > 0) {
+  const delta = mensagem["model_usage_since_last_result"];
+  if (ehObjeto(delta)) {
     return { porModelo: delta, ehDelta: true };
   }
   return { porModelo: objeto(mensagem, "modelUsage"), ehDelta: false };
@@ -185,7 +192,8 @@ export class AdaptadorDeEventosDoChat {
     const uso = this.extrairUso(mensagem);
     const sucesso = texto(mensagem, "subtype") === "success" && mensagem["is_error"] !== true;
     if (!sucesso) {
-      return { sucesso: false, motivo: motivoDaFalha(mensagem, resposta), uso };
+      const motivo = motivoDaFalha(mensagem, resposta);
+      return ehLoginExpirado(resposta) ? { sucesso: false, motivo, uso, causa: "login_expirado" } : { sucesso: false, motivo, uso };
     }
     return { sucesso: true, resposta, uso, ...this.separarNegacoes() };
   }

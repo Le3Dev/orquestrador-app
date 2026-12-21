@@ -5,6 +5,7 @@ import { AvatarDePlugin } from "./AvatarDePlugin";
 import { contar, linkDaFonte, motivosDeConfirmacao } from "./dadosDoPlugin";
 import { IconeConfirmar, IconeHook, IconeLinkExterno } from "./IconesDoMarketplace";
 import { IconeInfo } from "./IconesDasIlhas";
+import { t } from "../../i18n";
 
 interface Props {
   plugin: PluginInstalado;
@@ -71,7 +72,7 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
     <div className="mk-vidro">
       <div
         ref={dialogo}
-        className="mk-dialogo"
+        className="mk-dialogo vidro-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby={idDoTitulo}
@@ -82,32 +83,32 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
           <AvatarDePlugin nome={plugin.nome} tamanho={48} />
           <div>
             <h3 id={idDoTitulo}>
-              {plugin.nome} {recemInstalado ? "foi instalado e está desligado" : "está desligado"}
+              {plugin.nome} {recemInstalado ? t("canvasNos.plugin.instaladoDesligado") : t("canvasNos.plugin.desligado")}
             </h3>
             <p className="calmo" id={idDaDescricao}>
-              Ele espera o seu ok antes de rodar.
+              {t("canvasNos.plugin.esperaOk")}
             </p>
           </div>
         </div>
 
-        <div className="mk-tiles" role="group" aria-label="O que vem dentro">
+        <div className="mk-tiles" role="group" aria-label={t("canvasNos.plugin.oQueVemAria")}>
           <div className="mk-tile">
             <div className="v">{skills}</div>
-            <div className="r">{skills === 1 ? "skill" : "skills"}</div>
+            <div className="r">{skills === 1 ? t("canvasNos.plugin.skill") : t("canvasNos.plugin.skills")}</div>
           </div>
           <div className="mk-tile">
             <div className="v">{inventario.subagentes}</div>
-            <div className="r">{inventario.subagentes === 1 ? "subagente" : "subagentes"}</div>
+            <div className="r">{inventario.subagentes === 1 ? t("canvasNos.plugin.subagente") : t("canvasNos.plugin.subagentes")}</div>
           </div>
           <div className="mk-tile">
             <div className="v">{inventario.servidoresMcp}</div>
-            <div className="r">{inventario.servidoresMcp === 1 ? "servidor MCP" : "servidores MCP"}</div>
+            <div className="r">{inventario.servidoresMcp === 1 ? t("canvasNos.plugin.servidorMcp") : t("canvasNos.plugin.servidoresMcp")}</div>
           </div>
           <div className={inventario.hooks > 0 ? "mk-tile hook" : "mk-tile"}>
             <div className="v">{inventario.hooks}</div>
             <div className="r">
               {inventario.hooks > 0 && <IconeHook tamanho={12} />}
-              {inventario.hooks === 1 ? "hook" : "hooks"}
+              {inventario.hooks === 1 ? t("canvasNos.plugin.hook") : t("canvasNos.plugin.hooks")}
             </div>
           </div>
         </div>
@@ -116,8 +117,8 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
           <div className="mk-explica">
             {inventario.hooks > 0 ? <IconeHook tamanho={18} /> : <IconeInfo tamanho={18} />}
             <div>
-              <b>Por que ele espera o seu ok</b>
-              <ul className="mk-motivos" aria-label="Motivos para confirmar">
+              <b>{t("canvasNos.plugin.porQueEspera")}</b>
+              <ul className="mk-motivos" aria-label={t("canvasNos.plugin.motivosAria")}>
                 {motivos.map((motivo) => (
                   <li key={motivo.chave} data-motivo={motivo.chave}>
                     <span className="m">{motivo.titulo}</span>
@@ -125,7 +126,7 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
                   </li>
                 ))}
               </ul>
-              <p>Ligue se você confia em quem publicou.</p>
+              <p>{t("canvasNos.plugin.ligueSeConfia")}</p>
             </div>
           </div>
         )}
@@ -135,8 +136,9 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
             <li>
               <IconeConfirmar tamanho={14} />
               <span>
-                {skills === 1 ? "A skill vale" : `As ${contar(skills, "skill", "skills")} valem`} nos orquestradores com
-                nível de edição.
+                {skills === 1
+                  ? t("canvasNos.plugin.aSkillVale")
+                  : t("canvasNos.plugin.asSkillsValem", { skills: contar(skills, t("canvasNos.plugin.skill"), t("canvasNos.plugin.skills")) })}
               </span>
             </li>
           )}
@@ -145,8 +147,8 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
               <IconeInfo tamanho={14} />
               <span>
                 {inventario.servidoresMcp === 1
-                  ? "O servidor MCP só funciona no terminal. Os orquestradores do app não o usam."
-                  : "Os servidores MCP só funcionam no terminal. Os orquestradores do app não os usam."}
+                  ? t("canvasNos.plugin.mcpSingular")
+                  : t("canvasNos.plugin.mcpPlural")}
               </span>
             </li>
           )}
@@ -161,7 +163,7 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
         <div className="pe">
           {link !== null ? (
             <a className="btn btn-ghost mk-ver-codigo" href={link.url} target="_blank" rel="noopener noreferrer">
-              Ver o código
+              {t("canvasNos.plugin.verCodigo")}
               <IconeLinkExterno />
             </a>
           ) : (
@@ -169,14 +171,14 @@ export function ConfirmacaoDeHook({ plugin, fonte, recemInstalado, ocupado, erro
           )}
           <div className="botoes">
             <button ref={manter} type="button" className="btn btn-outline" disabled={ocupado} onClick={aoManterDesligado}>
-              Manter desligado
+              {t("canvasNos.plugin.manterDesligado")}
             </button>
             <button type="button" className="btn btn-cta" disabled={ocupado} aria-busy={ocupado} onClick={aoLigar}>
-              {ocupado ? "Ligando…" : "Ligar o plugin"}
+              {ocupado ? t("canvasNos.plugin.ligando") : t("canvasNos.plugin.ligar")}
             </button>
           </div>
         </div>
-        <p className="depois">Você pode ligar ou desligar quando quiser, em Instaladas.</p>
+        <p className="depois">{t("canvasNos.plugin.depois")}</p>
       </div>
     </div>
   );

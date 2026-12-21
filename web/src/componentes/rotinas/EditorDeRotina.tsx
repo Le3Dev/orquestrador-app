@@ -1,8 +1,12 @@
-import { useId, useMemo, useState } from "react";
+import { t, formatarNumero } from "../../i18n";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { mensagemDeErro } from "../../shared/api/cliente";
 import {
+  apiDasRotinas,
   type DadosDoGatilho,
+  type FonteDeEvento,
+  type FontesDeEventos,
   LIMITES_DAS_ROTINAS,
   type AoPerder,
   type ModoDoPedido,
@@ -12,12 +16,15 @@ import { Dica } from "../Dica";
 import {
   type EtapaEmEdicao,
   etapaVazia,
+  EVENTOS_DAS_FONTES,
   gatilhoParaOServidor,
   type GatilhoEmEdicao,
+  itensDoFiltro,
+  MAXIMO_DE_ITENS_DO_FILTRO,
   problemaDaRotina,
   type RotinaEmEdicao,
 } from "./edicao";
-import { descreverGatilho, ROTULOS_DOS_TIPOS_DE_ETAPA } from "./textos";
+import { descreverGatilho, ROTULOS_CURTOS_DOS_EVENTOS, ROTULOS_DOS_TIPOS_DE_ETAPA } from "./textos";
 
 /** Um orquestrador que um pedido pode receber (a tela tem a lista toda; aqui só o id e o nome importam). */
 export interface OrquestradorEscolhivel {
@@ -26,45 +33,175 @@ export interface OrquestradorEscolhivel {
 }
 
 const OPCOES_DE_GATILHO: { valor: TipoDeGatilho; rotulo: string }[] = [
-  { valor: "diario", rotulo: "Todo dia" },
-  { valor: "semanal", rotulo: "Em dias da semana" },
-  { valor: "intervalo", rotulo: "A cada tantos minutos" },
-  { valor: "uma_vez", rotulo: "Uma vez só" },
+  { valor: "diario", rotulo: t("chatETelas.editorDeRotina.everyDay") },
+  { valor: "semanal", rotulo: t("chatETelas.editorDeRotina.onSelectedWeekdays") },
+  { valor: "intervalo", rotulo: t("chatETelas.editorDeRotina.everyFewMinutes") },
+  { valor: "uma_vez", rotulo: t("chatETelas.editorDeRotina.once") },
+  { valor: "evento", rotulo: t("chatETelas.editorDeRotina.whenAnEventOccurs") },
 ];
 
 /** Na ordem em que a semana aparece (começa na segunda); o número é o do servidor (0 = domingo). */
 const DIAS_DA_SEMANA: { numero: number; curto: string; completo: string }[] = [
-  { numero: 1, curto: "Seg", completo: "segunda" },
-  { numero: 2, curto: "Ter", completo: "terça" },
-  { numero: 3, curto: "Qua", completo: "quarta" },
-  { numero: 4, curto: "Qui", completo: "quinta" },
-  { numero: 5, curto: "Sex", completo: "sexta" },
-  { numero: 6, curto: "Sáb", completo: "sábado" },
-  { numero: 0, curto: "Dom", completo: "domingo" },
+  { numero: 1, curto: t("chatETelas.editorDeRotina.mon"), completo: t("chatETelas.rotina.dia1") },
+  { numero: 2, curto: t("chatETelas.editorDeRotina.tue"), completo: t("chatETelas.editorDeRotina.tuesday") },
+  { numero: 3, curto: t("chatETelas.editorDeRotina.wed"), completo: t("chatETelas.rotina.dia3") },
+  { numero: 4, curto: t("chatETelas.editorDeRotina.thu"), completo: t("chatETelas.rotina.dia4") },
+  { numero: 5, curto: t("chatETelas.editorDeRotina.fri"), completo: t("chatETelas.rotina.dia5") },
+  { numero: 6, curto: t("chatETelas.editorDeRotina.sat"), completo: t("chatETelas.editorDeRotina.saturday") },
+  { numero: 0, curto: t("chatETelas.editorDeRotina.sun"), completo: t("chatETelas.rotina.dia0") },
 ];
 
 const OPCOES_DE_AO_PERDER: { valor: AoPerder; rotulo: string }[] = [
-  { valor: "pular", rotulo: "Pular essa execução (padrão)" },
-  { valor: "executar_ao_abrir", rotulo: "Executar assim que o app abrir" },
+  { valor: "pular", rotulo: t("chatETelas.editorDeRotina.skipThisRunDefault") },
+  { valor: "executar_ao_abrir", rotulo: t("chatETelas.editorDeRotina.runWhenTheAppOpens") },
 ];
 
 const OPCOES_DE_MODO: { valor: ModoDoPedido; rotulo: string }[] = [
-  { valor: "execucao", rotulo: "Executar" },
-  { valor: "planejamento", rotulo: "Só planejar (o plano espera sua aprovação)" },
+  { valor: "execucao", rotulo: t("chatETelas.editorDeRotina.run") },
+  {
+    valor: "planejamento",
+    rotulo: t("chatETelas.editorDeRotina.planOnlyWaitForApproval"),
+  },
 ];
 
-const formatoDeInteiro = new Intl.NumberFormat("pt-BR");
+
 
 interface PropsDoGatilho {
   gatilho: GatilhoEmEdicao;
   aoMudar: (alteracao: Partial<GatilhoEmEdicao>) => void;
 }
 
+const NOMES_DAS_FONTES: Record<FonteDeEvento, string> = {
+  github: "GitHub",
+  slack: "Slack",
+};
+
+/** Os campos do gatilho por evento: a fonte, o evento, o filtro e o aviso se a integração não está conectada. */
+function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string }) {
+  const [fontes, setFontes] = useState<FontesDeEventos | null>(null);
+  useEffect(() => {
+    let atual = true;
+    apiDasRotinas
+      .fontesDeEventos()
+      .then((resposta) => {
+        if (atual) {
+          setFontes(resposta);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      atual = false;
+    };
+  }, []);
+
+  const github = gatilho.fonte === "github";
+  const disponivel = fontes?.fontes.find((fonte) => fonte.fonte === gatilho.fonte);
+  const desconectada = disponivel !== undefined && !disponivel.conectada;
+  const maximo = disponivel?.maximoDeItensDoFiltro ?? MAXIMO_DE_ITENS_DO_FILTRO[gatilho.fonte];
+  const eventos = disponivel?.eventos.length ? disponivel.eventos : EVENTOS_DAS_FONTES[gatilho.fonte];
+  const quantidade = itensDoFiltro(gatilho.itens).length;
+
+  return (
+    <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface-2 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          className="select campo-escuro select-do-subagente"
+          aria-label={t("chatETelas.editorDeRotina.eventSource")}
+          value={gatilho.fonte}
+          onChange={(evento) => {
+            const fonte = evento.target.value as FonteDeEvento;
+            aoMudar({
+              fonte,
+              evento: EVENTOS_DAS_FONTES[fonte][0] ?? "",
+              itens: "",
+            });
+          }}
+        >
+          {(Object.keys(NOMES_DAS_FONTES) as FonteDeEvento[]).map((fonte) => (
+            <option key={fonte} value={fonte}>
+              {NOMES_DAS_FONTES[fonte]}
+            </option>
+          ))}
+        </select>
+        <select
+          className="select campo-escuro select-do-subagente"
+          aria-label={t("chatETelas.editorDeRotina.eventThatTriggersTheRoutine")}
+          value={gatilho.evento}
+          onChange={(evento) => aoMudar({ evento: evento.target.value })}
+        >
+          {eventos.map((evento) => (
+            <option key={evento} value={evento}>
+              {ROTULOS_CURTOS_DOS_EVENTOS[evento] ?? evento}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {desconectada && (
+        <div className="alert alert-warning" role="status">
+          {t("chatETelas.editorDeRotina.theService")} {NOMES_DAS_FONTES[gatilho.fonte]} {t("chatETelas.editorDeRotina.isDisconnectedSoThisRoutine")}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1">
+        <label className="text-[12px] text-secondary" htmlFor={`${id}-itens`}>
+          {github ? t("chatETelas.editorDeRotina.repositoriesOwnerrepoOnePerLine") : t("chatETelas.editorDeRotina.channelsIDOnePerLine")}
+        </label>
+        <textarea
+          id={`${id}-itens`}
+          className="textarea campo-escuro mono custom-scrollbar"
+          rows={3}
+          spellCheck={false}
+          placeholder={github ? "minha-org/meu-repo" : "C0123ABCD"}
+          aria-invalid={quantidade > maximo}
+          value={gatilho.itens}
+          onChange={(evento) => aoMudar({ itens: evento.target.value })}
+        />
+        <span className={`hint ${quantidade > maximo ? "text-error" : ""}`}>
+          {quantidade} / {maximo} {github ? t("chatETelas.editorDeRotina.repositories") : t("chatETelas.estado.canais")}
+          {!github && t("chatETelas.editorDeRotina.idDoCanal")}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label className="text-[12px] text-secondary" htmlFor={`${id}-palavra`}>
+          {t("chatETelas.editorDeRotina.onlyIfItContainsThis")}
+        </label>
+        <input
+          id={`${id}-palavra`}
+          className="input campo-escuro"
+          maxLength={LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave}
+          placeholder={t("chatETelas.editorDeRotina.exampleBug")}
+          value={gatilho.palavraChave}
+          onChange={(evento) => aoMudar({ palavraChave: evento.target.value })}
+        />
+      </div>
+
+      {!github && (
+        <label className="flex min-h-[44px] items-center gap-2 text-[12px] text-secondary">
+          <input
+            type="checkbox"
+            checked={gatilho.ignorarMinhasMensagens}
+            onChange={(evento) => aoMudar({ ignorarMinhasMensagens: evento.target.checked })}
+          />
+          {t("chatETelas.editorDeRotina.ignoreMyMessages")}
+        </label>
+      )}
+
+      <span className="hint">
+        {t("chatETelas.editorDeRotina.theAppChecksTheSource")} {fontes ? Math.round(fontes.intervaloDeConsultaEmSegundos / 60) || 1 : 2} {t("chatETelas.editorDeRotina.minutesEventsThatOccurWhile")} {fontes?.limiteDeDisparosPorHora ?? 10} {t("chatETelas.editorDeRotina.runsPerHour")}
+      </span>
+    </div>
+  );
+}
+
 /** Os campos do "Quando": o tipo e, conforme ele, a hora, os dias, o intervalo ou a data. */
 function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
   const id = useId();
   const alternarDia = (dia: number) =>
-    aoMudar({ dias: gatilho.dias.includes(dia) ? gatilho.dias.filter((outro) => outro !== dia) : [...gatilho.dias, dia] });
+    aoMudar({
+      dias: gatilho.dias.includes(dia) ? gatilho.dias.filter((outro) => outro !== dia) : [...gatilho.dias, dia],
+    });
   const convertido: DadosDoGatilho | null = gatilhoParaOServidor(gatilho);
 
   return (
@@ -73,7 +210,7 @@ function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
         <select
           id={`${id}-tipo`}
           className="select campo-escuro select-do-subagente"
-          aria-label="Quando a rotina roda"
+          aria-label={t("chatETelas.editorDeRotina.whenTheRoutineRuns")}
           value={gatilho.tipo}
           onChange={(evento) => aoMudar({ tipo: evento.target.value as TipoDeGatilho })}
         >
@@ -85,11 +222,11 @@ function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
         </select>
         {(gatilho.tipo === "diario" || gatilho.tipo === "semanal") && (
           <label className="flex items-center gap-2 text-[12px] text-secondary">
-            às
+            {t("chatETelas.editorDeRotina.at")}
             <input
               type="time"
               className="input campo-escuro mono w-auto!"
-              aria-label="Hora da rotina"
+              aria-label={t("chatETelas.editorDeRotina.routineTime")}
               value={gatilho.hora}
               onChange={(evento) => aoMudar({ hora: evento.target.value })}
             />
@@ -97,32 +234,32 @@ function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
         )}
         {gatilho.tipo === "intervalo" && (
           <label className="flex items-center gap-2 text-[12px] text-secondary">
-            a cada
+            {t("chatETelas.editorDeRotina.every")}
             <input
               type="number"
               className="input campo-escuro mono w-24!"
-              aria-label="Intervalo em minutos"
+              aria-label={t("chatETelas.editorDeRotina.intervalInMinutes")}
               min={LIMITES_DAS_ROTINAS.minimoDeMinutosDoIntervalo}
               max={LIMITES_DAS_ROTINAS.maximoDeMinutosDoIntervalo}
               step={1}
               value={gatilho.minutos}
               onChange={(evento) => aoMudar({ minutos: evento.target.value })}
             />
-            minutos
+            {t("chatETelas.editorDeRotina.minutesTexto")}
           </label>
         )}
         {gatilho.tipo === "uma_vez" && (
           <input
             type="datetime-local"
             className="input campo-escuro mono w-auto!"
-            aria-label="Data e hora da execução"
+            aria-label={t("chatETelas.editorDeRotina.runDateAndTime")}
             value={gatilho.em}
             onChange={(evento) => aoMudar({ em: evento.target.value })}
           />
         )}
       </div>
       {gatilho.tipo === "semanal" && (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Dias da semana">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("chatETelas.editorDeRotina.daysOfTheWeek")}>
           {DIAS_DA_SEMANA.map((dia) => {
             const marcado = gatilho.dias.includes(dia.numero);
             return (
@@ -140,11 +277,13 @@ function CamposDoGatilho({ gatilho, aoMudar }: PropsDoGatilho) {
           })}
         </div>
       )}
+      {gatilho.tipo === "evento" && <CamposDoEvento id={id} gatilho={gatilho} aoMudar={aoMudar} />}
       {convertido !== null ? (
         <span className="hint">{descreverGatilho(convertido)}</span>
       ) : gatilho.tipo === "intervalo" ? (
         <span className="hint">
-          De {LIMITES_DAS_ROTINAS.minimoDeMinutosDoIntervalo} a {formatoDeInteiro.format(LIMITES_DAS_ROTINAS.maximoDeMinutosDoIntervalo)} minutos.
+          {t("chatETelas.editorDeRotina.from")} {LIMITES_DAS_ROTINAS.minimoDeMinutosDoIntervalo} {t("chatETelas.editorDeRotina.to")} {formatarNumero(LIMITES_DAS_ROTINAS.maximoDeMinutosDoIntervalo)}{" "}
+          {t("chatETelas.editorDeRotina.minutes")}
         </span>
       ) : null}
     </div>
@@ -166,17 +305,17 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
   const id = useId();
   const mudar = (alteracao: Record<string, unknown>) => aoMudar(alteracao as Partial<EtapaEmEdicao>);
   return (
-    <li className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface-2 p-3" aria-label={`Etapa ${numero}`}>
+    <li className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-border bg-surface-2 p-3" aria-label={t("chatETelas.rotina.etapaNumero", { numero })}>
       <div className="flex items-center gap-2">
         <span className="font-titulo text-[12.5px] font-medium text-primary">
-          Etapa {numero} · {ROTULOS_DOS_TIPOS_DE_ETAPA[etapa.tipo]}
+          {t("chatETelas.editorDeRotina.step")} {numero} · {ROTULOS_DOS_TIPOS_DE_ETAPA[etapa.tipo]}
         </span>
         <span className="ml-auto flex items-center gap-1">
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            aria-label={`Subir etapa ${numero}`}
-            title="Subir"
+            aria-label={t("chatETelas.editorDeRotina.moveStepUp", { 0: numero })}
+            title={t("chatETelas.editorDeRotina.moveUp")}
             disabled={numero === 1}
             onClick={() => aoMover(-1)}
           >
@@ -185,15 +324,15 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            aria-label={`Descer etapa ${numero}`}
-            title="Descer"
+            aria-label={t("chatETelas.editorDeRotina.moveStepDown", { 0: numero })}
+            title={t("chatETelas.editorDeRotina.moveDown")}
             disabled={numero === total}
             onClick={() => aoMover(1)}
           >
             ↓
           </button>
-          <button type="button" className="btn btn-sm btn-danger" aria-label={`Remover etapa ${numero}`} onClick={aoRemover}>
-            Remover
+          <button type="button" className="btn btn-sm btn-danger" aria-label={t("chatETelas.editorDeRotina.removeStep", { 0: numero })} onClick={aoRemover}>
+            {t("chatETelas.editorDeRotina.remove")}
           </button>
         </span>
       </div>
@@ -203,12 +342,12 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
           <div className="flex flex-wrap items-center gap-2">
             <select
               className="select campo-escuro select-do-subagente"
-              aria-label={`Orquestrador da etapa ${numero}`}
+              aria-label={t("chatETelas.editorDeRotina.orchestratorForStep", { 0: numero })}
               value={etapa.orquestradorId}
               disabled={orquestradores === null}
               onChange={(evento) => mudar({ orquestradorId: evento.target.value })}
             >
-              <option value="">{orquestradores === null ? "carregando…" : "Escolha o orquestrador…"}</option>
+              <option value="">{orquestradores === null ? "carregando…" : t("chatETelas.editorDeRotina.chooseAnOrchestrator")}</option>
               {(orquestradores ?? []).map((orquestrador) => (
                 <option key={orquestrador.id} value={orquestrador.id}>
                   {orquestrador.nome}
@@ -217,12 +356,12 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
               {orquestradores !== null &&
                 etapa.orquestradorId !== "" &&
                 !orquestradores.some((orquestrador) => orquestrador.id === etapa.orquestradorId) && (
-                  <option value={etapa.orquestradorId}>orquestrador removido</option>
+                  <option value={etapa.orquestradorId}>{t("chatETelas.editorDeRotina.orchestratorRemoved")}</option>
                 )}
             </select>
             <select
               className="select campo-escuro select-do-subagente"
-              aria-label={`Modo da etapa ${numero}`}
+              aria-label={t("chatETelas.editorDeRotina.modeForStep", { 0: numero })}
               value={etapa.modo}
               onChange={(evento) => mudar({ modo: evento.target.value as ModoDoPedido })}
             >
@@ -238,8 +377,8 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
               id={`${id}-texto`}
               className="textarea campo-escuro textarea-instrucoes custom-scrollbar"
               rows={4}
-              aria-label={`Pedido da etapa ${numero}`}
-              placeholder="Ex.: Rode os testes e me conte o que falhou."
+              aria-label={t("chatETelas.editorDeRotina.requestForStep", { 0: numero })}
+              placeholder={t("chatETelas.editorDeRotina.exampleRunTheTestsAnd")}
               aria-invalid={etapa.texto.length > LIMITES_DAS_ROTINAS.tamanhoDoTextoDoPedido}
               value={etapa.texto}
               onChange={(evento) => mudar({ texto: evento.target.value })}
@@ -248,7 +387,7 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
               className={`font-mono self-end text-[10.5px] ${etapa.texto.length > LIMITES_DAS_ROTINAS.tamanhoDoTextoDoPedido ? "text-error" : "text-muted"}`}
               aria-live="polite"
             >
-              {formatoDeInteiro.format(etapa.texto.length)} / {formatoDeInteiro.format(LIMITES_DAS_ROTINAS.tamanhoDoTextoDoPedido)}
+              {formatarNumero(etapa.texto.length)} / {formatarNumero(LIMITES_DAS_ROTINAS.tamanhoDoTextoDoPedido)}
             </span>
           </div>
         </>
@@ -260,29 +399,29 @@ function CamposDaEtapa({ etapa, numero, total, orquestradores, aoMudar, aoMover,
             className="textarea campo-escuro custom-scrollbar"
             rows={2}
             maxLength={LIMITES_DAS_ROTINAS.tamanhoDaMensagemDeAprovacao}
-            aria-label={`Mensagem da etapa ${numero}`}
-            placeholder="Ex.: Posso publicar a nova versão?"
+            aria-label={t("chatETelas.editorDeRotina.messageForStep", { 0: numero })}
+            placeholder={t("chatETelas.editorDeRotina.exampleCanIPublishThe")}
             value={etapa.mensagem}
             onChange={(evento) => mudar({ mensagem: evento.target.value })}
           />
-          <span className="hint">A rotina para aqui e só segue quando você aprovar. Se recusar, ela termina.</span>
+          <span className="hint">{t("chatETelas.editorDeRotina.theRoutinePausesHereUntil")}</span>
         </div>
       )}
 
       {etapa.tipo === "espera" && (
         <label className="flex items-center gap-2 text-[12px] text-secondary">
-          Esperar
+          {t("chatETelas.editorDeRotina.waitTexto")}
           <input
             type="number"
             className="input campo-escuro mono w-24!"
-            aria-label={`Minutos da espera da etapa ${numero}`}
+            aria-label={t("chatETelas.editorDeRotina.waitTimeInMinutesFor", { 0: numero })}
             min={1}
             max={LIMITES_DAS_ROTINAS.maximoDeMinutosDaEspera}
             step={1}
             value={etapa.minutos}
             onChange={(evento) => mudar({ minutos: evento.target.value })}
           />
-          minutos antes de seguir
+          {t("chatETelas.editorDeRotina.minutesBeforeContinuing")}
         </label>
       )}
     </li>
@@ -316,11 +455,17 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
     () => (orquestradores === null ? null : new Set(orquestradores.map((orquestrador) => orquestrador.id))),
     [orquestradores],
   );
-  const problema = problemaDaRotina(rotina, { orquestradoresExistentes: existentes, ...(gatilhoSalvo ? { gatilhoSalvo } : {}) });
+  const problema = problemaDaRotina(rotina, {
+    orquestradoresExistentes: existentes,
+    ...(gatilhoSalvo ? { gatilhoSalvo } : {}),
+  });
   const cheia = rotina.etapas.length >= LIMITES_DAS_ROTINAS.maximoDeEtapas;
 
   function mudarGatilho(alteracao: Partial<GatilhoEmEdicao>): void {
-    setRotina((atual) => ({ ...atual, gatilho: { ...atual.gatilho, ...alteracao } }));
+    setRotina((atual) => ({
+      ...atual,
+      gatilho: { ...atual.gatilho, ...alteracao },
+    }));
   }
 
   function mudarEtapa(chave: string, alteracao: Partial<EtapaEmEdicao>): void {
@@ -349,7 +494,10 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
     // Um pedido novo já sai com o orquestrador do pedido anterior: o comum é a rotina falar com um só.
     const anterior = [...rotina.etapas].reverse().find((etapa) => etapa.tipo === "pedido");
     const orquestradorId = anterior?.tipo === "pedido" ? anterior.orquestradorId : "";
-    setRotina((atual) => ({ ...atual, etapas: [...atual.etapas, etapaVazia(tipo, orquestradorId)] }));
+    setRotina((atual) => ({
+      ...atual,
+      etapas: [...atual.etapas, etapaVazia(tipo, orquestradorId)],
+    }));
   }
 
   async function salvar(): Promise<void> {
@@ -378,24 +526,23 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
       <div className="subagentes-editor custom-scrollbar">
         <div className="linha-de-campo">
           <span className="rotulo-de-campo">
-            <label htmlFor={`${id}-nome`}>Nome</label>
+            <label htmlFor={`${id}-nome`}>{t("chatETelas.editorDeRotina.name")}</label>
           </span>
           <input
             id={`${id}-nome`}
             className="input campo-escuro"
             value={rotina.nome}
             maxLength={LIMITES_DAS_ROTINAS.tamanhoDoNome}
-            placeholder="Ex.: Relatório da manhã"
+            placeholder={t("chatETelas.editorDeRotina.exampleMorningReport")}
             onChange={(evento) => setRotina((atual) => ({ ...atual, nome: evento.target.value }))}
           />
         </div>
 
         <div className="linha-de-campo">
           <span className="rotulo-de-campo">
-            Quando
-            <Dica sobre="Quando" titulo="Quando a rotina roda sozinha.">
-              A rotina só roda com o Go subagents aberto (ou escondido na bandeja do Windows). Se a hora passar com ele
-              fechado, vale a opção "Se perder a hora".
+            {t("chatETelas.editorDeRotina.when")}
+            <Dica sobre={t("chatETelas.editorDeRotina.when")} titulo={t("chatETelas.editorDeRotina.whenTheRoutineRunsAutomatically")}>
+              {t("chatETelas.editorDeRotina.goSubagentsMustBeOpen")}
             </Dica>
           </span>
           <CamposDoGatilho gatilho={rotina.gatilho} aoMudar={mudarGatilho} />
@@ -403,14 +550,14 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
 
         <div className="linha-de-campo">
           <span className="rotulo-de-campo">
-            Etapas
-            <Dica sobre="Etapas" titulo="O que a rotina faz, em ordem.">
-              Pedido: manda um texto a um orquestrador. Aprovação: para e espera você. Espera: aguarda alguns minutos. De 1
-              a {LIMITES_DAS_ROTINAS.maximoDeEtapas} etapas.
+            {t("chatETelas.editorDeRotina.stepsTexto")}
+            <Dica sobre={t("chatETelas.editorDeRotina.stepsTexto")} titulo={t("chatETelas.editorDeRotina.whatTheRoutineDoesIn")}>
+              {t("chatETelas.editorDeRotina.requestSendsAMessageTo")}{" "}
+              {LIMITES_DAS_ROTINAS.maximoDeEtapas} {t("chatETelas.editorDeRotina.steps")}
             </Dica>
           </span>
           <div className="flex min-w-0 flex-col gap-2">
-            <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Etapas da rotina">
+            <ol className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("chatETelas.editorDeRotina.routineSteps")}>
               {rotina.etapas.map((etapa, indice) => (
                 <CamposDaEtapa
                   key={etapa.chave}
@@ -421,20 +568,23 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
                   aoMudar={(alteracao) => mudarEtapa(etapa.chave, alteracao)}
                   aoMover={(deslocamento) => moverEtapa(indice, deslocamento)}
                   aoRemover={() =>
-                    setRotina((atual) => ({ ...atual, etapas: atual.etapas.filter((outra) => outra.chave !== etapa.chave) }))
+                    setRotina((atual) => ({
+                      ...atual,
+                      etapas: atual.etapas.filter((outra) => outra.chave !== etapa.chave),
+                    }))
                   }
                 />
               ))}
             </ol>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn btn-sm btn-outline" disabled={cheia} onClick={() => adicionarEtapa("pedido")}>
-                + Pedido
+                {t("chatETelas.editorDeRotina.request")}
               </button>
               <button type="button" className="btn btn-sm btn-outline" disabled={cheia} onClick={() => adicionarEtapa("aprovacao")}>
-                + Aprovação
+                {t("chatETelas.editorDeRotina.approval")}
               </button>
               <button type="button" className="btn btn-sm btn-outline" disabled={cheia} onClick={() => adicionarEtapa("espera")}>
-                + Espera
+                {t("chatETelas.editorDeRotina.wait")}
               </button>
               <span className={`mono ml-auto ${cheia ? "text-warning" : "text-muted"}`}>
                 {rotina.etapas.length} / {LIMITES_DAS_ROTINAS.maximoDeEtapas}
@@ -443,26 +593,55 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
           </div>
         </div>
 
-        <div className="linha-de-campo">
-          <span className="rotulo-de-campo">
-            <label htmlFor={`${id}-ao-perder`}>Se perder a hora</label>
-            <Dica sobre="Se perder a hora" titulo="Quando o app estava fechado na hora marcada.">
-              Pular é o mais seguro: cada execução gasta sua cota e age com as permissões do orquestrador.
-            </Dica>
-          </span>
-          <select
-            id={`${id}-ao-perder`}
-            className="select campo-escuro select-do-subagente"
-            value={rotina.aoPerder}
-            onChange={(evento) => setRotina((atual) => ({ ...atual, aoPerder: evento.target.value as AoPerder }))}
-          >
-            {OPCOES_DE_AO_PERDER.map((opcao) => (
-              <option key={opcao.valor} value={opcao.valor}>
-                {opcao.rotulo}
-              </option>
-            ))}
-          </select>
-        </div>
+        {rotina.gatilho.tipo === "evento" ? (
+          <div className="linha-de-campo">
+            <span className="rotulo-de-campo">
+              Plan Mode
+              <Dica sobre="Plan Mode" titulo={t("chatETelas.editorDeRotina.planBeforeTakingAction")}>
+                {t("chatETelas.editorDeRotina.eventTextComesFromThird")}
+              </Dica>
+            </span>
+            <label className="flex min-h-[44px] items-center gap-2 text-[12.5px] text-secondary">
+              <input
+                type="checkbox"
+                checked={rotina.planoNaPrimeiraEtapa}
+                onChange={(evento) =>
+                  setRotina((atual) => ({
+                    ...atual,
+                    planoNaPrimeiraEtapa: evento.target.checked,
+                  }))
+                }
+              />
+              {t("chatETelas.editorDeRotina.firstStepInPlanMode")}
+            </label>
+          </div>
+        ) : (
+          <div className="linha-de-campo">
+            <span className="rotulo-de-campo">
+              <label htmlFor={`${id}-ao-perder`}>{t("chatETelas.editorDeRotina.missedRuns")}</label>
+              <Dica sobre={t("chatETelas.editorDeRotina.missedRuns")} titulo={t("chatETelas.editorDeRotina.whenTheAppWasClosed")}>
+                {t("chatETelas.editorDeRotina.skippingIsSafestEachRun")}
+              </Dica>
+            </span>
+            <select
+              id={`${id}-ao-perder`}
+              className="select campo-escuro select-do-subagente"
+              value={rotina.aoPerder}
+              onChange={(evento) =>
+                setRotina((atual) => ({
+                  ...atual,
+                  aoPerder: evento.target.value as AoPerder,
+                }))
+              }
+            >
+              {OPCOES_DE_AO_PERDER.map((opcao) => (
+                <option key={opcao.valor} value={opcao.valor}>
+                  {opcao.rotulo}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {erro !== null && (
@@ -471,12 +650,12 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
         </div>
       )}
       <div className="painel-da-barra-rodape">
-        {problema !== null && <span className="mr-auto text-[11px] text-warning">Para salvar, {problema}</span>}
+        {problema !== null && <span className="mr-auto text-[11px] text-warning">{t("chatETelas.editorDeRotina.toSave")} {problema}</span>}
         <button type="button" className="btn btn-sm btn-ghost" onClick={aoCancelar}>
-          Cancelar
+          {t("chatETelas.editorDeRotina.cancel")}
         </button>
         <button type="submit" className="btn btn-sm btn-cta" disabled={salvando || problema !== null}>
-          {salvando ? "Salvando…" : "Salvar"}
+          {salvando ? t("chatETelas.editorDeRotina.saving") : t("chatETelas.editorDeRotina.save")}
         </button>
       </div>
     </form>
