@@ -8,6 +8,7 @@ import {
   type PonteDaLicenca,
   type StatusDaLicencaParaOApp,
 } from "../../shared/ponteDaLicenca";
+import { AvisoDoMembroDaEquipe } from "../equipe/AvisoDoMembroDaEquipe";
 import { COTA_ALTA } from "./PopoverDoUso";
 import { nomeLegivelDaCota } from "./usoDoSistema";
 
@@ -156,7 +157,12 @@ interface Props {
  */
 export function AbaDaConta({ cota, agora = new Date(), ponteDaLicenca }: Props) {
   const ponte = useMemo(() => (ponteDaLicenca === undefined ? obterPonteDaLicenca() : ponteDaLicenca), [ponteDaLicenca]);
-  const cartaoDaLicenca = ponte !== null ? <CartaoDaLicenca ponte={ponte} /> : null;
+  const cartaoDaLicenca = (
+    <>
+      <AvisoDoMembroDaEquipe />
+      {ponte !== null && <CartaoDaLicenca ponte={ponte} />}
+    </>
+  );
   if (cota === null || cota.length === 0) {
     return (
       <>
