@@ -49,7 +49,11 @@ describe("ConfiguracoesDeEsforcoDoClaudeCode", () => {
       modelo: "claude-opus-5-5",
     };
     expect(await herdado({ [DO_USUARIO]: CONFIG_DO_USUARIO }, "opus", "claude-opus-5-5")).toEqual(esperado);
-    expect(await herdado({ [DO_USUARIO]: CONFIG_DO_USUARIO }, "opus")).toEqual({\n      nivel: "extra_alto",\n      origem: "~/.claude/settings.json (modelSettings › claude-opus-5-6)",\n      modelo: "claude-opus-5-6",\n    });
+    expect(await herdado({ [DO_USUARIO]: CONFIG_DO_USUARIO }, "opus")).toEqual({
+      nivel: "extra_alto",
+      origem: "~/.claude/settings.json (modelSettings › claude-opus-5-6)",
+      modelo: "claude-opus-5-6",
+    });
     const resultado = await configuracoes({ [DO_USUARIO]: CONFIG_DO_USUARIO }).herdadoPara({
       modelo: "opus",
       pastaDoProjeto: PROJETO,
@@ -105,7 +109,7 @@ describe("ConfiguracoesDeEsforcoDoClaudeCode", () => {
     expect(await herdado(arquivos, "opus", null, { CLAUDE_CODE_EFFORT_LEVEL: "max" })).toEqual({
       nivel: "maximo",
       origem: "variável CLAUDE_CODE_EFFORT_LEVEL",
-      modelo: "claude-opus-5-5",
+      modelo: "claude-opus-5-6",
     });
     expect(await herdado(arquivos, "opus", null, { CLAUDE_CODE_EFFORT_LEVEL: "auto" })).toBeNull();
     expect((await herdado(arquivos, "opus", null, { CLAUDE_CODE_EFFORT_LEVEL: "invalido" }))?.nivel).toBe("baixo");
