@@ -51,6 +51,7 @@ import { PainelDoVinculo } from "../componentes/canvas/PainelDoVinculo";
 import { BarraDoGrupo } from "../componentes/canvas/BarraDoGrupo";
 import { CamadaDeDesenho } from "../componentes/canvas/CamadaDeDesenho";
 import { FundoDoCanvas } from "../componentes/canvas/FundoDoCanvas";
+import { MarcadorDeNosForaDaTela } from "../componentes/canvas/MarcadorDeNosForaDaTela";
 import { NoArtefato } from "../componentes/canvas/NoArtefato";
 import { NoBixinho } from "../componentes/canvas/NoBixinho";
 import { NoNavegadorDoAgente } from "../componentes/canvas/NoNavegadorDoAgente";
@@ -2531,6 +2532,8 @@ function Canvas() {
                   >
                     {/* Os pontos do fundo: seguem a câmera sem um render do React por quadro. */}
                     <FundoDoCanvas />
+                    {/* Marca os nós e as arestas fora da área visível: o CSS pausa as animações deles. */}
+                    <MarcadorDeNosForaDaTela />
                     {/* Por cima das janelas e abaixo dos painéis; a barra de desenho vem com ela. */}
                     <CamadaDeDesenho
                       aberta={desenhoAberto}

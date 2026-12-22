@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { aoMudarJanelaInativa, janelaEstaInativa } from "../janelaInativa";
+
 /**
  * Instante atual, atualizado a cada segundo enquanto `ativo` — o cronômetro
  * dos Subagentes em execução. Parado, não agenda nada: com dez cartões
@@ -13,8 +15,21 @@ export function useRelogio(ativo: boolean): Date {
       return;
     }
     setAgora(new Date());
-    const intervalo = setInterval(() => setAgora(new Date()), 1_000);
-    return () => clearInterval(intervalo);
+    // Janela oculta ou sem foco: ninguém vê o cronômetro, então não re-renderiza; ao voltar, atualiza na hora.
+    const intervalo = setInterval(() => {
+      if (!janelaEstaInativa()) {
+        setAgora(new Date());
+      }
+    }, 1_000);
+    const aoVoltar = aoMudarJanelaInativa((inativa) => {
+      if (!inativa) {
+        setAgora(new Date());
+      }
+    });
+    return () => {
+      clearInterval(intervalo);
+      aoVoltar();
+    };
   }, [ativo]);
 
   return agora;

@@ -15,6 +15,7 @@ import "@xyflow/react/dist/style.css";
 import { CanvasDeOrquestradores } from "./paginas/CanvasDeOrquestradores";
 import { carregarCatalogoDosMotores } from "./shared/catalogoDosMotores";
 import { informarIdiomaAoBackend } from "./i18n";
+import { iniciarJanelaInativa } from "./shared/janelaInativa";
 import { iniciarTema } from "./shared/tema";
 // Depois do CSS do React Flow, para o tema sobrescrever as cores dele.
 import "./theme/index.css";
@@ -33,15 +34,8 @@ void carregarCatalogoDosMotores();
 // O backend precisa saber o idioma para montar as instruções dos agentes.
 void informarIdiomaAoBackend();
 
-// Janela oculta ou sem foco: o CSS pausa as animações (data-janela-inativa).
-const atualizarJanelaInativa = (): void => {
-  const inativa = document.hidden || !document.hasFocus();
-  document.documentElement.toggleAttribute("data-janela-inativa", inativa);
-};
-document.addEventListener("visibilitychange", atualizarJanelaInativa);
-window.addEventListener("focus", atualizarJanelaInativa);
-window.addEventListener("blur", atualizarJanelaInativa);
-atualizarJanelaInativa();
+// Janela oculta ou sem foco: o CSS (data-janela-inativa) e o SMIL dos <svg> pausam.
+iniciarJanelaInativa();
 
 createRoot(raiz).render(
   <StrictMode>

@@ -2952,6 +2952,56 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 /* A bolinha é SMIL, que não obedece `animation-play-state`: some até o movimento acabar. */
 .canvas-movendo .bolinha-da-troca { display: none; }
 
+/* ---------------- Fora da área visível ----------------
+ * `data-fora-da-tela` é gravado pelo `MarcadorDeNosForaDaTela` nos nós e nas arestas inteiros fora do
+ * quadro (com folga): o que gira ou pulsa lá dentro para, e volta sozinho ao entrar. Só pausa, como
+ * no movimento do canvas. As mesmas regras da lista acima (animação nova dentro de um nó entra nas duas)
+ * e, de fora dela de propósito, as entradas curtas (`.sintese-monta`, `resposta-chega`, fio-passo...):
+ * pausadas no 1º quadro (fill both) ficariam invisíveis. */
+.react-flow__node[data-fora-da-tela] .no-bixinho,
+.react-flow__node[data-fora-da-tela] .no-bixinho::after,
+.react-flow__node[data-fora-da-tela] .bixinho-desenho,
+.react-flow__node[data-fora-da-tela] .bixinho-olhos,
+.react-flow__node[data-fora-da-tela] .bixinho-corpo-animado,
+.react-flow__node[data-fora-da-tela] .balao-do-bixinho,
+.react-flow__node[data-fora-da-tela] .fala-digitada::before,
+.react-flow__node[data-fora-da-tela] .pontinhos-do-balao i,
+.react-flow__node[data-fora-da-tela] .icone-da-ferramenta,
+.react-flow__node[data-fora-da-tela] .faiscas-da-edicao i,
+.react-flow__node[data-fora-da-tela] .selo-de-concluido circle,
+.react-flow__node[data-fora-da-tela] .selo-de-concluido path,
+.react-flow__node[data-fora-da-tela] .bixinho-sprite::after,
+.react-flow__node[data-fora-da-tela] .cursor::after,
+.react-flow__node[data-fora-da-tela] .etiqueta-pulso::after,
+.react-flow__node[data-fora-da-tela] .faixa-de-progresso::after,
+.react-flow__node[data-fora-da-tela] .janela-terminal-entrega,
+.react-flow__node[data-fora-da-tela] .batimento,
+.react-flow__node[data-fora-da-tela] .batimento-cor,
+.react-flow__node[data-fora-da-tela] .girador-do-terminal-quadros,
+.react-flow__node[data-fora-da-tela] .destaque-de-versao-nova,
+.react-flow__node[data-fora-da-tela] .ponto-de-status-ativo::after,
+.react-flow__node[data-fora-da-tela] .ponto-de-status-erro::after,
+.react-flow__node[data-fora-da-tela] .pulso-do-agente,
+.react-flow__node[data-fora-da-tela] .xterm-cursor-blink,
+.react-flow__node[data-fora-da-tela] .botao-ditado-gravando,
+.react-flow__node[data-fora-da-tela] .girador-do-ditado,
+.react-flow__node[data-fora-da-tela] .ponto-do-ditado,
+.react-flow__node[data-fora-da-tela] .painel-do-ditado-inserido,
+.react-flow__node[data-fora-da-tela] .esqueleto-do-ditado > span,
+.react-flow__node[data-fora-da-tela] textarea[data-ditado],
+.react-flow__node[data-fora-da-tela] .fio-passo-vivo::before,
+.react-flow__node[data-fora-da-tela] .fio-passo-vivo .fio-marca,
+.react-flow__node[data-fora-da-tela] .janela-terminal-pergunta::after,
+.react-flow__node[data-fora-da-tela] .cartao-de-pergunta-pendente::after,
+.react-flow__node[data-fora-da-tela] .ponto-da-pergunta::after,
+.react-flow__edge[data-fora-da-tela] .fio-correndo,
+.react-flow__edge[data-fora-da-tela] .faisca-do-vinculo { animation-play-state: paused !important; }
+/* SMIL não obedece `animation-play-state`: a bolinha, o pacote, o envelope e o pulso somem até a aresta voltar à vista. */
+.react-flow__edge[data-fora-da-tela] .bolinha-da-troca,
+.react-flow__edge[data-fora-da-tela] .pacote-da-tarefa,
+.react-flow__edge[data-fora-da-tela] .envelope-da-entrega,
+.react-flow__edge[data-fora-da-tela] .pulso-do-vinculo { display: none; }
+
 /* Ficha do bixinho (ao clicar). */
 .ficha-do-bixinho {
   display: flex;
