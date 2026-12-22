@@ -248,7 +248,8 @@ details[open] > summary .seta-do-grupo { transform: rotate(90deg); }
  * obriga o Chromium a refazer o desfoque do canvas inteiro por trás, e essa disputa de GPU fazia a tela piscar
  * preta ao abrir a aba Motores. As fichas entram prontas e o fio do teste fica aceso, sem pulsar. */
 .vidro-modal .cartao-do-motor,
-.vidro-modal .cartao-do-motor[aria-busy="true"]::after { animation: none; }
+.vidro-modal .cartao-do-motor[aria-busy="true"]::after,
+.vidro-modal .cartao-do-motor[aria-busy="true"] .cartao-do-motor-led { animation: none; }
 
 /* O esqueleto: a mesma forma da ficha, sem animar (a entrada já anima quando os dados chegam). */
 .cartao-do-motor-esqueleto { animation: none; }

@@ -40,6 +40,15 @@
   pointer-events: none;
 }
 
+/* Configurações sem desfoque, como as janelas do canvas (fundo --no-fundo, 90% opaco): o modal é grande e o
+ * `backdrop-filter` sobre o canvas disputava memória de GPU com ele, e o Chromium descartava os ladrilhos
+ * do canvas (tudo sumia atrás do modal na aba Motores). */
+.vidro-modal.configuracoes-do-app::before {
+  background: var(--no-fundo);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 html.modo-invisivel .vidro-modal::before {
   background: var(--surface);
   -webkit-backdrop-filter: none;
