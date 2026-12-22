@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { criarExecutorDeGit, ExecutorDeGit, Worktrees } from "./Worktrees";
+import { criarExecutorDeGit, ehPastaDeLixo, ExecutorDeGit, OperacoesDeArquivo, Worktrees } from "./Worktrees";
 
 /** Executor de git falso: responde por padrão de argumentos, guardando o que foi chamado. */
 function executorFalso(
@@ -127,6 +127,119 @@ describe("Worktrees", () => {
     await new Worktrees(executar).remover("/repo", "/wt/abc");
 
     expect(tentativas).toBe(3);
+  });
+});
+
+describe("Worktrees: remoção rápida e pasta órfã", () => {
+  /** Disco falso: `existentes` são as pastas presentes; anota renomeações e apagamentos. */
+  function arquivosFalsos(opcoes: { existentes?: string[]; renomearFalha?: boolean } = {}): {
+    arquivos: OperacoesDeArquivo;
+    renomeacoes: [string, string][];
+    apagados: string[];
+    liberarApagamento: () => void;
+  } {
+    const renomeacoes: [string, string][] = [];
+    const apagados: string[] = [];
+    let liberar: () => void = () => undefined;
+    const trava = new Promise<void>((resolver) => {
+      liberar = resolver;
+    });
+    const arquivos: OperacoesDeArquivo = {
+      renomear: async (origem, destino) => {
+        if (opcoes.renomearFalha === true) {
+          throw new Error("EBUSY");
+        }
+        renomeacoes.push([origem, destino]);
+      },
+      apagar: async (caminho) => {
+        await trava;
+        apagados.push(caminho);
+      },
+      existe: async (caminho) => opcoes.existentes?.includes(caminho) ?? false,
+    };
+    return { arquivos, renomeacoes, apagados, liberarApagamento: liberar };
+  }
+
+  it("remover renomeia para lixo, roda o prune e apaga em segundo plano sem esperar", async () => {
+    const { executar, chamadas } = executorFalso(() => ({ codigo: 0 }));
+    const { arquivos, renomeacoes, apagados, liberarApagamento } = arquivosFalsos();
+    const worktrees = new Worktrees(executar, arquivos);
+
+    await worktrees.remover("/repo", "/wt/abc"); // retorna mesmo com o apagamento travado
+
+    expect(renomeacoes).toHaveLength(1);
+    const [origem, lixo] = renomeacoes[0] ?? ["", ""];
+    expect(origem).toBe("/wt/abc");
+    expect(ehPastaDeLixo(lixo)).toBe(true);
+    expect(lixo.startsWith("/wt/abc")).toBe(true);
+    expect(chamadas).toEqual([["worktree", "prune"]]);
+    expect(apagados).toEqual([]);
+
+    liberarApagamento();
+    await worktrees.aguardarApagamentos();
+    expect(apagados).toEqual([lixo]);
+  });
+
+  it("remover cai no git worktree remove quando o rename falha", async () => {
+    const { executar, chamadas } = executorFalso(() => ({ codigo: 0 }));
+    const { arquivos, apagados } = arquivosFalsos({ renomearFalha: true });
+
+    await new Worktrees(executar, arquivos).remover("/repo", "/wt/abc");
+
+    expect(chamadas.some((c) => c.includes("remove") && c.includes("--force"))).toBe(true);
+    expect(apagados).toEqual([]);
+  });
+
+  it("falha ao apagar em segundo plano vira só aviso", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { executar } = executorFalso(() => ({ codigo: 0 }));
+    const arquivos: OperacoesDeArquivo = {
+      renomear: async () => undefined,
+      apagar: async () => {
+        throw new Error("EPERM");
+      },
+      existe: async () => false,
+    };
+    const worktrees = new Worktrees(executar, arquivos);
+
+    await worktrees.remover("/repo", "/wt/abc");
+    await worktrees.aguardarApagamentos();
+
+    expect(aviso).toHaveBeenCalled();
+    aviso.mockRestore();
+  });
+
+  it("criar afasta a pasta órfã do destino (não registrada) e segue com o add", async () => {
+    const { executar, chamadas } = executorFalso((args) => (args.includes("--verify") ? { codigo: 128 } : {}));
+    const { arquivos, renomeacoes, liberarApagamento } = arquivosFalsos({ existentes: ["/wt/abc"] });
+    const worktrees = new Worktrees(executar, arquivos);
+
+    await worktrees.criar("/repo", "/wt/abc", "b");
+    liberarApagamento();
+    await worktrees.aguardarApagamentos();
+
+    expect(renomeacoes.map(([origem]) => origem)).toEqual(["/wt/abc"]);
+    expect(chamadas.some((c) => c.includes("add"))).toBe(true);
+  });
+
+  it("criar não mexe na pasta quando o git não consegue listar os worktrees", async () => {
+    const { executar } = executorFalso((args) => (args.includes("list") ? { codigo: 128 } : { codigo: 0 }));
+    const { arquivos, renomeacoes } = arquivosFalsos({ existentes: ["/wt/abc"] });
+
+    await new Worktrees(executar, arquivos).criar("/repo", "/wt/abc", "b").catch(() => undefined);
+
+    expect(renomeacoes).toEqual([]);
+  });
+
+  it("criar não afasta a pasta de um worktree registrado", async () => {
+    const { executar } = executorFalso((args) =>
+      args.includes("list") ? { saida: "worktree /wt/abc\nHEAD a\n" } : { codigo: 0 },
+    );
+    const { arquivos, renomeacoes } = arquivosFalsos({ existentes: ["/wt/abc"] });
+
+    await new Worktrees(executar, arquivos).criar("/repo", "/wt/abc", "b");
+
+    expect(renomeacoes).toEqual([]);
   });
 });
 

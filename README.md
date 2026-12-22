@@ -857,7 +857,10 @@ dados/
       orquestradores/<id>/     artefatos de cada Orquestrador e dos Subagentes dele
       chat/                    artefatos do chat rápido
   worktrees/<8 caracteres>/    worktrees git dos Orquestradores
+  worktrees/<nome>.lixo-<id>/  worktree já removido, à espera de ser apagado em segundo plano
 ```
+
+**Limpeza dos worktrees:** como o worktree costuma ter `node_modules`, o `git worktree remove --force` leva segundos ou minutos no Windows. Por isso, ao fim do turno (e no arranque, para os órfãos limpos), a pasta é **renomeada** para `<nome>.lixo-<id>` (instantâneo, no mesmo volume), o `git worktree prune` tira o registro e o `rm` recursivo roda em segundo plano, sem travar o turno; falha ao apagar só gera aviso. Se o rename falhar (lock do Windows), cai no `git worktree remove --force` com retentativas. O arranque também apaga as pastas `*.lixo-*` que sobraram (apagamento que falhou ou app fechado no meio). Antes do `git worktree add`, uma pasta no destino que **não** é worktree registrado (sobra de um turno anterior, que causava "already exists" e fazia o turno rodar sem isolamento) recebe o mesmo tratamento; se o git não conseguir listar os worktrees, nada é afastado. Worktree com alterações nunca é removido.
 
 **Ciclo de um pedido:**
 1. `POST /mensagens` → o agregado abre um Turno com o **modo** pedido: `execucao` (padrão) ou `planejamento` (recusa se já houver um em andamento). A configuração vigente é **capturada nesse instante** (vai no `turno_iniciado`) e vale até o fim do turno, mesmo que o usuário a altere enquanto ele roda.

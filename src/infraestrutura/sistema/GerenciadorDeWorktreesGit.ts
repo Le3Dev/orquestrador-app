@@ -3,7 +3,7 @@ import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { GerenciadorDeWorktrees, PreparoDeWorktree } from "../../orquestracao/PreparoDeWorktree";
-import { Worktrees } from "./Worktrees";
+import { ehPastaDeLixo, Worktrees } from "./Worktrees";
 
 /** Prefixo da branch dedicada a cada Orquestrador. */
 const PREFIXO_DA_BRANCH = "orquestrador/";
@@ -88,7 +88,8 @@ export class GerenciadorDeWorktreesGit implements GerenciadorDeWorktrees {
    * Remove worktrees deixados para trás pela queda do servidor. Chamado no
    * arranque, análogo ao `encerrarAgentesOrfaos`. Só mexe nas árvores
    * registradas que estiverem vazias (sem alterações); as com trabalho ficam.
-   * Também apaga pastas em `worktrees/` sem `.git` (não são worktree). Devolve
+   * Também apaga pastas em `worktrees/` sem `.git` (não são worktree) e as de
+   * lixo (`*.lixo-*`, sobras da remoção rápida), estas em segundo plano. Devolve
    * quantos worktrees foram removidos pelo git.
    */
   async limparOrfaos(pastasDeTrabalho: Iterable<string>): Promise<number> {
@@ -124,7 +125,10 @@ export class GerenciadorDeWorktreesGit implements GerenciadorDeWorktrees {
 
   private ehNossoWorktree(caminho: string): boolean {
     const base = path.resolve(this.pastaBase).replace(/\\/g, "/").toLowerCase();
-    return path.resolve(caminho).replace(/\\/g, "/").toLowerCase().startsWith(`${base}/`);
+    const resolvido = path.resolve(caminho);
+    return (
+      resolvido.replace(/\\/g, "/").toLowerCase().startsWith(`${base}/`) && !ehPastaDeLixo(path.basename(resolvido))
+    );
   }
 
   /**
@@ -141,6 +145,12 @@ export class GerenciadorDeWorktreesGit implements GerenciadorDeWorktrees {
         continue;
       }
       const caminho = path.join(this.pastaBase, entrada.name);
+      if (ehPastaDeLixo(entrada.name)) {
+        // Sobra de uma remoção rápida (rm falhou ou o app fechou no meio): já
+        // desvinculada do git, só falta apagar — em segundo plano.
+        this.worktrees.apagarEmSegundoPlano(caminho);
+        continue;
+      }
       if (existsSync(path.join(caminho, ".git"))) {
         if (!(await this.worktrees.ehRepoGit(caminho))) {
           console.warn(

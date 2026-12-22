@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -69,18 +69,32 @@ describe("GerenciadorDeWorktreesGit.limparOrfaos", () => {
     await rm(pastaDeDados, { recursive: true, force: true });
   });
 
-  it("preserva o worktree com alterações e remove pelo git só o limpo", async () => {
+  it("preserva o worktree com alterações e remove só o limpo (rename + prune, sem git remove)", async () => {
     const sujo = await criarPasta(pastaDeDados, "sujo0001", true);
     const limpo = await criarPasta(pastaDeDados, "limpo001", true);
     const { executar, chamadas } = executorFalso({ registrados: [sujo, limpo], sujos: [sujo], semRepo: [] });
+    const worktrees = new Worktrees(executar);
 
-    const removidos = await new GerenciadorDeWorktreesGit(pastaDeDados, new Worktrees(executar)).limparOrfaos([REPO]);
+    const removidos = await new GerenciadorDeWorktreesGit(pastaDeDados, worktrees).limparOrfaos([REPO]);
+    await worktrees.aguardarApagamentos();
 
     expect(removidos).toBe(1);
     expect(existsSync(path.join(sujo, "arquivo.ts"))).toBe(true);
     expect(existsSync(limpo)).toBe(false);
-    const remocoes = chamadas.filter((chamada) => chamada.argumentos.includes("remove"));
-    expect(remocoes.map((chamada) => chamada.argumentos.at(-1))).toEqual([limpo]);
+    expect(chamadas.some((chamada) => chamada.argumentos.includes("remove"))).toBe(false);
+  });
+
+  it("apaga as pastas *.lixo-* sobrando, sem tratá-las como worktree", async () => {
+    const lixo = await criarPasta(pastaDeDados, "limpo001.lixo-abc1", true);
+    const { executar, chamadas } = executorFalso({ registrados: [lixo], sujos: [], semRepo: [] });
+    const worktrees = new Worktrees(executar);
+
+    const removidos = await new GerenciadorDeWorktreesGit(pastaDeDados, worktrees).limparOrfaos([REPO]);
+    await worktrees.aguardarApagamentos();
+
+    expect(removidos).toBe(0);
+    expect(existsSync(lixo)).toBe(false);
+    expect(chamadas.some((chamada) => chamada.argumentos.includes("status"))).toBe(false);
   });
 
   it("apaga a pasta sem .git, que não é worktree", async () => {
@@ -238,6 +252,31 @@ describe("GerenciadorDeWorktreesGit.preparar com git de verdade", () => {
     expect(preparo.cwd).toBe(path.join(preparo.worktree?.caminho ?? "", "apps", "painel"));
     expect(existsSync(path.join(preparo.cwd, "index.ts"))).toBe(true);
   });
+
+  it("pasta órfã no destino (não registrada) é afastada e o worktree é criado", async () => {
+    const orfa = await criarPasta(pastaDeDados, "o4dddddd", false);
+    const worktrees = new Worktrees();
+
+    const preparo = await new GerenciadorDeWorktreesGit(pastaDeDados, worktrees).preparar("o4dddddd", repo);
+    await worktrees.aguardarApagamentos();
+
+    expect(preparo.worktree).not.toBeNull();
+    expect(existsSync(path.join(orfa, "apps", "painel", "index.ts"))).toBe(true);
+    expect(existsSync(path.join(orfa, "arquivo.ts"))).toBe(false);
+  }, 30_000);
+
+  it("concluir remove o worktree limpo na hora e não deixa lixo depois", async () => {
+    const worktrees = new Worktrees();
+    const gerenciador = new GerenciadorDeWorktreesGit(pastaDeDados, worktrees);
+    const preparo = await gerenciador.preparar("o5eeeeee", repo);
+    const caminho = preparo.worktree?.caminho ?? "";
+
+    expect(await gerenciador.concluir("o5eeeeee", repo)).toBe(true);
+    expect(existsSync(caminho)).toBe(false);
+    expect(await worktrees.listar(repo)).toHaveLength(1);
+    await worktrees.aguardarApagamentos();
+    expect(await readdir(path.join(pastaDeDados, "worktrees"))).toEqual([]);
+  }, 30_000);
 
   it("numa subpasta não versionada, roda na própria pasta, sem worktree", async () => {
     const pasta = path.join(repo, "rascunho");

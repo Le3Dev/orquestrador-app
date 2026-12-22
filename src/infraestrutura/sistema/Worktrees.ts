@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { rm } from "node:fs/promises";
+import { rename, rm, stat } from "node:fs/promises";
 
 /**
  * Resultado cru de um comando git: o código de saída e as saídas, sem lançar.
@@ -63,12 +63,85 @@ function esperar(ms: number): Promise<void> {
 }
 
 /**
+ * Marca do nome de uma pasta de lixo: um worktree (ou pasta órfã) renomeado
+ * para sair do caminho na hora, à espera de ser apagado em segundo plano.
+ */
+export const MARCA_DE_LIXO = ".lixo-";
+
+/** Se o nome da pasta é de lixo (`<nome>.lixo-<sufixo>`), nunca um worktree. */
+export function ehPastaDeLixo(nome: string): boolean {
+  return nome.includes(MARCA_DE_LIXO);
+}
+
+/** Operações de arquivo usadas aqui; injetáveis para testar sem depender do disco. */
+export interface OperacoesDeArquivo {
+  renomear(origem: string, destino: string): Promise<void>;
+  apagar(caminho: string): Promise<void>;
+  existe(caminho: string): Promise<boolean>;
+}
+
+const OPERACOES_REAIS: OperacoesDeArquivo = {
+  renomear: (origem, destino) => rename(origem, destino),
+  apagar: (caminho) => rm(caminho, { recursive: true, force: true }),
+  existe: (caminho) =>
+    stat(caminho).then(
+      () => true,
+      () => false,
+    ),
+};
+
+/**
  * Encapsula o `git worktree` para dar a cada Orquestrador uma árvore isolada,
  * no espírito do recurso de worktree do CLI do Claude Code. Sem shell, sem
  * dependências externas — só o `git` do usuário.
  */
 export class Worktrees {
-  constructor(private readonly executar: ExecutorDeGit = executarGit) {}
+  private contadorDeLixo = 0;
+  private readonly apagamentosEmCurso = new Set<Promise<void>>();
+
+  constructor(
+    private readonly executar: ExecutorDeGit = executarGit,
+    private readonly arquivos: OperacoesDeArquivo = OPERACOES_REAIS,
+  ) {}
+
+  /** Espera os apagamentos em segundo plano em curso (para testes e para o encerramento). */
+  async aguardarApagamentos(): Promise<void> {
+    await Promise.all([...this.apagamentosEmCurso]);
+  }
+
+  /**
+   * Apaga a pasta em segundo plano, sem bloquear quem chamou: um worktree com
+   * `node_modules` leva segundos ou minutos para sumir no Windows. Falha só
+   * vira aviso — o que sobrar é varrido na próxima limpeza de órfãos.
+   */
+  apagarEmSegundoPlano(caminho: string): void {
+    const apagamento: Promise<void> = this.arquivos
+      .apagar(caminho)
+      .catch((erro: unknown) => {
+        console.warn(`[worktrees] Não foi possível apagar "${caminho}" em segundo plano.`, erro);
+      })
+      .finally(() => {
+        this.apagamentosEmCurso.delete(apagamento);
+      });
+    this.apagamentosEmCurso.add(apagamento);
+  }
+
+  /**
+   * Tira a pasta do caminho num instante, renomeando-a para `<nome>.lixo-<id>`
+   * ao lado (mesmo volume: renomear não copia nada). Devolve o novo caminho, ou
+   * `null` se o rename falhou (pasta em uso, lock do Windows) ou ela não existe.
+   */
+  async afastar(caminho: string): Promise<string | null> {
+    const base = caminho.replace(/[\\/]+$/, "");
+    this.contadorDeLixo += 1;
+    const destino = `${base}${MARCA_DE_LIXO}${Date.now().toString(36)}${this.contadorDeLixo}`;
+    try {
+      await this.arquivos.renomear(caminho, destino);
+      return destino;
+    } catch {
+      return null;
+    }
+  }
 
   /** Se a pasta está dentro de uma árvore de trabalho git. */
   async ehRepoGit(pasta: string): Promise<boolean> {
@@ -109,8 +182,19 @@ export class Worktrees {
    * atual). Se o worktree já existe no caminho pedido, não refaz nada.
    */
   async criar(pastaRepo: string, caminhoWorktree: string, branch: string): Promise<void> {
-    if (await this.existeNoCaminho(pastaRepo, caminhoWorktree)) {
+    const registrados = await this.listarOuNulo(pastaRepo);
+    if (registrados?.some((caminho) => normalizar(caminho) === normalizar(caminhoWorktree))) {
       return;
+    }
+    // Pasta órfã no destino (sobra de um turno anterior, não registrada): o
+    // `worktree add` falharia com "already exists". Só mexe quando o git
+    // respondeu a lista — sem ela, não dá para saber se a pasta é um worktree
+    // registrado com trabalho dentro.
+    if (registrados !== null && (await this.arquivos.existe(caminhoWorktree))) {
+      const lixo = await this.afastar(caminhoWorktree);
+      if (lixo !== null) {
+        this.apagarEmSegundoPlano(lixo);
+      }
     }
     const branchExiste = await this.branchExiste(pastaRepo, branch);
     const argumentos = branchExiste
@@ -129,11 +213,22 @@ export class Worktrees {
   }
 
   /**
-   * Remove o worktree. Com retry: no Windows um antivírus ou um processo que
-   * acabou de sair ainda pode segurar um lock por alguns instantes. Em último
-   * caso, apaga a pasta e deixa o `prune` limpar o registro.
+   * Remove o worktree. Caminho rápido: renomeia a pasta para lixo (instantâneo),
+   * roda o `prune` para tirar o registro e apaga o lixo em segundo plano — o
+   * `git worktree remove` levaria segundos ou minutos com `node_modules`.
+   *
+   * Se o rename falhar (lock do Windows), cai no `git worktree remove --force`
+   * com retry: um antivírus ou um processo que acabou de sair ainda pode segurar
+   * a pasta por alguns instantes. Em último caso, apaga a pasta e deixa o
+   * `prune` limpar o registro.
    */
   async remover(pastaRepo: string, caminhoWorktree: string): Promise<void> {
+    const lixo = await this.afastar(caminhoWorktree);
+    if (lixo !== null) {
+      await this.prune(pastaRepo);
+      this.apagarEmSegundoPlano(lixo);
+      return;
+    }
     for (let tentativa = 1; tentativa <= TENTATIVAS_DE_REMOCAO; tentativa++) {
       const { codigo, erro } = await this.executar(
         [...LONGPATHS, "worktree", "remove", "--force", caminhoWorktree],
@@ -159,17 +254,7 @@ export class Worktrees {
 
   /** Caminhos de todos os worktrees do repositório. */
   async listar(pastaRepo: string): Promise<string[]> {
-    const { codigo, saida } = await this.executar(["worktree", "list", "--porcelain"], pastaRepo);
-    if (codigo !== 0) {
-      return [];
-    }
-    const caminhos: string[] = [];
-    for (const linha of saida.split(/\r?\n/)) {
-      if (linha.startsWith("worktree ")) {
-        caminhos.push(linha.slice("worktree ".length).trim());
-      }
-    }
-    return caminhos;
+    return (await this.listarOuNulo(pastaRepo)) ?? [];
   }
 
   /**
@@ -203,10 +288,19 @@ export class Worktrees {
     return codigo === 0;
   }
 
-  private async existeNoCaminho(pastaRepo: string, caminhoWorktree: string): Promise<boolean> {
-    const alvo = normalizar(caminhoWorktree);
-    const caminhos = await this.listar(pastaRepo);
-    return caminhos.some((caminho) => normalizar(caminho) === alvo);
+  /** Como `listar`, mas `null` quando o git falhou (para não confundir com "nenhum worktree"). */
+  private async listarOuNulo(pastaRepo: string): Promise<string[] | null> {
+    const { codigo, saida } = await this.executar(["worktree", "list", "--porcelain"], pastaRepo);
+    if (codigo !== 0) {
+      return null;
+    }
+    const caminhos: string[] = [];
+    for (const linha of saida.split(/\r?\n/)) {
+      if (linha.startsWith("worktree ")) {
+        caminhos.push(linha.slice("worktree ".length).trim());
+      }
+    }
+    return caminhos;
   }
 }
 
