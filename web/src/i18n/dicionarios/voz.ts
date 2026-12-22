@@ -1,6 +1,6 @@
 /** Textos da área "voz" (painel flutuante do comando por voz). Chaves com o prefixo "voz.". */
 export const pt = {
-  "voz.soNoApp": "O comando por voz só funciona dentro do app Orquestrador de Agentes.",
+  "voz.soNoApp": "O comando por voz só funciona dentro do app Go subagents.",
   "voz.titulo.pronto": "Aperte o atalho e fale",
   "voz.titulo.ouvindo": "Ouvindo…",
   "voz.titulo.transcrevendo": "Entendendo o que você disse…",
@@ -33,7 +33,7 @@ export const pt = {
 
 /** O TypeScript exige aqui as mesmas chaves de `pt`: chave faltando quebra o typecheck. */
 export const en: Record<keyof typeof pt, string> = {
-  "voz.soNoApp": "Voice commands only work inside the Agent Orchestrator app.",
+  "voz.soNoApp": "Voice commands only work inside the Go subagents app.",
   "voz.titulo.pronto": "Press the shortcut and speak",
   "voz.titulo.ouvindo": "Listening…",
   "voz.titulo.transcrevendo": "Understanding what you said…",
