@@ -167,12 +167,19 @@ class GerenciadorDeWorktreesFalso implements GerenciadorDeWorktrees {
   preparo: PreparoDeWorktree | null = null;
   removerAoConcluir = false;
   concluidos: string[] = [];
+  preparados = 0;
+  /** Quando definida, `concluir` só termina depois dela (limpeza lenta, como no Windows). */
+  travaDoConcluir: Promise<void> | null = null;
 
   async preparar(_id: string, pastaDeTrabalho: string): Promise<PreparoDeWorktree> {
+    this.preparados += 1;
     return this.preparo ?? { cwd: pastaDeTrabalho, worktree: null };
   }
   async concluir(id: string): Promise<boolean> {
     this.concluidos.push(id);
+    if (this.travaDoConcluir !== null) {
+      await this.travaDoConcluir;
+    }
     return this.removerAoConcluir;
   }
 }
@@ -549,6 +556,60 @@ describe("ServicoDeOrquestracao", () => {
       caminho: path.resolve("/dados/worktrees/abc"),
       ativo: false,
     });
+  });
+
+  it("publica turno_concluido antes de a limpeza do worktree terminar", async () => {
+    const orquestrador = await criar();
+    worktrees.preparo = {
+      cwd: path.resolve("/dados/worktrees/abc"),
+      worktree: { branch: "orquestrador/id1", caminho: path.resolve("/dados/worktrees/abc") },
+    };
+    worktrees.removerAoConcluir = true;
+    let liberarLimpeza: () => void = () => undefined;
+    worktrees.travaDoConcluir = new Promise<void>((resolver) => {
+      liberarLimpeza = resolver;
+    });
+
+    const { conclusao } = await servico.enviarMensagem(orquestrador.id, "analise");
+    motor.terminar();
+    await vi.waitFor(() => expect(worktrees.concluidos).toEqual([orquestrador.id]));
+
+    // A limpeza segue pendente, mas a síntese já foi publicada e gravada.
+    expect(repositorio.eventos.map((evento) => evento.tipo)).toContain("turno_concluido");
+    expect(orquestrador.ultimoTurno?.resposta).toBe("síntese");
+    expect(orquestrador.worktree?.ativo).toBe(true);
+
+    liberarLimpeza();
+    await conclusao;
+    expect(orquestrador.worktree).toBeNull();
+  });
+
+  it("o turno seguinte espera a limpeza do worktree anterior antes de preparar", async () => {
+    const orquestrador = await criar();
+    worktrees.preparo = {
+      cwd: path.resolve("/dados/worktrees/abc"),
+      worktree: { branch: "orquestrador/id1", caminho: path.resolve("/dados/worktrees/abc") },
+    };
+    let liberarLimpeza: () => void = () => undefined;
+    worktrees.travaDoConcluir = new Promise<void>((resolver) => {
+      liberarLimpeza = resolver;
+    });
+
+    const primeiro = await servico.enviarMensagem(orquestrador.id, "um");
+    motor.terminar();
+    await vi.waitFor(() => expect(worktrees.concluidos).toHaveLength(1));
+    expect(worktrees.preparados).toBe(1);
+
+    const segundo = await servico.enviarMensagem(orquestrador.id, "dois");
+    motor.terminar();
+    await new Promise((resolver) => setTimeout(resolver, 20));
+    expect(worktrees.preparados).toBe(1);
+
+    liberarLimpeza();
+    await primeiro.conclusao;
+    await segundo.conclusao;
+    expect(worktrees.preparados).toBe(2);
+    expect(worktrees.concluidos).toHaveLength(2);
   });
 
   it("sem repo git, roda na própria pasta e não expõe worktree", async () => {

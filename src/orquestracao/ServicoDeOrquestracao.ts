@@ -337,6 +337,8 @@ export class ServicoDeOrquestracao {
   private readonly origensDosTurnos = new Map<string, OrigemDoPedido>();
   /** A vigia do turno em andamento de cada Orquestrador: fica parada enquanto ele está congelado (ADR-51). */
   private readonly vigias = new Map<string, VigiaDoTurno>();
+  /** A limpeza do worktree do último turno de cada Orquestrador, que nunca rejeita. */
+  private readonly limpezasDeWorktree = new Map<string, Promise<void>>();
   /** O turno em andamento de cada Orquestrador, para esperar o fim dele (pausa no modo retomada). */
   private readonly turnosEmExecucao = new Map<string, MensagemEnviada>();
   /**
@@ -1371,6 +1373,12 @@ export class ServicoDeOrquestracao {
 
     // Worktree isolado por turno: se a pasta for repo git com HEAD, o turno
     // roda numa árvore própria; senão, na própria pasta (degradação graciosa).
+    // A limpeza do turno anterior roda depois de ele publicar a conclusão: espera
+    // ela acabar para não preparar um worktree enquanto o outro ainda é removido.
+    const limpezaAnterior = this.limpezasDeWorktree.get(orquestrador.id);
+    if (limpezaAnterior !== undefined) {
+      await limpezaAnterior;
+    }
     const preparo = await worktrees.preparar(orquestrador.id, orquestrador.pastaDeTrabalho.caminho);
     const pastaDoTurno =
       preparo.worktree === null
@@ -1405,6 +1413,8 @@ export class ServicoDeOrquestracao {
       this.vigias.set(orquestrador.id, vigia);
     }
 
+    const inicioDoMotorEmMs = Date.now();
+    let duracaoDoMotorEmMs = 0;
     try {
       resultado = await motor.executarTurno(
         {
@@ -1451,6 +1461,7 @@ export class ServicoDeOrquestracao {
     } catch (falha) {
       erro = falha;
     } finally {
+      duracaoDoMotorEmMs = Date.now() - inicioDoMotorEmMs;
       vigia?.desligar();
       if (vigia !== null && this.vigias.get(orquestrador.id) === vigia) {
         this.vigias.delete(orquestrador.id);
@@ -1460,15 +1471,49 @@ export class ServicoDeOrquestracao {
     await this.guardarOQueOMotorInformou(orquestrador, motorDoTurno, resultado, contaDoTurno, destino.contasTentadas ?? []);
 
     // Auto-cleanup no espírito do CLI: worktree sem alterações é removido;
-    // com trabalho, fica e deixa de estar "ativo" até o próximo turno.
+    // com trabalho, fica e deixa de estar "ativo" até o próximo turno. Roda
+    // DEPOIS de publicar o encerramento (remover o worktree leva segundos no
+    // Windows e a síntese não pode esperar por isso). A reserva é feita já,
+    // antes de publicar: um pedido novo logo após a conclusão espera por ela.
+    let terminarLimpeza: () => void = () => undefined;
     if (preparo.worktree !== null) {
-      const removido = await worktrees.concluir(orquestrador.id, orquestrador.pastaDeTrabalho.caminho);
-      if (removido) {
-        orquestrador.limparWorktree();
-      } else {
-        orquestrador.liberarWorktree();
-      }
+      const reserva = new Promise<void>((resolver) => {
+        terminarLimpeza = resolver;
+      });
+      this.limpezasDeWorktree.set(orquestrador.id, reserva);
+      void reserva.then(() => {
+        if (this.limpezasDeWorktree.get(orquestrador.id) === reserva) {
+          this.limpezasDeWorktree.delete(orquestrador.id);
+        }
+      });
     }
+    const limparWorktreeDoTurno = async (duracaoDoSalvarEmMs: number): Promise<void> => {
+      let duracaoDaLimpezaEmMs = 0;
+      let duracaoDoSegundoSalvarEmMs = 0;
+      try {
+        if (preparo.worktree !== null) {
+          const inicioDaLimpeza = Date.now();
+          const removido = await worktrees.concluir(orquestrador.id, orquestrador.pastaDeTrabalho.caminho);
+          duracaoDaLimpezaEmMs = Date.now() - inicioDaLimpeza;
+          if (removido) {
+            orquestrador.limparWorktree();
+          } else {
+            orquestrador.liberarWorktree();
+          }
+          const inicioDoSalvar = Date.now();
+          await repositorio.salvar(orquestrador);
+          duracaoDoSegundoSalvarEmMs = Date.now() - inicioDoSalvar;
+        }
+      } catch (falha) {
+        console.warn(`[orquestracao] Turno ${turnoId}: não foi possível limpar o worktree:`, falha);
+      } finally {
+        terminarLimpeza();
+      }
+      console.log(
+        `[orquestracao] Turno ${turnoId}: motor ${duracaoDoMotorEmMs} ms, salvar ${duracaoDoSalvarEmMs} ms, ` +
+          `limpeza do worktree ${duracaoDaLimpezaEmMs} ms, salvar após a limpeza ${duracaoDoSegundoSalvarEmMs} ms`,
+      );
+    };
 
     const fimDoTurno = agora();
     const encerrado: TurnoEncerrado = {
@@ -1498,6 +1543,7 @@ export class ServicoDeOrquestracao {
     const pausaNoFim = orquestrador.pausa;
     const concluiuNaPausa = pausaNoFim !== null && resultado !== null && resultado.sucesso;
 
+    let duracaoDoSalvarEmMs = 0;
     try {
       if (pausaNoFim !== null && !concluiuNaPausa) {
         this.dependencias.execucoes.descongelar(orquestrador.id);
@@ -1560,11 +1606,15 @@ export class ServicoDeOrquestracao {
             : { causa: "outro", liberaEm: null, motivo: descreverErro(erro) };
         this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
       }
+      const inicioDoSalvar = Date.now();
       await repositorio.salvar(orquestrador);
+      duracaoDoSalvarEmMs = Date.now() - inicioDoSalvar;
     } catch (falha) {
       console.error(`[orquestracao] Não foi possível encerrar o turno ${turnoId}:`, falha);
+      await limparWorktreeDoTurno(duracaoDoSalvarEmMs);
       return null;
     }
+    await limparWorktreeDoTurno(duracaoDoSalvarEmMs);
     return encerrado;
   }
 
