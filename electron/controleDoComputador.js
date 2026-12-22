@@ -12,30 +12,32 @@ const { tamanhoReduzido } = require("./capturaDeTela");
 //   app -> servidor (Ctrl+Alt+Esc): { tipo: "computador:parar", orquestradorId }
 // Coordenadas dos comandos: espaço da imagem capturada (tela principal, até
 // 1280 px de largura). Tudo com dependências injetadas, para testar sem Electron.
+// O que depende do sistema operacional (janelas, apps, acessibilidade,
+// permissões, atalho de parada) vem do SistemaDoComputador (computador/).
 
+const { ErroDoComputador, MENSAGEM_FORA_DO_WINDOWS } = require("./computador/erroDoComputador");
+const { criarSistemaDoComputador } = require("./computador/sistemaDoComputador");
+const { criarExecutorDePowerShell } = require("./computador/sistemaWindows");
+
+/** Atalho de parada no Windows (cada sistema informa o seu em `atalhoDeParada`). */
 const ATALHO_DE_PARADA = "Control+Alt+Escape";
 const TEMPO_DA_FAIXA_MS = 15_000;
-const TEMPO_DO_POWERSHELL_MS = 15_000;
 const ATRASO_DA_PROTECAO_MS = 120;
 const INTERVALO_DA_GRAVACAO_MS = 2_000;
-const TEXTOS_DA_FAIXA = {
-  pt: { entrada: "Agente controlando o computador · Ctrl+Alt+Esc para parar", gravacao: "Gravando a tela · Ctrl+Alt+Esc para parar" },
-  en: { entrada: "Agent controlling your computer · Ctrl+Alt+Esc to stop", gravacao: "Recording the screen · Ctrl+Alt+Esc to stop" },
-};
+const textosDaFaixa = (atalho) => ({
+  pt: { entrada: `Agente controlando o computador · ${atalho} para parar`, gravacao: `Gravando a tela · ${atalho} para parar` },
+  en: { entrada: `Agent controlling your computer · ${atalho} to stop`, gravacao: `Recording the screen · ${atalho} to stop` },
+});
+const TEXTOS_DA_FAIXA = textosDaFaixa("Ctrl+Alt+Esc");
 const TEXTO_DA_FAIXA = TEXTOS_DA_FAIXA.pt.entrada;
 const TEXTO_DA_GRAVACAO = TEXTOS_DA_FAIXA.pt.gravacao;
 const NOME_DE_APP_VALIDO = /^[a-z0-9._ -]{1,60}$/;
-const TEMPO_PARA_ABRIR_APP_MS = 10_000;
-const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows nesta versão.";
 const MENSAGEM_PROPRIO_APP = "Não posso controlar o próprio Go subagents.";
+const MAXIMO_DE_PASSOS = 20;
+const ACOES_NOS_ELEMENTOS = ["clicar", "preencher", "alternar", "focar", "expandir"];
+/** Comandos aceitos dentro de `sequencia` (entrada e foco; nada de captura, gravação ou sequência aninhada). */
+const ACOES_DA_SEQUENCIA = new Set(["mover", "clicar", "arrastar", "rolar", "digitar", "tecla", "focarApp", "abrirApp", "acionar"]);
 
-class ErroDoComputador extends Error {
-  constructor(motivo, mensagem) {
-    super(mensagem);
-    this.name = "ErroDoComputador";
-    this.motivo = motivo;
-  }
-}
 const invalido = (mensagem) => new ErroDoComputador("comando_invalido", mensagem);
 
 // ── Teclas ────────────────────────────────────────────────────────────────
@@ -65,88 +67,6 @@ function resolverCombinacao(combinacao) {
     throw invalido(`Tecla desconhecida: "${parte}".`);
   });
 }
-
-// ── Windows: janelas por PowerShell (user32) ──────────────────────────────
-const CABECALHO_PS = `
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @"
-using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class GoW {
-  public delegate bool P(IntPtr h, IntPtr l);
-  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
-  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
-  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
-  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
-  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
-  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
-  static string Titulo(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
-  static bool Util(IntPtr h) {
-    if (!IsWindowVisible(h)) return false;
-    int ex = GetWindowLong(h, -20);
-    if ((ex & 0x20) != 0) return false;
-    int c; if (DwmGetWindowAttribute(h, 14, out c, 4) == 0 && c != 0) return false;
-    return true;
-  }
-  // Apps empacotados (UWP/Notepad novo) aparecem numa janela de host (ApplicationFrameHost): o processo real e o da janela filha de outro processo.
-  static uint Real(IntPtr h, uint pid) {
-    uint achado = pid;
-    try { if (!System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return pid; } catch { return pid; }
-    EnumChildWindows(h, (c, l) => { uint p2; GetWindowThreadProcessId(c, out p2); if (p2 != pid && p2 != 0) { achado = p2; return false; } return true; }, IntPtr.Zero);
-    return achado;
-  }
-  public static List<object[]> Todas(bool paraLista, int x, int y, bool usarPonto) {
-    var r = new List<object[]>();
-    EnumWindows((h, l) => {
-      if (!Util(h)) return true;
-      string t = Titulo(h);
-      int ex = GetWindowLong(h, -20);
-      if (paraLista && (t.Length == 0 || (ex & 0x80) != 0)) return true;
-      if (usarPonto) {
-        if (IsIconic(h) || (t.Length == 0 && (ex & 0x80) != 0)) return true;
-        R rc; GetWindowRect(h, out rc);
-        if (x < rc.L || x >= rc.Rt || y < rc.T || y >= rc.B) return true;
-      }
-      uint pid; GetWindowThreadProcessId(h, out pid);
-      pid = Real(h, pid);
-      r.Add(new object[] { (long)h, (int)pid, t });
-      return !usarPonto;
-    }, IntPtr.Zero);
-    return r;
-  }
-  public static object[] Frente() {
-    IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return null;
-    uint pid; GetWindowThreadProcessId(h, out pid);
-    pid = Real(h, pid);
-    return new object[] { (long)h, (int)pid, Titulo(h) };
-  }
-  public static bool Focar(long hv) {
-    IntPtr h = new IntPtr(hv);
-    if (IsIconic(h)) ShowWindow(h, 9);
-    keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
-    return SetForegroundWindow(h);
-  }
-}
-"@
-function Nome($pid_) { try { (Get-Process -Id $pid_ -ErrorAction Stop).ProcessName.ToLower() } catch { '' } }
-function Linha($o) { if ($o -eq $null) { return $null }; [pscustomobject]@{ hwnd = [long]$o[0]; pid = [int]$o[1]; app = (Nome $o[1]); titulo = [string]$o[2] } }
-`;
-
-const SCRIPTS_PS = {
-  frente: `${CABECALHO_PS}\n$r = Linha ([GoW]::Frente())\nif ($r -eq $null) { '{}' } else { ConvertTo-Json -InputObject $r -Compress }`,
-  ponto: (x, y) => `${CABECALHO_PS}\n$l = [GoW]::Todas($false, ${x}, ${y}, $true)\nif ($l.Count -eq 0) { '{}' } else { ConvertTo-Json -InputObject (Linha $l[0]) -Compress }`,
-  lista: `${CABECALHO_PS}\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ })\nConvertTo-Json -InputObject @($l) -Compress`,
-  abrir: `${CABECALHO_PS}\nStart-Process -FilePath $env:GO_APP\n'{}'`,
-  focar: `${CABECALHO_PS}\n$alvo = $env:GO_APP\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ } | Where-Object { $_.app -eq $alvo })\nif ($l.Count -eq 0) { '{"achou":false}' } else { $ok = [GoW]::Focar($l[0].hwnd); ConvertTo-Json -InputObject ([pscustomobject]@{ achou = $true; ok = $ok; pid = $l[0].pid }) -Compress }`,
-};
 
 // ── Faixa de aviso ────────────────────────────────────────────────────────
 function htmlDaFaixa(texto) {
@@ -217,9 +137,12 @@ function criarControleDoComputador(d) {
     idioma = () => "pt",
     esperar = (ms) => new Promise((r) => setTimeout(r, ms)),
     registrar = () => {},
+    sistema = criarSistemaDoComputador({ plataforma, executarPowerShell, registrar, esperar, nomesDoApp }),
   } = d;
 
-  const noWindows = plataforma === "win32";
+  const atalhoDeParada = sistema.atalhoDeParada;
+  let permissoesOk = false;
+  let ultimaLeitura = null; // { proprio: boolean, elementos: Map<ref, elemento físico> }
   let nutCarregado = null;
   const nut = () => {
     if (!nutCarregado) {
@@ -277,24 +200,30 @@ function criarControleDoComputador(d) {
     };
   }
 
-  // ── PowerShell ──
-  async function consultar(script, env) {
-    let saida;
-    try {
-      saida = await executarPowerShell(script, env);
-    } catch (erro) {
-      registrar(`PowerShell falhou: ${erro?.message ?? erro}`);
-      throw new ErroDoComputador("falhou", "Não consegui consultar as janelas do Windows.");
-    }
-    try {
-      return JSON.parse(String(saida).trim() || "{}");
-    } catch {
-      throw new ErroDoComputador("falhou", "Resposta inesperada ao consultar as janelas.");
-    }
+  /** Retângulo físico -> espaço da imagem (inverso de paraFisico). */
+  function paraImagem(r, g = geometria()) {
+    const x = Math.round((r.x - g.origem.x) / g.fator);
+    const y = Math.round((r.y - g.origem.y) / g.fator);
+    const largura = Math.round(r.largura / g.fator);
+    const altura = Math.round(r.altura / g.fator);
+    return { retangulo: { x, y, largura, altura }, centro: { x: Math.round(x + largura / 2), y: Math.round(y + altura / 2) } };
   }
+
+  // ── Sistema operacional ──
   const emApp = (j) => ({ app: String(j?.app ?? ""), titulo: String(j?.titulo ?? "") });
-  const emPrimeiroPlano = async () => (await consultar(SCRIPTS_PS.frente)) ?? {};
-  const noPonto = async (fx, fy) => (await consultar(SCRIPTS_PS.ponto(Math.round(fx), Math.round(fy)))) ?? {};
+  const emPrimeiroPlano = async () => (await sistema.appEmPrimeiroPlano()) ?? {};
+  const noPonto = async (fx, fy) => (await sistema.appNoPonto(fx, fy)) ?? {};
+  const ehNomeDoApp = (nome) => nomesDoApp.some((n) => String(n).toLowerCase() === String(nome ?? "").toLowerCase());
+
+  async function garantirPermissoes() {
+    if (permissoesOk) return;
+    const r = await sistema.verificarPermissoes();
+    if (!r?.ok) {
+      const faltando = Array.isArray(r?.faltando) ? r.faltando : [];
+      throw new ErroDoComputador("sem_permissao", `Faltam permissões do sistema para controlar o computador: ${faltando.join(", ") || "desconhecidas"}.`);
+    }
+    permissoesOk = true;
+  }
 
   // ── Janelas do próprio app ──
   const proprias = () => janelasDoApp().filter((j) => j && j !== janelaDaFaixa && !(gravacao && j === gravacao.janela) && !j.isDestroyed?.());
@@ -349,7 +278,8 @@ function criarControleDoComputador(d) {
   }
 
   function atualizarFaixa() {
-    const tf = TEXTOS_DA_FAIXA[idioma()] ?? TEXTOS_DA_FAIXA.pt;
+    const textos = textosDaFaixa(sistema.textoDoAtalho);
+    const tf = textos[idioma()] ?? textos.pt;
     const texto = gravacao ? tf.gravacao : entradaRecente ? tf.entrada : null;
     if (texto === null) {
       if (janelaDaFaixa && !janelaDaFaixa.isDestroyed()) janelaDaFaixa.hide();
@@ -370,11 +300,11 @@ function criarControleDoComputador(d) {
   function sincronizarAtalho() {
     const ativo = entradaRecente || gravacao !== null;
     if (ativo && !atalhoRegistrado) {
-      const ok = globalShortcut.register(ATALHO_DE_PARADA, aoPararPeloAtalho);
-      if (!ok) throw new ErroDoComputador("falhou", "Não consegui registrar o atalho de parada (Ctrl+Alt+Esc). Outro programa pode estar usando.");
+      const ok = globalShortcut.register(atalhoDeParada, aoPararPeloAtalho);
+      if (!ok) throw new ErroDoComputador("falhou", `Não consegui registrar o atalho de parada (${sistema.textoDoAtalho}). Outro programa pode estar usando.`);
       atalhoRegistrado = true;
     } else if (!ativo && atalhoRegistrado) {
-      globalShortcut.unregister(ATALHO_DE_PARADA);
+      globalShortcut.unregister(atalhoDeParada);
       atalhoRegistrado = false;
     }
   }
@@ -429,7 +359,7 @@ function criarControleDoComputador(d) {
   }
 
   function aoPararPeloAtalho() {
-    registrar("Parada de emergência (Ctrl+Alt+Esc).");
+    registrar(`Parada de emergência (${sistema.textoDoAtalho}).`);
     for (const c of pendentes) c.abort();
     pendentes.clear();
     fila = Promise.resolve();
@@ -608,12 +538,34 @@ function criarControleDoComputador(d) {
       case "gravar":
         if (c.operacao !== "iniciar" && c.operacao !== "parar") throw invalido('"operacao" deve ser "iniciar" ou "parar".');
         return;
+      case "lerJanela":
+        if (c.app !== undefined && (typeof c.app !== "string" || c.app.trim() === "")) throw invalido("Nome de app inválido.");
+        return;
+      case "acionar":
+        if (!Number.isInteger(c.ref) || c.ref < 0) throw invalido('"ref" deve ser um número de elemento de lerJanela.');
+        if (!ACOES_NOS_ELEMENTOS.includes(c.operacao)) throw invalido(`"operacao" deve ser ${ACOES_NOS_ELEMENTOS.join(", ")}.`);
+        if (c.operacao === "preencher" && (typeof c.texto !== "string" || c.texto.length > 10_000)) throw invalido('"texto" inválido.');
+        if (c.texto !== undefined && typeof c.texto !== "string") throw invalido('"texto" inválido.');
+        return;
+      case "sequencia":
+        if (!Array.isArray(c.passos) || c.passos.length < 1 || c.passos.length > MAXIMO_DE_PASSOS) throw invalido(`"passos" deve ter de 1 a ${MAXIMO_DE_PASSOS} comandos.`);
+        c.passos.forEach((passo, i) => {
+          if (!passo || typeof passo !== "object" || !ACOES_DA_SEQUENCIA.has(passo.acao)) {
+            throw invalido(`Passo ${i + 1}: só ${[...ACOES_DA_SEQUENCIA].join(", ")} entram numa sequência.`);
+          }
+          try {
+            validar(passo);
+          } catch (erro) {
+            throw invalido(`Passo ${i + 1}: ${erro.message}`);
+          }
+        });
+        return;
       default:
         throw invalido("Comando do computador desconhecido.");
     }
   }
 
-  const ENTRADA = new Set(["clicar", "mover", "arrastar", "rolar", "digitar", "tecla", "focarApp", "abrirApp"]);
+  const ENTRADA = new Set(["clicar", "mover", "arrastar", "rolar", "digitar", "tecla", "focarApp", "abrirApp", "acionar", "sequencia"]);
 
   // ── Execução das ações de entrada ──
   async function executarEntrada(c, sinal) {
@@ -696,48 +648,102 @@ function criarControleDoComputador(d) {
     }
   }
 
+  const normalizarApp = (app) => app.trim().toLowerCase().replace(/\.exe$/, "");
+
   async function focarApp(app) {
-    const alvo = app.trim().toLowerCase().replace(/\.exe$/, "");
-    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
-    const r = await consultar(SCRIPTS_PS.focar, { GO_APP: alvo });
-    if (!r.achou) throw new ErroDoComputador("nao_encontrado", `Não achei nenhuma janela aberta do app "${alvo}".`);
+    const alvo = normalizarApp(app);
+    if (ehNomeDoApp(alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    const r = await sistema.focarApp(alvo);
     if (r.pid === pidDoApp) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
     if (!r.ok) throw new ErroDoComputador("falhou", `Não consegui trazer o app "${alvo}" para a frente.`);
     return {};
   }
 
   async function abrirApp(app) {
-    const alvo = app.trim().toLowerCase().replace(/\.exe$/, "");
-    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
-    const lista = async () => {
-      const r = await consultar(SCRIPTS_PS.lista);
-      return Array.isArray(r) ? r : [];
-    };
-    const antes = new Set((await lista()).map((j) => j.hwnd));
-    try {
-      await consultar(SCRIPTS_PS.abrir, { GO_APP: alvo });
-    } catch {
-      throw new ErroDoComputador("nao_encontrado", `Não consegui abrir o app "${alvo}".`);
-    }
-    const prazo = Date.now() + TEMPO_PARA_ABRIR_APP_MS;
-    let janela = null;
-    for (;;) {
-      const atuais = await lista();
-      janela = atuais.find((j) => !antes.has(j.hwnd) && j.app === alvo) ?? atuais.find((j) => !antes.has(j.hwnd) && !nomesDoApp.some((n) => String(n).toLowerCase() === j.app)) ?? atuais.find((j) => j.app === alvo) ?? null;
-      if (janela || Date.now() >= prazo) break;
-      await esperar(400);
-    }
-    if (!janela) throw new ErroDoComputador("nao_encontrado", `O app "${alvo}" não abriu nenhuma janela.`);
+    const alvo = normalizarApp(app);
+    if (ehNomeDoApp(alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    const janela = await sistema.abrirApp(alvo);
     await focarApp(janela.app);
     return emApp(janela);
+  }
+
+  // ── Acessibilidade ──
+  async function lerJanela(c) {
+    const app = c.app === undefined ? undefined : normalizarApp(c.app);
+    if (app !== undefined && ehNomeDoApp(app)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    const r = await sistema.lerJanela(app === undefined ? {} : { app });
+    const janela = r?.janela ?? {};
+    if (janela.pid === pidDoApp || ehNomeDoApp(janela.app)) {
+      ultimaLeitura = null;
+      throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    }
+    const g = geometria();
+    const fisicos = new Map();
+    const elementos = (Array.isArray(r?.elementos) ? r.elementos : []).map((e) => {
+      fisicos.set(e.ref, e);
+      const { retangulo, centro } = paraImagem(e.retangulo, g);
+      return {
+        ref: e.ref,
+        papel: String(e.papel ?? ""),
+        nome: String(e.nome ?? ""),
+        ...(e.valor === undefined ? {} : { valor: String(e.valor) }),
+        habilitado: Boolean(e.habilitado),
+        retangulo,
+        centro,
+      };
+    });
+    ultimaLeitura = { elementos: fisicos };
+    return { janela: emApp(janela), elementos };
+  }
+
+  async function acionar(c, sinal) {
+    if (sinal?.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
+    const elemento = ultimaLeitura?.elementos.get(c.ref);
+    if (!elemento) throw invalido(`Elemento ${c.ref} desconhecido: leia a janela de novo (lerJanela).`);
+    const r = elemento.retangulo;
+    await recusarSePontoForProprio(r.x + r.largura / 2, r.y + r.altura / 2, geometria());
+    if (sinal?.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
+    const resultado = await sistema.acionar({ ref: c.ref, acao: c.operacao, ...(c.texto === undefined ? {} : { texto: c.texto }) });
+    return { ok: true, descricao: String(resultado?.descricao ?? "") };
+  }
+
+  // ── Despacho dos comandos de entrada ──
+  function executarUmaEntrada(c, sinal) {
+    if (sinal?.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
+    if (c.acao === "abrirApp") return abrirApp(c.app);
+    if (c.acao === "focarApp") return focarApp(c.app);
+    if (c.acao === "acionar") return acionar(c, sinal);
+    return executarEntrada(c, sinal);
+  }
+
+  /** Passos em ordem; para no primeiro erro (ou no cancelamento) e conta os executados. */
+  async function executarSequencia(c, sinal) {
+    const total = c.passos.length;
+    for (let i = 0; i < total; i++) {
+      try {
+        if (sinal.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
+        marcarEntrada();
+        await executarUmaEntrada(c.passos[i], sinal);
+      } catch (erro) {
+        const conhecido = erro instanceof ErroDoComputador;
+        if (!conhecido) registrar(`Falha inesperada na sequência: ${erro?.message ?? erro}`);
+        return {
+          executados: i,
+          total,
+          erro: { passo: i + 1, motivo: conhecido ? erro.motivo : "falhou", mensagem: conhecido ? erro.message : "O controle do computador falhou." },
+        };
+      }
+    }
+    return { executados: total, total };
   }
 
   /**
    * @param {{orquestradorId?: string, comando: object, sinal?: AbortSignal}} p
    */
   async function executarComando({ orquestradorId, comando, sinal }) {
-    if (!noWindows) throw new ErroDoComputador("indisponivel", MENSAGEM_FORA_DO_WINDOWS);
+    if (!sistema.disponivel) throw new ErroDoComputador("indisponivel", MENSAGEM_FORA_DO_WINDOWS);
     validar(comando);
+    await garantirPermissoes();
     if (typeof orquestradorId === "string") ultimoOrquestrador = orquestradorId;
 
     switch (comando.acao) {
@@ -751,9 +757,11 @@ function criarControleDoComputador(d) {
         return emApp(await noPonto(f.x, f.y));
       }
       case "listarJanelas": {
-        const r = await consultar(SCRIPTS_PS.lista);
+        const r = await sistema.listarJanelas();
         return { janelas: (Array.isArray(r) ? r : []).map(emApp) };
       }
+      case "lerJanela":
+        return lerJanela(comando);
       case "gravar":
         if (comando.operacao === "iniciar") {
           await iniciarGravacao();
@@ -772,8 +780,8 @@ function criarControleDoComputador(d) {
     sinal?.addEventListener("abort", () => controlador.abort(), { once: true });
     const minha = fila.then(() => {
       if (controlador.signal.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
-      if (comando.acao === "abrirApp") return abrirApp(comando.app);
-      return comando.acao === "focarApp" ? focarApp(comando.app) : executarEntrada(comando, controlador.signal);
+      if (comando.acao === "sequencia") return executarSequencia(comando, controlador.signal);
+      return executarUmaEntrada(comando, controlador.signal);
     });
     fila = minha.catch(() => {});
     try {
@@ -836,25 +844,12 @@ function criarControleDoComputador(d) {
     if (janelaDaFaixa && !janelaDaFaixa.isDestroyed()) janelaDaFaixa.destroy();
     janelaDaFaixa = null;
     if (atalhoRegistrado) {
-      globalShortcut.unregister(ATALHO_DE_PARADA);
+      globalShortcut.unregister(atalhoDeParada);
       atalhoRegistrado = false;
     }
   }
 
   return { executarComando, ligarAoServidor, encerrar, aoPararPeloAtalho, janelaDaFaixa: () => janelaDaFaixa };
-}
-
-/** Executor real de PowerShell (Windows), com tempo limite. */
-function criarExecutorDePowerShell(execFile) {
-  return (script, env = {}) =>
-    new Promise((resolver, rejeitar) => {
-      execFile(
-        "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
-        { timeout: TEMPO_DO_POWERSHELL_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env: { ...process.env, ...env } },
-        (erro, saida) => (erro ? rejeitar(erro) : resolver(saida)),
-      );
-    });
 }
 
 module.exports = {

@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 
+import { sistemaTemControleDoComputador } from "../../computador/plataformasDoComputador";
 import { integracoesLigadas } from "../../integracoes";
 import { UsoDoTurno } from "../../orquestracao/EventoDeOrquestracao";
-import { FERRAMENTA_DE_DELEGACAO, precisaDeDelegacaoPeloApp, suportaControleDoComputador } from "../../orquestracao/InstrucoesDoOrquestrador";
+import { FERRAMENTA_DE_DELEGACAO, motorSuportaControleDoComputador, precisaDeDelegacaoPeloApp } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { PedidoDeTurno, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
 import { NOME_DO_GRUPO_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
 import { NOME_DO_GRUPO_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
@@ -34,7 +35,8 @@ export const FERRAMENTAS_DO_APP_NO_TURNO: FerramentasDoAppNoTurno = (pedido) => 
   ...FERRAMENTAS_DO_APP_POR_PADRAO(pedido),
   [NOME_DO_GRUPO_DO_NAVEGADOR]: pedido.configuracao.permiteNavegador(pedido.modo),
   ...ferramentasDasIntegracoesDoPedido(pedido),
-  ...(suportaControleDoComputador(pedido.motor, process.platform === "win32" ? "windows" : "unix") &&
+  ...(sistemaTemControleDoComputador(process.platform) &&
+    motorSuportaControleDoComputador(pedido.motor) &&
     pedido.configuracao.permiteComputador(pedido.modo)
     ? { [NOME_DO_GRUPO_DO_COMPUTADOR]: true }
     : {}),

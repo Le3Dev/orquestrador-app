@@ -125,8 +125,13 @@ const COMMIT_E_PUSH_POR_FEATURE =
  */
 export type Plataforma = "windows" | "unix";
 
+/** Só Claude Code e Codex recebem imagens do computador. */
+export function motorSuportaControleDoComputador(motor: Motor): boolean {
+  return motor === "claude-code" || motor === "codex";
+}
+
 export function suportaControleDoComputador(motor: Motor, plataforma: Plataforma): boolean {
-  return plataforma === "windows" && (motor === "claude-code" || motor === "codex");
+  return plataforma === "windows" && motorSuportaControleDoComputador(motor);
 }
 
 /** O pedido de commit da aprovação com "Commitar ao final" marcado. */

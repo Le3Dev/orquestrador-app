@@ -435,3 +435,146 @@ describe("abrirApp, idioma da faixa e janelas", () => {
     expect(script).not.toMatch(/\(ex & 0x80\) != 0 \|\| IsIconic/);
   });
 });
+describe("SistemaDoComputador", () => {
+  const { criarSistemaDoComputador } = require("./computador/sistemaDoComputador");
+
+  function sistemaFalso(extra = {}) {
+    return {
+      disponivel: true,
+      nome: "windows",
+      atalhoDeParada: "Control+Alt+Escape",
+      textoDoAtalho: "Ctrl+Alt+Esc",
+      appEmPrimeiroPlano: vi.fn(async () => ({ pid: 77, app: "notepad", titulo: "Bloco" })),
+      listarJanelas: vi.fn(async () => []),
+      appNoPonto: vi.fn(async () => ({ pid: 77, app: "notepad", titulo: "Bloco" })),
+      focarApp: vi.fn(async () => ({ pid: 77, ok: true })),
+      abrirApp: vi.fn(async (app) => ({ pid: 77, app, titulo: "" })),
+      lerJanela: vi.fn(async () => ({
+        janela: { pid: 77, app: "notepad", titulo: "Bloco" },
+        elementos: [
+          { ref: 0, papel: "botao", nome: "Salvar", habilitado: true, retangulo: { x: 300, y: 600, largura: 90, altura: 30 } },
+          { ref: 1, papel: "campo", nome: "Texto", valor: "oi", habilitado: true, retangulo: { x: 240, y: 240, largura: 60, altura: 60 } },
+        ],
+      })),
+      acionar: vi.fn(async ({ ref, acao }) => ({ ok: true, descricao: `${acao} ${ref}` })),
+      verificarPermissoes: vi.fn(async () => ({ ok: true, faltando: [] })),
+      ...extra,
+    };
+  }
+
+  it("a fábrica escolhe a implementação pela plataforma", async () => {
+    const ps = vi.fn(async () => "{}");
+    const win = criarSistemaDoComputador({ plataforma: "win32", executarPowerShell: ps });
+    expect([win.nome, win.disponivel, win.atalhoDeParada, win.textoDoAtalho]).toEqual(["windows", true, ATALHO_DE_PARADA, "Ctrl+Alt+Esc"]);
+    await expect(win.verificarPermissoes()).resolves.toEqual({ ok: true, faltando: [] });
+    await expect(win.lerJanela({})).rejects.toMatchObject({ motivo: "nao_suportado" });
+    const mac = criarSistemaDoComputador({ plataforma: "darwin" });
+    expect([mac.nome, mac.disponivel]).toEqual(["mac", false]);
+    await expect(mac.listarJanelas()).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect(criarSistemaDoComputador({ plataforma: "linux" }).disponivel).toBe(false);
+  });
+
+  it("sistema indisponível responde indisponivel em todo comando", async () => {
+    const { controle } = montar({ sistema: sistemaFalso({ disponivel: false }) });
+    await expect(cmd(controle, { acao: "lerJanela" })).rejects.toMatchObject({ motivo: "indisponivel", message: MENSAGEM_FORA_DO_WINDOWS });
+    await expect(cmd(controle, { acao: "sequencia", passos: [{ acao: "mover", x: 1, y: 1 }] })).rejects.toMatchObject({ motivo: "indisponivel" });
+  });
+
+  it("permissões faltando -> sem_permissao com a lista; depois de concedidas, segue", async () => {
+    const sistema = sistemaFalso({ verificarPermissoes: vi.fn(async () => ({ ok: false, faltando: ["Acessibilidade", "Gravação da Tela"] })) });
+    const { controle } = montar({ sistema });
+    const erro = await cmd(controle, { acao: "listarJanelas" }).catch((e) => e);
+    expect(erro).toMatchObject({ motivo: "sem_permissao" });
+    expect(erro.message).toContain("Acessibilidade, Gravação da Tela");
+    sistema.verificarPermissoes.mockResolvedValue({ ok: true, faltando: [] });
+    await expect(cmd(controle, { acao: "listarJanelas" })).resolves.toEqual({ janelas: [] });
+    await cmd(controle, { acao: "listarJanelas" });
+    expect(sistema.verificarPermissoes).toHaveBeenCalledTimes(2);
+  });
+
+  it("o atalho e o texto da faixa vêm do sistema", async () => {
+    const { controle, atalhos } = montar({ sistema: sistemaFalso({ atalhoDeParada: "Control+Option+Escape", textoDoAtalho: "Ctrl+Option+Esc" }) });
+    await cmd(controle, { acao: "mover", x: 1, y: 1 });
+    expect(atalhos.has("Control+Option+Escape")).toBe(true);
+    expect(JanelaFalsa.todas[0].urls.at(-1)).toContain("Ctrl+Option+Esc para parar");
+  });
+
+  it("lerJanela converte os retângulos para o espaço da imagem e dá o centro", async () => {
+    const sistema = sistemaFalso();
+    const { controle, atalhos } = montar({ sistema });
+    const r = await cmd(controle, { acao: "lerJanela", app: "Notepad.exe" });
+    expect(sistema.lerJanela).toHaveBeenCalledWith({ app: "notepad" });
+    expect(r.janela).toEqual({ app: "notepad", titulo: "Bloco" });
+    // 3840x2160 físicos -> 1280x720 na imagem: fator 3
+    expect(r.elementos[0]).toEqual({ ref: 0, papel: "botao", nome: "Salvar", habilitado: true, retangulo: { x: 100, y: 200, largura: 30, altura: 10 }, centro: { x: 115, y: 205 } });
+    expect(r.elementos[1].valor).toBe("oi");
+    expect(atalhos.size).toBe(0);
+  });
+
+  it("lerJanela recusa o próprio app", async () => {
+    const sistema = sistemaFalso();
+    const { controle } = montar({ sistema });
+    await expect(cmd(controle, { acao: "lerJanela", app: "go subagents" })).rejects.toMatchObject({ motivo: "proprio_app" });
+    sistema.lerJanela.mockResolvedValueOnce({ janela: { pid: 4242, app: "x", titulo: "" }, elementos: [] });
+    await expect(cmd(controle, { acao: "lerJanela" })).rejects.toMatchObject({ motivo: "proprio_app" });
+  });
+
+  it("acionar: valida, exige leitura, recusa o próprio app e mostra a faixa", async () => {
+    const sistema = sistemaFalso();
+    const { controle, atalhos } = montar({ sistema, janelasDoApp: () => [proprio()] });
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "apagar" })).rejects.toMatchObject({ motivo: "comando_invalido" });
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "preencher" })).rejects.toMatchObject({ motivo: "comando_invalido" });
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" })).rejects.toThrow(/lerJanela/);
+    await cmd(controle, { acao: "lerJanela" });
+    // ref 0: centro físico (345, 615) fora da janela própria (150..450 físicos)
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" })).resolves.toEqual({ ok: true, descricao: "clicar 0" });
+    expect(sistema.acionar).toHaveBeenCalledWith({ ref: 0, acao: "clicar" });
+    expect(atalhos.has(ATALHO_DE_PARADA)).toBe(true);
+    // ref 1: centro físico (270, 270) sobre a janela própria, confirmado pelo pid
+    sistema.appNoPonto.mockResolvedValueOnce({ pid: 4242, app: "go subagents", titulo: "" });
+    await expect(cmd(controle, { acao: "acionar", ref: 1, operacao: "preencher", texto: "a" })).rejects.toMatchObject({ motivo: "proprio_app" });
+    expect(sistema.acionar).toHaveBeenCalledTimes(1);
+    await cmd(controle, { acao: "acionar", ref: 1, operacao: "preencher", texto: "abc" });
+    expect(sistema.acionar).toHaveBeenLastCalledWith({ ref: 1, acao: "preencher", texto: "abc" });
+  });
+
+  it("sequencia executa em ordem e para no primeiro erro", async () => {
+    const sistema = sistemaFalso();
+    const { controle, nut } = montar({ sistema });
+    const ok = await cmd(controle, {
+      acao: "sequencia",
+      passos: [{ acao: "focarApp", app: "notepad" }, { acao: "clicar", x: 10, y: 10 }, { acao: "digitar", texto: "oi" }],
+    });
+    expect(ok).toEqual({ executados: 3, total: 3 });
+    expect(sistema.focarApp).toHaveBeenCalledWith("notepad");
+    expect(nut.chamadas.map((c) => c[0])).toEqual(["setPosition", "click", "type"]);
+    sistema.focarApp.mockRejectedValueOnce(new ErroDoComputador("nao_encontrado", "Não achei."));
+    nut.chamadas.length = 0;
+    const r = await cmd(controle, { acao: "sequencia", passos: [{ acao: "mover", x: 1, y: 1 }, { acao: "focarApp", app: "x" }, { acao: "digitar", texto: "nao" }] });
+    expect(r).toEqual({ executados: 1, total: 3, erro: { passo: 2, motivo: "nao_encontrado", mensagem: "Não achei." } });
+    expect(nut.chamadas.map((c) => c[0])).toEqual(["setPosition"]);
+  });
+
+  it("sequencia recusa comandos proibidos, aninhados, vazia e com mais de 20 passos", async () => {
+    const { controle, nut } = montar({ sistema: sistemaFalso() });
+    const mover = { acao: "mover", x: 1, y: 1 };
+    for (const passos of [[{ acao: "capturar" }], [{ acao: "gravar", operacao: "iniciar" }], [{ acao: "sequencia", passos: [mover] }], [], Array(21).fill(mover), [mover, { acao: "clicar" }]]) {
+      await expect(cmd(controle, { acao: "sequencia", passos })).rejects.toMatchObject({ motivo: "comando_invalido" });
+    }
+    await expect(cmd(controle, { acao: "sequencia", passos: Array(20).fill(mover) })).resolves.toEqual({ executados: 20, total: 20 });
+    expect(nut.chamadas).toHaveLength(20);
+  });
+
+  it("sequencia para com o sinal e com o atalho de parada", async () => {
+    const ctl = new AbortController();
+    const sistema = sistemaFalso({ focarApp: vi.fn(async () => (ctl.abort(), { pid: 77, ok: true })) });
+    const { controle, nut, atalhos } = montar({ sistema });
+    const r = await cmd(controle, { acao: "sequencia", passos: [{ acao: "focarApp", app: "a" }, { acao: "mover", x: 1, y: 1 }] }, "orq-1", ctl.signal);
+    expect(r).toMatchObject({ executados: 1, total: 2, erro: { passo: 2, motivo: "cancelado" } });
+    expect(nut.chamadas).toHaveLength(0);
+    sistema.focarApp.mockImplementation(async () => (atalhos.get(ATALHO_DE_PARADA)(), { pid: 77, ok: true }));
+    const r2 = await cmd(controle, { acao: "sequencia", passos: [{ acao: "mover", x: 1, y: 1 }, { acao: "focarApp", app: "a" }, { acao: "mover", x: 2, y: 2 }] });
+    expect(r2).toMatchObject({ executados: 2, total: 3, erro: { passo: 3, motivo: "cancelado" } });
+    expect(nut.chamadas).toHaveLength(1);
+  });
+});
