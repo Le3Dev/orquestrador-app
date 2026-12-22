@@ -123,8 +123,11 @@
         }
       ],
       "artifactName": "Go-subagents-${version}-${arch}.${ext}",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala."
+        "NSMicrophoneUsageDescription": "O ditado usa o microfone para transcrever o que você fala.",
+        "NSAppleEventsUsageDescription": "O controle do computador usa a automação do macOS (System Events) para ler as janelas e acionar botões e campos dos apps que você liberar."
       }
     },
     "publish": [

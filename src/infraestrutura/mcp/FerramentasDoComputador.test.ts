@@ -6,6 +6,7 @@ import { ferramentasDoComputadorNoClaudeCode } from "../claudecode/ArgumentosDoC
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "../motores/ApoioDosMotores";
 import {
   MENSAGEM_DO_PROPRIO_APP,
+  MENSAGEM_SEM_LEITURA,
   NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR,
   criarGrupoDeFerramentasDoComputador,
   mensagemDeAppNaoLiberado,
@@ -41,9 +42,12 @@ function montar(appAtual: string, liberados: string[]): {
 }
 
 describe("ferramentas do computador", () => {
-  it("expõe as onze ferramentas com os nomes fixos", () => {
+  it("expõe as catorze ferramentas com os nomes fixos", () => {
     expect([...NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR].sort()).toEqual(
       [
+        "computador_ler_janela",
+        "computador_acionar",
+        "computador_sequencia",
         "computador_capturar_tela",
         "computador_clicar",
         "computador_mover",
@@ -172,6 +176,135 @@ describe("ferramentas do computador", () => {
     const texto = resultado.conteudo[0];
     expect(texto?.tipo === "texto" && texto.texto).toContain("chrome");
     expect(texto?.tipo === "texto" && texto.texto).toContain("1280x720");
+  });
+});
+
+describe("leitura da janela, acionar e sequência", () => {
+  const LEITURA = {
+    janela: { app: "notepad", titulo: "Sem título - Bloco de notas" },
+    elementos: [
+      { ref: 0, papel: "documento", nome: "Editor de texto", valor: "oi", habilitado: true, centro: { x: 400, y: 300 } },
+      { ref: 1, papel: "botao", nome: "Salvar", habilitado: false, centro: { x: 10, y: 20 } },
+    ],
+  };
+
+  function montarLeitura(liberados: string[], appNoPonto = "notepad", janelaLida = "notepad") {
+    const executadas: ComandoDoComputador[] = [];
+    const controle: ControleDoComputador = {
+      executar: async (_id, comando): Promise<ResultadoDoComputador> => {
+        executadas.push(comando);
+        if (comando.acao === "appNoPonto" || comando.acao === "appEmPrimeiroPlano") return { app: appNoPonto, titulo: "" };
+        if (comando.acao === "lerJanela") return { ...LEITURA, janela: { ...LEITURA.janela, app: janelaLida } };
+        if (comando.acao === "acionar") return { ok: true, descricao: "Preenchi «Editor de texto»." };
+        if (comando.acao === "sequencia") return { executados: comando.passos.length, total: comando.passos.length };
+        return {};
+      },
+    };
+    const grupo = criarGrupoDeFerramentasDoComputador({ controle, aplicativoPermitido: (_id, app) => liberados.includes(app) });
+    const ferramenta = (nome: string) => grupo.ferramentas.find((f) => f.nome === nome)!;
+    const textoDe = (r: { conteudo: readonly { tipo: string; texto?: string }[] }): string => r.conteudo.map((c) => c.texto ?? "").join("");
+    return { executadas, ferramenta, textoDe };
+  }
+
+  it("ler_janela devolve texto compacto, sem imagem, e não consulta o app antes quando não há app pedido", async () => {
+    const { ferramenta, executadas, textoDe } = montarLeitura(["notepad"]);
+    const r = await ferramenta("computador_ler_janela").executar({}, CONTEXTO);
+    expect(r.erro).toBeUndefined();
+    expect(r.conteudo.every((c) => c.tipo === "texto")).toBe(true);
+    const saida = textoDe(r);
+    expect(saida).toContain('Janela: notepad - "Sem título - Bloco de notas".');
+    expect(saida).toContain("[0] documento «Editor de texto» = oi @400,300");
+    expect(saida).toContain("[1] botao «Salvar» (desabilitado) @10,20");
+    expect(executadas).toEqual([{ acao: "lerJanela" }]);
+    await ferramenta("computador_ler_janela").executar({ app: "Notepad.exe" }, CONTEXTO);
+    expect(executadas[1]).toEqual({ acao: "lerJanela", app: "notepad" });
+  });
+
+  it("ler_janela recusa app pedido ou janela lida que não estejam liberados", async () => {
+    const pedido = montarLeitura([]);
+    const r1 = await pedido.ferramenta("computador_ler_janela").executar({ app: "notepad" }, CONTEXTO);
+    expect(pedido.textoDe(r1)).toBe(mensagemDeAppNaoLiberado("notepad"));
+    expect(pedido.executadas).toEqual([]);
+    const lida = montarLeitura(["notepad"], "notepad", "regedit");
+    const r2 = await lida.ferramenta("computador_ler_janela").executar({}, CONTEXTO);
+    expect(lida.textoDe(r2)).toBe(mensagemDeAppNaoLiberado("regedit"));
+    expect(r2.conteudo).toHaveLength(1);
+    // sem leitura válida, acionar não vai ao Electron
+    const r3 = await lida.ferramenta("computador_acionar").executar({ ref: 0, operacao: "clicar" }, CONTEXTO);
+    expect(lida.textoDe(r3)).toBe(MENSAGEM_SEM_LEITURA);
+    expect(lida.executadas.map((c) => c.acao)).toEqual(["lerJanela"]);
+  });
+
+  it("acionar exige leitura antes, valida e repassa ref, operação e texto", async () => {
+    const { ferramenta, executadas, textoDe } = montarLeitura(["notepad"]);
+    const acionar = ferramenta("computador_acionar");
+    expect(z.object(acionar.entrada).safeParse({ ref: 1, operacao: "apagar" }).success).toBe(false);
+    expect(z.object(acionar.entrada).safeParse({ ref: -1, operacao: "clicar" }).success).toBe(false);
+    const sem = await acionar.executar({ ref: 0, operacao: "clicar" }, CONTEXTO);
+    expect(sem.erro).toBe(true);
+    expect(textoDe(sem)).toBe(MENSAGEM_SEM_LEITURA);
+    await ferramenta("computador_ler_janela").executar({}, CONTEXTO);
+    const r = await acionar.executar({ ref: 0, operacao: "preencher", texto: "olá" }, CONTEXTO);
+    expect(r.erro).toBeUndefined();
+    expect(textoDe(r)).toContain("Preenchi «Editor de texto».");
+    expect(executadas.at(-1)).toEqual({ acao: "acionar", ref: 0, operacao: "preencher", texto: "olá" });
+    // a leitura é por Orquestrador
+    const outro = await acionar.executar({ ref: 0, operacao: "clicar" }, { ...CONTEXTO, orquestradorId: "orq-2" });
+    expect(textoDe(outro)).toBe(MENSAGEM_SEM_LEITURA);
+  });
+
+  it("sequencia converte os passos no formato das ferramentas individuais", async () => {
+    const { ferramenta, executadas, textoDe } = montarLeitura(["notepad"]);
+    await ferramenta("computador_ler_janela").executar({}, CONTEXTO);
+    const passos = [
+      { acao: "focar_app", app: "Notepad" },
+      { acao: "acionar", ref: 0, operacao: "preencher", texto: "oi" },
+      { acao: "tecla", combinacao: "Ctrl+S" },
+      { acao: "arrastar", de_x: 1, de_y: 2, para_x: 3, para_y: 4 },
+    ];
+    expect(z.object(ferramenta("computador_sequencia").entrada).safeParse({ passos }).success).toBe(true);
+    const r = await ferramenta("computador_sequencia").executar({ passos }, CONTEXTO);
+    expect(textoDe(r)).toContain("Sequência feita: 4 de 4 passos.");
+    expect(executadas.at(-1)).toEqual({
+      acao: "sequencia",
+      passos: [
+        { acao: "focarApp", app: "notepad" },
+        { acao: "acionar", ref: 0, operacao: "preencher", texto: "oi" },
+        { acao: "tecla", combinacao: "Ctrl+S" },
+        { acao: "arrastar", de: { x: 1, y: 2 }, para: { x: 3, y: 4 } },
+      ],
+    });
+    // tecla depois de focar_app usa o app focado (sem perguntar o primeiro plano); arrastar pergunta o ponto
+    expect(executadas.map((c) => c.acao)).toEqual(["lerJanela", "appNoPonto", "sequencia"]);
+  });
+
+  it("sequencia: valida o esquema e confere todos os apps antes de começar", async () => {
+    const { ferramenta, executadas, textoDe } = montarLeitura(["notepad"], "regedit");
+    const esquema = z.object(ferramenta("computador_sequencia").entrada);
+    expect(esquema.safeParse({ passos: [] }).success).toBe(false);
+    expect(esquema.safeParse({ passos: [{ acao: "capturar" }] }).success).toBe(false);
+    expect(esquema.safeParse({ passos: [{ acao: "clicar", x: 1 }] }).success).toBe(false);
+    expect(esquema.safeParse({ passos: Array(21).fill({ acao: "tecla", combinacao: "a" }) }).success).toBe(false);
+    const r = await ferramenta("computador_sequencia").executar(
+      { passos: [{ acao: "focar_app", app: "notepad" }, { acao: "clicar", x: 5, y: 5 }] },
+      CONTEXTO,
+    );
+    expect(textoDe(r)).toBe(mensagemDeAppNaoLiberado("regedit"));
+    expect(executadas.map((c) => c.acao)).toEqual(["appNoPonto"]);
+  });
+
+  it("sequencia que parou devolve erro com o passo e quantos foram feitos", async () => {
+    const controle: ControleDoComputador = {
+      executar: async (_id, comando): Promise<ResultadoDoComputador> =>
+        comando.acao === "appEmPrimeiroPlano"
+          ? { app: "notepad" }
+          : { executados: 1, total: 2, erro: { passo: 2, motivo: "falhou", mensagem: "Não consegui." } },
+    };
+    const grupo = criarGrupoDeFerramentasDoComputador({ controle, aplicativoPermitido: () => true });
+    const sequencia = grupo.ferramentas.find((f) => f.nome === "computador_sequencia")!;
+    const r = await sequencia.executar({ passos: [{ acao: "digitar", texto: "a" }, { acao: "tecla", combinacao: "Enter" }] }, CONTEXTO);
+    expect(r.erro).toBe(true);
+    expect(r.conteudo[0]).toMatchObject({ texto: expect.stringContaining("parou no passo 2 de 2 (1 feitos): Não consegui.") });
   });
 });
 

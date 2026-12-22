@@ -20,7 +20,7 @@ import {
   ordemDeReservaDe,
   rotuloDoMotor,
 } from "../../shared/modelos";
-import { rodandoNoWindows } from "../../shared/ponteDoDesktop";
+import { rodandoNoMac, rodandoNoWindows } from "../../shared/ponteDoDesktop";
 import "../../theme/motores.css";
 import { AvisoDoEsforcoHerdado, Rotulo } from "./LinhasDaConfiguracao";
 import { MenuDeModelo } from "./MenuDeModelo";
@@ -396,7 +396,7 @@ export function LinhaDaCompactacao({
   );
 }
 
-/** O liga e desliga do controle do computador (tela, mouse e teclado). Só no Windows nesta versão. */
+/** O liga e desliga do controle do computador (tela, mouse e teclado). Windows e Mac nesta versão. */
 export function LinhaDoComputador({
   valor,
   aoMudar,
@@ -405,7 +405,7 @@ export function LinhaDoComputador({
   aoMudar: (configuracao: DadosDaConfiguracao) => void;
 }) {
   const ligado = valor.controleDoComputador === true;
-  const disponivel = rodandoNoWindows();
+  const disponivel = rodandoNoWindows() || rodandoNoMac();
   return (
     <div className="linha-da-criacao">
       <Rotulo

@@ -1,17 +1,23 @@
 "use strict";
 
 const { ErroDoComputador } = require("./erroDoComputador");
+const { criarSessaoDePowerShell, iniciarPowerShellPersistente, ErroDoScript } = require("./sessaoDePowerShell");
 
 // Implementação Windows do SistemaDoComputador (ver sistemaDoComputador.js):
-// janelas por PowerShell (user32). Leitura por acessibilidade (UI Automation)
-// ainda não: lerJanela/acionar lançam `nao_suportado`.
+// janelas por PowerShell (user32) e leitura/acionamento por acessibilidade
+// (UI Automation). As consultas vão para um PowerShell persistente
+// (sessaoDePowerShell.js), com o execFile de um PowerShell novo como reserva;
+// lerJanela/acionar exigem a sessão (o cache dos elementos vive nela).
 
 const TEMPO_DO_POWERSHELL_MS = 15_000;
 const TEMPO_PARA_ABRIR_APP_MS = 10_000;
+/** Limites da leitura da janela: profundidade da árvore, elementos devolvidos e nós visitados. */
+const LIMITES_DA_LEITURA = { profundidade: 12, elementos: 300, visitas: 4000 };
 
 const CABECALHO_PS = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
+if (-not ('GoW' -as [type])) {
 Add-Type -TypeDefinition @"
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
 public static class GoW {
@@ -78,8 +84,179 @@ public static class GoW {
   }
 }
 "@
+}
 function Nome($pid_) { try { (Get-Process -Id $pid_ -ErrorAction Stop).ProcessName.ToLower() } catch { '' } }
 function Linha($o) { if ($o -eq $null) { return $null }; [pscustomobject]@{ hwnd = [long]$o[0]; pid = [int]$o[1]; app = (Nome $o[1]); titulo = [string]$o[2] } }
+`;
+
+// UI Automation em C# compilado uma vez por sessão: percorrer a árvore em
+// PowerShell puro custa segundos; em C#, com CacheRequest, dezenas de ms.
+// Sem "$" no código (vai dentro de uma here-string do PowerShell).
+const CODIGO_UIA = String.raw`
+using System; using System.Text; using System.Threading; using System.Collections.Generic; using System.Windows; using System.Windows.Automation;
+public static class GoUia {
+  public static List<AutomationElement> Elementos = new List<AutomationElement>();
+  static readonly Dictionary<int, string> Papeis = new Dictionary<int, string>();
+  static void P(ControlType t, string n) { Papeis[t.Id] = n; }
+  static GoUia() {
+    P(ControlType.Button, "botao"); P(ControlType.Edit, "campo"); P(ControlType.ComboBox, "lista_suspensa");
+    P(ControlType.CheckBox, "caixa_de_selecao"); P(ControlType.RadioButton, "opcao"); P(ControlType.ListItem, "item_de_lista");
+    P(ControlType.MenuItem, "item_de_menu"); P(ControlType.TabItem, "aba"); P(ControlType.Hyperlink, "link");
+    P(ControlType.TreeItem, "item_de_arvore"); P(ControlType.DataItem, "item_de_dados"); P(ControlType.SplitButton, "botao_dividido");
+    P(ControlType.Document, "documento"); P(ControlType.Slider, "controle_deslizante"); P(ControlType.Spinner, "seletor_numerico");
+  }
+  class Achado { public int Ordem; public AutomationElement El; public bool Interativo; public string Papel, Nome, Valor; public bool Habilitado; public Rect R; }
+
+  static string Json(string s) {
+    var sb = new StringBuilder("\"");
+    foreach (char c in s) {
+      if (c == '"') sb.Append("\\\""); else if (c == '\\') sb.Append("\\\\");
+      else if (c < ' ' || c > '~') sb.Append("\\u").Append(((int)c).ToString("x4"));
+      else sb.Append(c);
+    }
+    return sb.Append('"').ToString();
+  }
+  static string Curto(string s, int n) { s = (s ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); return s.Length > n ? s.Substring(0, n) + "..." : s; }
+
+  static void Avaliar(AutomationElement el, string nomeDoPai, List<Achado> a, out string nome) {
+    nome = "";
+    try {
+      var c = el.Cached;
+      nome = c.Name ?? "";
+      if (c.IsOffscreen) return;
+      Rect r = c.BoundingRectangle;
+      if (r.IsEmpty || r.Width < 1 || r.Height < 1) return;
+      string papel; bool inter = Papeis.TryGetValue(c.ControlType.Id, out papel);
+      if (!inter) {
+        if (c.ControlType != ControlType.Text) return;
+        string t = nome.Trim();
+        if (t.Length == 0 || t.Length > 120 || t == (nomeDoPai ?? "").Trim()) return;
+        papel = "texto";
+      }
+      string valor = null;
+      object v = el.GetCachedPropertyValue(ValuePattern.ValueProperty, true);
+      if (v is string && v != AutomationElement.NotSupported) valor = c.IsPassword ? "***" : Curto((string)v, 200);
+      object e = el.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true);
+      if (e is ToggleState) valor = (ToggleState)e == ToggleState.On ? "marcado" : (ToggleState)e == ToggleState.Off ? "desmarcado" : "indeterminado";
+      a.Add(new Achado { Ordem = a.Count, El = el, Interativo = inter, Papel = papel, Nome = Curto(nome, 80), Valor = valor, Habilitado = c.IsEnabled, R = r });
+    } catch (ElementNotAvailableException) { }
+  }
+
+  static void Visitar(TreeWalker w, CacheRequest cr, AutomationElement el, string nomeDoPai, int prof, int maxProf, List<Achado> a, ref int visitas, int maxVisitas) {
+    if (prof > maxProf) return;
+    AutomationElement filho;
+    try { filho = w.GetFirstChild(el, cr); } catch { return; }
+    while (filho != null && visitas < maxVisitas) {
+      visitas++;
+      string nome;
+      Avaliar(filho, nomeDoPai, a, out nome);
+      Visitar(w, cr, filho, nome, prof + 1, maxProf, a, ref visitas, maxVisitas);
+      try { filho = w.GetNextSibling(filho, cr); } catch { break; }
+    }
+  }
+
+  public static string Ler(long hwnd, int maxProf, int maxEl, int maxVisitas) {
+    Elementos = new List<AutomationElement>();
+    var cr = new CacheRequest();
+    cr.TreeScope = TreeScope.Element;
+    cr.Add(AutomationElement.NameProperty); cr.Add(AutomationElement.ControlTypeProperty); cr.Add(AutomationElement.BoundingRectangleProperty);
+    cr.Add(AutomationElement.IsEnabledProperty); cr.Add(AutomationElement.IsOffscreenProperty); cr.Add(AutomationElement.IsPasswordProperty);
+    cr.Add(ValuePattern.ValueProperty); cr.Add(TogglePattern.ToggleStateProperty);
+    var achados = new List<Achado>();
+    int visitas = 0;
+    var raiz = AutomationElement.FromHandle(new IntPtr(hwnd)).GetUpdatedCache(cr);
+    Visitar(TreeWalker.ControlViewWalker, cr, raiz, raiz.Cached.Name, 1, maxProf, achados, ref visitas, maxVisitas);
+    // Interativos primeiro; textos completam o limite; depois volta à ordem da tela.
+    var escolhidos = achados.FindAll(x => x.Interativo);
+    if (escolhidos.Count > maxEl) escolhidos = escolhidos.GetRange(0, maxEl);
+    foreach (var x in achados) { if (escolhidos.Count >= maxEl) break; if (!x.Interativo) escolhidos.Add(x); }
+    escolhidos.Sort((p, q) => p.Ordem.CompareTo(q.Ordem));
+    var sb = new StringBuilder("[");
+    for (int i = 0; i < escolhidos.Count; i++) {
+      var x = escolhidos[i];
+      Elementos.Add(x.El);
+      if (i > 0) sb.Append(',');
+      sb.Append("{\"ref\":").Append(i).Append(",\"papel\":").Append(Json(x.Papel)).Append(",\"nome\":").Append(Json(x.Nome));
+      if (x.Valor != null) sb.Append(",\"valor\":").Append(Json(x.Valor));
+      sb.Append(",\"habilitado\":").Append(x.Habilitado ? "true" : "false");
+      sb.Append(",\"retangulo\":{\"x\":").Append((int)Math.Round(x.R.X)).Append(",\"y\":").Append((int)Math.Round(x.R.Y))
+        .Append(",\"largura\":").Append((int)Math.Round(x.R.Width)).Append(",\"altura\":").Append((int)Math.Round(x.R.Height)).Append("}}");
+    }
+    return sb.Append(']').ToString();
+  }
+
+  static string Ok(string d) { return "{\"ok\":true,\"descricao\":" + Json(d) + "}"; }
+  static string Erro(string m, string msg) { return "{\"ok\":false,\"motivo\":" + Json(m) + ",\"mensagem\":" + Json(msg) + "}"; }
+  static T Padrao<T>(AutomationElement el, AutomationPattern p) where T : BasePattern { object o; return el.TryGetCurrentPattern(p, out o) ? (T)o : null; }
+  static string Estado(ToggleState s) { return s == ToggleState.On ? "marcado" : s == ToggleState.Off ? "desmarcado" : "indeterminado"; }
+
+  public static string Acionar(int r, string acao, string texto) {
+    if (r < 0 || r >= Elementos.Count) return Erro("ref_obsoleta", "O elemento " + r + " não existe mais. Leia a janela de novo.");
+    var el = Elementos[r];
+    try {
+      string alvo = "«" + Curto(el.Current.Name, 60) + "»";
+      switch (acao) {
+        case "clicar": {
+          var inv = Padrao<InvokePattern>(el, InvokePattern.Pattern);
+          if (inv != null) {
+            // Invoke pode ficar preso até um diálogo modal fechar: não espera mais que 3 s.
+            Exception falha = null;
+            var t = new Thread(() => { try { inv.Invoke(); } catch (Exception ex) { falha = ex; } });
+            t.IsBackground = true; t.Start();
+            if (t.Join(3000) && falha != null) throw falha;
+            return Ok("Cliquei em " + alvo + ".");
+          }
+          var sel = Padrao<SelectionItemPattern>(el, SelectionItemPattern.Pattern);
+          if (sel != null) { sel.Select(); return Ok("Selecionei " + alvo + "."); }
+          var tog = Padrao<TogglePattern>(el, TogglePattern.Pattern);
+          if (tog != null) { tog.Toggle(); return Ok("Alternei " + alvo + ": " + Estado(tog.Current.ToggleState) + "."); }
+          var exp = Padrao<ExpandCollapsePattern>(el, ExpandCollapsePattern.Pattern);
+          if (exp != null) { if (exp.Current.ExpandCollapseState == ExpandCollapseState.Expanded) exp.Collapse(); else exp.Expand(); return Ok("Abri/fechei " + alvo + "."); }
+          return Erro("sem_padrao", "O elemento " + alvo + " não tem ação de clique por acessibilidade.");
+        }
+        case "preencher": {
+          var val = Padrao<ValuePattern>(el, ValuePattern.Pattern);
+          if (val != null && !val.Current.IsReadOnly) { val.SetValue(texto ?? ""); return Ok("Preenchi " + alvo + "."); }
+          try { el.SetFocus(); } catch { }
+          return Erro("sem_padrao", "O elemento " + alvo + " não aceita texto direto; deixei o foco nele.");
+        }
+        case "alternar": {
+          var tog = Padrao<TogglePattern>(el, TogglePattern.Pattern);
+          if (tog == null) return Erro("sem_padrao", "O elemento " + alvo + " não é alternável.");
+          tog.Toggle();
+          return Ok("Alternei " + alvo + ": " + Estado(tog.Current.ToggleState) + ".");
+        }
+        case "expandir": {
+          var exp = Padrao<ExpandCollapsePattern>(el, ExpandCollapsePattern.Pattern);
+          if (exp == null) return Erro("sem_padrao", "O elemento " + alvo + " não expande nem recolhe.");
+          bool aberto = exp.Current.ExpandCollapseState == ExpandCollapseState.Expanded;
+          if (aberto) exp.Collapse(); else exp.Expand();
+          return Ok((aberto ? "Recolhi " : "Expandi ") + alvo + ".");
+        }
+        case "focar":
+          el.SetFocus();
+          return Ok("Foquei " + alvo + ".");
+        default:
+          return Erro("comando_invalido", "Operação desconhecida: " + acao + ".");
+      }
+    } catch (ElementNotAvailableException) {
+      return Erro("ref_obsoleta", "O elemento " + r + " não existe mais. Leia a janela de novo.");
+    } catch (ElementNotEnabledException) {
+      return Erro("falhou", "O elemento " + r + " está desabilitado.");
+    } catch (Exception ex) {
+      return Erro("falhou", "Não consegui acionar o elemento " + r + ": " + ex.Message);
+    }
+  }
+}
+`;
+
+const CABECALHO_UIA = `
+if (-not ('GoUia' -as [type])) {
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase -TypeDefinition @'
+${CODIGO_UIA}
+'@
+}
 `;
 
 const SCRIPTS_PS = {
@@ -88,19 +265,63 @@ const SCRIPTS_PS = {
   lista: `${CABECALHO_PS}\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ })\nConvertTo-Json -InputObject @($l) -Compress`,
   abrir: `${CABECALHO_PS}\nStart-Process -FilePath $env:GO_APP\n'{}'`,
   focar: `${CABECALHO_PS}\n$alvo = $env:GO_APP\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ } | Where-Object { $_.app -eq $alvo })\nif ($l.Count -eq 0) { '{"achou":false}' } else { $ok = [GoW]::Focar($l[0].hwnd); ConvertTo-Json -InputObject ([pscustomobject]@{ achou = $true; ok = $ok; pid = $l[0].pid }) -Compress }`,
+  /** Lê a janela do app GO_APP (ou a em primeiro plano) pela UI Automation. */
+  lerJanela: ({ profundidade, elementos, visitas } = LIMITES_DA_LEITURA) =>
+    `${CABECALHO_PS}${CABECALHO_UIA}
+$alvo = $env:GO_APP
+$j = $null
+if ($alvo) { $l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ } | Where-Object { $_.app -eq $alvo }); if ($l.Count -gt 0) { $j = $l[0] } } else { $j = Linha ([GoW]::Frente()) }
+if ($j -eq $null) { '{"achou":false}' } else { '{"achou":true,"janela":' + (ConvertTo-Json -InputObject $j -Compress) + ',"elementos":' + [GoUia]::Ler($j.hwnd, ${profundidade}, ${elementos}, ${visitas}) + '}' }`,
+  /** Age no elemento GO_REF da última leitura (cache da sessão). */
+  acionar: `${CABECALHO_PS}${CABECALHO_UIA}\n[GoUia]::Acionar([int]$env:GO_REF, [string]$env:GO_ACAO, [string]$env:GO_TEXTO)`,
 };
 
 /**
- * @param {{ executarPowerShell: (script: string, env?: object) => Promise<string>, registrar?: (t: string) => void, esperar?: (ms: number) => Promise<void>, nomesDoApp?: string[] }} d
+ * @param {{
+ *   executarPowerShell: ((script: string, env?: object) => Promise<string>) & { sessao?: ReturnType<typeof criarSessaoDePowerShell> },
+ *   sessaoDePowerShell?: ReturnType<typeof criarSessaoDePowerShell> | null,
+ *   registrar?: (t: string) => void, esperar?: (ms: number) => Promise<void>, nomesDoApp?: string[],
+ * }} d  sem sessão (nem `executarPowerShell.sessao`), lerJanela/acionar respondem `nao_suportado`.
  * @returns {import("./sistemaDoComputador").SistemaDoComputador}
  */
 function criarSistemaWindows(d) {
   const { executarPowerShell, registrar = () => {}, esperar = (ms) => new Promise((r) => setTimeout(r, ms)), nomesDoApp = [] } = d;
+  const sessao = d.sessaoDePowerShell !== undefined ? d.sessaoDePowerShell : (executarPowerShell?.sessao ?? null);
+
+  /** Sessão persistente primeiro; se o processo dela falhar, um PowerShell novo. */
+  async function rodar(script, env) {
+    if (sessao) {
+      try {
+        return await sessao.executar(script, env ?? {});
+      } catch (erro) {
+        if (erro instanceof ErroDoScript) throw erro;
+        registrar(`PowerShell persistente indisponível, usando um novo: ${erro?.message ?? erro}`);
+      }
+    }
+    return executarPowerShell(script, env);
+  }
+
+  /** Só na sessão (o cache dos elementos fica nela); devolve o JSON da saída. */
+  async function naSessao(script, env, mensagemDeFalha) {
+    if (!sessao) throw new ErroDoComputador("nao_suportado", "A leitura da janela por acessibilidade não está disponível nesta instalação.");
+    let saida;
+    try {
+      saida = await sessao.executar(script, env);
+    } catch (erro) {
+      registrar(`UI Automation falhou: ${erro?.message ?? erro}`);
+      throw new ErroDoComputador("falhou", mensagemDeFalha);
+    }
+    try {
+      return JSON.parse(String(saida).trim() || "{}");
+    } catch {
+      throw new ErroDoComputador("falhou", mensagemDeFalha);
+    }
+  }
 
   async function consultar(script, env) {
     let saida;
     try {
-      saida = await executarPowerShell(script, env);
+      saida = await rodar(script, env);
     } catch (erro) {
       registrar(`PowerShell falhou: ${erro?.message ?? erro}`);
       throw new ErroDoComputador("falhou", "Não consegui consultar as janelas do Windows.");
@@ -149,19 +370,29 @@ function criarSistemaWindows(d) {
       if (!janela) throw new ErroDoComputador("nao_encontrado", `O app "${app}" não abriu nenhuma janela.`);
       return janela;
     },
-    async lerJanela() {
-      throw new ErroDoComputador("nao_suportado", "A leitura da janela por acessibilidade ainda não está disponível no Windows.");
+    async lerJanela({ app } = {}) {
+      const r = await naSessao(SCRIPTS_PS.lerJanela(), { GO_APP: app ?? "" }, "Não consegui ler a janela pela acessibilidade.");
+      if (!r.achou) {
+        throw new ErroDoComputador("nao_encontrado", app ? `Não achei nenhuma janela aberta do app "${app}".` : "Não há janela em primeiro plano.");
+      }
+      return { janela: r.janela ?? {}, elementos: Array.isArray(r.elementos) ? r.elementos : [] };
     },
-    async acionar() {
-      throw new ErroDoComputador("nao_suportado", "Acionar elementos por acessibilidade ainda não está disponível no Windows.");
+    async acionar({ ref, acao, texto }) {
+      const r = await naSessao(SCRIPTS_PS.acionar, { GO_REF: String(ref), GO_ACAO: acao, GO_TEXTO: texto ?? "" }, "Não consegui acionar o elemento.");
+      if (!r.ok) throw new ErroDoComputador(String(r.motivo ?? "falhou"), String(r.mensagem ?? "Não consegui acionar o elemento."));
+      return { ok: true, descricao: String(r.descricao ?? "") };
     },
     verificarPermissoes: async () => ({ ok: true, faltando: [] }),
+    encerrar: () => sessao?.encerrar(),
   };
 }
 
-/** Executor real de PowerShell (Windows), com tempo limite. */
-function criarExecutorDePowerShell(execFile) {
-  return (script, env = {}) =>
+/**
+ * Executor real de PowerShell (Windows), com tempo limite. Leva junto
+ * (`.sessao`) um PowerShell persistente, aberto só no primeiro uso.
+ */
+function criarExecutorDePowerShell(execFile, { spawn = require("node:child_process").spawn, registrar } = {}) {
+  const executar = (script, env = {}) =>
     new Promise((resolver, rejeitar) => {
       execFile(
         "powershell.exe",
@@ -170,6 +401,8 @@ function criarExecutorDePowerShell(execFile) {
         (erro, saida) => (erro ? rejeitar(erro) : resolver(saida)),
       );
     });
+  executar.sessao = criarSessaoDePowerShell({ iniciar: () => iniciarPowerShellPersistente(spawn), registrar });
+  return executar;
 }
 
-module.exports = { criarSistemaWindows, criarExecutorDePowerShell, SCRIPTS_PS };
+module.exports = { criarSistemaWindows, criarExecutorDePowerShell, SCRIPTS_PS, CODIGO_UIA, LIMITES_DA_LEITURA };

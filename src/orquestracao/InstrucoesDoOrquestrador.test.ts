@@ -11,6 +11,9 @@ import {
   ItemLigado,
   mensagemParaOOrquestrador,
   precisaDeDelegacaoPeloApp,
+  regraDoComputador,
+  sistemaDaPlataforma,
+  suportaControleDoComputador,
 } from "./InstrucoesDoOrquestrador";
 import { ModeloClaude } from "./ModeloClaude";
 import { ModoDoTurno } from "./ModoDoTurno";
@@ -290,7 +293,11 @@ describe("controle do computador no bloco <configuracao-do-pedido>", () => {
       nivelDePermissao: "leitura",
       controleDoComputador,
     });
-    const texto = mensagemParaOOrquestrador("abra o app", configuracao, [], modo, PASTA_DE_ARTEFATOS, null, false, [], plataforma);
+    const sistema = plataforma === "windows" ? "win32" : "linux";
+    const texto = mensagemParaOOrquestrador(
+      "abra o app", configuracao, [], modo, PASTA_DE_ARTEFATOS, null, false, [], plataforma,
+      [], [], null, false, [], null, [], [], null, sistema,
+    );
     return texto.slice(0, texto.indexOf("</configuracao-do-pedido>"));
   }
 
@@ -317,6 +324,51 @@ describe("controle do computador no bloco <configuracao-do-pedido>", () => {
     expect(texto).toContain("Bloco de Notas");
     expect(texto).toContain('exige "computador"');
     expect(texto).toContain("NÃO use terminal nem arquivos");
+  });
+
+  it("orienta ler a janela primeiro, acionar/sequência depois e o print só como reserva", () => {
+    const texto = blocoComComputador(true);
+    const ler = texto.indexOf("computador_ler_janela");
+    const acionar = texto.indexOf("computador_acionar");
+    const sequencia = texto.indexOf("computador_sequencia");
+    const captura = texto.indexOf("computador_capturar_tela");
+    expect(ler).toBeGreaterThan(0);
+    expect(ler).toBeLessThan(acionar);
+    expect(acionar).toBeLessThan(sequencia);
+    expect(sequencia).toBeLessThan(captura);
+    expect(texto).toContain("só quando a leitura não trouxer o que precisa");
+    expect(texto).not.toContain("Capture a tela antes de agir e depois de cada ação");
+    expect(texto).toContain("O usuário para tudo com Ctrl+Alt+Esc.");
+  });
+
+  it("o gate e o atalho seguem o sistema operacional (Mac pronto, Linux sem)", () => {
+    expect(suportaControleDoComputador("claude-code", "win32")).toBe(true);
+    expect(suportaControleDoComputador("codex", "darwin")).toBe(true);
+    expect(suportaControleDoComputador("claude-code", "linux")).toBe(false);
+    expect(suportaControleDoComputador("copilot", "win32")).toBe(false);
+    expect(regraDoComputador("darwin")).toContain("O usuário para tudo com Ctrl+Option+Esc.");
+    expect(regraDoComputador("win32")).toContain("Ctrl+Alt+Esc");
+    expect(sistemaDaPlataforma("windows", "darwin")).toBe("win32");
+    expect(sistemaDaPlataforma("unix", "darwin")).toBe("darwin");
+    expect(sistemaDaPlataforma("unix", "win32")).toBe("linux");
+    const configuracao = ConfiguracaoDoOrquestrador.de({
+      motorDoOrquestrador: "claude-code",
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "haiku",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+      nivelDePermissao: "leitura",
+      controleDoComputador: true,
+    });
+    const noMac = mensagemParaOOrquestrador(
+      "abra o app", configuracao, [], "execucao", PASTA_DE_ARTEFATOS, null, false, [], "unix",
+      [], [], null, false, [], null, [], [], null, "darwin",
+    );
+    expect(noMac).toContain("Ctrl+Option+Esc");
+    const noLinux = mensagemParaOOrquestrador(
+      "abra o app", configuracao, [], "execucao", PASTA_DE_ARTEFATOS, null, false, [], "unix",
+      [], [], null, false, [], null, [], [], null, "linux",
+    );
+    expect(noLinux).not.toContain("- Controle do computador:");
   });
 
   it.each<[string, boolean, ModoDoTurno]>([

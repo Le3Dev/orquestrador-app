@@ -856,13 +856,19 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
     });
 
-    it("fora do Windows fica desabilitado e explica o motivo", () => {
+    it("no Mac também fica disponível", () => {
       comPlataforma("darwin");
+      renderizar();
+      expect(screen.getByRole("switch", { name: "Controle do computador" })).toBeEnabled();
+    });
+
+    it("fora do Windows e do Mac fica desabilitado e explica o motivo", () => {
+      comPlataforma("linux");
       renderizar({ controleDoComputador: true });
       const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
       expect(interruptor).toBeDisabled();
       expect(interruptor).toHaveAttribute("aria-checked", "false");
-      expect(screen.getByText("Disponível só no Windows nesta versão")).toBeInTheDocument();
+      expect(screen.getByText("Disponível só no Windows e no Mac nesta versão")).toBeInTheDocument();
     });
   });
 

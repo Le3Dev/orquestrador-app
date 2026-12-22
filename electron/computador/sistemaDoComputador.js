@@ -34,7 +34,10 @@ const { criarSistemaMac } = require("./sistemaMac");
  * @property {(p: { app?: string }) => Promise<{ janela: JanelaDoSistema, elementos: ElementoDaJanela[] }>} lerJanela
  *   árvore de acessibilidade da janela em primeiro plano (ou do `app`).
  * @property {(p: { ref: number, acao: AcaoNoElemento, texto?: string }) => Promise<{ ok: true, descricao: string }>} acionar
- *   age no elemento `ref` da última lerJanela; `texto` só em "preencher".
+ *   age no elemento `ref` da última lerJanela; `texto` só em "preencher". Motivos próprios:
+ *   `ref_obsoleta` (leia de novo) e `sem_padrao` (sem ação por acessibilidade: o controle
+ *   cai no clique pelo centro, ou foca e digita no "preencher").
+ * @property {() => void} [encerrar]  libera processos auxiliares (ex. o PowerShell persistente).
  * @property {() => Promise<{ ok: boolean, faltando: string[] }>} verificarPermissoes
  *   permissões do sistema (no Mac: Acessibilidade, Gravação da Tela); Windows: sempre ok.
  */

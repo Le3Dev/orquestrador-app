@@ -200,6 +200,22 @@ function criarControleDoComputador(d) {
     };
   }
 
+  /**
+   * Pixel físico -> coordenada que o nut-js espera no mouse. No Windows o
+   * nut-js já usa pixels físicos (sem mudança). No macOS ele usa pontos (DIP):
+   * o físico foi montado como DIP x escala da tela principal, então dividir
+   * pela escala dá o DIP aproximado; com ele, getDisplayNearestPoint (que
+   * recebe DIP) acha a tela do ponto e o seu scaleFactor faz a conversão.
+   * As proteções (próprio app, appNoPonto) seguem comparando em físico.
+   */
+  function paraCoordenadaDoMouse(f, g = geometria()) {
+    if (sistema.nome !== "mac") return f;
+    const aproximado = { x: Math.round(f.x / g.escala), y: Math.round(f.y / g.escala) };
+    const tela = typeof screen.getDisplayNearestPoint === "function" ? screen.getDisplayNearestPoint(aproximado) : null;
+    const escala = tela?.scaleFactor || g.escala || 1;
+    return { x: Math.round(f.x / escala), y: Math.round(f.y / escala) };
+  }
+
   /** Retângulo físico -> espaço da imagem (inverso de paraFisico). */
   function paraImagem(r, g = geometria()) {
     const x = Math.round((r.x - g.origem.x) / g.fator);
@@ -220,7 +236,8 @@ function criarControleDoComputador(d) {
     const r = await sistema.verificarPermissoes();
     if (!r?.ok) {
       const faltando = Array.isArray(r?.faltando) ? r.faltando : [];
-      throw new ErroDoComputador("sem_permissao", `Faltam permissões do sistema para controlar o computador: ${faltando.join(", ") || "desconhecidas"}.`);
+      const mensagem = typeof r?.mensagem === "string" && r.mensagem.trim() ? r.mensagem : `Faltam permissões do sistema para controlar o computador: ${faltando.join(", ") || "desconhecidas"}.`;
+      throw new ErroDoComputador("sem_permissao", mensagem);
     }
     permissoesOk = true;
   }
@@ -580,19 +597,23 @@ function criarControleDoComputador(d) {
       await recusarSePontoForProprio(f.x, f.y, g);
       return f;
     };
+    const posicionar = (f) => {
+      const m = paraCoordenadaDoMouse(f, g);
+      return mouse.setPosition(new Point(m.x, m.y));
+    };
 
     switch (c.acao) {
       case "mover": {
         const f = await mirar(c.x, c.y);
         verificar();
-        await mouse.setPosition(new Point(f.x, f.y));
+        await posicionar(f);
         return {};
       }
       case "clicar": {
         const f = await mirar(c.x, c.y);
         verificar();
         const botao = Button[BOTOES[c.botao ?? "esquerdo"]];
-        await mouse.setPosition(new Point(f.x, f.y));
+        await posicionar(f);
         for (let i = 0; i < (c.cliques ?? 1); i++) {
           verificar();
           await mouse.click(botao);
@@ -604,12 +625,12 @@ function criarControleDoComputador(d) {
         const para = paraFisico(c.para.x, c.para.y, g);
         await recusarSePontoForProprio(para.x, para.y, g);
         verificar();
-        await mouse.setPosition(new Point(de.x, de.y));
+        await posicionar(de);
         botoesPressionados.add(Button.LEFT);
         try {
           await mouse.pressButton(Button.LEFT);
           verificar();
-          await mouse.setPosition(new Point(para.x, para.y));
+          await posicionar(para);
         } finally {
           await mouse.releaseButton(Button.LEFT);
           botoesPressionados.delete(Button.LEFT);
@@ -619,7 +640,7 @@ function criarControleDoComputador(d) {
       case "rolar": {
         const f = await mirar(c.x, c.y);
         verificar();
-        await mouse.setPosition(new Point(f.x, f.y));
+        await posicionar(f);
         const rolar = { cima: mouse.scrollUp, baixo: mouse.scrollDown, esquerda: mouse.scrollLeft, direita: mouse.scrollRight }[c.direcao];
         await rolar.call(mouse, c.quantidade);
         return {};
@@ -703,7 +724,23 @@ function criarControleDoComputador(d) {
     const r = elemento.retangulo;
     await recusarSePontoForProprio(r.x + r.largura / 2, r.y + r.altura / 2, geometria());
     if (sinal?.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
-    const resultado = await sistema.acionar({ ref: c.ref, acao: c.operacao, ...(c.texto === undefined ? {} : { texto: c.texto }) });
+    let resultado;
+    try {
+      resultado = await sistema.acionar({ ref: c.ref, acao: c.operacao, ...(c.texto === undefined ? {} : { texto: c.texto }) });
+    } catch (erro) {
+      // Sem padrão de acessibilidade: clicar no centro (ou focar e digitar), com as proteções de sempre.
+      if (!(erro instanceof ErroDoComputador) || erro.motivo !== "sem_padrao") throw erro;
+      if (c.operacao !== "clicar" && c.operacao !== "preencher") throw erro;
+      const { centro } = paraImagem(r, geometria());
+      if (c.operacao === "clicar") {
+        await executarEntrada({ acao: "clicar", x: centro.x, y: centro.y }, sinal);
+        return { ok: true, descricao: `Cliquei no centro do elemento ${c.ref} (sem ação por acessibilidade).` };
+      }
+      await executarEntrada({ acao: "clicar", x: centro.x, y: centro.y }, sinal);
+      await executarEntrada({ acao: "tecla", combinacao: sistema.nome === "mac" ? "cmd+a" : "ctrl+a" }, sinal);
+      if (c.texto) await executarEntrada({ acao: "digitar", texto: c.texto }, sinal);
+      return { ok: true, descricao: `Digitei no elemento ${c.ref} (sem preenchimento por acessibilidade).` };
+    }
     return { ok: true, descricao: String(resultado?.descricao ?? "") };
   }
 
@@ -841,6 +878,11 @@ function criarControleDoComputador(d) {
     entradaRecente = false;
     void soltarTudo();
     if (gravacao) void encerrarGravacao().catch(() => {});
+    try {
+      sistema.encerrar?.();
+    } catch {
+      /* nada a liberar */
+    }
     if (janelaDaFaixa && !janelaDaFaixa.isDestroyed()) janelaDaFaixa.destroy();
     janelaDaFaixa = null;
     if (atalhoRegistrado) {

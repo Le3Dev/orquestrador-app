@@ -6,6 +6,10 @@ import {
   ControleDoComputador,
   DIRECOES_DA_ROLAGEM,
   ErroDoComputador,
+  MAXIMO_DE_PASSOS_DA_SEQUENCIA,
+  OPERACOES_NO_ELEMENTO,
+  OperacaoNoElemento,
+  PassoDaSequencia,
   ResultadoDoComputador,
 } from "../../computador/ComandoDoComputador";
 import {
@@ -21,8 +25,12 @@ export const NOME_DO_GRUPO_DO_COMPUTADOR = "computador";
 
 type Entrada = Readonly<Record<string, unknown>>;
 
-/** De onde vem o aplicativo que precisa estar liberado antes da ação. */
-type Alvo = "nenhum" | "ponto" | "primeiroPlano" | "app";
+/**
+ * De onde vem o aplicativo que precisa estar liberado antes da ação.
+ * `leitura`: o app pedido (se houver) e, depois, o da janela lida; `janelaLida`: o app da última
+ * leitura deste Orquestrador; `passos`: cada passo da sequência, conferido antes de começar.
+ */
+type Alvo = "nenhum" | "ponto" | "primeiroPlano" | "app" | "leitura" | "janelaLida" | "passos";
 
 interface DefinicaoDaFerramentaDoComputador {
   nome: string;
@@ -33,7 +41,7 @@ interface DefinicaoDaFerramentaDoComputador {
   formatar: (resultado: ResultadoDoComputador, argumentos: Entrada) => ResultadoDaFerramenta;
 }
 
-const LEMBRETE = "As coordenadas são da última captura de tela; capture a tela de novo depois de cada ação.";
+const LEMBRETE = "As coordenadas são da última captura de tela (ou o @x,y de computador_ler_janela); confira o resultado lendo a janela ou capturando a tela.";
 
 const DICA_DE_NOMES =
   'O nome do app para liberação é o do campo app (ex.: "notepad"), não o título da janela. Apps como o Bloco de Notas do Windows 11 usam uma janela com abas.';
@@ -61,10 +69,50 @@ function emFoco(resultado: ResultadoDoComputador): string {
 }
 
 function acaoFeita(mensagem: string): DefinicaoDaFerramentaDoComputador["formatar"] {
-  return () => texto(`${mensagem} Capture a tela de novo para ver o resultado.`);
+  return () => texto(`${mensagem} Para ver o resultado, leia a janela (computador_ler_janela) ou capture a tela.`);
 }
 
-const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
+const CONFERIR = "Para conferir, leia a janela de novo (computador_ler_janela) ou capture a tela.";
+
+function registro(valor: unknown): Record<string, unknown> {
+  return typeof valor === "object" && valor !== null ? (valor as Record<string, unknown>) : {};
+}
+
+/** Uma linha por elemento: `[ref] papel «nome» = valor @x,y` (compacto, para gastar poucos tokens). */
+export function formatarLeituraDaJanela(r: ResultadoDoComputador): ResultadoDaFerramenta {
+  const janela = registro(r["janela"]);
+  const app = typeof janela["app"] === "string" ? janela["app"] : "";
+  const titulo = typeof janela["titulo"] === "string" ? janela["titulo"] : "";
+  const elementos = Array.isArray(r["elementos"]) ? (r["elementos"] as unknown[]).map(registro) : [];
+  const cabecalho = `Janela: ${app}${titulo === "" ? "" : ` - ${JSON.stringify(titulo)}`}.`;
+  if (elementos.length === 0) {
+    return texto(`${cabecalho} Nenhum elemento acessível nesta janela: use computador_capturar_tela e as ferramentas por coordenada.`);
+  }
+  const linhas = elementos.map((e) => {
+    const centro = registro(e["centro"]);
+    const valor = typeof e["valor"] === "string" ? ` = ${e["valor"]}` : "";
+    const desabilitado = e["habilitado"] === false ? " (desabilitado)" : "";
+    const ponto = typeof centro["x"] === "number" && typeof centro["y"] === "number" ? ` @${centro["x"]},${centro["y"]}` : "";
+    return `[${String(e["ref"])}] ${String(e["papel"] ?? "")} «${String(e["nome"] ?? "")}»${valor}${desabilitado}${ponto}`;
+  });
+  return texto(
+    `${cabecalho} ${elementos.length} elementos; os números valem até a próxima leitura. Use computador_acionar ou computador_sequencia; @x,y é o centro, nas coordenadas da captura.\n${linhas.join("\n")}`,
+  );
+}
+
+function formatarSequencia(r: ResultadoDoComputador): ResultadoDaFerramenta {
+  const executados = typeof r["executados"] === "number" ? r["executados"] : 0;
+  const total = typeof r["total"] === "number" ? r["total"] : executados;
+  const erro = registro(r["erro"]);
+  if (r["erro"] === undefined) return texto(`Sequência feita: ${executados} de ${total} passos. ${CONFERIR}`);
+  const mensagem = typeof erro["mensagem"] === "string" ? erro["mensagem"] : "falhou";
+  return {
+    erro: true,
+    conteudo: [{ tipo: "texto", texto: `A sequência parou no passo ${String(erro["passo"] ?? executados + 1)} de ${total} (${executados} feitos): ${mensagem} ${CONFERIR}` }],
+  };
+}
+
+const DEFINICOES_BASICAS: readonly DefinicaoDaFerramentaDoComputador[] = [
   {
     nome: "computador_capturar_tela",
     descricao:
@@ -192,7 +240,37 @@ const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
     formatar: (r, a) => {
       const app = cadaTexto(r, "app") || normalizarApp(a["app"] as string);
       const titulo = cadaTexto(r, "titulo");
-      return texto(`Aplicativo aberto e em primeiro plano: ${app}${titulo === "" ? "" : ` - ${JSON.stringify(titulo)}`}. Capture a tela de novo para ver o resultado.`);
+      return texto(`Aplicativo aberto e em primeiro plano: ${app}${titulo === "" ? "" : ` - ${JSON.stringify(titulo)}`}. Para ver o resultado, leia a janela (computador_ler_janela) ou capture a tela.`);
+    },
+  },
+  {
+    nome: "computador_ler_janela",
+    descricao:
+      "Lê a janela em primeiro plano (ou a do app pedido) pela acessibilidade do sistema e devolve, em texto, os elementos numerados: botões, campos, menus, abas, textos. Use ANTES de capturar a tela: é bem mais rápida e gasta poucos tokens. Depois aja com computador_acionar ou computador_sequencia. Se vier vazia ou faltar o que precisa, capture a tela.",
+    entrada: { app: z.string().min(1).optional().describe('Nome do processo, ex.: "notepad" (padrão: a janela em primeiro plano)') },
+    alvo: "leitura",
+    comando: (a) => (a["app"] === undefined ? { acao: "lerJanela" } : { acao: "lerJanela", app: normalizarApp(a["app"] as string) }),
+    formatar: (r) => formatarLeituraDaJanela(r),
+  },
+  {
+    nome: "computador_acionar",
+    descricao:
+      "Age num elemento da última computador_ler_janela, pelo número: clicar, preencher (troca o texto do campo; exige texto), alternar (caixa de seleção), expandir (abre/fecha lista, menu ou árvore) ou focar. Sem precisar de coordenadas nem de nova captura entre passos.",
+    entrada: {
+      ref: z.number().int().min(0).describe("Número do elemento, dado por computador_ler_janela"),
+      operacao: z.enum(OPERACOES_NO_ELEMENTO).describe("clicar, preencher, alternar, focar ou expandir"),
+      texto: z.string().max(10_000).optional().describe("O texto, só em preencher"),
+    },
+    alvo: "janelaLida",
+    comando: (a) => ({
+      acao: "acionar",
+      ref: a["ref"] as number,
+      operacao: a["operacao"] as OperacaoNoElemento,
+      ...(a["texto"] === undefined ? {} : { texto: a["texto"] as string }),
+    }),
+    formatar: (r) => {
+      const descricao = cadaTexto(r, "descricao");
+      return texto(`${descricao === "" ? "Feito." : descricao} ${CONFERIR}`);
     },
   },
   {
@@ -210,6 +288,50 @@ const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [
     },
   },
 ];
+
+/** Cada `acao` de um passo da sequência e a ferramenta individual de mesmo formato. */
+const FERRAMENTA_DO_PASSO = {
+  clicar: "computador_clicar",
+  mover: "computador_mover",
+  arrastar: "computador_arrastar",
+  rolar: "computador_rolar",
+  digitar: "computador_digitar",
+  tecla: "computador_tecla",
+  focar_app: "computador_focar_app",
+  abrir_app: "computador_abrir_app",
+  acionar: "computador_acionar",
+} as const;
+
+function definicaoPorNome(nome: string): DefinicaoDaFerramentaDoComputador {
+  const achada = DEFINICOES_BASICAS.find((d) => d.nome === nome);
+  if (achada === undefined) throw new Error(`Ferramenta do computador desconhecida: ${nome}`);
+  return achada;
+}
+
+const ESQUEMA_DO_PASSO = z.discriminatedUnion(
+  "acao",
+  Object.entries(FERRAMENTA_DO_PASSO).map(([acao, nome]) => z.object({ acao: z.literal(acao), ...definicaoPorNome(nome).entrada })) as unknown as [
+    z.ZodObject<{ acao: z.ZodLiteral<string> }>,
+    ...z.ZodObject<{ acao: z.ZodLiteral<string> }>[],
+  ],
+);
+
+const DEFINICAO_DA_SEQUENCIA: DefinicaoDaFerramentaDoComputador = {
+  nome: "computador_sequencia",
+  descricao: `Executa vários passos seguidos numa chamada só (1 a ${MAXIMO_DE_PASSOS_DA_SEQUENCIA}), sem captura entre eles. Cada passo tem "acao" (${Object.keys(FERRAMENTA_DO_PASSO).join(", ")}) e os mesmos campos da ferramenta individual (ex.: {"acao":"acionar","ref":3,"operacao":"preencher","texto":"oi"}, {"acao":"tecla","combinacao":"Enter"}). Para no primeiro erro. Os apps de todos os passos são conferidos antes de começar; separe em chamadas se um passo depender de uma janela que ainda vai abrir.`,
+  entrada: { passos: z.array(ESQUEMA_DO_PASSO).min(1).max(MAXIMO_DE_PASSOS_DA_SEQUENCIA).describe("Os passos, em ordem") },
+  alvo: "passos",
+  comando: (a) => ({
+    acao: "sequencia",
+    passos: (a["passos"] as Array<Record<string, unknown>>).map((passo) => {
+      const nome = FERRAMENTA_DO_PASSO[passo["acao"] as keyof typeof FERRAMENTA_DO_PASSO];
+      return definicaoPorNome(nome).comando(passo) as PassoDaSequencia;
+    }),
+  }),
+  formatar: (r) => formatarSequencia(r),
+};
+
+const DEFINICOES: readonly DefinicaoDaFerramentaDoComputador[] = [...DEFINICOES_BASICAS, DEFINICAO_DA_SEQUENCIA];
 
 const APPS_DO_PROPRIO_APP: readonly string[] = ["go subagents", "go-subagents", "gosubagents", "electron", "orquestrador-agentes-app"];
 
@@ -234,29 +356,85 @@ function formatarFalha(erro: unknown): ResultadoDaFerramenta {
   return { erro: true, conteudo: [{ tipo: "texto", texto: "Falha inesperada no controle do computador." }] };
 }
 
-/** O aplicativo-alvo da ação, perguntado ao Electron; nulo quando a ação não depende de um app. */
-async function aplicativoDoAlvo(
-  definicao: DefinicaoDaFerramentaDoComputador,
+/** Um app a conferir antes da ação; `proprioProibido`: recusar se for a janela do próprio Go subagents. */
+interface AppAConferir {
+  app: string;
+  proprioProibido: boolean;
+}
+
+export const MENSAGEM_SEM_LEITURA = "Leia a janela com computador_ler_janela antes de acionar um elemento.";
+
+class SemLeitura extends Error {}
+
+/** Os apps que a ação vai tocar, perguntados ao Electron quando preciso; vazio quando não depende de app. */
+async function appsDoAlvo(
+  alvo: Alvo,
   comando: ComandoDoComputador,
   orquestradorId: string,
   controle: ControleDoComputador,
   sinal: AbortSignal,
-): Promise<string | null> {
-  if (definicao.alvo === "nenhum") return null;
-  if (definicao.alvo === "app") return comando.acao === "focarApp" || comando.acao === "abrirApp" ? comando.app : null;
-  const pergunta: ComandoDoComputador =
-    definicao.alvo === "primeiroPlano"
-      ? { acao: "appEmPrimeiroPlano" }
-      : comando.acao === "arrastar"
-        ? { acao: "appNoPonto", x: comando.de.x, y: comando.de.y }
-        : { acao: "appNoPonto", x: (comando as { x: number }).x, y: (comando as { y: number }).y };
-  const resposta = await controle.executar(orquestradorId, pergunta, sinal);
-  return normalizarApp(cadaTexto(resposta, "app"));
+  appDaUltimaLeitura: string | undefined,
+): Promise<AppAConferir[]> {
+  const perguntar = async (pergunta: ComandoDoComputador): Promise<string> =>
+    normalizarApp(cadaTexto(await controle.executar(orquestradorId, pergunta, sinal), "app"));
+  const daLeitura = (): AppAConferir => {
+    if (appDaUltimaLeitura === undefined) throw new SemLeitura(MENSAGEM_SEM_LEITURA);
+    return { app: appDaUltimaLeitura, proprioProibido: true };
+  };
+  switch (alvo) {
+    case "nenhum":
+      return [];
+    case "app":
+      return comando.acao === "focarApp" || comando.acao === "abrirApp" ? [{ app: comando.app, proprioProibido: false }] : [];
+    case "leitura":
+      return comando.acao === "lerJanela" && comando.app !== undefined ? [{ app: comando.app, proprioProibido: false }] : [];
+    case "janelaLida":
+      return [daLeitura()];
+    case "primeiroPlano":
+      return [{ app: await perguntar({ acao: "appEmPrimeiroPlano" }), proprioProibido: true }];
+    case "ponto": {
+      const ponto = comando.acao === "arrastar" ? comando.de : (comando as { x: number; y: number });
+      return [{ app: await perguntar({ acao: "appNoPonto", x: ponto.x, y: ponto.y }), proprioProibido: true }];
+    }
+    case "passos": {
+      if (comando.acao !== "sequencia") return [];
+      const apps: AppAConferir[] = [];
+      let emFoco: string | null = null; // o app focado/aberto por um passo anterior
+      for (const passo of comando.passos) {
+        if (passo.acao === "focarApp" || passo.acao === "abrirApp") {
+          apps.push({ app: passo.app, proprioProibido: false });
+          emFoco = passo.app;
+        } else if (passo.acao === "digitar" || passo.acao === "tecla") {
+          emFoco ??= await perguntar({ acao: "appEmPrimeiroPlano" });
+          apps.push({ app: emFoco, proprioProibido: true });
+        } else if (passo.acao === "acionar") {
+          apps.push(daLeitura());
+        } else {
+          const ponto = passo.acao === "arrastar" ? passo.de : passo;
+          apps.push({ app: await perguntar({ acao: "appNoPonto", x: ponto.x, y: ponto.y }), proprioProibido: true });
+        }
+      }
+      return apps;
+    }
+  }
+}
+
+/** A recusa (próprio app ou app não liberado) do primeiro app que não pode, ou nulo. */
+function recusa(apps: readonly AppAConferir[], permitido: (app: string) => boolean): ResultadoDaFerramenta | null {
+  for (const { app, proprioProibido } of apps) {
+    if (proprioProibido && APPS_DO_PROPRIO_APP.includes(app)) return { erro: true, conteudo: [{ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP }] };
+    if (app === "" || !permitido(app)) {
+      return { erro: true, conteudo: [{ tipo: "texto", texto: mensagemDeAppNaoLiberado(app === "" ? "desconhecido" : app) }] };
+    }
+  }
+  return null;
 }
 
 /** As ferramentas `computador_*`, só para o Orquestrador; cada ação confere antes se o aplicativo está liberado. */
 export function criarGrupoDeFerramentasDoComputador(dependencias: DependenciasDasFerramentasDoComputador): GrupoDeFerramentasMcp {
   const { controle, aplicativoPermitido } = dependencias;
+  /** O app da última leitura da janela de cada Orquestrador (os números de computador_acionar são dela). */
+  const appDaUltimaLeitura = new Map<string, string>();
   return {
     ferramentas: DEFINICOES.map(
       (definicao): FerramentaMcp => ({
@@ -264,18 +442,25 @@ export function criarGrupoDeFerramentasDoComputador(dependencias: DependenciasDa
         descricao: definicao.descricao,
         entrada: definicao.entrada,
         executar: async (argumentos: Entrada, contexto: ContextoDaFerramenta): Promise<ResultadoDaFerramenta> => {
+          const { orquestradorId, sinal } = contexto;
+          const permitido = (app: string): boolean => aplicativoPermitido(orquestradorId, app);
           try {
             const comando = definicao.comando(argumentos);
-            const app = await aplicativoDoAlvo(definicao, comando, contexto.orquestradorId, controle, contexto.sinal);
-            if (app !== null && definicao.alvo !== "app" && APPS_DO_PROPRIO_APP.includes(app)) {
-              return { erro: true, conteudo: [{ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP }] };
+            const apps = await appsDoAlvo(definicao.alvo, comando, orquestradorId, controle, sinal, appDaUltimaLeitura.get(orquestradorId));
+            const recusada = recusa(apps, permitido);
+            if (recusada !== null) return recusada;
+            const resultado = await controle.executar(orquestradorId, comando, sinal);
+            if (comando.acao === "lerJanela") {
+              // A janela lida também precisa estar liberada (sem app pedido, ela só é conhecida agora).
+              appDaUltimaLeitura.delete(orquestradorId);
+              const lida = normalizarApp(cadaTexto(registro(resultado["janela"]), "app"));
+              const recusaDaLida = recusa([{ app: lida, proprioProibido: true }], permitido);
+              if (recusaDaLida !== null) return recusaDaLida;
+              appDaUltimaLeitura.set(orquestradorId, lida);
             }
-            if (app !== null && (app === ""|| !aplicativoPermitido(contexto.orquestradorId, app))) {
-              return { erro: true, conteudo: [{ tipo: "texto", texto: mensagemDeAppNaoLiberado(app === "" ? "desconhecido" : app) }] };
-            }
-            const resultado = await controle.executar(contexto.orquestradorId, comando, contexto.sinal);
             return definicao.formatar(resultado, argumentos);
           } catch (erro) {
+            if (erro instanceof SemLeitura) return { erro: true, conteudo: [{ tipo: "texto", texto: erro.message }] };
             return formatarFalha(erro);
           }
         },

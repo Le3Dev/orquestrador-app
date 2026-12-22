@@ -9,6 +9,6 @@ class ErroDoComputador extends Error {
   }
 }
 
-const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows nesta versão.";
+const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows e no Mac nesta versão.";
 
 module.exports = { ErroDoComputador, MENSAGEM_FORA_DO_WINDOWS };

@@ -154,9 +154,9 @@ describe("resolverCombinacao", () => {
   });
 });
 
-describe("fora do Windows", () => {
+describe("fora do Windows e do Mac", () => {
   it("todo comando responde o erro fixo", async () => {
-    const { controle } = montar({ plataforma: "darwin" });
+    const { controle } = montar({ plataforma: "linux" });
     await expect(cmd(controle, { acao: "capturar" })).rejects.toThrow(MENSAGEM_FORA_DO_WINDOWS);
     await expect(cmd(controle, { acao: "mover", x: 1, y: 1 })).rejects.toThrow(MENSAGEM_FORA_DO_WINDOWS);
   });
@@ -469,8 +469,7 @@ describe("SistemaDoComputador", () => {
     await expect(win.verificarPermissoes()).resolves.toEqual({ ok: true, faltando: [] });
     await expect(win.lerJanela({})).rejects.toMatchObject({ motivo: "nao_suportado" });
     const mac = criarSistemaDoComputador({ plataforma: "darwin" });
-    expect([mac.nome, mac.disponivel]).toEqual(["mac", false]);
-    await expect(mac.listarJanelas()).rejects.toMatchObject({ motivo: "indisponivel" });
+    expect([mac.nome, mac.disponivel, mac.textoDoAtalho]).toEqual(["mac", true, "Ctrl+Option+Esc"]);
     expect(criarSistemaDoComputador({ plataforma: "linux" }).disponivel).toBe(false);
   });
 
@@ -490,6 +489,37 @@ describe("SistemaDoComputador", () => {
     await expect(cmd(controle, { acao: "listarJanelas" })).resolves.toEqual({ janelas: [] });
     await cmd(controle, { acao: "listarJanelas" });
     expect(sistema.verificarPermissoes).toHaveBeenCalledTimes(2);
+  });
+
+  it("permissões faltando com mensagem do sistema -> repassa a mensagem", async () => {
+    const mensagem = "Libere o Go subagents em Ajustes do Sistema > Privacidade > Acessibilidade.";
+    const sistema = sistemaFalso({ verificarPermissoes: vi.fn(async () => ({ ok: false, faltando: ["Acessibilidade"], mensagem })) });
+    const { controle } = montar({ sistema });
+    await expect(cmd(controle, { acao: "listarJanelas" })).rejects.toMatchObject({ motivo: "sem_permissao", message: mensagem });
+  });
+
+  it("Mac com escala 2: o mouse recebe pontos (metade do físico), em todo setPosition", async () => {
+    const telaRetina = { id: 7, scaleFactor: 2, size: { width: 1440, height: 900 }, bounds: { x: 0, y: 0, width: 1440, height: 900 } };
+    const getDisplayNearestPoint = vi.fn(() => telaRetina);
+    const { controle, nut } = montar({ plataforma: "darwin", sistema: sistemaFalso({ nome: "mac" }), screen: { getPrimaryDisplay: () => telaRetina, getDisplayNearestPoint } });
+    // físico 2880x1800 -> imagem 1280x800, fator 2.25: (100,50) -> físico (225,113) -> pontos (113,57)
+    await cmd(controle, { acao: "mover", x: 100, y: 50 });
+    expect(nut.mouse.setPosition.mock.calls[0][0]).toEqual({ x: 113, y: 57 });
+    expect(getDisplayNearestPoint).toHaveBeenCalledWith({ x: 113, y: 57 });
+    await cmd(controle, { acao: "arrastar", de: { x: 0, y: 0 }, para: { x: 1280, y: 800 } });
+    expect(nut.mouse.setPosition.mock.calls.slice(1).map((c) => c[0])).toEqual([
+      { x: 0, y: 0 },
+      { x: 1440, y: 900 },
+    ]);
+  });
+
+  it("Windows com escala 2: o mouse continua recebendo pixels físicos", async () => {
+    const tela = { id: 7, scaleFactor: 2, size: { width: 1440, height: 900 }, bounds: { x: 0, y: 0, width: 1440, height: 900 } };
+    const getDisplayNearestPoint = vi.fn(() => tela);
+    const { controle, nut } = montar({ sistema: sistemaFalso(), screen: { getPrimaryDisplay: () => tela, getDisplayNearestPoint } });
+    await cmd(controle, { acao: "mover", x: 100, y: 50 });
+    expect(nut.mouse.setPosition.mock.calls[0][0]).toEqual({ x: 225, y: 113 });
+    expect(getDisplayNearestPoint).not.toHaveBeenCalled();
   });
 
   it("o atalho e o texto da faixa vêm do sistema", async () => {
@@ -536,6 +566,33 @@ describe("SistemaDoComputador", () => {
     expect(sistema.acionar).toHaveBeenCalledTimes(1);
     await cmd(controle, { acao: "acionar", ref: 1, operacao: "preencher", texto: "abc" });
     expect(sistema.acionar).toHaveBeenLastCalledWith({ ref: 1, acao: "preencher", texto: "abc" });
+  });
+
+  it("acionar sem padrão de acessibilidade: clica no centro ou foca e digita", async () => {
+    const semPadrao = () => Promise.reject(new ErroDoComputador("sem_padrao", "Sem ação."));
+    const sistema = sistemaFalso({ acionar: vi.fn(semPadrao) });
+    const { controle, nut } = montar({ sistema });
+    await cmd(controle, { acao: "lerJanela" });
+    const r = await cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" });
+    expect(r.descricao).toMatch(/centro do elemento 0/);
+    // centro físico (345, 615) -> imagem (115, 205) -> físico de novo
+    expect(nut.chamadas.map((c) => c[0])).toEqual(["setPosition", "click"]);
+    expect(nut.chamadas[0][1]).toMatchObject({ x: 345, y: 615 });
+    nut.chamadas.length = 0;
+    await cmd(controle, { acao: "acionar", ref: 1, operacao: "preencher", texto: "abc" });
+    expect(nut.chamadas.map((c) => c[0])).toEqual(["setPosition", "click", "pressKey", "releaseKey", "type"]);
+    nut.chamadas.length = 0;
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "alternar" })).rejects.toMatchObject({ motivo: "sem_padrao" });
+    sistema.acionar.mockRejectedValueOnce(new ErroDoComputador("ref_obsoleta", "Leia a janela de novo."));
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" })).rejects.toMatchObject({ motivo: "ref_obsoleta" });
+    expect(nut.chamadas).toHaveLength(0);
+  });
+
+  it("encerrar libera o sistema (PowerShell persistente)", () => {
+    const sistema = sistemaFalso({ encerrar: vi.fn() });
+    const { controle } = montar({ sistema });
+    controle.encerrar();
+    expect(sistema.encerrar).toHaveBeenCalledTimes(1);
   });
 
   it("sequencia executa em ordem e para no primeiro erro", async () => {

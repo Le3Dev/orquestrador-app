@@ -154,7 +154,7 @@ export interface DadosDaConfiguracao {
    * canvas), sem pedir aprovação a cada ação. Desligado por padrão; ausente: desligado.
    */
   navegadorDoAgente?: boolean;
-  /** O orquestrador vê a tela e usa mouse e teclado (só Windows). Desligado por padrão; ausente: desligado. */
+  /** O orquestrador vê a tela e usa mouse e teclado (Windows e Mac). Desligado por padrão; ausente: desligado. */
   controleDoComputador?: boolean;
   /**
    * O Claude Code resume o histórico do Orquestrador ao chegar a ~400 mil tokens. Desligado por padrão;
