@@ -20,8 +20,8 @@ export interface ModeloNoSeletor {
 
 export const MODELOS_DO_CHAT: readonly ModeloNoSeletor[] = [
   { modelo: "fable", nome: "Fable", versao: "5.2", descricao: t("chatETelas.modelos.fable") },
-  { modelo: "opus", nome: "Opus", versao: "5.5", descricao: t("chatETelas.modelos.opus") },
-  { modelo: "sonnet", nome: "Sonnet", versao: "5.5", descricao: t("chatETelas.modelos.sonnet") },
+  { modelo: "opus", nome: "Opus", versao: "5.6", descricao: t("chatETelas.modelos.opus") },
+  { modelo: "sonnet", nome: "Sonnet", versao: "5.6", descricao: t("chatETelas.modelos.sonnet") },
   { modelo: "haiku", nome: "Haiku", versao: "5.5", descricao: t("chatETelas.modelos.haiku") },
 ];
 
@@ -68,7 +68,7 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
 
 /* ---------------- Motores ----------------
  * Cada papel (Orquestrador e Subagentes) roda num motor: o Claude Code (o original e o padrão), outro CLI embutido
- * (Codex, GitHub Copilot CLI, Gemini CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
+ * (Codex, GitHub Copilot CLI, Antigravity CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
  * se fala os modelos do Claude) vem do catálogo (`catalogoDosMotores`); os modelos, a reserva e o esforço dependem
  * do motor. */
 
@@ -112,12 +112,6 @@ const modelosPorMotor = new Map<Motor, readonly ModeloDoCli[]>([
     { modelo: "gpt-5.3-codex", nome: "GPT-5.3 Codex" },
     { modelo: "gemini-3.8-flash", nome: "Gemini 3.8 Flash" },
     { modelo: "gemini-4-hydrogen", nome: "Gemini 4 Hydrogen" },
-  ]],
-  ["gemini", [
-    { modelo: "gemini-3.1-pro-preview", nome: "Gemini 3.1 Pro Preview" },
-    { modelo: "gemini-3-flash-preview", nome: "Gemini 3 Flash Preview" },
-    { modelo: "gemini-2.5-pro", nome: "Gemini 2.5 Pro" },
-    { modelo: "gemini-2.5-flash", nome: "Gemini 2.5 Flash" },
   ]],
 ]);
 

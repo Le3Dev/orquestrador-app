@@ -7,6 +7,7 @@ import {
   type PonteDaLicenca,
   type StatusDaLicencaParaOApp,
 } from "../../shared/ponteDaLicenca";
+import { AvisoDoMembroDaEquipe } from "../equipe/AvisoDoMembroDaEquipe";
 
 function PrazoDoTeste({ status, ponte }: { status: StatusDaLicencaParaOApp; ponte: PonteDaLicenca }) {
   const [falha, setFalha] = useState(false);
@@ -161,10 +162,16 @@ interface Props {
 export function AbaDaConta({ ponteDaLicenca }: Props) {
   const ponte = useMemo(() => (ponteDaLicenca === undefined ? obterPonteDaLicenca() : ponteDaLicenca), [ponteDaLicenca]);
   if (ponte !== null) {
-    return <CartaoDaLicenca ponte={ponte} />;
+    return (
+      <>
+        <AvisoDoMembroDaEquipe />
+        <CartaoDaLicenca ponte={ponte} />
+      </>
+    );
   }
   return (
     <>
+      <AvisoDoMembroDaEquipe />
       <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.conta.licenca")}</h3>
       <div className="cfgapp-cartao">
         <p className="cfgapp-vazio">{t("canvasConfiguracoes.conta.soNoApp")}</p>

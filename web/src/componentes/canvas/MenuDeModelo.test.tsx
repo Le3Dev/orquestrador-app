@@ -46,7 +46,7 @@ describe("MenuDeModelo", () => {
   it("o botão resume o modelo com versão e o esforço, e começa fechado", () => {
     render(<Controlado />);
 
-    expect(botao()).toHaveTextContent("Opus 5.5");
+    expect(botao()).toHaveTextContent("Opus 5.6");
     expect(botao()).toHaveTextContent("· esforço padrão");
     expect(botao()).toHaveAttribute("aria-haspopup", "menu");
     expect(botao()).toHaveAttribute("aria-expanded", "false");
@@ -67,8 +67,8 @@ describe("MenuDeModelo", () => {
     const modelos = within(menu).getAllByRole("menuitemradio");
     expect(modelos.map((item) => item.querySelector(".menu-de-modelo-titulo")?.textContent)).toEqual([
       "Fable 5.2",
-      "Opus 5.5",
-      "Sonnet 5.5",
+      "Opus 5.6",
+      "Sonnet 5.6",
       "Haiku 5.5",
     ]);
     expect(modelos[1]).toHaveAttribute("aria-checked", "true");

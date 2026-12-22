@@ -33,6 +33,16 @@ void carregarCatalogoDosMotores();
 // O backend precisa saber o idioma para montar as instruções dos agentes.
 void informarIdiomaAoBackend();
 
+// Janela oculta ou sem foco: o CSS pausa as animações (data-janela-inativa).
+const atualizarJanelaInativa = (): void => {
+  const inativa = document.hidden || !document.hasFocus();
+  document.documentElement.toggleAttribute("data-janela-inativa", inativa);
+};
+document.addEventListener("visibilitychange", atualizarJanelaInativa);
+window.addEventListener("focus", atualizarJanelaInativa);
+window.addEventListener("blur", atualizarJanelaInativa);
+atualizarJanelaInativa();
+
 createRoot(raiz).render(
   <StrictMode>
     <CanvasDeOrquestradores />

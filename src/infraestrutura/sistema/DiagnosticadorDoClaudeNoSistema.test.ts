@@ -147,8 +147,8 @@ describe("DiagnosticadorDoClaudeNoSistema", () => {
       { pid: 500, ppid: 50, cpu: 0.1, haMs: 600_000, comando: "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server" },
       { pid: 501, ppid: 500, cpu: 12, haMs: 599_000, comando: "/usr/lib/node_modules/@openai/codex/vendor/codex app-server" },
       { pid: 502, ppid: 501, cpu: 0.4, haMs: 90_000, comando: "/bin/bash -lc npm run build" },
-      // Uma subtarefa que o app delegou ao Gemini neste Orquestrador, e o comando dela.
-      { pid: 600, ppid: 50, cpu: 0.2, haMs: 200_000, comando: "node /usr/lib/node_modules/@google/gemini-cli/dist/index.js --acp" },
+      // Uma subtarefa que o app delegou ao Antigravity neste Orquestrador, e o comando dela.
+      { pid: 600, ppid: 50, cpu: 0.2, haMs: 200_000, comando: "/home/u/.local/bin/agy acp" },
       { pid: 601, ppid: 600, cpu: 70, haMs: 60_000, comando: "/bin/bash -c npx vitest run" },
     ];
 

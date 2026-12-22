@@ -321,7 +321,7 @@ contextBridge.exposeInMainWorld("electron", {
     escolherClaudeCode: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-claude-code", atual),
     escolherCodex: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-codex", atual),
     escolherCopilot: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-copilot", atual),
-    escolherGemini: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-gemini", atual),
+    escolherAntigravity: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-antigravity", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
 });

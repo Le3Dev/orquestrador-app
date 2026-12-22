@@ -4,7 +4,7 @@ import { aceitaEsforco, esforcoQueValeNoMotor, esforcosDoMotor } from "./esforco
 
 describe("esforcoDosMotores", () => {
   it("o Claude Code e os CLIs embutidos aceitam esforço; um agente cadastrado, não", () => {
-    for (const motor of ["claude-code", "codex", "copilot", "gemini"]) {
+    for (const motor of ["claude-code", "codex", "copilot", "antigravity"]) {
       expect(aceitaEsforco(motor)).toBe(true);
     }
     expect(aceitaEsforco("qwen-code")).toBe(false);
@@ -25,7 +25,7 @@ describe("esforcoDosMotores", () => {
     expect(esforcosDoMotor("claude-code", "subagentes")).not.toContain("ultracode");
     expect(esforcosDoMotor("codex", "orquestrador")).toEqual(["padrao", "baixo", "medio", "alto", "extra_alto"]);
     expect(esforcosDoMotor("copilot", "orquestrador")).toEqual(["padrao", "baixo", "medio", "alto", "extra_alto", "maximo"]);
-    expect(esforcosDoMotor("gemini", "subagentes")).toEqual(["padrao", "baixo", "medio", "alto"]);
+    expect(esforcosDoMotor("antigravity", "subagentes")).toEqual(["padrao", "baixo", "medio", "alto", "extra_alto", "maximo"]);
     expect(esforcosDoMotor("qwen-code", "orquestrador")).toEqual([]);
   });
 
@@ -35,8 +35,9 @@ describe("esforcoDosMotores", () => {
     // Fora do Claude Code, o ultracode é o raciocínio dele (extra alto), sem os workflows.
     expect(esforcoQueValeNoMotor("copilot", "ultracode")).toBe("extra_alto");
     expect(esforcoQueValeNoMotor("copilot", "maximo")).toBe("maximo");
-    expect(esforcoQueValeNoMotor("gemini", "extra_alto")).toBe("alto");
-    expect(esforcoQueValeNoMotor("gemini", "medio")).toBe("medio");
+    expect(esforcoQueValeNoMotor("antigravity", "extra_alto")).toBe("extra_alto");
+    expect(esforcoQueValeNoMotor("antigravity", "ultracode")).toBe("maximo");
+    expect(esforcoQueValeNoMotor("antigravity", "medio")).toBe("medio");
     expect(esforcoQueValeNoMotor("claude-code", "ultracode")).toBe("ultracode");
     expect(esforcoQueValeNoMotor("qwen-code", "alto")).toBe("padrao");
     expect(esforcoQueValeNoMotor("codex", "padrao")).toBe("padrao");

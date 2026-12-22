@@ -195,8 +195,8 @@ describe("ServicoDeComandos", () => {
     });
 
     it("motor sem comandos de barra: lista vazia com o motivo, sem consultar a fonte", async () => {
-      const orquestrador = await criar("gemini");
-      expect(await comandos.listar(orquestrador.id)).toEqual({ motor: "gemini", comandos: [], motivo: MOTIVO_SEM_COMANDOS, codigoDoMotivo: "sem-comandos" });
+      const orquestrador = await criar("antigravity");
+      expect(await comandos.listar(orquestrador.id)).toEqual({ motor: "antigravity", comandos: [], motivo: MOTIVO_SEM_COMANDOS, codigoDoMotivo: "sem-comandos" });
       expect(fonte.consultas).toHaveLength(0);
     });
   });
@@ -321,7 +321,7 @@ describe("ServicoDeComandos", () => {
     });
 
     it("motor sem /btw: 400", async () => {
-      const orquestrador = await criar("gemini");
+      const orquestrador = await criar("antigravity");
       expect(() => comandos.perguntarDeLado(orquestrador.id, "oi")).toThrow(expect.objectContaining({ status: 400, codigo: "btw_indisponivel" }));
     });
 

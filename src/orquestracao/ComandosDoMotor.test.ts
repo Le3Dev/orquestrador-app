@@ -232,7 +232,7 @@ describe("classificarTexto", () => {
     expect(classificarTexto("/login", doClaude, "claude-code")).toMatchObject({ tipo: "bloqueado" });
     expect(classificarTexto("/context", doCodex, "codex")).toMatchObject({ tipo: "bloqueado", motivo: MOTIVO_NAO_EXISTE_NO_CODEX });
     expect(classificarTexto("/nao-existe", doClaude, "claude-code")).toMatchObject({ tipo: "desconhecido", nome: "nao-existe" });
-    expect(classificarTexto("/compact", [], "gemini")).toMatchObject({ tipo: "desconhecido", motivo: MOTIVO_SEM_COMANDOS });
+    expect(classificarTexto("/compact", [], "antigravity")).toMatchObject({ tipo: "desconhecido", motivo: MOTIVO_SEM_COMANDOS });
   });
 
   it("argumento obrigatório só no /btw; os outros rodam sem argumento", () => {

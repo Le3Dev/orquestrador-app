@@ -157,7 +157,7 @@ interface PropsDosPapeis {
  * Uma linha de configuração com os dois papéis, cada um com o motor e o modelo: o Orquestrador (que conversa com o
  * usuário) e os Subagentes (que trabalham em paralelo). No motor que fala os modelos do Claude (o Claude Code), o
  * modelo vem com o menu de esforço; nos outros, "Padrão do CLI" ou um id e, nos CLIs que o aceitam (Codex, Copilot,
- * Gemini), o seletor de esforço com os níveis deles; num agente cadastrado, uma dica no lugar do esforço.
+ * Antigravity), o seletor de esforço com os níveis deles; num agente cadastrado, uma dica no lugar do esforço.
  */
 /** Escolher modelo ou esforço do orquestrador à mão desliga o Automático (e só então acrescenta o campo). */
 function semAutomatico(valor: DadosDaConfiguracao): Partial<DadosDaConfiguracao> {

@@ -95,12 +95,12 @@ describe("ConversaDoChat — sessões dos motores", () => {
       mensagens: [],
       sessoesDosMotores: {
         codex: { sessao: "thread-1", trocasVistas: 0 },
-        gemini: { sessao: "", trocasVistas: 0 },
+        antigravity: { sessao: "", trocasVistas: 0 },
         "Mal Formado": { sessao: "x", trocasVistas: 0 },
       },
     });
     expect(conversa.sessaoDoMotor("codex")).toBe("thread-1");
-    expect(conversa.sessaoDoMotor("gemini")).toBeNull();
+    expect(conversa.sessaoDoMotor("antigravity")).toBeNull();
 
     conversa.limpar("s2");
     expect(conversa.sessaoDoMotor("codex")).toBeNull();

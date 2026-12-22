@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { ehMotor, ehMotorEmbutido, MOTOR_PADRAO, MOTORES_EMBUTIDOS, nomeCurtoDoMotor, rotuloDoMotor } from "./Motor";
+import { ehMotor, ehMotorEmbutido, MOTOR_PADRAO, motorGravado, MOTORES_EMBUTIDOS, nomeCurtoDoMotor, rotuloDoMotor } from "./Motor";
 
 describe("Motor", () => {
-  it("os embutidos são quatro: Claude Code, Codex, GitHub Copilot CLI e Gemini CLI, e o Claude Code é o padrão", () => {
-    expect(MOTORES_EMBUTIDOS).toEqual(["claude-code", "codex", "copilot", "gemini"]);
+  it("os embutidos são quatro: Claude Code, Codex, GitHub Copilot CLI e Antigravity CLI, e o Claude Code é o padrão", () => {
+    expect(MOTORES_EMBUTIDOS).toEqual(["claude-code", "codex", "copilot", "antigravity"]);
     expect(MOTOR_PADRAO).toBe("claude-code");
   });
 
@@ -12,7 +12,7 @@ describe("Motor", () => {
     ["claude-code", "Claude Code", "Claude"],
     ["codex", "Codex", "Codex"],
     ["copilot", "GitHub Copilot CLI", "Copilot"],
-    ["gemini", "Gemini CLI", "Gemini"],
+    ["antigravity", "Antigravity CLI", "Antigravity"],
   ] as const)("o rótulo de %s é %s e o nome curto, %s", (motor, rotulo, nomeCurto) => {
     expect(rotuloDoMotor(motor)).toBe(rotulo);
     expect(nomeCurtoDoMotor(motor)).toBe(nomeCurto);
@@ -33,6 +33,13 @@ describe("Motor", () => {
       expect(ehMotor(valor)).toBe(false);
     },
   );
+
+  it("o motor gemini gravado (Gemini CLI, desligado em 18/06/2026) vira antigravity; os demais seguem como vieram", () => {
+    expect(motorGravado("gemini")).toBe("antigravity");
+    expect(motorGravado("codex")).toBe("codex");
+    expect(motorGravado("qwen-code")).toBe("qwen-code");
+    expect(motorGravado(null)).toBeNull();
+  });
 
   it("só os quatro são embutidos", () => {
     expect(MOTORES_EMBUTIDOS.every((motor) => ehMotorEmbutido(motor))).toBe(true);

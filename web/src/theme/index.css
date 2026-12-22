@@ -3751,6 +3751,11 @@ html.modo-invisivel .chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flu
 .canvas-desconectado .chat-rapido *::after { animation-play-state: paused !important; }
 .canvas-desconectado .moldura-do-composer { filter: grayscale(.85); }
 
+/* Janela oculta ou sem foco: nenhuma animação roda (ver main.tsx). */
+:root[data-janela-inativa] *,
+:root[data-janela-inativa] *::before,
+:root[data-janela-inativa] *::after { animation-play-state: paused !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; }
   /* A bolinha e o envelope são SMIL, que ignora as regras de animação do CSS acima. */

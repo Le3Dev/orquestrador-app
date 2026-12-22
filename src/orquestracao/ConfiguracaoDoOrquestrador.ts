@@ -10,7 +10,7 @@ import {
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
 import { ModeloDoMotor, modeloDoMotorValido, modeloPadraoDoMotor } from "./ModeloDoMotor";
 import { ModoDoTurno } from "./ModoDoTurno";
-import { ehMotor, Motor, MOTOR_PADRAO } from "./Motor";
+import { ehMotor, Motor, MOTOR_PADRAO, motorGravado } from "./Motor";
 import { ehNivelDePermissao, NivelDePermissao } from "./NivelDePermissao";
 import { DadosDaQuantidade, QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
 import { SelecaoDeSubagentesProntos, selecaoDeSubagentesProntosValida } from "./SubagentesProntos";
@@ -81,7 +81,7 @@ export interface DadosDaConfiguracao {
   /**
    * Esforço de raciocínio de cada papel. Ausentes nas configurações gravadas
    * antes de a opção existir: vale `padrao`. `paraDados` sempre os preenche.
-   * O Claude Code, o Codex, o Copilot e o Gemini o aplicam (cada um nos níveis
+   * O Claude Code, o Codex, o Copilot e o Antigravity o aplicam (cada um nos níveis
    * dele); nos agentes ACP cadastrados o valor fica guardado, mas vale o
    * esforço do próprio agente (`esforcoDoOrquestradorNo`).
    */
@@ -118,7 +118,7 @@ export type AlteracoesDaConfiguracao = {
  * confere, e um motor que deixou de existir falha no turno, com o nome dele.
  */
 function motorValido(valor: unknown, papel: string): Motor {
-  const motor = valor ?? MOTOR_PADRAO;
+  const motor = motorGravado(valor ?? MOTOR_PADRAO);
   if (!ehMotor(motor)) {
     throw new ErroDeOrquestracao("dados_invalidos", `Motor ${papel} inválido.`);
   }
@@ -132,7 +132,8 @@ function ordemDeReservaValida(valor: unknown, motorDoOrquestrador: Motor): reado
     throw new ErroDeOrquestracao("dados_invalidos", "A ordem de reserva deve ser uma lista de motores.");
   }
   const motores: Motor[] = [];
-  for (const item of itens as readonly unknown[]) {
+  for (const gravado of itens as readonly unknown[]) {
+    const item = motorGravado(gravado);
     if (!ehMotor(item)) {
       throw new ErroDeOrquestracao("dados_invalidos", "Motor de reserva inválido.");
     }

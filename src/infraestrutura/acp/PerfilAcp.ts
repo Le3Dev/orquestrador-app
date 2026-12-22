@@ -39,8 +39,8 @@ export interface PerfilAcp {
   };
   /**
    * Opcional, para o CLI que só lê a configuração (servidor MCP com tempo limite e
-   * negações de ferramentas) de um arquivo apontado por variável de ambiente, como o
-   * Gemini CLI. Vale em toda sessão (a do Orquestrador e a dos Subagentes): o app grava
+   * negações de ferramentas) de um arquivo apontado por variável de ambiente (o app
+   * não tem hoje um perfil que o use; fica como ponto de extensão). Vale em toda sessão (a do Orquestrador e a dos Subagentes): o app grava
    * o arquivo só para o dono, aponta o CLI para ele e o apaga no fim. Quando existe, o
    * servidor MCP do app vai só por aqui (`servidor`), e não pelo `session/new`, que
    * sobrescreveria o do arquivo (sem o tempo limite).

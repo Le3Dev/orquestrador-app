@@ -228,9 +228,9 @@ describe("PainelDeSubagentes", () => {
     });
 
     it("voltar a herdar o motor volta aos modelos do Claude, com o modelo em herdar", async () => {
-      await abrir([{ ...revisor, motor: "gemini", modelo: "gemini-2.5-pro" }]);
+      await abrir([{ ...revisor, motor: "antigravity", modelo: "padrao" }]);
 
-      expect(item(/revisor/)).toHaveTextContent("Gemini · Gemini 2.5 Pro");
+      expect(item(/revisor/)).toHaveTextContent("Antigravity · Padrão do CLI");
       fireEvent.change(motor(), { target: { value: "herdar" } });
 
       expect(modelo()).toHaveValue("herdar");

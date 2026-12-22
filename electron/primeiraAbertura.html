@@ -147,12 +147,12 @@
       </div>
 
       <div class="campo">
-        <label for="gemini">Gemini CLI</label>
+        <label for="antigravity">Antigravity CLI</label>
         <div class="linha">
-          <input id="gemini" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
-          <button id="escolherGemini" class="secundario" type="button" aria-label="Escolher o Gemini CLI" data-aria-label="inicio.escolherGemini" data-texto="inicio.escolher">Escolher…</button>
+          <input id="antigravity" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherAntigravity" class="secundario" type="button" aria-label="Escolher o Antigravity CLI" data-aria-label="inicio.escolherAntigravity" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaGemini" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>npm i -g @google/gemini-cli</code><span data-texto="inicio.rode"> e depois rode </span><code>gemini</code><span data-texto="inicio.entrar"> para entrar.</span></div>
+        <div id="dicaAntigravity" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>irm https://antigravity.google/cli/install.ps1 | iex</code><span data-texto="inicio.rode"> e depois rode </span><code>agy</code><span data-texto="inicio.entrar"> para entrar.</span></div>
       </div>
 
       <label id="caixaImportar" class="importar oculto">
@@ -178,7 +178,7 @@
       const dicaClaude = document.getElementById("dicaClaude");
       const campoCodex = document.getElementById("codex");
       const campoCopilot = document.getElementById("copilot");
-      const campoGemini = document.getElementById("gemini");
+      const campoAntigravity = document.getElementById("antigravity");
       const caixaImportar = document.getElementById("caixaImportar");
       const marcarImportar = document.getElementById("importar");
       const origemHistorico = document.getElementById("origemHistorico");
@@ -211,7 +211,7 @@
           campoClaude.value = dados.caminhoDoClaudeCode || "";
           campoCodex.value = dados.caminhoDoCodex || "";
           campoCopilot.value = dados.caminhoDoCopilot || "";
-          campoGemini.value = dados.caminhoDoGemini || "";
+          campoAntigravity.value = dados.caminhoDoAntigravity || "";
           // Campo vazio = motor não usado: tom neutro; só vira erro ao salvar sem nenhum.
           if (!dados.caminhoDoClaudeCode) {
             dicaClaude.firstElementChild.textContent = t("inicio.semClaude");
@@ -219,7 +219,7 @@
           for (const [id, campo] of [
             ["dicaCodex", campoCodex],
             ["dicaCopilot", campoCopilot],
-            ["dicaGemini", campoGemini],
+            ["dicaAntigravity", campoAntigravity],
           ]) {
             if (!campo.value) {
               const dica = document.getElementById(id);
@@ -260,7 +260,7 @@
           caminhoDoClaudeCode: campoClaude.value.trim(),
           caminhoDoCodex: campoCodex.value.trim(),
           caminhoDoCopilot: campoCopilot.value.trim(),
-          caminhoDoGemini: campoGemini.value.trim(),
+          caminhoDoAntigravity: campoAntigravity.value.trim(),
           importarHistorico: Boolean(historicoAntigo) && marcarImportar.checked,
         };
         botaoSalvar.disabled = true;
@@ -292,8 +292,8 @@
       document.getElementById("escolherCopilot").addEventListener("click", () =>
         escolher(ponte.primeiraAbertura.escolherCopilot, campoCopilot),
       );
-      document.getElementById("escolherGemini").addEventListener("click", () =>
-        escolher(ponte.primeiraAbertura.escolherGemini, campoGemini),
+      document.getElementById("escolherAntigravity").addEventListener("click", () =>
+        escolher(ponte.primeiraAbertura.escolherAntigravity, campoAntigravity),
       );
       botaoSalvar.addEventListener("click", salvar);
       botaoCancelar.addEventListener("click", () => ponte.janela.fechar());

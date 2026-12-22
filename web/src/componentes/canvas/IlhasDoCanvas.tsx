@@ -257,6 +257,8 @@ interface PropsDaIlhaDaDireita {
    * da ilha, depois de um divisor. No Mac (bolinhas nativas) e no navegador, fica falso.
    */
   controlesDaJanela?: boolean;
+  /** O botão "Minha equipe" (ele mesmo só aparece ao gestor), logo antes da engrenagem. */
+  botaoDaEquipe?: ReactNode;
 }
 
 /**
@@ -275,6 +277,7 @@ export function IlhaDaDireita({
   configuracoesAbertas,
   abaAberta,
   controlesDaJanela = false,
+  botaoDaEquipe,
 }: PropsDaIlhaDaDireita) {
   const nivel = memoria === null ? "normal" : nivelDaMemoria(memoria);
   const percentual = memoria === null ? null : Math.round((1 - memoria.livreBytes / memoria.totalBytes) * 100);
@@ -348,6 +351,7 @@ export function IlhaDaDireita({
         <AnelDeMemoria memoria={memoria} />
         {texto !== "" && <span className="texto-do-anel">{texto}</span>}
       </button>
+      {botaoDaEquipe}
       <button
         type="button"
         className="botao-da-ilha no-drag"

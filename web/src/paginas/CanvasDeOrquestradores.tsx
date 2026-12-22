@@ -71,6 +71,7 @@ import {
   NOME_DO_PRODUTO,
   NotificacoesDoCanvas,
 } from "../componentes/canvas/IlhasDoCanvas";
+import { BotaoDaMinhaEquipe } from "../componentes/equipe/BotaoDaMinhaEquipe";
 import { type ControleDaPaleta, PaletaDeComandos } from "../componentes/canvas/PaletaDeComandos";
 import { rodandoNoDesktop, rodandoNoMac } from "../shared/ponteDoDesktop";
 import { AvisoDeConexao, ErroDoCanvas, RotinasDoCanvas, StatusDoCanvas } from "../componentes/canvas/PaineisDoCanvas";
@@ -2346,6 +2347,7 @@ function Canvas() {
           configuracoesAbertas={configuracoes !== null}
           abaAberta={configuracoes?.anel ?? configuracoes?.aba ?? null}
           controlesDaJanela={desktop && !mac}
+          botaoDaEquipe={<BotaoDaMinhaEquipe />}
         />
         <NotificacoesDoCanvas
           memoria={servidor.memoria}

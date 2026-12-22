@@ -20,7 +20,7 @@ export function subagenteAtivo(subagente: { ativo?: boolean }): boolean {
 
 /**
  * Que modelos o motor do subagente aceita: `claude` (sem motor próprio ou no Claude Code) aceita
- * herdar e os modelos do seletor do chat (fable/opus/sonnet/haiku); `cli` (Codex, Copilot, Gemini) aceita herdar, o padrão do CLI ou
+ * herdar e os modelos do seletor do chat (fable/opus/sonnet/haiku); `cli` (Codex, Copilot, Antigravity) aceita herdar, o padrão do CLI ou
  * um id bem formado; `acp` (agente cadastrado) só herdar.
  */
 export type FamiliaDoMotorDoSubagente = "claude" | "cli" | "acp";

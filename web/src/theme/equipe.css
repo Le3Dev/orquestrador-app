@@ -1,0 +1,168 @@
+/* "Minha equipe": tela grande do gestor, por cima do canvas (aberta num portal no body). */
+.fundo-da-equipe {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--screen-bg, var(--surface)) 55%, transparent);
+}
+
+.painel-da-equipe {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  border-color: var(--border-forte);
+  background: var(--surface);
+  cursor: default;
+}
+.painel-da-equipe:focus { outline: none; }
+
+.painel-da-equipe-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.painel-da-equipe-cabecalho > div { flex: 1; }
+.painel-da-equipe-cabecalho h2 { font-weight: 600; line-height: 1.3; }
+.painel-da-equipe-cabecalho .botao-icone { width: 36px; height: 36px; border-radius: var(--radius-button); }
+
+.painel-da-equipe-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.cabecalho-da-equipe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 12px 14px;
+}
+.cabecalho-da-equipe > div { display: flex; flex-direction: column; gap: 2px; }
+
+.resumo-da-equipe { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.resumo-da-equipe dt { font-size: 11px; color: var(--muted); }
+.resumo-da-equipe dd { margin: 0; color: var(--primary); }
+
+.tabela-da-equipe { width: 100%; }
+.tabela-da-equipe th { white-space: nowrap; }
+.tabela-da-equipe td { vertical-align: top; }
+.tabela-da-equipe code { color: var(--primary); }
+
+/* Código de ativação numa linha só; o botão Copiar vai ao lado ou desce, sem quebrar o código. */
+.codigo-do-assento { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.codigo-de-ativacao { font-family: var(--fonte-mono); white-space: nowrap; }
+
+/* Janela estreita: cada assento vira um cartão empilhado (rótulo: valor) em vez de linha de tabela. */
+.painel-da-equipe-corpo { container-type: inline-size; }
+@container (max-width: 760px) {
+  .tabela-da-equipe,
+  .tabela-da-equipe tbody,
+  .tabela-da-equipe tr,
+  .tabela-da-equipe td { display: block; width: 100%; }
+  .tabela-da-equipe thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tabela-da-equipe tbody { display: flex; flex-direction: column; gap: 8px; }
+  .tabela-da-equipe tr {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .tabela-da-equipe td { padding: 4px 0; border: 0; }
+  .tabela-da-equipe td[data-rotulo] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .tabela-da-equipe td[data-rotulo]::before {
+    content: attr(data-rotulo) ":";
+    flex: none;
+    min-width: 140px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .tabela-da-equipe .celula-da-pessoa { padding-bottom: 8px; }
+  .tabela-da-equipe .celula-das-acoes:empty { display: none; }
+  .tabela-da-equipe .celula-das-acoes { padding-top: 8px; }
+  .vincular-assento { flex-wrap: wrap; }
+  .vincular-assento .input { max-width: none; }
+}
+
+.vincular-assento { display: flex; align-items: center; gap: 8px; }
+.vincular-assento .input { min-width: 0; flex: 1; max-width: 260px; }
+
+.selo-do-gestor { flex: none; }
+.erro-do-assento { margin-top: 4px; }
+.confirmacao-do-assento { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+
+.quantidade-de-assentos { padding: 12px 14px; }
+.quantidade-de-assentos .field { display: flex; flex-direction: column; gap: 6px; }
+.campo-da-quantidade { width: 96px; }
+
+/* Abas: Assentos, Consumo e Faturas. */
+.abas-da-equipe { display: flex; gap: 24px; border-bottom: 1px solid var(--border); }
+.aba-da-equipe-botao {
+  position: relative;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.aba-da-equipe-botao:hover,
+.aba-da-equipe-botao[aria-selected="true"] { color: var(--primary); }
+.aba-da-equipe-botao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; border-radius: 4px; }
+.aba-da-equipe-botao[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--active);
+}
+.aba-da-equipe { display: flex; flex-direction: column; gap: 12px; }
+
+/* Consumo: totais do mês e barras de pedidos por dia. */
+.barra-do-consumo { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
+.barra-do-consumo .field { display: flex; flex-direction: column; gap: 4px; }
+.barra-do-consumo .hint { flex: 1; min-width: 200px; }
+.lista-do-consumo { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.consumo-da-pessoa { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.consumo-da-pessoa-cabecalho { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.grafico-do-consumo { display: flex; align-items: stretch; gap: 2px; height: 48px; }
+.coluna-do-grafico {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--screen-bg);
+}
+.barra-do-grafico {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--active);
+  transform-origin: bottom;
+}
+
+.links-da-fatura { display: flex; gap: 6px; justify-content: flex-end; }

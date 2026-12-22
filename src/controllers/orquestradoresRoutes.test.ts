@@ -2580,7 +2580,7 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
   beforeEach(() => {
     repositorio.orquestradores.clear();
     preferencias.preferencias = PreferenciasGlobais.vazias();
-    situacao = [pronto("claude-code"), pronto("codex"), pronto("copilot"), pronto("gemini")];
+    situacao = [pronto("claude-code"), pronto("codex"), pronto("copilot"), pronto("antigravity")];
     listar.mockClear();
     consultas.length = 0;
   });
@@ -2680,15 +2680,15 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
   });
 
   it("sem preferência, ou com ela não instalada, o POST usa o primeiro motor pronto; sem nenhum, o Claude Code", async () => {
-    situacao = [ausente("claude-code"), { motor: "codex", instalado: true, logado: false }, pronto("copilot"), ausente("gemini")];
+    situacao = [ausente("claude-code"), { motor: "codex", instalado: true, logado: false }, pronto("copilot"), ausente("antigravity")];
     expect(await criar()).toMatchObject({ motorDoOrquestrador: "copilot", motorDosSubagentes: "copilot" });
 
     repositorio.orquestradores.clear();
-    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "gemini" });
+    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "antigravity" });
     expect(await criar()).toMatchObject({ motorDoOrquestrador: "copilot", modeloDoOrquestrador: "padrao" });
 
     repositorio.orquestradores.clear();
-    situacao = [ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("gemini")];
+    situacao = [ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("antigravity")];
     expect(await criar()).toMatchObject({
       motorDoOrquestrador: "claude-code",
       modeloDoOrquestrador: "opus",

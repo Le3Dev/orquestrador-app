@@ -213,7 +213,7 @@ const COMANDO_DE_INSTALAR: Readonly<Record<string, string>> = {
   "claude-code": "npm install -g @anthropic-ai/claude-code",
   codex: "npm install -g @openai/codex",
   copilot: "npm install -g @github/copilot",
-  gemini: "npm install -g @google/gemini-cli",
+  antigravity: "irm https://antigravity.google/cli/install.ps1 | iex",
 };
 
 /** O que copiar para instalar o motor: o do cadastro, o da mensagem do servidor ou o conhecido do embutido. */

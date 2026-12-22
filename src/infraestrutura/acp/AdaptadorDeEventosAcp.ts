@@ -81,6 +81,11 @@ export function ehFerramentaComONome(chamada: ChamadaDeFerramentaAcp, nomes: rea
   return nomes.some((nome) => titulo === nome || [".", "-", "_", "/", ":"].some((separador) => titulo.endsWith(`${separador}${nome}`)));
 }
 
+/** O título do pedido de permissão da ferramenta do app: o nome dela, com ou sem o prefixo/sufixo do servidor MCP. */
+export function tituloTrazAFerramenta(titulo: string, nomes: readonly string[]): boolean {
+  return nomes.some((nome) => new RegExp(`(?:^|[\\s./:_-])${nome}(?:$|[\\s(])`).test(titulo));
+}
+
 /** O comando de uma chamada de terminal: o campo `command` ou a lista `commands`; sem nenhum, o título. */
 export function comandoDaChamada(chamada: ChamadaDeFerramentaAcp): string {
   const comando = texto(chamada.entrada, "command");

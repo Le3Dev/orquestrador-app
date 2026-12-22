@@ -183,13 +183,13 @@ describe("AbaDoSistema (aba Uso)", () => {
     const motores = motoresComCota([
       { motor: "claude-code", instalado: true, logado: false },
       { motor: "codex", instalado: true, logado: true },
-      { motor: "gemini", instalado: true, logado: null },
+      { motor: "antigravity", instalado: true, logado: null },
     ], cota);
     render(<MotoresDaCota.Provider value={motores}><AbaDoSistema cota={cota} /></MotoresDaCota.Provider>);
     expect(screen.getByText("Cota do Codex")).toBeVisible();
     expect(screen.getByText(/Uso indisponível/)).toBeVisible();
     expect(screen.queryByText("Cota do Claude")).toBeNull();
-    expect(screen.queryByText("Cota do Gemini")).toBeNull();
+    expect(screen.queryByText("Cota do Antigravity")).toBeNull();
   });
 
   describe("Cota do Claude", () => {
