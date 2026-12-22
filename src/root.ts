@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import express, { Express } from "express";
@@ -32,6 +33,7 @@ import { RepositorioDeContasDoClaudeEmArquivo } from "./infraestrutura/arquivos/
 import { criarNotasRoutes } from "./controllers/notasRoutes";
 import { criarVinculosRoutes } from "./controllers/vinculosRoutes";
 import { criarOrquestradoresRoutes } from "./controllers/orquestradoresRoutes";
+import { criarVozRoutes } from "./controllers/vozRoutes";
 import { criarPluginsRoutes } from "./controllers/pluginsRoutes";
 import { criarPromptsRoutes } from "./controllers/promptsRoutes";
 import { responderCorpoInvalido } from "./controllers/respostasHttp";
@@ -68,6 +70,7 @@ import { RepositorioDeAgentesEmArquivo } from "./infraestrutura/arquivos/Reposit
 import { RepositorioDeNotasEmArquivo } from "./infraestrutura/arquivos/RepositorioDeNotasEmArquivo";
 import { RepositorioDeVinculosEmArquivo } from "./infraestrutura/arquivos/RepositorioDeVinculosEmArquivo";
 import { RepositorioDeOrquestradoresEmArquivo } from "./infraestrutura/arquivos/RepositorioDeOrquestradoresEmArquivo";
+import { RepositorioDaConfiguracaoDoComandoPorVozEmArquivo } from "./infraestrutura/arquivos/RepositorioDaConfiguracaoDoComandoPorVozEmArquivo";
 import { RepositorioDePreferenciasEmArquivo } from "./infraestrutura/arquivos/RepositorioDePreferenciasEmArquivo";
 import { RepositorioDoChatEmArquivo } from "./infraestrutura/arquivos/RepositorioDoChatEmArquivo";
 import { SistemaDeArquivosEmDisco } from "./infraestrutura/arquivos/SistemaDeArquivosEmDisco";
@@ -120,6 +123,7 @@ import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
 import { ServicoDeComandos } from "./orquestracao/ServicoDeComandos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
+import { ServicoDeComandoPorVoz } from "./voz/ServicoDeComandoPorVoz";
 import { ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
 import { subagenteProntoDesligado, subagentesProntosAtivos } from "./orquestracao/SubagentesProntos";
 import { agendadorDoRelogio } from "./orquestracao/VigiaDoTurno";
@@ -704,6 +708,17 @@ async function iniciar(): Promise<void> {
   // Artefatos: coleta o que os agentes gravam na pasta de entrada e serve na tela.
   const artefatos = await montarArtefatos({ pastaDeDados });
 
+  // Comando por voz (atalho global do Electron): pedidos falados vão ao Orquestrador "Assistente do
+  // computador", criado na primeira vez numa pasta própria dos dados, com o controle do computador ligado.
+  const pastaDoAssistente = path.join(pastaDeDados, "assistente-do-computador");
+  await mkdir(pastaDoAssistente, { recursive: true });
+  const comandoPorVoz = new ServicoDeComandoPorVoz({
+    orquestracao: servico,
+    orquestradores: repositorio,
+    configuracoes: await RepositorioDaConfiguracaoDoComandoPorVozEmArquivo.abrir(pastaDeDados),
+    pastaDoAssistente,
+  });
+
   // Rotinas (ADR-47): contexto próprio, ligado aos Orquestradores só pela porta `ExecutorDePedidos`, que
   // manda cada pedido pelo `ServicoDeOrquestracao` e lê o fim do turno nos eventos do canal.
   const rotinas = await montarRotinas({
@@ -777,6 +792,7 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", criarPromptsRoutes({ servico: servicoDeMelhoria }));
     rotas.use("/api", criarIdiomaRoutes());
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
+    rotas.use("/api", criarVozRoutes({ servico: comandoPorVoz }));
     rotas.use("/api", criarEquipeRoutes({ servico: servicoDaEquipe }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));
     // Faixa de servidores: confere se os endereços locais citados pelos agentes ainda respondem.

@@ -1,6 +1,6 @@
 /**
  * Tradução do app (pt-BR base, en). Guia para quem traduz uma tela:
- *  1. Ache o dicionário da sua área em ./dicionarios (canvasNos, canvasConfiguracoes, chatETelas, comum).
+ *  1. Ache o dicionário da sua área em ./dicionarios (canvasNos, canvasConfiguracoes, chatETelas, comum, voz).
  *  2. Adicione a chave no `pt` (texto atual, igual ao da tela) e no `en`; sem a chave no `en`, o typecheck falha.
  *     Chaves levam o prefixo da área: "canvasNos.terminal.parar".
  *  3. Na tela troque o texto por `t("canvasNos.terminal.parar")`; com variáveis: `t("x.y", { nome })`

@@ -1,0 +1,219 @@
+/* Painel flutuante do comando por voz (tela `?tela=voz`). Só tokens do tema. */
+
+html[data-tela="voz"],
+html[data-tela="voz"] body,
+html[data-tela="voz"] #root {
+  background: transparent;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.voz-tela {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 6px;
+  display: flex;
+}
+
+.voz-aviso {
+  margin: auto;
+}
+
+.voz-painel {
+  box-sizing: border-box;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  /* Fundo sólido: legível sobre qualquer tela. */
+  background: var(--surface);
+  color: var(--primary);
+  border: 1px solid var(--border-forte);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  overflow-y: auto;
+}
+
+.voz-painel[data-estado="ouvindo"] {
+  border-color: var(--active);
+}
+
+.voz-painel[data-estado="permissao"] {
+  border-color: var(--warning);
+}
+
+.voz-painel[data-estado="erro"] {
+  border-color: var(--error);
+}
+
+.voz-topo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* A barra serve para arrastar a janela sem moldura; os botões continuam clicáveis. */
+  -webkit-app-region: drag;
+}
+
+.voz-topo button {
+  -webkit-app-region: no-drag;
+}
+
+.voz-titulo {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.voz-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.voz-indicador {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 36px;
+  height: 22px;
+}
+
+.voz-barra {
+  width: 3px;
+  height: 100%;
+  border-radius: var(--raio-barra);
+  background: var(--active);
+  transform-origin: center;
+  transition: transform 90ms linear;
+}
+
+.voz-ponto {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.voz-painel[data-estado="transcrevendo"] .voz-ponto,
+.voz-painel[data-estado="enviando"] .voz-ponto,
+.voz-painel[data-estado="trabalhando"] .voz-ponto {
+  background: var(--info);
+  animation: voz-pulsar 1.1s ease-in-out infinite;
+}
+
+.voz-painel[data-estado="concluido"] .voz-ponto {
+  background: var(--success);
+}
+
+.voz-painel[data-estado="permissao"] .voz-ponto {
+  background: var(--warning);
+}
+
+.voz-painel[data-estado="erro"] .voz-ponto {
+  background: var(--error);
+}
+
+@keyframes voz-pulsar {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voz-painel .voz-ponto {
+    animation: none;
+  }
+  .voz-barra {
+    transition: none;
+  }
+}
+
+.voz-corpo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.voz-corpo p {
+  margin: 0;
+}
+
+.voz-entendido {
+  color: var(--primary);
+  font-style: italic;
+}
+
+.voz-atividade {
+  color: var(--secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.voz-resposta {
+  color: var(--primary);
+  line-height: 1.4;
+}
+
+.voz-permissao {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.voz-permissao-texto {
+  color: var(--primary);
+}
+
+.voz-acoes {
+  display: flex;
+  gap: 6px;
+}
+
+.voz-ajustes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.voz-ajustes-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voz-ajustes-select {
+  max-width: 160px;
+}
+
+.voz-atalho-capturando {
+  border-color: var(--active);
+  color: var(--active);
+}
+
+.voz-ajustes-erro {
+  margin: 0;
+}

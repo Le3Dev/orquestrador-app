@@ -12,6 +12,7 @@ import "@fontsource/jetbrains-mono/500.css";
 
 import "@xyflow/react/dist/style.css";
 
+import { TelaDeVoz } from "./componentes/voz/PainelDeVoz";
 import { CanvasDeOrquestradores } from "./paginas/CanvasDeOrquestradores";
 import { carregarCatalogoDosMotores } from "./shared/catalogoDosMotores";
 import { informarIdiomaAoBackend } from "./i18n";
@@ -19,6 +20,11 @@ import { iniciarTema } from "./shared/tema";
 // Depois do CSS do React Flow, para o tema sobrescrever as cores dele.
 import "./theme/index.css";
 import "./theme/tema-claro.css";
+import "./theme/voz.css";
+
+/** `?tela=voz`: a janela pequena do comando por voz, criada pelo app desktop. */
+const telaDeVoz = new URLSearchParams(window.location.search).get("tela") === "voz";
+if (telaDeVoz) document.documentElement.dataset.tela = "voz";
 
 const raiz = document.getElementById("root");
 
@@ -44,7 +50,5 @@ window.addEventListener("blur", atualizarJanelaInativa);
 atualizarJanelaInativa();
 
 createRoot(raiz).render(
-  <StrictMode>
-    <CanvasDeOrquestradores />
-  </StrictMode>,
+  <StrictMode>{telaDeVoz ? <TelaDeVoz /> : <CanvasDeOrquestradores />}</StrictMode>,
 );

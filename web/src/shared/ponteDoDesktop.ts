@@ -231,6 +231,28 @@ export interface ApiDaTranscricaoNativa {
   conectar(): Promise<void>;
 }
 
+/**
+ * O painel flutuante do comando por voz (`?tela=voz`): o atalho global avisa
+ * quando começar e parar de ouvir; o painel se esconde com `fechar`.
+ */
+export interface ApiDaVozNaPonte {
+  /** O atalho global foi apertado: começar a ouvir. Devolve a função que cancela o aviso. */
+  aoComecar: (callback: () => void) => () => void;
+  /** O atalho foi apertado de novo (ele alterna): parar de ouvir. Devolve a função que cancela o aviso. */
+  aoParar: (callback: () => void) => () => void;
+  /**
+   * O painel parou de ouvir por conta própria (silêncio, Cancelar, Esc, erro):
+   * sem este aviso o próximo aperto do atalho mandaria "parar" em vez de "começar".
+   */
+  informarParou: () => Promise<void>;
+  /** Esconde o painel. */
+  fechar: () => Promise<void> | void;
+  /** O atalho global atual, no formato de acelerador do Electron (ex.: "Ctrl+Shift+Space"). */
+  lerAtalho: () => Promise<string>;
+  /** Troca o atalho global; `erro` quando o sistema recusou (ex.: já usado por outro app). */
+  definirAtalho: (acelerador: string) => Promise<{ ok: boolean; erro?: string }>;
+}
+
 interface PonteDoDesktop {
   desktop?: boolean;
   plataforma?: string;
@@ -240,6 +262,7 @@ interface PonteDoDesktop {
   modoInvisivel?: ApiDoModoInvisivel;
   previa?: ApiDaPrevia;
   transcricaoNativa?: ApiDaTranscricaoNativa;
+  voz?: ApiDaVozNaPonte;
 }
 
 function ponteDoDesktop(): PonteDoDesktop | null {
@@ -278,6 +301,11 @@ export function apiDaPrevia(): ApiDaPrevia | null {
 /** Devolve a API da transcrição nativa, ou null quando a ponte não a expõe (navegador ou app antigo). */
 export function apiDaTranscricaoNativa(): ApiDaTranscricaoNativa | null {
   return ponteDoDesktop()?.transcricaoNativa ?? null;
+}
+
+/** Devolve a ponte do painel de voz, ou null quando a ponte não a expõe (navegador ou app antigo). */
+export function ponteDaVoz(): ApiDaVozNaPonte | null {
+  return ponteDoDesktop()?.voz ?? null;
 }
 
 /** true quando a tela está rodando dentro do app desktop (Electron). */

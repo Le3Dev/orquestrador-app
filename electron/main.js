@@ -101,7 +101,8 @@ const {
 const { capturarTela } = require("./capturaDeTela");
 const { criarRespostaAoPedidoDeMidia, vemDaJanelaPrincipal } = require("./escutaDoModoInvisivel");
 const { iniciarRastreioDoMouse } = require("./mouseDoModoInvisivel");
-const { criarAtalhosDoModoInvisivel } = require("./atalhosDoModoInvisivel");
+const { criarAtalhosDoModoInvisivel, TABELA_DE_ATALHOS } = require("./atalhosDoModoInvisivel");
+const { criarComandoPorVoz } = require("./comandoPorVoz");
 const { criarMaximizacao } = require("./maximizacao");
 const { execFile, execFileSync, spawn } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -1837,6 +1838,8 @@ function entrarNoModoInvisivel() {
   janela.setOpacity(1);
   // Não ativa nem rouba o teclado do app de trás (ver comentário do bloco).
   definirFocavelDoModoInvisivel(false);
+  // O atalho do comando por voz cede a vez se coincidir com um do modo (o padrão é o "focar campo").
+  comandoPorVoz.suspenderSeConflitar(TABELA_DE_ATALHOS.filter((item) => item.escopo === "modo").map((item) => item.acelerador));
   atalhosDoModoInvisivel.registrarDoModo();
   registrarNoLog("app", "Modo invisível ligado.");
   avisarModoInvisivel(janela, true);
@@ -1848,6 +1851,7 @@ function sairDoModoInvisivel() {
   modoInvisivel = null;
   if (rastreio) rastreio.parar();
   atalhosDoModoInvisivel.desregistrarDoModo();
+  comandoPorVoz.retomar();
   if (janela.isDestroyed()) return;
   // O navegador do agente volta para baixo da tela (a janela deixou de ser transparente).
   navegadorDoAgente.reaplicarTodas();
@@ -1902,6 +1906,53 @@ const atalhosDoModoInvisivel = criarAtalhosDoModoInvisivel({
     estaOculto: () => Boolean(modoInvisivel?.oculto),
   },
 });
+// Comando por voz (electron/comandoPorVoz.js): o atalho global (padrão Ctrl/Cmd+Shift+Espaço)
+// alterna o painel `?tela=voz`, que ouve o microfone e manda o pedido ao "Assistente do computador".
+// Mesma sessão (e cookie de acesso) da janela principal; o microfone segue o padrão do Electron.
+const comandoPorVoz = criarComandoPorVoz({
+  globalShortcut,
+  BrowserWindow,
+  screen,
+  fs,
+  arquivoDaConfiguracao: path.join(pastaDoUsuario(), "comando-por-voz.json"),
+  preload: path.join(__dirname, "preload.js"),
+  urlDoPainel: () => {
+    const url = new URL(urlDaTela());
+    url.searchParams.set("tela", "voz");
+    return url.toString();
+  },
+  origemPermitida: (url) => {
+    try {
+      return new URL(url).origin === new URL(urlDaTela()).origin;
+    } catch {
+      return false;
+    }
+  },
+  registrarNoLog,
+  icone: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
+});
+// O painel e a janela principal (configurações do atalho) falam com o comando por voz.
+function exigirPainelDeVozOuPrincipal(evento) {
+  if (comandoPorVoz.ehDoPainel(evento.sender)) return;
+  exigirJanelaPrincipal(evento);
+}
+ipcMain.handle("voz:fechar", (evento) => {
+  exigirPainelDeVozOuPrincipal(evento);
+  comandoPorVoz.fechar();
+});
+ipcMain.handle("voz:parou", (evento) => {
+  exigirPainelDeVozOuPrincipal(evento);
+  comandoPorVoz.informarParou();
+});
+ipcMain.handle("voz:ler-atalho", (evento) => {
+  exigirPainelDeVozOuPrincipal(evento);
+  return comandoPorVoz.lerAtalho();
+});
+ipcMain.handle("voz:definir-atalho", (evento, acelerador) => {
+  exigirPainelDeVozOuPrincipal(evento);
+  return comandoPorVoz.definirAtalho(acelerador);
+});
+
 // A tela consulta ao montar (o ChatRapido remonta ao alternar fixo/flutuante e
 // perderia o estado, que antes só chegava pelo aviso "modo-invisivel:estado").
 ipcMain.handle("modo-invisivel:consultar", (evento) => {
@@ -1938,6 +1989,7 @@ app.on("will-quit", () => {
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
   controleDoComputador.encerrar();
+  comandoPorVoz.encerrar();
   globalShortcut.unregisterAll();
   // Sem isto o ícone fica fantasma na bandeja até o mouse passar por cima.
   bandeja.encerrar();
@@ -2319,6 +2371,8 @@ if (!conseguiuLock) {
     registrarEscutaDoModoInvisivel();
     // Ctrl+\ (alternar o modo invisível) vale do ready até o will-quit.
     atalhosDoModoInvisivel.registrarPermanentes();
+    // Atalho do comando por voz: também do ready até o will-quit.
+    comandoPorVoz.iniciar();
     try {
       prepararTranscricaoNativa();
     } catch (erro) {

@@ -310,6 +310,32 @@ contextBridge.exposeInMainWorld("electron", {
     },
   },
 
+  // Comando por voz (electron/comandoPorVoz.js): o painel `?tela=voz` ouve quando o atalho global manda.
+  voz: {
+    // Começar a ouvir (1º aperto do atalho). Um aviso que chegou antes da tela se inscrever é entregue
+    // na inscrição (a janela é criada no próprio aperto). Devolve o cancelamento.
+    aoComecar: (callback) => {
+      ouvintesDoComecoDaVoz.add(callback);
+      if (comecoDaVozPendente) {
+        comecoDaVozPendente = false;
+        setTimeout(() => callback(), 0);
+      }
+      return () => ouvintesDoComecoDaVoz.delete(callback);
+    },
+    // Parar de ouvir e enviar (2º aperto). Devolve o cancelamento.
+    aoParar: (callback) => {
+      const ouvinte = () => callback();
+      ipcRenderer.on("voz:parar", ouvinte);
+      return () => ipcRenderer.removeListener("voz:parar", ouvinte);
+    },
+    // O painel parou sozinho (silêncio): o próximo aperto volta a começar.
+    informarParou: () => ipcRenderer.invoke("voz:parou").then(() => undefined),
+    fechar: () => ipcRenderer.invoke("voz:fechar").then(() => undefined),
+    lerAtalho: () => ipcRenderer.invoke("voz:ler-atalho").then(String),
+    // { ok, erro? }: valida, registra e guarda; recusa atalho já em uso.
+    definirAtalho: (acelerador) => ipcRenderer.invoke("voz:definir-atalho", String(acelerador ?? "")),
+  },
+
   primeiraAbertura: {
     carregar: () => ipcRenderer.invoke("primeira-abertura:carregar"),
     escolherPasta: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-pasta", atual),
@@ -319,6 +345,20 @@ contextBridge.exposeInMainWorld("electron", {
     escolherAntigravity: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-antigravity", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
+});
+
+// Avisos de "começar a ouvir" do comando por voz; guarda o que chegar antes da tela se inscrever.
+const ouvintesDoComecoDaVoz = new Set();
+let comecoDaVozPendente = false;
+ipcRenderer.on("voz:comecar", () => {
+  if (ouvintesDoComecoDaVoz.size === 0) {
+    comecoDaVozPendente = true;
+    return;
+  }
+  for (const ouvinte of ouvintesDoComecoDaVoz) ouvinte();
+});
+ipcRenderer.on("voz:parar", () => {
+  comecoDaVozPendente = false;
 });
 
 // O contextBridge não passa MessagePort: a porta do motor nativo vai à página
