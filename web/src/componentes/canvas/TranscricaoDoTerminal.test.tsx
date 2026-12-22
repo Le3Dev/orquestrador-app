@@ -98,11 +98,20 @@ function Transcricao({
   );
 }
 
+/** Deixa passar os dois quadros (requestAnimationFrame, simulado pelos timers falsos) que a síntese espera para animar. */
+const passarQuadros = () => {
+  act(() => {
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+  });
+};
+
 describe("TranscricaoDoTerminal", () => {
   beforeEach(() => {
     // O girador e o relógio do pedido em andamento não disparam no meio do
     // teste, e o "agora" fica logo depois dos eventos (sem aviso de travado).
-    vi.useFakeTimers();
+    // requestAnimationFrame também é falso: a síntese espera 2 quadros para animar.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "requestAnimationFrame", "cancelAnimationFrame"] });
     vi.setSystemTime(new Date("2026-10-28T12:00:06Z"));
     analises.total = 0;
     // Estes testes cobrem o log técnico (o formato linha a linha); o fio tem a própria suíte, no fim do arquivo.
@@ -338,7 +347,45 @@ describe("TranscricaoDoTerminal", () => {
 
       const aoVivo = render(<Transcricao conversa={comSubagentes()} />);
       aoVivo.rerender(<Transcricao conversa={comSubagentes(concluido)} />);
+      passarQuadros();
       expect(aoVivo.container.querySelector(".sintese-monta .ficha-da-sintese")).not.toBeNull();
+    });
+
+    it("a classe que anima só entra depois de 2 quadros; até lá a síntese monta invisível e parada", () => {
+      const pedido = (...eventos: EventoDeOrquestracao[]) =>
+        aplicar(
+          ESTADO_INICIAL,
+          { tipo: "turno_iniciado", turnoId: "t-quadros", texto: "faça", configuracao },
+          { tipo: "subagente_iniciado", turnoId: "t-quadros", subagenteId: "sub-eeee", descricao: "e", tarefa: "e" },
+          ...eventos,
+        );
+      const fim: EventoDeOrquestracao = { tipo: "turno_concluido", turnoId: "t-quadros", resposta: "Pronto.", uso: USO };
+      const aoVivo = render(<Transcricao conversa={pedido()} />);
+      aoVivo.rerender(<Transcricao conversa={pedido(fim)} />);
+
+      // Montada no mesmo quadro do turno_concluido: conteúdo presente, sem animação rodando.
+      expect(aoVivo.container.querySelector(".ficha-da-sintese")).not.toBeNull();
+      expect(aoVivo.container.querySelector(".sintese-prepara")).not.toBeNull();
+      expect(aoVivo.container.querySelector(".sintese-monta")).toBeNull();
+
+      // Um quadro só ainda não basta.
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(aoVivo.container.querySelector(".sintese-monta")).toBeNull();
+
+      act(() => {
+        vi.advanceTimersToNextFrame();
+      });
+      expect(aoVivo.container.querySelector(".sintese-monta")).not.toBeNull();
+      expect(aoVivo.container.querySelector(".sintese-prepara")).toBeNull();
+
+      // Acabada a entrada, a classe sai (will-change junto) e o conteúdo continua lá.
+      act(() => {
+        vi.advanceTimersByTime(1300);
+      });
+      expect(aoVivo.container.querySelector(".sintese-monta")).toBeNull();
+      expect(aoVivo.container.querySelector(".ficha-da-sintese")).not.toBeNull();
     });
 
     it("remontar a transcrição não reaplica a animação de entrada da síntese", () => {
@@ -353,6 +400,7 @@ describe("TranscricaoDoTerminal", () => {
 
       const primeira = render(<Transcricao conversa={aoVivo()} />);
       primeira.rerender(<Transcricao conversa={aoVivo(fim)} />);
+      passarQuadros();
       expect(primeira.container.querySelector(".sintese-monta")).not.toBeNull();
       primeira.unmount();
 
@@ -374,6 +422,9 @@ describe("TranscricaoDoTerminal", () => {
 
       const primeira = render(<Transcricao conversa={aoVivo()} />);
       primeira.rerender(<Transcricao conversa={aoVivo(fim)} />);
+      expect(primeira.container.querySelector(".fio-sintese.fio-sintese-prepara")).not.toBeNull();
+      expect(primeira.container.querySelector(".fio-sintese-monta")).toBeNull();
+      passarQuadros();
       expect(primeira.container.querySelector(".fio-sintese.fio-sintese-monta")).not.toBeNull();
       primeira.unmount();
 

@@ -41,13 +41,23 @@
   --cor-da-ficha: var(--muted);
 }
 
-/* Só quando o pedido terminou com o terminal aberto: o histórico carregado não anima. */
+/* Só quando o pedido terminou com o terminal aberto: o histórico carregado não anima.
+   Em duas fases: `.sintese-prepara` monta tudo invisível e parado (o parse do Markdown acontece aqui, sem
+   animação para perder quadros); 2 quadros depois a classe vira `.sintese-monta` e a entrada roda inteira.
+   Atrasos limitados: fichas escalonam em até 400 ms e a resposta entra em até 450 ms. */
+.sintese-prepara .ficha-da-sintese,
+.sintese-prepara .resposta-no-terminal {
+  opacity: 0;
+}
+
 .sintese-monta .ficha-da-sintese {
-  animation: ficha-chega 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) calc(var(--i, 0) * 110ms) both;
+  animation: ficha-chega 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) min(calc(var(--i, 0) * 110ms), 400ms) both;
+  will-change: transform, opacity;
 }
 
 .sintese-monta .resposta-no-terminal {
-  animation: resposta-chega 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--fichas, 0) * 110ms + 250ms) both;
+  animation: resposta-chega 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) min(calc(var(--fichas, 0) * 110ms + 250ms), 450ms) both;
+  will-change: transform, opacity;
 }
 
 @keyframes ficha-chega {
@@ -72,5 +82,6 @@
   .sintese-monta .resposta-no-terminal,
   .cartao-de-subagente-chega {
     animation: none;
+    will-change: auto;
   }
 }

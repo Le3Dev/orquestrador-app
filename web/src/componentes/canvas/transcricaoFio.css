@@ -26,6 +26,15 @@
   animation-delay: calc(min(var(--i, 0), 6) * 40ms);
 }
 
+/* A marca da síntese monta invisível e só anima 2 quadros depois: o parse do Markdown não come o início da entrada. */
+.fio-passo.fio-sintese-prepara {
+  opacity: 0;
+}
+
+.fio-passo.fio-sintese-monta {
+  will-change: transform, opacity;
+}
+
 /* O fio: um trilho que desce de cada passo até o próximo. */
 .fio-passo::before {
   content: "";

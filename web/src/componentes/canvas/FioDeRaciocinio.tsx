@@ -138,11 +138,14 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
   turno,
   sinteseEntregue,
   animaSintese = false,
+  preparaSintese = false,
 }: {
   turno: TurnoNaTela;
   sinteseEntregue: boolean;
   /** Só na primeira aparição da síntese deste pedido (decidido por quem usa); remontar não reanima. */
   animaSintese?: boolean;
+  /** Antes de a animação ligar (2 quadros após a montagem): a marca fica invisível, sem animar, para não piscar. */
+  preparaSintese?: boolean;
 }) {
   const { passos, comandosDeShell } = modeloDoFio(turno);
   // O que já estava no fio ao montar (histórico, recarga, remontagem por LOD/rolagem) aparece sem animação;
@@ -181,7 +184,7 @@ export const FioDeRaciocinio = memo(function FioDeRaciocinio({
         </li>
       )}
       {sinteseEntregue && (
-        <li className={`fio-passo fio-sintese${animaSintese ? " fio-sintese-monta" : ""}`} style={{ "--i": passos.length + 1 } as CSSProperties}>
+        <li className={`fio-passo fio-sintese${animaSintese ? " fio-sintese-monta" : preparaSintese ? " fio-sintese-prepara" : ""}`} style={{ "--i": passos.length + 1 } as CSSProperties}>
           <span className="fio-marca" aria-hidden="true" />
           <div className="fio-conteudo">
             <p className="fio-sintese-titulo">

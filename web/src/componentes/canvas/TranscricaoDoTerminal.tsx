@@ -2,6 +2,8 @@ import { type CSSProperties, memo, type ReactNode, useEffect, useState } from "r
 
 /** Pedidos cuja síntese já se montou animada nesta sessão: remontar o componente não repete a entrada. */
 const sintesesJaAnimadas = new Set<string>();
+/** Atraso máximo (450 ms) + duração (400 ms) da entrada da síntese, com folga: passado isso a classe de animação sai. */
+const DURACAO_MAXIMA_DA_SINTESE_MS = 1200;
 
 import { pedirTelaDasContasDoClaude } from "../../shared/abrirContasDoClaude";
 import { ehAnexoDeImagem } from "../../shared/anexos";
@@ -361,6 +363,27 @@ const Turno = memo(function Turno({
   useEffect(() => {
     if (montaSintese && sinteseVisivel) sintesesJaAnimadas.add(turno.id);
   }, [montaSintese, sinteseVisivel, turno.id]);
+  // Duas fases: a síntese monta invisível e parada (fichas + parse do Markdown), e só 2 quadros depois da pintura
+  // liga a animação, para os primeiros quadros dela não se perderem. Depois de acabar, a classe sai (will-change junto).
+  const [faseDaSintese, setFaseDaSintese] = useState<"preparando" | "anima" | "feita">("preparando");
+  useEffect(() => {
+    if (!montaSintese || !sinteseVisivel) return undefined;
+    let segundoQuadro = 0;
+    let fim = 0;
+    const primeiroQuadro = requestAnimationFrame(() => {
+      segundoQuadro = requestAnimationFrame(() => {
+        setFaseDaSintese("anima");
+        fim = window.setTimeout(() => setFaseDaSintese("feita"), DURACAO_MAXIMA_DA_SINTESE_MS);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(primeiroQuadro);
+      cancelAnimationFrame(segundoQuadro);
+      window.clearTimeout(fim);
+    };
+  }, [montaSintese, sinteseVisivel]);
+  const preparaSintese = montaSintese && faseDaSintese === "preparando";
+  const animaSinteseAgora = montaSintese && faseDaSintese === "anima";
   // Pedidos já encerrados mostram só os marcos: as centenas de ações dos
   // agentes interessam enquanto acontecem, não no histórico.
   const linhas = emAndamento ? turno.log : turno.log.filter((linha) => linha.tipo !== "ferramenta");
@@ -460,7 +483,7 @@ const Turno = memo(function Turno({
         </div>
       ) : (
         <>
-          <FioDeRaciocinio turno={turno} sinteseEntregue={sinteseComoCartao} animaSintese={montaSintese} />
+          <FioDeRaciocinio turno={turno} sinteseEntregue={sinteseComoCartao} animaSintese={animaSinteseAgora} preparaSintese={preparaSintese} />
           {/* Os erros não têm passo no fio, mas não podem sumir: ficam como no log técnico. */}
           {linhas.some((linha) => linha.tipo === "erro") && (
             <div className="flex flex-col">
@@ -503,7 +526,7 @@ const Turno = memo(function Turno({
           />
         ) : (
           <div
-            className={`flex flex-col${montaSintese ? " sintese-monta" : ""}`}
+            className={`flex flex-col${animaSinteseAgora ? " sintese-monta" : preparaSintese ? " sintese-prepara" : ""}`}
             style={{ "--fichas": turno.subagentes.length } as CSSProperties}
           >
             <FichasDaSintese subagentes={turno.subagentes} />
