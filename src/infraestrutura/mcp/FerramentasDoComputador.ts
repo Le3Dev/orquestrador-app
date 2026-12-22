@@ -356,11 +356,8 @@ function formatarFalha(erro: unknown): ResultadoDaFerramenta {
   return { erro: true, conteudo: [{ tipo: "texto", texto: "Falha inesperada no controle do computador." }] };
 }
 
-/** Um app a conferir antes da ação; `proprioProibido`: recusar se for a janela do próprio Go subagents. */
-interface AppAConferir {
-  app: string;
-  proprioProibido: boolean;
-}
+/** Um app a conferir antes da ação (o nome normalizado); o próprio Go subagents é sempre recusado. */
+type AppAConferir = string;
 
 export const MENSAGEM_SEM_LEITURA = "Leia a janela com computador_ler_janela antes de acionar um elemento.";
 
@@ -379,22 +376,22 @@ async function appsDoAlvo(
     normalizarApp(cadaTexto(await controle.executar(orquestradorId, pergunta, sinal), "app"));
   const daLeitura = (): AppAConferir => {
     if (appDaUltimaLeitura === undefined) throw new SemLeitura(MENSAGEM_SEM_LEITURA);
-    return { app: appDaUltimaLeitura, proprioProibido: true };
+    return appDaUltimaLeitura;
   };
   switch (alvo) {
     case "nenhum":
       return [];
     case "app":
-      return comando.acao === "focarApp" || comando.acao === "abrirApp" ? [{ app: comando.app, proprioProibido: false }] : [];
+      return comando.acao === "focarApp" || comando.acao === "abrirApp" ? [normalizarApp(comando.app)] : [];
     case "leitura":
-      return comando.acao === "lerJanela" && comando.app !== undefined ? [{ app: comando.app, proprioProibido: false }] : [];
+      return comando.acao === "lerJanela" && comando.app !== undefined ? [normalizarApp(comando.app)] : [];
     case "janelaLida":
       return [daLeitura()];
     case "primeiroPlano":
-      return [{ app: await perguntar({ acao: "appEmPrimeiroPlano" }), proprioProibido: true }];
+      return [await perguntar({ acao: "appEmPrimeiroPlano" })];
     case "ponto": {
       const ponto = comando.acao === "arrastar" ? comando.de : (comando as { x: number; y: number });
-      return [{ app: await perguntar({ acao: "appNoPonto", x: ponto.x, y: ponto.y }), proprioProibido: true }];
+      return [await perguntar({ acao: "appNoPonto", x: ponto.x, y: ponto.y })];
     }
     case "passos": {
       if (comando.acao !== "sequencia") return [];
@@ -402,16 +399,16 @@ async function appsDoAlvo(
       let emFoco: string | null = null; // o app focado/aberto por um passo anterior
       for (const passo of comando.passos) {
         if (passo.acao === "focarApp" || passo.acao === "abrirApp") {
-          apps.push({ app: passo.app, proprioProibido: false });
-          emFoco = passo.app;
+          emFoco = normalizarApp(passo.app);
+          apps.push(emFoco);
         } else if (passo.acao === "digitar" || passo.acao === "tecla") {
           emFoco ??= await perguntar({ acao: "appEmPrimeiroPlano" });
-          apps.push({ app: emFoco, proprioProibido: true });
+          apps.push(emFoco);
         } else if (passo.acao === "acionar") {
           apps.push(daLeitura());
         } else {
           const ponto = passo.acao === "arrastar" ? passo.de : passo;
-          apps.push({ app: await perguntar({ acao: "appNoPonto", x: ponto.x, y: ponto.y }), proprioProibido: true });
+          apps.push(await perguntar({ acao: "appNoPonto", x: ponto.x, y: ponto.y }));
         }
       }
       return apps;
@@ -421,8 +418,8 @@ async function appsDoAlvo(
 
 /** A recusa (próprio app ou app não liberado) do primeiro app que não pode, ou nulo. */
 function recusa(apps: readonly AppAConferir[], permitido: (app: string) => boolean): ResultadoDaFerramenta | null {
-  for (const { app, proprioProibido } of apps) {
-    if (proprioProibido && APPS_DO_PROPRIO_APP.includes(app)) return { erro: true, conteudo: [{ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP }] };
+  for (const app of apps) {
+    if (APPS_DO_PROPRIO_APP.includes(app)) return { erro: true, conteudo: [{ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP }] };
     if (app === "" || !permitido(app)) {
       return { erro: true, conteudo: [{ tipo: "texto", texto: mensagemDeAppNaoLiberado(app === "" ? "desconhecido" : app) }] };
     }
@@ -454,7 +451,7 @@ export function criarGrupoDeFerramentasDoComputador(dependencias: DependenciasDa
               // A janela lida também precisa estar liberada (sem app pedido, ela só é conhecida agora).
               appDaUltimaLeitura.delete(orquestradorId);
               const lida = normalizarApp(cadaTexto(registro(resultado["janela"]), "app"));
-              const recusaDaLida = recusa([{ app: lida, proprioProibido: true }], permitido);
+              const recusaDaLida = recusa([lida], permitido);
               if (recusaDaLida !== null) return recusaDaLida;
               appDaUltimaLeitura.set(orquestradorId, lida);
             }

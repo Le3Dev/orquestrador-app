@@ -137,6 +137,23 @@ describe("ferramentas do computador", () => {
     );
   });
 
+  it("ler_janela, focar_app, abrir_app e sequência pedindo o próprio app recusam sem pedir liberação", async () => {
+    for (const nome of ["Go Subagents.exe", "go subagents", " GO SUBAGENTS ", "electron", "orquestrador-agentes-app.exe"]) {
+      const { ferramenta, executadas } = montar("chrome", [nome]);
+      const resultados = [
+        await ferramenta("computador_ler_janela").executar({ app: nome }, CONTEXTO),
+        await ferramenta("computador_focar_app").executar({ app: nome }, CONTEXTO),
+        await ferramenta("computador_abrir_app").executar({ app: nome }, CONTEXTO),
+        await ferramenta("computador_sequencia").executar({ passos: [{ acao: "focar_app", app: nome }, { acao: "tecla", combinacao: "Enter" }] }, CONTEXTO),
+      ];
+      for (const r of resultados) {
+        expect(r.erro).toBe(true);
+        expect(r.conteudo[0]).toEqual({ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP });
+      }
+      expect(executadas).toEqual([]);
+    }
+  });
+
   it("abrir_app é bloqueado sem liberação e executado com liberação", async () => {
     const bloqueado = montar("chrome", []);
     const negado = await bloqueado.ferramenta("computador_abrir_app").executar({ app: "Notepad.exe" }, CONTEXTO);

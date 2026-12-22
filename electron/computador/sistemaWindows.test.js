@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { criarSessaoDePowerShell, ErroDoScript, LACO_PS, jsonAscii } = require("./sessaoDePowerShell");
-const { criarSistemaWindows, criarExecutorDePowerShell, SCRIPTS_PS, CODIGO_UIA, LIMITES_DA_LEITURA } = require("./sistemaWindows");
+const { criarSistemaWindows, criarExecutorDePowerShell, SCRIPTS_PS, CODIGO_UIA, CABECALHO_PS, LIMITES_DA_LEITURA } = require("./sistemaWindows");
 
 /** Processo falso: guarda os pedidos e responde quando o teste mandar. */
 function processoFalso() {
@@ -198,5 +198,46 @@ describe("sistema Windows", () => {
       expect(CODIGO_UIA).toContain(trecho);
     }
     expect(SCRIPTS_PS.lerJanela({ profundidade: 2, elementos: 5, visitas: 9 })).toContain("[GoUia]::Ler($j.hwnd, 2, 5, 9)");
+  });
+
+  it("apps da loja: resolve o processo real pela CoreWindow; sem resolver, nunca devolve applicationframehost puro", async () => {
+    // O C# acha a CoreWindow filha ou, minimizado, a de topo com o mesmo título; o PowerShell dá o nome por Linha.
+    expect(CABECALHO_PS).toContain('FindWindowEx(IntPtr.Zero, cw, "Windows.UI.Core.CoreWindow", t)');
+    expect(CABECALHO_PS).toContain("$n = 'applicationframehost:' + ([string]$o[2]).Trim().ToLower()");
+    expect(CABECALHO_PS).not.toMatch(/@"[\s\S]*\$[\s\S]*"@/); // C# em here-string expansível: sem $
+    // focar e lerJanela filtram pelo mesmo app de Linha: a liberação pelo nome real bate.
+    for (const s of [SCRIPTS_PS.focar, SCRIPTS_PS.lerJanela()]) expect(s).toContain("ForEach-Object { Linha $_ } | Where-Object { $_.app -eq $alvo }");
+    const calc = { hwnd: 5, pid: 30, app: "calculatorapp", titulo: "Calculadora" };
+    const host = { hwnd: 6, pid: 10, app: "ApplicationFrameHost", titulo: " Configurações " };
+    const { sistema, sessao } = montar(async () => JSON.stringify([calc, host]));
+    expect((await sistema.listarJanelas()).map((j) => j.app)).toEqual(["calculatorapp", "applicationframehost:configurações"]);
+    sessao.executar.mockResolvedValue(JSON.stringify(host));
+    await expect(sistema.appEmPrimeiroPlano()).resolves.toMatchObject({ hwnd: 6, app: "applicationframehost:configurações" });
+    await expect(sistema.appNoPonto(1, 2)).resolves.toMatchObject({ app: "applicationframehost:configurações" });
+    sessao.executar.mockResolvedValue(JSON.stringify({ achou: true, janela: host, elementos: [] }));
+    await expect(sistema.lerJanela({})).resolves.toMatchObject({ janela: { app: "applicationframehost:configurações" } });
+    sessao.executar.mockResolvedValue(JSON.stringify({ achou: true, ok: true, pid: 30 }));
+    await expect(sistema.focarApp("calculatorapp")).resolves.toEqual({ pid: 30, ok: true });
+    expect(sessao.executar.mock.calls.at(-1)[1]).toEqual({ GO_APP: "calculatorapp" });
+  });
+
+  it("Invoke com exceção vira sem_padrao (reserva do clique físico); esgotado vira sucesso honesto", () => {
+    expect(CODIGO_UIA).toContain('if (falha != null) return Erro("sem_padrao"');
+    expect(CODIGO_UIA).toContain("if (falha is ElementNotAvailableException || falha is ElementNotEnabledException) throw falha;");
+    expect(CODIGO_UIA).toContain('if (!t.Join(3000)) return Ok("Acionei " + alvo + "; o app ainda não respondeu');
+    expect(CODIGO_UIA).not.toContain("t.Join(3000) && falha != null");
+  });
+
+  it("telaBloqueada: pela sessão; sem sessão ou com falha, não bloqueia", async () => {
+    const { sistema, sessao } = montar(async () => "true\r\n");
+    await expect(sistema.telaBloqueada()).resolves.toBe(true);
+    expect(sessao.executar.mock.calls[0][0]).toContain("[GoW]::Bloqueada()");
+    expect(CABECALHO_PS).toContain("OpenInputDesktop(0, false, 0x0100)");
+    expect(CABECALHO_PS).toContain('nome.Equals("LockApp", StringComparison.OrdinalIgnoreCase) || nome.Equals("LogonUI"');
+    sessao.executar.mockResolvedValueOnce("false");
+    await expect(sistema.telaBloqueada()).resolves.toBe(false);
+    sessao.executar.mockRejectedValueOnce(new Error("caiu"));
+    await expect(sistema.telaBloqueada()).resolves.toBe(false);
+    await expect(criarSistemaWindows({ executarPowerShell: vi.fn() }).telaBloqueada()).resolves.toBe(false);
   });
 });

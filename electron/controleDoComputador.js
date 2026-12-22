@@ -33,6 +33,7 @@ const TEXTO_DA_FAIXA = TEXTOS_DA_FAIXA.pt.entrada;
 const TEXTO_DA_GRAVACAO = TEXTOS_DA_FAIXA.pt.gravacao;
 const NOME_DE_APP_VALIDO = /^[a-z0-9._ -]{1,60}$/;
 const MENSAGEM_PROPRIO_APP = "Não posso controlar o próprio Go subagents.";
+const MENSAGEM_TELA_BLOQUEADA = "A tela do Windows está bloqueada: desbloqueie para o agente continuar.";
 const MAXIMO_DE_PASSOS = 20;
 const ACOES_NOS_ELEMENTOS = ["clicar", "preencher", "alternar", "focar", "expandir"];
 /** Comandos aceitos dentro de `sequencia` (entrada e foco; nada de captura, gravação ou sequência aninhada). */
@@ -688,8 +689,23 @@ function criarControleDoComputador(d) {
     return emApp(janela);
   }
 
+  /** Tela bloqueada (ou área de trabalho segura): entrada e leitura iriam para o lugar errado. */
+  async function recusarSeTelaBloqueada() {
+    if (typeof sistema.telaBloqueada !== "function") return;
+    let bloqueada = false;
+    try {
+      bloqueada = await sistema.telaBloqueada();
+    } catch (erro) {
+      registrar(`Checagem de tela bloqueada falhou: ${erro?.message ?? erro}`);
+    }
+    if (bloqueada) throw new ErroDoComputador("tela_bloqueada", MENSAGEM_TELA_BLOQUEADA);
+  }
+
   // ── Acessibilidade ──
   async function lerJanela(c) {
+    // Leitura nova (mesmo que falhe) invalida as refs da anterior.
+    ultimaLeitura = null;
+    await recusarSeTelaBloqueada();
     const app = c.app === undefined ? undefined : normalizarApp(c.app);
     if (app !== undefined && ehNomeDoApp(app)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
     const r = await sistema.lerJanela(app === undefined ? {} : { app });
@@ -745,7 +761,9 @@ function criarControleDoComputador(d) {
   }
 
   // ── Despacho dos comandos de entrada ──
-  function executarUmaEntrada(c, sinal) {
+  async function executarUmaEntrada(c, sinal) {
+    if (sinal?.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
+    await recusarSeTelaBloqueada();
     if (sinal?.aborted) throw new ErroDoComputador("cancelado", "Comando cancelado.");
     if (c.acao === "abrirApp") return abrirApp(c.app);
     if (c.acao === "focarApp") return focarApp(c.app);

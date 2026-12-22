@@ -588,6 +588,50 @@ describe("SistemaDoComputador", () => {
     expect(nut.chamadas).toHaveLength(0);
   });
 
+  it("acionar: Invoke recusado cai no clique físico; Invoke esgotado repassa a descrição honesta", async () => {
+    const sistema = sistemaFalso();
+    const { controle, nut } = montar({ sistema });
+    await cmd(controle, { acao: "lerJanela" });
+    sistema.acionar.mockRejectedValueOnce(new ErroDoComputador("sem_padrao", "O Invoke de «Salvar» falhou (Operation is not valid due to the current state)."));
+    const r = await cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" });
+    expect(r.descricao).toMatch(/centro do elemento 0/);
+    expect(nut.chamadas.map((c) => c[0])).toEqual(["setPosition", "click"]);
+    nut.chamadas.length = 0;
+    const honesta = "Acionei «Salvar»; o app ainda não respondeu (talvez tenha aberto um diálogo). Leia a janela para conferir.";
+    sistema.acionar.mockResolvedValueOnce({ ok: true, descricao: honesta });
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" })).resolves.toEqual({ ok: true, descricao: honesta });
+    expect(nut.chamadas).toHaveLength(0);
+  });
+
+  it("tela bloqueada: recusa entrada, acionar, leitura e passos da sequência", async () => {
+    const sistema = sistemaFalso({ telaBloqueada: vi.fn(async () => false) });
+    const { controle, nut } = montar({ sistema });
+    await cmd(controle, { acao: "lerJanela" });
+    sistema.telaBloqueada.mockResolvedValue(true);
+    const bloqueada = { motivo: "tela_bloqueada", message: "A tela do Windows está bloqueada: desbloqueie para o agente continuar." };
+    for (const comando of [{ acao: "clicar", x: 1, y: 1 }, { acao: "digitar", texto: "x" }, { acao: "focarApp", app: "notepad" }, { acao: "acionar", ref: 0, operacao: "clicar" }, { acao: "lerJanela" }]) {
+      await expect(cmd(controle, comando)).rejects.toMatchObject(bloqueada);
+    }
+    const r = await cmd(controle, { acao: "sequencia", passos: [{ acao: "mover", x: 1, y: 1 }] });
+    expect(r).toEqual({ executados: 0, total: 1, erro: { passo: 1, ...{ motivo: bloqueada.motivo, mensagem: bloqueada.message } } });
+    expect(nut.chamadas).toHaveLength(0);
+    expect(sistema.acionar).not.toHaveBeenCalled();
+    expect(sistema.focarApp).not.toHaveBeenCalled();
+    // Checagem que falha não bloqueia.
+    sistema.telaBloqueada.mockRejectedValue(new Error("caiu"));
+    await expect(cmd(controle, { acao: "mover", x: 1, y: 1 })).resolves.toEqual({});
+  });
+
+  it("lerJanela que falha invalida as refs da leitura anterior", async () => {
+    const sistema = sistemaFalso();
+    const { controle } = montar({ sistema });
+    await cmd(controle, { acao: "lerJanela" });
+    sistema.lerJanela.mockRejectedValueOnce(new ErroDoComputador("falhou", "Não consegui ler a janela pela acessibilidade."));
+    await expect(cmd(controle, { acao: "lerJanela" })).rejects.toMatchObject({ motivo: "falhou" });
+    await expect(cmd(controle, { acao: "acionar", ref: 0, operacao: "clicar" })).rejects.toThrow(/lerJanela/);
+    expect(sistema.acionar).not.toHaveBeenCalled();
+  });
+
   it("encerrar libera o sistema (PowerShell persistente)", () => {
     const sistema = sistemaFalso({ encerrar: vi.fn() });
     const { controle } = montar({ sistema });

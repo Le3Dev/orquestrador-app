@@ -36,6 +36,10 @@ public static class GoW {
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr pai, IntPtr depois, string classe, string titulo);
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint f, bool herdar, uint acesso);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr d);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int i, StringBuilder v, int n, out int precisa);
   static string Titulo(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
   static bool Util(IntPtr h) {
     if (!IsWindowVisible(h)) return false;
@@ -44,12 +48,37 @@ public static class GoW {
     int c; if (DwmGetWindowAttribute(h, 14, out c, 4) == 0 && c != 0) return false;
     return true;
   }
-  // Apps empacotados (UWP/Notepad novo) aparecem numa janela de host (ApplicationFrameHost): o processo real e o da janela filha de outro processo.
+  // Apps da loja (UWP: Calculadora, Configurações...) aparecem numa janela de host (ApplicationFrameHost):
+  // o processo real é o da CoreWindow filha, de outro processo. Minimizado ou suspenso, a CoreWindow sai do
+  // frame e vira janela de topo com o mesmo título. Sem achar, devolve o pid do host (Linha dá um nome que não libera outros apps).
   static uint Real(IntPtr h, uint pid) {
     uint achado = pid;
     try { if (!System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return pid; } catch { return pid; }
     EnumChildWindows(h, (c, l) => { uint p2; GetWindowThreadProcessId(c, out p2); if (p2 != pid && p2 != 0) { achado = p2; return false; } return true; }, IntPtr.Zero);
-    return achado;
+    if (achado != pid) return achado;
+    string t = Titulo(h);
+    if (t.Length == 0) return pid;
+    IntPtr cw = IntPtr.Zero;
+    while ((cw = FindWindowEx(IntPtr.Zero, cw, "Windows.UI.Core.CoreWindow", t)) != IntPtr.Zero) {
+      uint p3; GetWindowThreadProcessId(cw, out p3);
+      if (p3 != pid && p3 != 0) return p3;
+    }
+    return pid;
+  }
+  // Tela bloqueada ou área de trabalho segura (UAC): a entrada não é a área de trabalho "Default" do usuário.
+  public static bool Bloqueada() {
+    IntPtr d = OpenInputDesktop(0, false, 0x0100);
+    if (d == IntPtr.Zero) return true;
+    try {
+      var sb = new StringBuilder(256); int n;
+      if (GetUserObjectInformation(d, 2, sb, 512, out n) && !sb.ToString().Equals("Default", StringComparison.OrdinalIgnoreCase)) return true;
+    } finally { CloseDesktop(d); }
+    IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return false;
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    try {
+      string nome = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName;
+      return nome.Equals("LockApp", StringComparison.OrdinalIgnoreCase) || nome.Equals("LogonUI", StringComparison.OrdinalIgnoreCase);
+    } catch { return false; }
   }
   public static List<object[]> Todas(bool paraLista, int x, int y, bool usarPonto) {
     var r = new List<object[]>();
@@ -86,7 +115,7 @@ public static class GoW {
 "@
 }
 function Nome($pid_) { try { (Get-Process -Id $pid_ -ErrorAction Stop).ProcessName.ToLower() } catch { '' } }
-function Linha($o) { if ($o -eq $null) { return $null }; [pscustomobject]@{ hwnd = [long]$o[0]; pid = [int]$o[1]; app = (Nome $o[1]); titulo = [string]$o[2] } }
+function Linha($o) { if ($o -eq $null) { return $null }; $n = Nome $o[1]; if ($n -eq 'applicationframehost') { $n = 'applicationframehost:' + ([string]$o[2]).Trim().ToLower() }; [pscustomobject]@{ hwnd = [long]$o[0]; pid = [int]$o[1]; app = $n; titulo = [string]$o[2] } }
 `;
 
 // UI Automation em C# compilado uma vez por sessão: percorrer a árvore em
@@ -203,7 +232,10 @@ public static class GoUia {
             Exception falha = null;
             var t = new Thread(() => { try { inv.Invoke(); } catch (Exception ex) { falha = ex; } });
             t.IsBackground = true; t.Start();
-            if (t.Join(3000) && falha != null) throw falha;
+            if (!t.Join(3000)) return Ok("Acionei " + alvo + "; o app ainda não respondeu (talvez tenha aberto um diálogo). Leia a janela para conferir.");
+            if (falha is ElementNotAvailableException || falha is ElementNotEnabledException) throw falha;
+            // Invoke recusado (ex.: "Operation is not valid due to the current state"): não houve clique; o controle clica no centro.
+            if (falha != null) return Erro("sem_padrao", "O Invoke de " + alvo + " falhou (" + falha.Message + ").");
             return Ok("Cliquei em " + alvo + ".");
           }
           var sel = Padrao<SelectionItemPattern>(el, SelectionItemPattern.Pattern);
@@ -274,7 +306,15 @@ if ($alvo) { $l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $
 if ($j -eq $null) { '{"achou":false}' } else { '{"achou":true,"janela":' + (ConvertTo-Json -InputObject $j -Compress) + ',"elementos":' + [GoUia]::Ler($j.hwnd, ${profundidade}, ${elementos}, ${visitas}) + '}' }`,
   /** Age no elemento GO_REF da última leitura (cache da sessão). */
   acionar: `${CABECALHO_PS}${CABECALHO_UIA}\n[GoUia]::Acionar([int]$env:GO_REF, [string]$env:GO_ACAO, [string]$env:GO_TEXTO)`,
+  /** Tela bloqueada ou área de trabalho segura (checagem barata, na sessão). */
+  telaBloqueada: `${CABECALHO_PS}\nif ([GoW]::Bloqueada()) { 'true' } else { 'false' }`,
 };
+
+/** Janela de host da loja sem o app resolvido: nome que não libera os outros apps da loja. */
+function nomeSeguro(janela) {
+  if (!janela || typeof janela !== "object" || String(janela.app ?? "").toLowerCase() !== "applicationframehost") return janela;
+  return { ...janela, app: `applicationframehost:${String(janela.titulo ?? "").trim().toLowerCase()}` };
+}
 
 /**
  * @param {{
@@ -335,7 +375,7 @@ function criarSistemaWindows(d) {
 
   const listarJanelas = async () => {
     const r = await consultar(SCRIPTS_PS.lista);
-    return Array.isArray(r) ? r : [];
+    return Array.isArray(r) ? r.map(nomeSeguro) : [];
   };
 
   return {
@@ -343,9 +383,19 @@ function criarSistemaWindows(d) {
     nome: "windows",
     atalhoDeParada: "Control+Alt+Escape",
     textoDoAtalho: "Ctrl+Alt+Esc",
-    appEmPrimeiroPlano: async () => (await consultar(SCRIPTS_PS.frente)) ?? {},
+    appEmPrimeiroPlano: async () => nomeSeguro((await consultar(SCRIPTS_PS.frente)) ?? {}),
     listarJanelas,
-    appNoPonto: async (fx, fy) => (await consultar(SCRIPTS_PS.ponto(Math.round(fx), Math.round(fy)))) ?? {},
+    appNoPonto: async (fx, fy) => nomeSeguro((await consultar(SCRIPTS_PS.ponto(Math.round(fx), Math.round(fy)))) ?? {}),
+    /** Só pela sessão persistente (barata); sem ela ou se a checagem falhar, não bloqueia. */
+    async telaBloqueada() {
+      if (!sessao) return false;
+      try {
+        return String(await sessao.executar(SCRIPTS_PS.telaBloqueada, {})).trim() === "true";
+      } catch (erro) {
+        registrar(`Checagem de tela bloqueada falhou: ${erro?.message ?? erro}`);
+        return false;
+      }
+    },
     async focarApp(app) {
       const r = await consultar(SCRIPTS_PS.focar, { GO_APP: app });
       if (!r.achou) throw new ErroDoComputador("nao_encontrado", `Não achei nenhuma janela aberta do app "${app}".`);
@@ -375,7 +425,7 @@ function criarSistemaWindows(d) {
       if (!r.achou) {
         throw new ErroDoComputador("nao_encontrado", app ? `Não achei nenhuma janela aberta do app "${app}".` : "Não há janela em primeiro plano.");
       }
-      return { janela: r.janela ?? {}, elementos: Array.isArray(r.elementos) ? r.elementos : [] };
+      return { janela: nomeSeguro(r.janela ?? {}), elementos: Array.isArray(r.elementos) ? r.elementos : [] };
     },
     async acionar({ ref, acao, texto }) {
       const r = await naSessao(SCRIPTS_PS.acionar, { GO_REF: String(ref), GO_ACAO: acao, GO_TEXTO: texto ?? "" }, "Não consegui acionar o elemento.");
@@ -405,4 +455,4 @@ function criarExecutorDePowerShell(execFile, { spawn = require("node:child_proce
   return executar;
 }
 
-module.exports = { criarSistemaWindows, criarExecutorDePowerShell, SCRIPTS_PS, CODIGO_UIA, LIMITES_DA_LEITURA };
+module.exports = { criarSistemaWindows, criarExecutorDePowerShell, SCRIPTS_PS, CODIGO_UIA, CABECALHO_PS, LIMITES_DA_LEITURA };
