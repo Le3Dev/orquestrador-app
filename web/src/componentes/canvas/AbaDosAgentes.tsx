@@ -358,10 +358,10 @@ function CartaoDoMotor({
   /** No app desktop, o Codex entra sem terminal (o app abre o navegador); falhou, o terminal fica de alternativa. */
   const entrarSemTerminal = async (): Promise<boolean> => {
     setEntrando(true);
-    setResultado({ nivel: "info", texto: `Abrimos o navegador para você entrar no ${rotulo}. Termine por lá e volte aqui.` });
+    setResultado({ nivel: "info", texto: t("canvasConfiguracoes.agentes.abrimosONavegador", { motor: rotulo }) });
     try {
       await entrarNoMotor("codex");
-      setResultado({ nivel: "ok", texto: `Conectado ao ${rotulo}.` });
+      setResultado({ nivel: "ok", texto: t("canvasConfiguracoes.agentes.conectadoAo", { motor: rotulo }) });
       setEntrando(false);
       await testar();
       return true;
@@ -371,7 +371,7 @@ function CartaoDoMotor({
         setResultado({ nivel: "aviso", texto: motivo });
         return true;
       }
-      setResultado({ nivel: "aviso", texto: `${motivo} Abrindo o terminal como alternativa…` });
+      setResultado({ nivel: "aviso", texto: t("canvasConfiguracoes.agentes.terminalComoAlternativa", { motivo }) });
       return false;
     } finally {
       setEntrando(false);
@@ -494,7 +494,7 @@ function CartaoDoMotor({
               aria-label={t("canvasConfiguracoes.agentes.entrarAria", { motor: rotulo })}
               title={
                 motor === "codex" && motoresDoComputadorDisponiveis()
-                  ? "Abre o navegador para você entrar na sua conta"
+                  ? t("canvasConfiguracoes.agentes.entrarNoNavegadorDica")
                   : t("canvasConfiguracoes.agentes.entrarDica", { comando: comandoDeLogin })
               }
               aria-busy={entrando}

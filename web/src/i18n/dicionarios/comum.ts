@@ -5,6 +5,8 @@ export const pt = {
   "comum.cancelar": "Cancelar",
   "comum.salvar": "Salvar",
   "comum.fechar": "Fechar",
+  "comum.modoDoApp.naoCarregou": "Não deu para saber o modo do app ({motivo}). Usando o último escolhido.",
+  "comum.modoDoApp.naoTrocou": "Não deu para trocar o modo do app: {motivo}",
   // @@PT
 } satisfies Record<string, string>;
 
@@ -15,5 +17,7 @@ export const en: Record<keyof typeof pt, string> = {
   "comum.cancelar": "Cancel",
   "comum.salvar": "Save",
   "comum.fechar": "Close",
+  "comum.modoDoApp.naoCarregou": "Couldn't read the app mode ({motivo}). Using the last one chosen.",
+  "comum.modoDoApp.naoTrocou": "Couldn't change the app mode: {motivo}",
   // @@EN
 };

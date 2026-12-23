@@ -49,7 +49,7 @@ import { RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrques
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
 import { ServicoDeComandos } from "../orquestracao/ServicoDeComandos";
 import { EsforcoHerdadoDosPapeis, ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
-import { comMotorPadrao, ComMotores } from "../orquestracao/ServicoDoMotorPadrao";
+import { comMotorPadrao, ComMotores, motorInicialDoAmbiente } from "../orquestracao/ServicoDoMotorPadrao";
 import { subagentesProntosRecemDesligados } from "../orquestracao/SubagentesProntos";
 import { UsoDeTokens } from "../orquestracao/UsoDeTokens";
 import { esquemaDasPreviasAbertas } from "../previas/PreviaDoApp";
@@ -86,6 +86,11 @@ interface Dependencias {
    * pelo Electron na primeira abertura). Padrão: `ORQUESTRADOR_MODO_INICIAL`.
    */
   modoInicial?: () => string | undefined;
+  /**
+   * O motor inicial, que vale enquanto a pessoa não fixa um `motorPadrao` (escolhido
+   * na primeira abertura do app desktop). Padrão: `ORQUESTRADOR_MOTOR_PADRAO_INICIAL`.
+   */
+  motorInicial?: () => Motor | null;
   /** Os comandos de barra do prompt (`GET /orquestradores/:id/comandos`). Sem ele, a lista vem vazia. */
   comandos?: Pick<ServicoDeComandos, "listar"> | undefined;
 
@@ -604,14 +609,19 @@ export function criarOrquestradoresRoutes({
   motorPadrao = async () => MOTOR_PADRAO,
   aoDesligarSubagentesProntos = () => undefined,
   modoInicial = modoInicialDoAmbiente,
+  motorInicial = () => motorInicialDoAmbiente(),
   comandos,
 
 }: Dependencias): Router {
   const rotas = Router();
-  /** As preferências como a tela as vê: o `modoDoApp` é sempre o efetivo. */
+  /**
+   * As preferências como a tela as vê: o `modoDoApp` é sempre o efetivo; o `motorPadrao` segue sendo a escolha
+   * gravada (null = Automático) e o `motorInicial` diz o motor que vale enquanto ela não existe.
+   */
   const preferenciasParaATela = (atuais: PreferenciasGlobais) => ({
     ...atuais.paraDados(),
     modoDoApp: atuais.modoDoAppEfetivo(modoInicial()),
+    motorInicial: motorInicial(),
   });
   const resumo = (orquestrador: Orquestrador) =>
     apresentarResumo(orquestrador, servico.instrucoesPara(orquestrador.configuracao));

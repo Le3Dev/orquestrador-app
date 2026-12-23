@@ -1,6 +1,7 @@
 import type { DadosDaConfiguracao, Motor, SituacaoDoMotor } from "./api/tipos";
 import { MOTOR_PADRAO } from "./catalogoDosMotores";
 import { comMotorDoPapel, CONFIGURACAO_PADRAO_DO_ORQUESTRADOR } from "./modelos";
+import { motorInicialConhecido } from "./motorInicial";
 
 /**
  * O motor padrão dos novos orquestradores, com a mesma regra do servidor (`ServicoDoMotorPadrao`, ADR-55): a
@@ -15,10 +16,18 @@ export function motorAutomatico(motores: readonly ProntidaoDoMotor[] | null): Mo
   return motores?.find((motor) => motor.instalado && motor.logado !== false)?.motor ?? MOTOR_PADRAO;
 }
 
-/** O preferido, se estiver instalado (sem a lista, vale o preferido); senão o Automático. */
-export function motorPadraoEfetivo(preferido: Motor | null, motores: readonly ProntidaoDoMotor[] | null): Motor {
-  if (preferido !== null && (motores === null || motores.some((motor) => motor.motor === preferido && motor.instalado))) {
-    return preferido;
+/**
+ * O preferido (sem ele, o motor inicial do ambiente, informado pelo servidor em `GET /preferencias`), se estiver
+ * instalado (sem a lista, vale ele); senão o Automático. Mesma regra de `ServicoDoMotorPadrao.efetivo`.
+ */
+export function motorPadraoEfetivo(
+  preferido: Motor | null,
+  motores: readonly ProntidaoDoMotor[] | null,
+  motorInicial: Motor | null = motorInicialConhecido(),
+): Motor {
+  const escolhido = preferido ?? motorInicial;
+  if (escolhido !== null && (motores === null || motores.some((motor) => motor.motor === escolhido && motor.instalado))) {
+    return escolhido;
   }
   return motorAutomatico(motores);
 }

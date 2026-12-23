@@ -1,4 +1,5 @@
 import { t } from "../../i18n";
+import { lembrarMotorInicial } from "../motorInicial";
 import type {
   ResolucaoDaAcao,
   AgenteAcp,
@@ -98,6 +99,14 @@ export async function requisitar<Resposta>(caminho: string, opcoes: RequestInit 
     );
   }
   return corpo as Resposta;
+}
+
+/** Guarda o motor inicial que veio nas preferências (ver `motorInicial.ts`) e as devolve como vieram. */
+function comMotorInicialLembrado(preferencias: DadosDasPreferencias): DadosDasPreferencias {
+  if (typeof preferencias === "object" && preferencias !== null && "motorInicial" in preferencias) {
+    lembrarMotorInicial(preferencias.motorInicial);
+  }
+  return preferencias;
 }
 
 export function mensagemDeErro(erro: unknown): string {
@@ -455,11 +464,13 @@ export const api = {
 
   removerPlugin: (id: string) => requisitar<null>(`/plugins/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  lerPreferencias: () => requisitar<DadosDasPreferencias>("/preferencias"),
+  lerPreferencias: () => requisitar<DadosDasPreferencias>("/preferencias").then(comMotorInicialLembrado),
 
   /** Só os campos enviados mudam; vale a partir do próximo pedido de cada orquestrador. */
   alterarPreferencias: (alteracao: Partial<DadosDasPreferencias>) =>
-    requisitar<DadosDasPreferencias>("/preferencias", { method: "PATCH", body: JSON.stringify(alteracao) }),
+    requisitar<DadosDasPreferencias>("/preferencias", { method: "PATCH", body: JSON.stringify(alteracao) }).then(
+      comMotorInicialLembrado,
+    ),
 
   /**
    * O que o orquestrador receberia com esta configuração (ainda não salva). Não grava nada.

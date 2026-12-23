@@ -11,7 +11,9 @@
  *  Em testes (vitest) o idioma é pt-BR; para testar en use `fixarIdiomaParaTestes("en")`.
  */
 import { DICIONARIO_EN, DICIONARIO_PT, type ChaveDeTexto } from "./dicionarios";
+import * as vocabularioSimples from "./dicionarios/vocabularioSimples";
 import { obterIdioma, localeAtual, type Idioma } from "./idioma";
+import { obterModoDoApp } from "../shared/modoDoApp";
 
 export type { ChaveDeTexto } from "./dicionarios";
 export {
@@ -44,9 +46,18 @@ export function traduzir(
 
 const DICIONARIOS = { "pt-BR": DICIONARIO_PT, en: DICIONARIO_EN };
 
-/** O texto da chave no idioma atual, com `{nome}` trocado pelas variáveis. */
+/** No Modo Simples, o vocabulário do dia a dia por cima do normal (chave ausente cai no texto normal). */
+const DICIONARIOS_SIMPLES = {
+  "pt-BR": { ...DICIONARIO_PT, ...vocabularioSimples.pt },
+  en: { ...DICIONARIO_EN, ...vocabularioSimples.en },
+};
+
+/**
+ * O texto da chave no idioma atual, com `{nome}` trocado pelas variáveis. No Modo Simples (`useModoDoApp`), usa o
+ * vocabulário simples (`dicionarios/vocabularioSimples.ts`) quando a chave tem variante.
+ */
 export function t(chave: ChaveDeTexto, variaveis?: Variaveis): string {
-  return traduzir(DICIONARIOS, obterIdioma(), chave, variaveis);
+  return traduzir(obterModoDoApp() === "simples" ? DICIONARIOS_SIMPLES : DICIONARIOS, obterIdioma(), chave, variaveis);
 }
 
 export function formatarNumero(valor: number, opcoes?: Intl.NumberFormatOptions): string {

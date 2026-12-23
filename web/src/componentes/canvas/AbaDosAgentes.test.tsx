@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
+import { fixarIdiomaParaTestes, t } from "../../i18n";
 import { api, ErroDaApi } from "../../shared/api/cliente";
 import type { AgenteAcp, DadosDasPreferencias, ListagemDeAgentes, ModeloProntoDeAgente, SituacaoDoMotor } from "../../shared/api/tipos";
 import { type AcoesDosShells, ProvedorDosShells } from "../../shared/canvas/shells";
@@ -263,6 +264,23 @@ describe("AbaDosAgentes", () => {
       expect(shells.abrirShell).not.toHaveBeenCalled();
     });
 
+    it("mostra a dica do navegador no botão e avisa que abriu o navegador enquanto espera", async () => {
+      servidor();
+      // A entrada fica pendente: o aviso do navegador é o que aparece enquanto a pessoa entra.
+      ponteDesktop(vi.fn().mockReturnValue(new Promise(() => undefined)));
+      renderizar(shellsFalsos());
+
+      const botao = await screen.findByRole("button", { name: "Entrar no Codex" });
+      expect(botao).toHaveAttribute("title", "Abre o navegador para você entrar na sua conta");
+      fireEvent.click(botao);
+
+      await waitFor(() =>
+        expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent(
+          "Abrimos o navegador para você entrar no Codex. Termine por lá e volte aqui.",
+        ),
+      );
+    });
+
     it("cancelado: avisa e não abre terminal", async () => {
       servidor();
       ponteDesktop(vi.fn().mockResolvedValue({ ok: false, codigo: "cancelado", mensagem: "Entrada cancelada." }));
@@ -286,6 +304,17 @@ describe("AbaDosAgentes", () => {
 
       await waitFor(() => expect(shells.abrirShell).toHaveBeenCalledWith({ pasta: "C:\\projetos" }, { comandoInicial: "codex login" }));
     });
+  });
+
+  it("os textos do Entrar sem terminal existem em pt e en", () => {
+    for (const idioma of ["pt-BR", "en"] as const) {
+      fixarIdiomaParaTestes(idioma);
+      expect(t("canvasConfiguracoes.agentes.conectadoAo", { motor: "Codex" })).toMatch(/Codex\.$/);
+      expect(t("canvasConfiguracoes.agentes.terminalComoAlternativa", { motivo: "X." })).toMatch(/^X\. /);
+      expect(t("canvasConfiguracoes.agentes.entrarNoNavegadorDica")).not.toBe("canvasConfiguracoes.agentes.entrarNoNavegadorDica");
+    }
+    expect(t("canvasConfiguracoes.agentes.conectadoAo", { motor: "Codex" })).toBe("Connected to Codex.");
+    fixarIdiomaParaTestes("pt-BR");
   });
 
   it("as contas do Claude ficam dentro do cartão do Claude Code", async () => {

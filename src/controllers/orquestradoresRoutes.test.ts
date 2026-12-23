@@ -1266,6 +1266,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         autorrecuperacao: true,
         motorPadrao: null,
         modoDoApp: "avancado",
+        motorInicial: null,
       });
 
       const resposta = await requisitar("PATCH", "/preferencias", { instrucoesPadrao: " Responda curto. " });
@@ -1277,6 +1278,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         autorrecuperacao: true,
         motorPadrao: null,
         modoDoApp: "avancado",
+        motorInicial: null,
       });
       expect(preferencias.atuais().instrucoesPadrao).toBe("Responda curto.");
 
@@ -1297,6 +1299,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         autorrecuperacao: true,
         motorPadrao: null,
         modoDoApp: "avancado",
+        motorInicial: null,
       });
 
       const previa = (await (
@@ -1402,6 +1405,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         autorrecuperacao: true,
         motorPadrao: null,
         modoDoApp: "avancado",
+        motorInicial: null,
       });
       expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({
         perfisDeInstrucoes: [{ nome: "Backend", texto: "Use Jest.\n\nRode o lint." }],
@@ -2636,6 +2640,27 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
 
     const automatico = await requisitar("PATCH", "/preferencias", { motorPadrao: null });
     expect(await automatico.json()).toMatchObject({ motorPadrao: null, instrucoesPadrao: "Curto." });
+  });
+
+  describe("Motor inicial", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("GET /preferencias devolve o motor inicial do ambiente sem mudar o motorPadrao; sem ele, null", async () => {
+      vi.stubEnv("ORQUESTRADOR_MOTOR_PADRAO_INICIAL", "");
+      expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ motorPadrao: null, motorInicial: null });
+
+      vi.stubEnv("ORQUESTRADOR_MOTOR_PADRAO_INICIAL", "codex");
+      expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ motorPadrao: null, motorInicial: "codex" });
+
+      // A escolha gravada fica em `motorPadrao`; o inicial continua informado à parte.
+      const fixado = await requisitar("PATCH", "/preferencias", { motorPadrao: "claude-code" });
+      expect(await fixado.json()).toMatchObject({ motorPadrao: "claude-code", motorInicial: "codex" });
+
+      vi.stubEnv("ORQUESTRADOR_MOTOR_PADRAO_INICIAL", "Não É Id");
+      expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ motorInicial: null });
+    });
   });
 
 

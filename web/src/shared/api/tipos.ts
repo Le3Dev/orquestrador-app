@@ -256,6 +256,13 @@ export interface DadosDasPreferencias {
    * em servidores anteriores a ele (vale `null`). Ver `motorPadrao.ts`.
    */
   motorPadrao?: Motor | null;
+  /**
+   * Só leitura: o motor inicial do ambiente (escolhido na primeira abertura do app desktop), que vale enquanto
+   * `motorPadrao` é `null`. Falta em servidores anteriores a ele (vale `null`).
+   */
+  motorInicial?: Motor | null;
+  /** O Modo do app efetivo ("simples" ou "avancado"); no PATCH, `null` desfaz a escolha. Falta em servidores antigos. */
+  modoDoApp?: "simples" | "avancado";
 }
 
 /** O que o orquestrador receberia num pedido com uma configuração (`POST /previa-do-prompt`). */
