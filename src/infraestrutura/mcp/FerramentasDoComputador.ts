@@ -9,6 +9,7 @@ import {
   PermissaoDoComputador,
   ResultadoDoComputador,
 } from "../../computador/ComandoDoComputador";
+import { ehOProprioApp, normalizarAplicativo } from "../../integracoes/PermissaoDoApp";
 import { Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
 import {
   ConteudoDaFerramenta,
@@ -219,7 +220,7 @@ function definicoes(textos: TextosDoSistema): readonly DefinicaoDaFerramentaDoCo
       descricao: `Traz um aplicativo para o primeiro plano, ${textos.focarApp}. ${LEMBRETE}`,
       entrada: { app: z.string().min(1).describe(textos.exemploDeFocar) },
       alvo: "app",
-      comando: (a) => ({ acao: "focarApp", app: normalizarApp(a["app"] as string) }),
+      comando: (a) => ({ acao: "focarApp", app: normalizarAplicativo(a["app"] as string) }),
       formatar: acaoFeita("Aplicativo trazido para o primeiro plano."),
     },
     {
@@ -227,9 +228,9 @@ function definicoes(textos: TextosDoSistema): readonly DefinicaoDaFerramentaDoCo
       descricao: `${textos.abrirApp} O aplicativo precisa estar liberado. ${LEMBRETE}`,
       entrada: { app: z.string().min(1).describe(textos.exemploDeAbrir) },
       alvo: "app",
-      comando: (a) => ({ acao: "abrirApp", app: normalizarApp(a["app"] as string) }),
+      comando: (a) => ({ acao: "abrirApp", app: normalizarAplicativo(a["app"] as string) }),
       formatar: (r, a) => {
-        const app = cadaTexto(r, "app") || normalizarApp(a["app"] as string);
+        const app = cadaTexto(r, "app") || normalizarAplicativo(a["app"] as string);
         const titulo = cadaTexto(r, "titulo");
         return texto(`Aplicativo aberto e em primeiro plano: ${app}${titulo === "" ? "" : ` - ${JSON.stringify(titulo)}`}. Capture a tela de novo para ver o resultado.`);
       },
@@ -251,14 +252,8 @@ function definicoes(textos: TextosDoSistema): readonly DefinicaoDaFerramentaDoCo
   ];
 }
 
-const APPS_DO_PROPRIO_APP: readonly string[] = ["go subagents", "go-subagents", "gosubagents", "electron", "orquestrador-agentes-app"];
-
 export const MENSAGEM_DO_PROPRIO_APP =
   "A janela do Go subagents está na frente. Traga o aplicativo alvo com computador_focar_app ou abra-o com computador_abrir_app e tente de novo.";
-
-function normalizarApp(app: string): string {
-  return app.trim().toLowerCase().replace(/\.exe$/, "");
-}
 
 export const NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR: readonly string[] = definicoes(TEXTOS_DO_WINDOWS).map((definicao) => definicao.nome);
 
@@ -306,7 +301,7 @@ async function aplicativoDoAlvo(
         ? { acao: "appNoPonto", x: comando.de.x, y: comando.de.y }
         : { acao: "appNoPonto", x: (comando as { x: number }).x, y: (comando as { y: number }).y };
   const resposta = await controle.executar(orquestradorId, pergunta, sinal);
-  return normalizarApp(cadaTexto(resposta, "app"));
+  return normalizarAplicativo(cadaTexto(resposta, "app"));
 }
 
 /** As ferramentas `computador_*`, só para o Orquestrador; cada ação confere antes se o aplicativo está liberado. */
@@ -322,10 +317,12 @@ export function criarGrupoDeFerramentasDoComputador(dependencias: DependenciasDa
           try {
             const comando = definicao.comando(argumentos);
             const app = await aplicativoDoAlvo(definicao, comando, contexto.orquestradorId, controle, contexto.sinal);
-            if (app !== null && definicao.alvo !== "app" && APPS_DO_PROPRIO_APP.includes(app)) {
+            const proprio = app !== null && ehOProprioApp(app);
+            // Clicar ou digitar no Go subagents: recusado. Focar ou abrir o Go subagents: sem liberação, só o traz para a frente.
+            if (proprio && definicao.alvo !== "app") {
               return { erro: true, conteudo: [{ tipo: "texto", texto: MENSAGEM_DO_PROPRIO_APP }] };
             }
-            if (app !== null && (app === ""|| !aplicativoPermitido(contexto.orquestradorId, app))) {
+            if (app !== null && !proprio && (app === "" || !aplicativoPermitido(contexto.orquestradorId, app))) {
               return { erro: true, conteudo: [{ tipo: "texto", texto: mensagemDeAppNaoLiberado(app === "" ? "desconhecido" : app) }] };
             }
             const resultado = await controle.executar(contexto.orquestradorId, comando, contexto.sinal);

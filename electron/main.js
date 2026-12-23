@@ -1643,6 +1643,8 @@ const controleDoComputador = criarControleDoComputador({
   deveFicarProtegida: (janela) => modoInvisivel !== null && modoInvisivel.janela === janela,
   pidDoApp: process.pid,
   nomesDoApp: [app.getName(), "go subagents", "electron"],
+  // No Mac, focar a janela não ativa o app que está atrás de outro: steal ativa.
+  ativarOApp: () => app.focus({ steal: true }),
   idioma: () => obterIdioma(),
   registrar: (texto) => registrarNoLog("computador", texto),
 });

@@ -203,6 +203,7 @@ describe("despacho das ações", () => {
     const { controle, nut } = montar();
     await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "baixo", quantidade: 3 });
     await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "esquerda", quantidade: 2 });
+    // Windows: a quantidade vai direto, sem o fator do Mac.
     expect(nut.mouse.scrollDown).toHaveBeenCalledWith(3);
     expect(nut.mouse.scrollLeft).toHaveBeenCalledWith(2);
   });
@@ -270,9 +271,23 @@ describe("próprio app", () => {
     ps.mockResolvedValueOnce('{"pid":1,"app":"chrome","titulo":"x"}');
     await expect(cmd(controle, { acao: "clicar", x: 10, y: 10 })).resolves.toEqual({});
   });
-  it("recusa focarApp do próprio app", async () => {
+  it("focarApp e abrirApp do próprio app só trazem a janela visível para a frente, sem consultar o sistema", async () => {
+    const oculta = { ...proprio({ visivel: false }), show: vi.fn(), focus: vi.fn() };
+    const principal = { ...proprio(), show: vi.fn(), focus: vi.fn() };
+    const ativarOApp = vi.fn();
+    const { controle, ps, nut } = montar({ janelasDoApp: () => [oculta, principal], ativarOApp });
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).resolves.toEqual({});
+    await expect(cmd(controle, { acao: "abrirApp", app: "go subagents" })).resolves.toEqual({});
+    expect(principal.show).toHaveBeenCalledTimes(2);
+    expect(principal.focus).toHaveBeenCalledTimes(2);
+    expect(oculta.show).not.toHaveBeenCalled();
+    expect(ativarOApp).toHaveBeenCalledTimes(2);
+    expect(ps).not.toHaveBeenCalled();
+    expect(nut.chamadas).toEqual([]);
+  });
+  it("focarApp do próprio app sem janela aberta responde nao_encontrado", async () => {
     const { controle } = montar();
-    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).rejects.toThrow(MENSAGEM_PROPRIO_APP);
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).rejects.toThrow(/Go subagents/);
   });
 });
 
@@ -472,6 +487,22 @@ describe("macOS", () => {
     expect(jxa.mock.calls[0][0]).toContain("const x = 95, y = 95;");
     expect(nut.mouse.click).not.toHaveBeenCalled();
   });
+  it("rolar: cada passo vira 40 px (o libnut do Mac rola em pixels)", async () => {
+    const { controle, nut } = montarMac();
+    await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "baixo", quantidade: 3 });
+    await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "direita", quantidade: 50 });
+    expect(nut.mouse.scrollDown).toHaveBeenCalledWith(120);
+    expect(nut.mouse.scrollRight).toHaveBeenCalledWith(2000);
+  });
+  it("focarApp do próprio app com o nome do Mac (Go subagents.app) traz a janela sem JXA", async () => {
+    const principal = { ...proprio(), show: vi.fn(), focus: vi.fn() };
+    const ativarOApp = vi.fn();
+    const { controle, jxa } = montarMac({ janelasDoApp: () => [principal], ativarOApp, nomesDoApp: ["Go subagents", "go subagents", "electron"] });
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents.app" })).resolves.toEqual({});
+    expect(principal.focus).toHaveBeenCalled();
+    expect(ativarOApp).toHaveBeenCalled();
+    expect(jxa).not.toHaveBeenCalled();
+  });
   it("cmd, command e meta viram Command; option vira alt; Windows segue com LeftSuper", async () => {
     expect(resolverCombinacao("cmd+c", "darwin")).toEqual(["LeftCmd", "C"]);
     expect(resolverCombinacao("command+shift+z", "darwin")).toEqual(["LeftCmd", "LeftShift", "Z"]);
@@ -510,7 +541,9 @@ describe("macOS", () => {
     await expect(cmd(controle, { acao: "focarApp", app: "nada" })).rejects.toMatchObject({ motivo: "nao_encontrado" });
     jxa.mockResolvedValueOnce('{"achou":true,"ok":false,"pid":9}');
     await expect(cmd(controle, { acao: "focarApp", app: "safari" })).rejects.toThrow(/para a frente/);
-    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents.app" })).rejects.toThrow(MENSAGEM_PROPRIO_APP);
+    // O próprio app não passa pelo JXA; sem janela aberta, não há o que trazer.
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents.app" })).rejects.toMatchObject({ motivo: "nao_encontrado" });
+    expect(jxa).toHaveBeenCalledTimes(3);
   });
   it("abrirApp: open -a, espera a janela nova e traz para frente", async () => {
     const { controle, jxa } = montarMac();

@@ -69,7 +69,7 @@ describe("separarPermissoesDoApp", () => {
   });
 
   it("reconhece o próprio app", () => {
-    expect(["Go subagents", "electron.exe", "ELECTRON"].every(ehOProprioApp)).toBe(true);
+    expect(["Go subagents", "electron.exe", "ELECTRON", "Go subagents.app", " go subagents "].every(ehOProprioApp)).toBe(true);
     expect(ehOProprioApp("chrome")).toBe(false);
   });
 

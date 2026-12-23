@@ -134,6 +134,20 @@ describe("ferramentas do computador", () => {
     );
   });
 
+  it("focar e abrir o próprio app não pedem liberação (nomes do Windows e do Mac)", async () => {
+    for (const nome of ["go subagents", "Go subagents", "Go subagents.app", "electron.exe", "gosubagents"]) {
+      const { ferramenta, executadas } = montar("chrome", []);
+      const focar = await ferramenta("computador_focar_app").executar({ app: nome }, CONTEXTO);
+      const abrir = await ferramenta("computador_abrir_app").executar({ app: nome }, CONTEXTO);
+      expect(focar.erro).toBeUndefined();
+      expect(abrir.erro).toBeUndefined();
+      expect(executadas.map((c) => c.acao)).toEqual(["focarApp", "abrirApp"]);
+    }
+    const mac = montar("chrome", ["safari"]);
+    await mac.ferramenta("computador_focar_app").executar({ app: "Safari.app" }, CONTEXTO);
+    expect(mac.executadas).toEqual([{ acao: "focarApp", app: "safari" }]);
+  });
+
   it("abrir_app é bloqueado sem liberação e executado com liberação", async () => {
     const bloqueado = montar("chrome", []);
     const negado = await bloqueado.ferramenta("computador_abrir_app").executar({ app: "Notepad.exe" }, CONTEXTO);

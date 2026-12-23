@@ -35,6 +35,9 @@ const TEXTO_DA_FAIXA = TEXTOS_DA_FAIXA.pt.entrada;
 const TEXTO_DA_GRAVACAO = TEXTOS_DA_FAIXA.pt.gravacao;
 const NOME_DE_APP_VALIDO = /^[a-z0-9._ -]{1,60}$/;
 const TEMPO_PARA_ABRIR_APP_MS = 10_000;
+// O libnut do Mac rola em pixels (kCGScrollEventUnitPixel), e o do Windows em
+// unidades da roda: no Mac, cada passo vira 40 px (cerca de um dente da roda).
+const PIXELS_POR_PASSO_NO_MAC = 40;
 const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows e no macOS nesta versão.";
 const MENSAGEM_SEM_ACESSIBILIDADE =
   "Sem permissão de Acessibilidade. Ligue o Go subagents em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade.";
@@ -305,6 +308,7 @@ function criarControleDoComputador(d) {
     deveFicarProtegida = () => false,
     pidDoApp = process.pid,
     nomesDoApp = [],
+    ativarOApp = () => {},
     agora = () => new Date(),
     idioma = () => "pt",
     esperar = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -793,7 +797,7 @@ function criarControleDoComputador(d) {
         verificar();
         await mouse.setPosition(new Point(f.x, f.y));
         const rolar = { cima: mouse.scrollUp, baixo: mouse.scrollDown, esquerda: mouse.scrollLeft, direita: mouse.scrollRight }[c.direcao];
-        await rolar.call(mouse, c.quantidade);
+        await rolar.call(mouse, noMac ? c.quantidade * PIXELS_POR_PASSO_NO_MAC : c.quantidade);
         return {};
       }
       case "digitar": {
@@ -822,19 +826,33 @@ function criarControleDoComputador(d) {
 
   const normalizarApp = (app) => app.trim().toLowerCase().replace(noMac ? /\.app$/ : /\.exe$/, "");
 
+  const ehOProprioApp = (alvo) => nomesDoApp.some((n) => normalizarApp(String(n)) === alvo);
+
+  // Focar ou abrir o Go subagents só o traz para a frente (sem liberação); clicar
+  // e digitar nas janelas dele continuam recusados.
+  function focarOProprioApp() {
+    const janela = proprias().find((j) => (j.isVisible?.() || j.isMinimized?.()) && !deveFicarProtegida(j));
+    if (!janela) throw new ErroDoComputador("nao_encontrado", "Não achei nenhuma janela aberta do Go subagents.");
+    if (janela.isMinimized?.()) janela.restore();
+    janela.show();
+    janela.focus();
+    ativarOApp();
+    return {};
+  }
+
   async function focarApp(app) {
     const alvo = normalizarApp(app);
-    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    if (ehOProprioApp(alvo)) return focarOProprioApp();
     const r = await consultar(SCRIPTS.focar, { GO_APP: alvo });
     if (!r.achou) throw new ErroDoComputador("nao_encontrado", `Não achei nenhuma janela aberta do app "${alvo}".`);
-    if (r.pid === pidDoApp) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    if (r.pid === pidDoApp) return focarOProprioApp();
     if (!r.ok) throw new ErroDoComputador("falhou", `Não consegui trazer o app "${alvo}" para a frente.`);
     return {};
   }
 
   async function abrirApp(app) {
     const alvo = normalizarApp(app);
-    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    if (ehOProprioApp(alvo)) return focarOProprioApp();
     const lista = async () => {
       const r = await consultar(SCRIPTS.lista);
       return Array.isArray(r) ? r : [];
@@ -849,7 +867,7 @@ function criarControleDoComputador(d) {
     let janela = null;
     for (;;) {
       const atuais = await lista();
-      janela = atuais.find((j) => !antes.has(j.hwnd) && j.app === alvo) ?? atuais.find((j) => !antes.has(j.hwnd) && !nomesDoApp.some((n) => String(n).toLowerCase() === j.app)) ?? atuais.find((j) => j.app === alvo) ?? null;
+      janela = atuais.find((j) => !antes.has(j.hwnd) && j.app === alvo) ?? atuais.find((j) => !antes.has(j.hwnd) && !ehOProprioApp(j.app)) ?? atuais.find((j) => j.app === alvo) ?? null;
       if (janela || Date.now() >= prazo) break;
       await esperar(400);
     }
