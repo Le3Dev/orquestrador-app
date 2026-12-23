@@ -305,6 +305,7 @@ function criarControleDoComputador(d) {
     pastaDeVideos,
     pastaTemporaria = () => require("node:os").tmpdir(),
     janelasDoApp = () => [],
+    janelaPrincipal = () => null,
     deveFicarProtegida = () => false,
     pidDoApp = process.pid,
     nomesDoApp = [],
@@ -830,13 +831,31 @@ function criarControleDoComputador(d) {
 
   // Focar ou abrir o Go subagents só o traz para a frente (sem liberação); clicar
   // e digitar nas janelas dele continuam recusados.
+  // A janela certa é a principal (a do canvas), mesmo escondida na bandeja; sem
+  // ela, a maior janela aberta. Pegar a primeira da lista podia focar uma janela
+  // auxiliar e deixar a principal atrás do outro app.
+  function janelaParaFocar() {
+    const candidatas = proprias().filter((j) => !deveFicarProtegida(j));
+    const principal = janelaPrincipal();
+    if (principal && candidatas.includes(principal)) return principal;
+    const area = (j) => {
+      const b = j.getBounds?.() ?? {};
+      return (b.width ?? 0) * (b.height ?? 0);
+    };
+    return candidatas.filter((j) => j.isVisible?.() || j.isMinimized?.()).sort((a, b) => area(b) - area(a))[0] ?? null;
+  }
+
   function focarOProprioApp() {
-    const janela = proprias().find((j) => (j.isVisible?.() || j.isMinimized?.()) && !deveFicarProtegida(j));
+    const janela = janelaParaFocar();
     if (!janela) throw new ErroDoComputador("nao_encontrado", "Não achei nenhuma janela aberta do Go subagents.");
+    // No Mac o app é ativado antes, e a janela sobe para o topo depois: ativar
+    // sozinho só troca a barra de menus.
+    if (noMac) ativarOApp();
     if (janela.isMinimized?.()) janela.restore();
     janela.show();
+    if (noMac) janela.moveTop?.();
     janela.focus();
-    ativarOApp();
+    if (!noMac) ativarOApp();
     return {};
   }
 

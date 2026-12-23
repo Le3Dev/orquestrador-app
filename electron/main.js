@@ -1640,6 +1640,7 @@ const controleDoComputador = criarControleDoComputador({
   path,
   pastaDeVideos: () => path.join(app.getPath("videos"), "Go subagents"),
   janelasDoApp: () => BrowserWindow.getAllWindows(),
+  janelaPrincipal: () => janelaPrincipal,
   deveFicarProtegida: (janela) => modoInvisivel !== null && modoInvisivel.janela === janela,
   pidDoApp: process.pid,
   nomesDoApp: [app.getName(), "go subagents", "electron"],

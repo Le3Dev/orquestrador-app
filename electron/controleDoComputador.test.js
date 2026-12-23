@@ -285,6 +285,31 @@ describe("próprio app", () => {
     expect(ps).not.toHaveBeenCalled();
     expect(nut.chamadas).toEqual([]);
   });
+  it("focarApp do próprio app escolhe a janela principal e ignora auxiliares; no Windows segue sem moveTop", async () => {
+    const espiar = (j) => ({ ...j, show: vi.fn(), focus: vi.fn(), restore: vi.fn(), moveTop: vi.fn() });
+    const auxiliar = espiar(proprio({ bounds: { x: 0, y: 612, width: 500, height: 500 } }));
+    const principal = espiar(proprio({ visivel: false, bounds: { x: 0, y: 0, width: 1440, height: 900 } }));
+    const ativarOApp = vi.fn();
+    const { controle } = montar({ janelasDoApp: () => [auxiliar, principal], janelaPrincipal: () => principal, ativarOApp });
+    await expect(cmd(controle, { acao: "focarApp", app: "go subagents" })).resolves.toEqual({});
+    expect(principal.show).toHaveBeenCalledTimes(1);
+    expect(principal.focus).toHaveBeenCalledTimes(1);
+    expect(principal.moveTop).not.toHaveBeenCalled();
+    expect(auxiliar.show).not.toHaveBeenCalled();
+    expect(auxiliar.focus).not.toHaveBeenCalled();
+    expect(ativarOApp.mock.invocationCallOrder[0]).toBeGreaterThan(principal.focus.mock.invocationCallOrder[0]);
+  });
+  it("focarApp do próprio app sem a principal usa a maior janela visível, não a primeira", async () => {
+    const espiar = (j) => ({ ...j, show: vi.fn(), focus: vi.fn() });
+    const pequena = espiar(proprio({ bounds: { x: 0, y: 0, width: 360, height: 240 } }));
+    const oculta = espiar(proprio({ visivel: false, bounds: { x: 0, y: 0, width: 3000, height: 3000 } }));
+    const grande = espiar(proprio({ bounds: { x: 0, y: 0, width: 1440, height: 900 } }));
+    const { controle } = montar({ janelasDoApp: () => [pequena, oculta, grande], janelaPrincipal: () => null });
+    await cmd(controle, { acao: "focarApp", app: "go subagents" });
+    expect(grande.focus).toHaveBeenCalled();
+    expect(pequena.focus).not.toHaveBeenCalled();
+    expect(oculta.show).not.toHaveBeenCalled();
+  });
   it("focarApp do próprio app sem janela aberta responde nao_encontrado", async () => {
     const { controle } = montar();
     await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).rejects.toThrow(/Go subagents/);
@@ -501,6 +526,24 @@ describe("macOS", () => {
     await expect(cmd(controle, { acao: "focarApp", app: "Go subagents.app" })).resolves.toEqual({});
     expect(principal.focus).toHaveBeenCalled();
     expect(ativarOApp).toHaveBeenCalled();
+    expect(jxa).not.toHaveBeenCalled();
+  });
+  it("no Mac, focar o próprio app ativa o app e sobe a principal (restore, show, moveTop, focus), ignorando a auxiliar", async () => {
+    const ordem = [];
+    const espiar = (nome, j, minimizada = false) => ({
+      ...j,
+      isMinimized: () => minimizada,
+      restore: vi.fn(() => ordem.push(`${nome}.restore`)),
+      show: vi.fn(() => ordem.push(`${nome}.show`)),
+      moveTop: vi.fn(() => ordem.push(`${nome}.moveTop`)),
+      focus: vi.fn(() => ordem.push(`${nome}.focus`)),
+    });
+    const auxiliar = espiar("auxiliar", proprio({ bounds: { x: 0, y: 612, width: 500, height: 500 } }));
+    const principal = espiar("principal", proprio({ visivel: false }), true);
+    const ativarOApp = vi.fn(() => ordem.push("ativar"));
+    const { controle, jxa } = montarMac({ janelasDoApp: () => [auxiliar, principal], janelaPrincipal: () => principal, ativarOApp, nomesDoApp: ["Go subagents"] });
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).resolves.toEqual({});
+    expect(ordem).toEqual(["ativar", "principal.restore", "principal.show", "principal.moveTop", "principal.focus"]);
     expect(jxa).not.toHaveBeenCalled();
   });
   it("cmd, command e meta viram Command; option vira alt; Windows segue com LeftSuper", async () => {
