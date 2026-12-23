@@ -22,8 +22,11 @@ export interface AvisoDoCelular {
   turnoId?: string;
 }
 
-/** Categoria do aviso de plano, que mostra o botão "Aprovar" na notificação. */
-export const CATEGORIA_PLANO_PARA_APROVAR = "plano-para-aprovar";
+/**
+ * Categoria do aviso de plano, que mostra o botão "Aprovar" na notificação.
+ * Sem `-` nem `:`: o expo-notifications pede para não usá-los no identificador da categoria.
+ */
+export const CATEGORIA_PLANO_PARA_APROVAR = "planoParaAprovar";
 
 /** Identificador da ação "Aprovar" na categoria {@link CATEGORIA_PLANO_PARA_APROVAR}. */
 export const ACAO_APROVAR = "aprovar";
