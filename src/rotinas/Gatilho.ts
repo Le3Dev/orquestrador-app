@@ -17,27 +17,46 @@ export const MAXIMO_DE_REPOSITORIOS_VIGIADOS = 10;
 export const MAXIMO_DE_CANAIS_VIGIADOS = 5;
 export const TAMANHO_MAXIMO_DA_PALAVRA_CHAVE = 100;
 
+export const TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO = 200;
+export const TAMANHO_MAXIMO_DA_PASTA = 1_000;
+export const MAXIMO_DE_EXTENSOES = 20;
+
 export const MENSAGEM_DE_EVENTO_DO_GATILHO_INVALIDO =
-  "Escolha a fonte do evento (GitHub ou Slack) e um tipo de evento que ela ofereça.";
+  "Escolha a fonte do evento (GitHub, Slack, Gmail, pasta ou Telegram) e um tipo de evento que ela ofereça.";
 export const MENSAGEM_DE_REPOSITORIOS_INVALIDOS = `Informe de 1 a ${MAXIMO_DE_REPOSITORIOS_VIGIADOS} repositórios no formato dono/repositório.`;
 export const MENSAGEM_DE_CANAIS_INVALIDOS = `Informe de 1 a ${MAXIMO_DE_CANAIS_VIGIADOS} canais (pelo identificador do canal).`;
 export const MENSAGEM_DE_PALAVRA_CHAVE_INVALIDA = `A palavra-chave deve ter até ${TAMANHO_MAXIMO_DA_PALAVRA_CHAVE} caracteres.`;
+export const MENSAGEM_DE_PALAVRA_CHAVE_OBRIGATORIA = "Informe a palavra que, numa mensagem sua no Telegram, começa a automação.";
+export const MENSAGEM_DE_TEXTO_DO_FILTRO_INVALIDO = `O remetente e o assunto devem ser textos de até ${TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO} caracteres.`;
+export const MENSAGEM_DE_PASTA_INVALIDA = "Informe o caminho completo da pasta a vigiar (por exemplo, C:\\Users\\voce\\Downloads).";
+export const MENSAGEM_DE_EXTENSOES_INVALIDAS = `Informe até ${MAXIMO_DE_EXTENSOES} extensões de arquivo, só letras e números (por exemplo, pdf).`;
 export const MENSAGEM_DE_FILTRO_INVALIDO = "O filtro do evento deve ser um objeto com repositórios, canais, palavra-chave e se ignora as suas mensagens.";
 
 const FORMATO_DO_REPOSITORIO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const FORMATO_DO_CANAL = /^[A-Za-z0-9_-]{1,40}$/;
+/** Caminho absoluto no Windows (C:\..., \\servidor\...) ou no Mac e no Linux (/...). */
+const FORMATO_DA_PASTA = /^([A-Za-z]:[\\/]|\\\\|\/)/;
+const FORMATO_DA_EXTENSAO = /^[a-z0-9]{1,10}$/;
 
 /**
  * O que restringe um gatilho por evento. Repositórios valem para o GitHub
  * (obrigatório); canais, para o Slack (obrigatório). A palavra-chave vale para
- * todos e ignora maiúsculas. `ignorarMinhasMensagens` (padrão: sim) vale para o
- * Slack: as mensagens do próprio usuário não disparam.
+ * todos, ignora maiúsculas e é obrigatória no Telegram. `ignorarMinhasMensagens`
+ * (padrão: sim) vale para o Slack: as mensagens do próprio usuário não disparam.
+ * Gmail: `remetente` e `assuntoContem` (contém, sem diferenciar maiúsculas) e
+ * `comAnexoPdf`. Pasta: `pasta` (caminho absoluto, obrigatório) e `extensoes`
+ * (sem o ponto, minúsculas; ausente: todas).
  */
 export interface FiltroDoEvento {
   repositorios?: string[] | undefined;
   canais?: string[] | undefined;
   palavraChave?: string | undefined;
   ignorarMinhasMensagens?: boolean | undefined;
+  remetente?: string | undefined;
+  assuntoContem?: string | undefined;
+  comAnexoPdf?: boolean | undefined;
+  pasta?: string | undefined;
+  extensoes?: string[] | undefined;
 }
 
 export type DadosDoGatilho =
@@ -159,7 +178,8 @@ function eventoValido(dados: unknown): DadosDoGatilhoPorEvento {
   if (typeof filtroBruto !== "object" || filtroBruto === null || Array.isArray(filtroBruto)) {
     throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
   }
-  const { repositorios, canais, palavraChave, ignorarMinhasMensagens } = filtroBruto as Record<string, unknown>;
+  const { repositorios, canais, palavraChave, ignorarMinhasMensagens, remetente, assuntoContem, comAnexoPdf, pasta, extensoes } =
+    filtroBruto as Record<string, unknown>;
 
   const filtro: DadosDoGatilhoPorEvento["filtro"] = { ignorarMinhasMensagens: true };
   if (fonte === "github") {
@@ -167,11 +187,34 @@ function eventoValido(dados: unknown): DadosDoGatilhoPorEvento {
       throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
     }
     filtro.repositorios = listaDeTextos(repositorios, FORMATO_DO_REPOSITORIO, MAXIMO_DE_REPOSITORIOS_VIGIADOS, MENSAGEM_DE_REPOSITORIOS_INVALIDOS);
-  } else {
+  } else if (fonte === "slack") {
     if (repositorios !== undefined) {
       throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
     }
     filtro.canais = listaDeTextos(canais, FORMATO_DO_CANAL, MAXIMO_DE_CANAIS_VIGIADOS, MENSAGEM_DE_CANAIS_INVALIDOS);
+  } else if (repositorios !== undefined || canais !== undefined) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+  }
+  if (fonte === "gmail") {
+    const remetenteCerto = textoOpcional(remetente, TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO, MENSAGEM_DE_TEXTO_DO_FILTRO_INVALIDO);
+    const assuntoCerto = textoOpcional(assuntoContem, TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO, MENSAGEM_DE_TEXTO_DO_FILTRO_INVALIDO);
+    if (remetenteCerto !== null) filtro.remetente = remetenteCerto;
+    if (assuntoCerto !== null) filtro.assuntoContem = assuntoCerto;
+    if (comAnexoPdf !== undefined && comAnexoPdf !== null) {
+      if (typeof comAnexoPdf !== "boolean") {
+        throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_FILTRO_INVALIDO);
+      }
+      if (comAnexoPdf) filtro.comAnexoPdf = true;
+    }
+  }
+  if (fonte === "pasta") {
+    const caminho = textoOpcional(pasta, TAMANHO_MAXIMO_DA_PASTA, MENSAGEM_DE_PASTA_INVALIDA);
+    if (caminho === null || !FORMATO_DA_PASTA.test(caminho)) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_PASTA_INVALIDA);
+    }
+    filtro.pasta = caminho;
+    const extensoesCertas = extensoesValidas(extensoes);
+    if (extensoesCertas.length > 0) filtro.extensoes = extensoesCertas;
   }
   if (palavraChave !== undefined && palavraChave !== null) {
     const aparada = typeof palavraChave === "string" ? palavraChave.trim() : null;
@@ -188,7 +231,47 @@ function eventoValido(dados: unknown): DadosDoGatilhoPorEvento {
     }
     filtro.ignorarMinhasMensagens = ignorarMinhasMensagens;
   }
+  if (fonte === "telegram" && filtro.palavraChave === undefined) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_PALAVRA_CHAVE_OBRIGATORIA);
+  }
   return { tipo: "evento", fonte, evento: bruto.evento as TipoDeEvento, filtro };
+}
+
+/** Texto aparado; vazio ou ausente vira `null`. */
+function textoOpcional(valor: unknown, limite: number, mensagem: string): string | null {
+  if (valor === undefined || valor === null) {
+    return null;
+  }
+  const aparado = typeof valor === "string" ? valor.trim() : null;
+  if (aparado === null || aparado.length > limite) {
+    throw new ErroDeRotina("dados_invalidos", mensagem);
+  }
+  return aparado === "" ? null : aparado;
+}
+
+/** Sem o ponto, em minúsculas, sem repetir. */
+function extensoesValidas(valor: unknown): string[] {
+  if (valor === undefined || valor === null) {
+    return [];
+  }
+  if (!Array.isArray(valor) || valor.length > MAXIMO_DE_EXTENSOES) {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_EXTENSOES_INVALIDAS);
+  }
+  const unicas = new Set<string>();
+  for (const item of valor as unknown[]) {
+    const extensao = typeof item === "string" ? item.trim().replace(/^\.+/, "").toLowerCase() : null;
+    if (extensao === null || !FORMATO_DA_EXTENSAO.test(extensao)) {
+      throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_EXTENSOES_INVALIDAS);
+    }
+    unicas.add(extensao);
+  }
+  return [...unicas];
+}
+
+/** A extensão de um nome de arquivo, sem o ponto e em minúsculas ("" se não houver). */
+export function extensaoDoArquivo(nome: string): string {
+  const ponto = nome.lastIndexOf(".");
+  return ponto <= 0 ? "" : nome.slice(ponto + 1).toLowerCase();
 }
 
 /**
@@ -267,11 +350,22 @@ export class Gatilho {
     if (dados === null || dados.fonte !== evento.fonte || dados.evento !== evento.tipo) {
       return false;
     }
-    const { repositorios, canais, palavraChave } = dados.filtro;
+    const { repositorios, canais, palavraChave, remetente, assuntoContem, extensoes } = dados.filtro;
     if (repositorios !== undefined && !repositorios.some((repo) => repo.toLowerCase() === evento.repositorio?.toLowerCase())) {
       return false;
     }
     if (canais !== undefined && !canais.some((canal) => canal === evento.canal)) {
+      return false;
+    }
+    // Gmail: o remetente vai no autor, o assunto no título. O anexo em PDF é conferido pela fonte, na busca.
+    if (remetente !== undefined && !(evento.autor ?? "").toLowerCase().includes(remetente.toLowerCase())) {
+      return false;
+    }
+    if (assuntoContem !== undefined && !(evento.titulo ?? "").toLowerCase().includes(assuntoContem.toLowerCase())) {
+      return false;
+    }
+    // Pasta: o nome do arquivo vai no título. A pasta em si é da vigia, que só avisa a rotina dela.
+    if (extensoes !== undefined && !extensoes.includes(extensaoDoArquivo(evento.titulo ?? ""))) {
       return false;
     }
     if (palavraChave !== undefined) {
@@ -322,7 +416,8 @@ export class Gatilho {
       case "uma_vez":
         return { tipo: "uma_vez", em: dados.em };
       case "evento": {
-        const { repositorios, canais, palavraChave, ignorarMinhasMensagens } = dados.filtro ?? {};
+        const { repositorios, canais, palavraChave, ignorarMinhasMensagens, remetente, assuntoContem, comAnexoPdf, pasta, extensoes } =
+          dados.filtro ?? {};
         return {
           tipo: "evento",
           fonte: dados.fonte,
@@ -331,6 +426,11 @@ export class Gatilho {
             ...(repositorios === undefined ? {} : { repositorios: [...repositorios] }),
             ...(canais === undefined ? {} : { canais: [...canais] }),
             ...(palavraChave === undefined ? {} : { palavraChave }),
+            ...(remetente === undefined ? {} : { remetente }),
+            ...(assuntoContem === undefined ? {} : { assuntoContem }),
+            ...(comAnexoPdf === undefined ? {} : { comAnexoPdf }),
+            ...(pasta === undefined ? {} : { pasta }),
+            ...(extensoes === undefined ? {} : { extensoes: [...extensoes] }),
             ignorarMinhasMensagens: ignorarMinhasMensagens ?? true,
           },
         } satisfies DadosDoGatilhoPorEvento;

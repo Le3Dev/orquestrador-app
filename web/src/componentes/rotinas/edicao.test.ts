@@ -23,6 +23,7 @@ function valida(alteracoes: Partial<RotinaEmEdicao> = {}): RotinaEmEdicao {
     etapas: [{ chave: "a", tipo: "pedido", orquestradorId: "o1", texto: "Rode os testes", modo: "execucao" }],
     aoPerder: "pular",
     planoNaPrimeiraEtapa: true,
+    avisarNoTelegram: false,
     ...alteracoes,
   };
 }
@@ -243,5 +244,80 @@ describe("gatilho por evento", () => {
     expect(problema(evento({ itens: Array.from({ length: 11 }, (_, i) => `a/r${i}`).join(" ") }))).toMatch(/no máximo 10/);
     expect(problema(evento({ fonte: "slack", evento: "mensagem", itens: "a b c d e f" }))).toMatch(/no máximo 5/);
     expect(problema(evento({}))).toBeNull();
+  });
+});
+
+describe("gatilhos de Gmail, pasta e Telegram", () => {
+  const porEvento = (alteracoes: Partial<RotinaEmEdicao["gatilho"]>) =>
+    valida({ gatilho: { ...gatilhoPadrao(), tipo: "evento", ...alteracoes } });
+
+  it("Gmail: os filtros opcionais vão ao servidor só quando preenchidos", () => {
+    const rotina = porEvento({ fonte: "gmail", evento: "email-recebido", remetente: " banco ", assuntoContem: "boleto", comAnexoPdf: true });
+
+    expect(problema(rotina)).toBeNull();
+    expect(gatilhoParaOServidor(rotina.gatilho)).toEqual({
+      tipo: "evento",
+      fonte: "gmail",
+      evento: "email-recebido",
+      filtro: { remetente: "banco", assuntoContem: "boleto", comAnexoPdf: true },
+    });
+    expect(gatilhoParaOServidor(porEvento({ fonte: "gmail", evento: "email-recebido" }).gatilho)).toEqual({
+      tipo: "evento",
+      fonte: "gmail",
+      evento: "email-recebido",
+      filtro: {},
+    });
+  });
+
+  it("pasta: obrigatória e com caminho completo; extensões sem ponto e em minúsculas", () => {
+    expect(problema(porEvento({ fonte: "pasta", evento: "arquivo-novo", pasta: "" }))).toContain("pasta");
+    expect(problema(porEvento({ fonte: "pasta", evento: "arquivo-novo", pasta: "Downloads" }))).toContain("caminho completo");
+    expect(problema(porEvento({ fonte: "pasta", evento: "arquivo-novo", pasta: "C:\\x", extensoes: "p-d-f" }))).toContain("extensões");
+
+    const rotina = porEvento({ fonte: "pasta", evento: "arquivo-novo", pasta: "C:\\Users\\eu\\Downloads", extensoes: ".PDF, jpg pdf" });
+    expect(problema(rotina)).toBeNull();
+    expect(gatilhoParaOServidor(rotina.gatilho)).toEqual({
+      tipo: "evento",
+      fonte: "pasta",
+      evento: "arquivo-novo",
+      filtro: { pasta: "C:\\Users\\eu\\Downloads", extensoes: ["pdf", "jpg"] },
+    });
+    expect(problema(porEvento({ fonte: "pasta", evento: "arquivo-novo", pasta: "/Users/eu/Downloads" }))).toBeNull();
+  });
+
+  it("Telegram: a palavra-chave é obrigatória", () => {
+    expect(problema(porEvento({ fonte: "telegram", evento: "mensagem", palavraChave: " " }))).toContain("palavra");
+    const rotina = porEvento({ fonte: "telegram", evento: "mensagem", palavraChave: "boletos" });
+    expect(problema(rotina)).toBeNull();
+    expect(gatilhoParaOServidor(rotina.gatilho)).toEqual({
+      tipo: "evento",
+      fonte: "telegram",
+      evento: "mensagem",
+      filtro: { palavraChave: "boletos" },
+    });
+  });
+
+  it("volta da rotina salva para a edição com os filtros novos", () => {
+    const edicao = emEdicao({
+      nome: "Boletos",
+      gatilho: { tipo: "evento", fonte: "pasta", evento: "arquivo-novo", filtro: { pasta: "/tmp/x", extensoes: ["pdf", "png"] } },
+      etapas: [{ tipo: "pedido", orquestradorId: "o1", texto: "Organize", modo: "execucao" }],
+      aoPerder: "pular",
+      avisarNoTelegram: true,
+    });
+    expect(edicao.gatilho).toMatchObject({ fonte: "pasta", pasta: "/tmp/x", extensoes: "pdf, png" });
+    expect(edicao.avisarNoTelegram).toBe(true);
+  });
+});
+
+describe("avisarNoTelegram", () => {
+  it("vai no corpo da criação e, na edição, só quando muda", () => {
+    expect(paraNovaRotina(valida({ avisarNoTelegram: true })).avisarNoTelegram).toBe(true);
+
+    const salva = { nome: "Relatório", gatilho: { tipo: "diario" as const, hora: "09:00" }, etapas: paraNovaRotina(valida()).etapas, aoPerder: "pular" as const };
+    expect(paraAlteracoes(valida(), { ...salva, avisarNoTelegram: false })).toEqual({});
+    expect(paraAlteracoes(valida({ avisarNoTelegram: true }), salva)).toEqual({ avisarNoTelegram: true });
+    expect(paraAlteracoes(valida(), { ...salva, avisarNoTelegram: true })).toEqual({ avisarNoTelegram: false });
+    expect(paraNovaRotina(valida())).not.toHaveProperty("avisarNoTelegram");
   });
 });

@@ -1,15 +1,30 @@
 import { ErroDeRotina, resumirTexto } from "./ErroDeRotina";
 
-export const FONTES_DE_EVENTO = ["github", "slack"] as const;
+export const FONTES_DE_EVENTO = ["github", "slack", "gmail", "pasta", "telegram"] as const;
 export type FonteDoEvento = (typeof FONTES_DE_EVENTO)[number];
 
 /** Os tipos de evento que cada fonte sabe entregar. */
 export const TIPOS_DE_EVENTO_POR_FONTE = {
   github: ["pr_aberto", "issue_nova", "ci_quebrado"],
   slack: ["mensagem"],
+  gmail: ["email-recebido"],
+  pasta: ["arquivo-novo"],
+  telegram: ["mensagem"],
 } as const satisfies Record<FonteDoEvento, readonly string[]>;
 
 export type TipoDeEvento = (typeof TIPOS_DE_EVENTO_POR_FONTE)[FonteDoEvento][number];
+
+/** Todos os tipos de evento, sem repetir (para os esquemas de leitura). */
+export const TODOS_OS_TIPOS_DE_EVENTO = [...new Set(Object.values(TIPOS_DE_EVENTO_POR_FONTE).flat())] as [
+  TipoDeEvento,
+  ...TipoDeEvento[],
+];
+
+/**
+ * Fontes que avisam na hora (o app recebe o evento e dispara), em vez de serem
+ * consultadas a cada 2 minutos: a pasta (vigia local) e o Telegram.
+ */
+export const FONTES_IMEDIATAS: readonly FonteDoEvento[] = ["pasta", "telegram"];
 
 export const TAMANHO_MAXIMO_DO_TITULO_DO_EVENTO = 300;
 export const TAMANHO_MAXIMO_DO_TEXTO_DO_EVENTO = 4_000;

@@ -46,6 +46,17 @@ export interface DependenciasDoServicoDeRotinas {
   agora: () => Date;
   /** De onde vêm os eventos das rotinas por evento. Sem a fonte de um evento, a rotina fica quieta. */
   fontesDeEventos?: FontesDeEventos | undefined;
+  /** Confere se a pasta vigiada (gatilho "arquivo novo numa pasta") existe. Sem ela, não se confere. */
+  pastaExiste?: ((caminho: string) => Promise<boolean>) | undefined;
+}
+
+/** O que aconteceu com cada Rotina que se interessou por um evento recebido na hora. */
+export interface DisparoPorEvento {
+  rotinaId: string;
+  rotinaNome: string;
+  /** A execução começou; senão, `motivo` diz por que ficou sem execução. */
+  comecou: boolean;
+  motivo: string | null;
 }
 
 export interface PedidoDeRotina {
@@ -57,6 +68,8 @@ export interface PedidoDeRotina {
   ativa?: boolean | undefined;
   /** Padrão: sim. Só tem efeito com gatilho por evento. */
   planoNaPrimeiraEtapa?: boolean | undefined;
+  /** Padrão: não. */
+  avisarNoTelegram?: boolean | undefined;
 }
 
 /** Só o que vier preenchido muda; o resto da Rotina fica como está. */
@@ -67,6 +80,7 @@ export interface AlteracoesPedidasDaRotina {
   aoPerder?: AoPerder | undefined;
   ativa?: boolean | undefined;
   planoNaPrimeiraEtapa?: boolean | undefined;
+  avisarNoTelegram?: boolean | undefined;
 }
 
 type RetomadaDaExecucao = "etapa_atual" | "plano_aprovado";
@@ -118,6 +132,7 @@ export class ServicoDeRotinas {
     const { repositorioDeRotinas, publicador, gerarId, agora } = this.dependencias;
     const rotina = Rotina.criar({ ...pedido, id: gerarId(), agora: agora() });
     await this.garantirOrquestradores(rotina.etapas);
+    await this.garantirPasta(rotina);
     await this.prepararMarcador(rotina);
     // O limite é conferido depois da espera: dois pedidos juntos não passam dele.
     if (repositorioDeRotinas.todas().length >= LIMITE_DE_ROTINAS) {
@@ -141,6 +156,9 @@ export class ServicoDeRotinas {
     this.aplicar(tentativa, alteracoes, agora());
     if (alteracoes.etapas !== undefined) {
       await this.garantirOrquestradores(tentativa.etapas);
+    }
+    if (alteracoes.gatilho !== undefined) {
+      await this.garantirPasta(tentativa);
     }
 
     // A Rotina pode ter mudado (a agenda anda) durante a espera: a alteração vale sobre a versão de agora.
@@ -317,6 +335,42 @@ export class ServicoDeRotinas {
   }
 
   /**
+   * Um evento chegou na hora (arquivo novo numa pasta, mensagem no Telegram),
+   * sem esperar a consulta periódica. Dispara as rotinas por evento ativas que
+   * o aceitam (ou só a `rotinaId`, quando quem vigia já sabe de quem é o
+   * evento) e conta o que houve com cada uma. Nunca lança: a falha de uma
+   * rotina é registrada e não impede as outras.
+   */
+  async receberEvento(evento: EventoExterno, rotinaId?: string): Promise<DisparoPorEvento[]> {
+    const { repositorioDeRotinas, agora } = this.dependencias;
+    const candidatas = rotinaId === undefined ? repositorioDeRotinas.todas() : [repositorioDeRotinas.buscar(rotinaId)];
+    const disparos: DisparoPorEvento[] = [];
+    for (const candidata of candidatas) {
+      if (candidata === null) {
+        continue;
+      }
+      try {
+        // Relê: a Rotina pode ter mudado desde a listagem.
+        const rotina = repositorioDeRotinas.buscar(candidata.id);
+        if (rotina === null || !rotina.vigiaEventos || !rotina.gatilho.aceita(evento)) {
+          continue;
+        }
+        const motivo = await this.dispararPorEvento(rotina, evento, agora());
+        disparos.push({ rotinaId: rotina.id, rotinaNome: rotina.nome, comecou: motivo === null, motivo });
+      } catch (erro) {
+        console.error(`[rotinas] Falha ao disparar a rotina "${candidata.id}" pelo evento recebido:`, detalheDe(erro));
+        disparos.push({
+          rotinaId: candidata.id,
+          rotinaNome: candidata.nome,
+          comecou: false,
+          motivo: `Não foi possível começar: ${detalheDe(erro)}`,
+        });
+      }
+    }
+    return disparos;
+  }
+
+  /**
    * O app vai fechar: as execuções que rodam são abortadas e ficam
    * `interrompida`. As que esperam aprovação ficam como estão.
    */
@@ -405,7 +459,7 @@ export class ServicoDeRotinas {
    * se a anterior não terminou ou se a rotina já chegou ao teto de disparos da
    * hora; o salto é registrado no máximo uma vez por hora e motivo.
    */
-  private async dispararPorEvento(rotina: Rotina, evento: EventoExterno, agora: Date): Promise<void> {
+  private async dispararPorEvento(rotina: Rotina, evento: EventoExterno, agora: Date): Promise<string | null> {
     const { repositorioDeRotinas, repositorioDeExecucoes, publicador, gerarId } = this.dependencias;
     const ativa = repositorioDeExecucoes.ativaDaRotina(rotina.id);
     let motivoDoSalto: string | null = null;
@@ -419,18 +473,37 @@ export class ServicoDeRotinas {
       rotina.registrarDisparoPorEvento(agora);
       rotina.registrarExecucao(agora);
       await this.comecar(rotina, "evento", agora, evento);
-      return;
+      return null;
     }
 
     const chave = `${rotina.id}|${motivoDoSalto}`;
     const ultimo = this.saltosDeEventos.get(chave);
     if (ultimo !== undefined && agora.getTime() - ultimo < UMA_HORA_EM_MS) {
-      return;
+      return motivoDoSalto;
     }
     this.saltosDeEventos.set(chave, agora.getTime());
     const execucao = ExecucaoDaRotina.pular({ id: gerarId(), rotina, origem: "evento", agora, motivo: motivoDoSalto, evento });
     await repositorioDeExecucoes.salvarExecucao(execucao);
     publicador.publicar({ tipo: "execucao_encerrada", execucao: execucao.paraDados(), situacao: execucao.situacao });
+    return motivoDoSalto;
+  }
+
+  /** O gatilho "arquivo novo numa pasta" precisa de uma pasta que exista neste computador. */
+  private async garantirPasta(rotina: Rotina): Promise<void> {
+    const pasta = rotina.gatilho.dadosDoEvento()?.filtro.pasta;
+    const { pastaExiste } = this.dependencias;
+    if (pasta === undefined || pastaExiste === undefined) {
+      return;
+    }
+    let existe: boolean;
+    try {
+      existe = await pastaExiste(pasta);
+    } catch {
+      existe = false;
+    }
+    if (!existe) {
+      throw new ErroDeRotina("dados_invalidos", `A pasta "${pasta}" não existe ou não pode ser aberta. Escolha uma pasta deste computador.`);
+    }
   }
 
   private async garantirOrquestradores(etapas: readonly EtapaDaRotina[]): Promise<void> {

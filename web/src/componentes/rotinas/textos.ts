@@ -96,6 +96,22 @@ export function descreverGatilho(gatilho: DadosDoGatilho): string {
           });
     }
     case "evento": {
+      // As fontes novas ainda não têm textos traduzidos: frases em português, como na tela "Quando… então…".
+      if (gatilho.fonte === "gmail") {
+        const partes = [
+          gatilho.filtro.remetente ? `de "${gatilho.filtro.remetente}"` : "",
+          gatilho.filtro.assuntoContem ? `com "${gatilho.filtro.assuntoContem}" no assunto` : "",
+          gatilho.filtro.comAnexoPdf ? "com PDF anexo" : "",
+        ].filter((parte) => parte !== "");
+        return `Quando chegar um e-mail${partes.length === 0 ? "" : ` ${partes.join(", ")}`}`;
+      }
+      if (gatilho.fonte === "pasta") {
+        const extensoes = gatilho.filtro.extensoes?.length ? ` (${gatilho.filtro.extensoes.join(", ")})` : "";
+        return `Quando aparecer um arquivo${extensoes} em ${gatilho.filtro.pasta ?? "uma pasta"}`;
+      }
+      if (gatilho.fonte === "telegram") {
+        return `Quando eu mandar no Telegram uma mensagem com "${gatilho.filtro.palavraChave ?? ""}"`;
+      }
       const lugares = (gatilho.fonte === "github" ? gatilho.filtro.repositorios : gatilho.filtro.canais) ?? [];
       const onde =
         gatilho.fonte === "github"
@@ -115,6 +131,8 @@ export const ROTULOS_DOS_EVENTOS: Readonly<Record<string, string>> = {
   issue_nova: t("chatETelas.rotina.eventoIssue"),
   ci_quebrado: t("chatETelas.rotina.eventoCi"),
   mensagem: t("chatETelas.rotina.eventoMensagem"),
+  "email-recebido": "E-mail recebido no Gmail",
+  "arquivo-novo": "Arquivo novo na pasta",
 };
 
 /** O evento em poucas palavras, para o seletor. */
@@ -123,6 +141,8 @@ export const ROTULOS_CURTOS_DOS_EVENTOS: Readonly<Record<string, string>> = {
   issue_nova: t("chatETelas.rotina.eventoIssueCurto"),
   ci_quebrado: t("chatETelas.rotina.eventoCiCurto"),
   mensagem: t("chatETelas.rotina.eventoMensagemCurto"),
+  "email-recebido": "E-mail recebido",
+  "arquivo-novo": "Arquivo novo",
 };
 
 /** "hoje às 09:00", "amanhã às 09:00" ou "05/12 às 09:00". */

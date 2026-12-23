@@ -202,6 +202,38 @@ describe("ServicoDoTelegram", () => {
     });
   });
 
+  describe("interceptadores (automações pela palavra-chave)", () => {
+    it("a mensagem consumida recebe a resposta do interceptador e não vira pedido", async () => {
+      const servico = await conectado();
+      const vistas: string[] = [];
+      servico.aoReceberMensagem(async ({ texto }) => {
+        vistas.push(texto);
+        return texto.includes("boletos") ? "Começando a automação 'Boletos'…" : null;
+      });
+
+      await servico.receber([mensagem(PESSOA, "organiza os boletos")]);
+      await servico.aguardarPedidos();
+
+      expect(vistas).toEqual(["organiza os boletos"]);
+      expect(assistente.pedidos).toEqual([]);
+      expect(bot.textos(PESSOA)).toEqual(["Começando a automação 'Boletos'…"]);
+    });
+
+    it("mensagem que não casa (ou interceptador que falha) segue como pedido ao Assistente", async () => {
+      const servico = await conectado();
+      servico.aoReceberMensagem(async () => {
+        throw new Error("quebrou");
+      });
+      const tirar = servico.aoReceberMensagem(async () => null);
+
+      await servico.receber([mensagem(PESSOA, "faz a planilha")]);
+      await servico.aguardarPedidos();
+      tirar();
+
+      expect(assistente.pedidos).toEqual(["faz a planilha"]);
+    });
+  });
+
   describe("pedidos", () => {
     it("pedido de texto vai ao Assistente e a resposta volta com os arquivos novos", async () => {
       const servico = await conectado();

@@ -63,6 +63,21 @@ export interface DependenciasDoServicoDoTelegram {
   intervaloDoDigitandoEmMs?: number;
 }
 
+/** Uma mensagem de texto da pessoa vinculada, como os interceptadores a recebem. */
+export interface MensagemRecebidaDoTelegram {
+  /** Identidade da mensagem no Telegram ("chat/mensagem"). */
+  id: string;
+  texto: string;
+  autor: string;
+}
+
+/**
+ * Ponto de extensão: olha a mensagem antes de ela virar pedido ao Assistente
+ * (por exemplo, a palavra-chave de uma automação). Devolve a resposta à pessoa
+ * quando a mensagem foi consumida; `null` deixa a mensagem seguir como pedido.
+ */
+export type InterceptadorDeMensagens = (mensagem: MensagemRecebidaDoTelegram) => Promise<string | null>;
+
 /** Áudios mais longos que isso pedem texto: a transcrição local seria lenta demais. */
 export const DURACAO_MAXIMA_DO_AUDIO_EM_S = 5 * 60;
 
@@ -111,6 +126,7 @@ export class ServicoDoTelegram implements CanalDoCelular {
   private fila: Promise<void> = Promise.resolve();
   private controlador = new AbortController();
   private readonly ouvintes = new Set<() => void>();
+  private readonly interceptadores = new Set<InterceptadorDeMensagens>();
 
   private readonly gerarCodigo: () => string;
   private readonly agora: () => Date;
@@ -171,6 +187,12 @@ export class ServicoDoTelegram implements CanalDoCelular {
   aoMudarConexao(ouvinte: () => void): () => void {
     this.ouvintes.add(ouvinte);
     return () => this.ouvintes.delete(ouvinte);
+  }
+
+  /** Registra um interceptador das mensagens de texto. Devolve a função que o tira. */
+  aoReceberMensagem(interceptador: InterceptadorDeMensagens): () => void {
+    this.interceptadores.add(interceptador);
+    return () => this.interceptadores.delete(interceptador);
   }
 
   async salvarToken(tokenInformado: string): Promise<EstadoDoTelegram> {
@@ -363,7 +385,33 @@ export class ServicoDoTelegram implements CanalDoCelular {
       await bot.enviarMensagem(chatId, TEXTOS.soTextoEVoz);
       return;
     }
+    if (await this.interceptar(mensagem, texto)) {
+      return;
+    }
     this.enfileirar(() => this.atenderPedido(chatId, texto));
+  }
+
+  /** O primeiro interceptador que consome a mensagem responde por ela; falha de um não impede o pedido. */
+  private async interceptar(mensagem: MensagemDoTelegram, texto: string): Promise<boolean> {
+    const recebida: MensagemRecebidaDoTelegram = {
+      id: `${mensagem.chat.id}/${mensagem.message_id}`,
+      texto,
+      autor: nomeDaPessoa(mensagem.from, `Conversa ${mensagem.chat.id}`),
+    };
+    for (const interceptador of this.interceptadores) {
+      let resposta: string | null;
+      try {
+        resposta = await interceptador(recebida);
+      } catch (erro) {
+        console.warn("[telegram] Falha ao conferir a mensagem antes do pedido:", descrever(erro));
+        continue;
+      }
+      if (resposta !== null) {
+        await this.enviarTexto(mensagem.chat.id, resposta);
+        return true;
+      }
+    }
+    return false;
   }
 
   private async parear(vinculo: VinculoDoTelegram, mensagem: MensagemDoTelegram, codigo: string): Promise<void> {

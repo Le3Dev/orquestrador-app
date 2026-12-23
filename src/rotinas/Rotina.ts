@@ -44,6 +44,8 @@ export interface DadosDaRotina {
   marcadorDeEventos: string | null;
   /** ISO 8601; os disparos por evento da última hora (para o teto de 10 por hora). */
   disparosPorEventoEm: string[];
+  /** Ao terminar cada execução (concluída, falhou, recusada), manda um resumo ao celular (Telegram). */
+  avisarNoTelegram: boolean;
 }
 
 export interface NovaRotina {
@@ -56,6 +58,8 @@ export interface NovaRotina {
   ativa?: boolean | undefined;
   /** Padrão: sim (só tem efeito com gatilho por evento). */
   planoNaPrimeiraEtapa?: boolean | undefined;
+  /** Padrão: não. */
+  avisarNoTelegram?: boolean | undefined;
   agora: Date;
 }
 
@@ -66,6 +70,16 @@ export interface AlteracoesDaRotina {
   etapas?: readonly DadosDaEtapa[] | undefined;
   aoPerder?: AoPerder | undefined;
   planoNaPrimeiraEtapa?: boolean | undefined;
+  avisarNoTelegram?: boolean | undefined;
+}
+
+export const MENSAGEM_DE_AVISAR_NO_TELEGRAM_INVALIDO = "Informe se deve avisar no Telegram ao terminar (verdadeiro ou falso).";
+
+function avisarValido(valor: unknown): boolean {
+  if (typeof valor !== "boolean") {
+    throw new ErroDeRotina("dados_invalidos", MENSAGEM_DE_AVISAR_NO_TELEGRAM_INVALIDO);
+  }
+  return valor;
 }
 
 export const MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO = "Informe se a primeira etapa deve rodar em planejamento (verdadeiro ou falso).";
@@ -121,6 +135,7 @@ export class Rotina {
     private planoNaPrimeiraEtapaAtual: boolean,
     private marcadorAtual: string | null,
     private disparosPorEventoEmMs: readonly number[],
+    private avisarNoTelegramAtual: boolean,
   ) {}
 
   static criar({
@@ -131,6 +146,7 @@ export class Rotina {
     aoPerder = AO_PERDER_PADRAO,
     ativa = true,
     planoNaPrimeiraEtapa = true,
+    avisarNoTelegram = false,
     agora,
   }: NovaRotina): Rotina {
     const nomeCerto = nomeValido(nome);
@@ -154,6 +170,7 @@ export class Rotina {
       planoValido(planoNaPrimeiraEtapa),
       null,
       [],
+      avisarValido(avisarNoTelegram),
     );
   }
 
@@ -172,6 +189,7 @@ export class Rotina {
       dados.planoNaPrimeiraEtapa ?? true,
       dados.marcadorDeEventos ?? null,
       (dados.disparosPorEventoEm ?? []).map((instante) => Date.parse(instante)),
+      dados.avisarNoTelegram ?? false,
     );
   }
 
@@ -197,6 +215,10 @@ export class Rotina {
 
   get planoNaPrimeiraEtapa(): boolean {
     return this.planoNaPrimeiraEtapaAtual;
+  }
+
+  get avisarNoTelegram(): boolean {
+    return this.avisarNoTelegramAtual;
   }
 
   /** Até onde a rotina por evento já viu eventos; `null` até a fonte ser consultada pela primeira vez. */
@@ -226,6 +248,7 @@ export class Rotina {
     const aoPerder = alteracoes.aoPerder === undefined ? this.aoPerderAtual : aoPerderValido(alteracoes.aoPerder);
     const gatilho = alteracoes.gatilho === undefined ? this.gatilhoAtual : Gatilho.criar(alteracoes.gatilho);
     const plano = alteracoes.planoNaPrimeiraEtapa === undefined ? this.planoNaPrimeiraEtapaAtual : planoValido(alteracoes.planoNaPrimeiraEtapa);
+    const avisar = alteracoes.avisarNoTelegram === undefined ? this.avisarNoTelegramAtual : avisarValido(alteracoes.avisarNoTelegram);
 
     let proxima = this.proximaExecucaoEmMs;
     let marcador = this.marcadorAtual;
@@ -245,6 +268,7 @@ export class Rotina {
     this.gatilhoAtual = gatilho;
     this.proximaExecucaoEmMs = proxima;
     this.planoNaPrimeiraEtapaAtual = plano;
+    this.avisarNoTelegramAtual = avisar;
     this.marcadorAtual = marcador;
   }
 
@@ -336,6 +360,7 @@ export class Rotina {
       planoNaPrimeiraEtapa: this.planoNaPrimeiraEtapaAtual,
       marcadorDeEventos: this.marcadorAtual,
       disparosPorEventoEm: this.disparosPorEventoEmMs.map((instante) => new Date(instante).toISOString()),
+      avisarNoTelegram: this.avisarNoTelegramAtual,
     };
   }
 }

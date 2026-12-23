@@ -96,10 +96,13 @@ import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "./infraestrutura/mcp/Ferrame
 import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { FonteDeEventosDoGitHub } from "./infraestrutura/eventos/FonteDeEventosDoGitHub";
+import { FonteDeEventosDoGmail } from "./infraestrutura/eventos/FonteDeEventosDoGmail";
 import { FonteDeEventosDoSlack } from "./infraestrutura/eventos/FonteDeEventosDoSlack";
 import { montarReunioes } from "./infraestrutura/montarReunioes";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
 import { montarTelegram } from "./infraestrutura/montarTelegram";
+import { ArquivosGeradosEmPastas } from "./telegram/ArquivosGerados";
+import type { CanalDoCelular } from "./telegram/CanalDoCelular";
 import { montarComputador } from "./infraestrutura/montarComputador";
 import {
   FERRAMENTAS_DO_APP_NO_TURNO,
@@ -724,15 +727,44 @@ async function iniciar(): Promise<void> {
 
   // Rotinas (ADR-47): contexto próprio, ligado aos Orquestradores só pela porta `ExecutorDePedidos`, que
   // manda cada pedido pelo `ServicoDeOrquestracao` e lê o fim do turno nos eventos do canal.
+  // O canal do celular (Telegram) é montado depois das Rotinas: as rotas e o aviso o leem quando precisam.
+  let canalDoCelular: CanalDoCelular | null = null;
+  // "Me avisar no Telegram": os arquivos que os orquestradores da execução gravaram (artefatos e pasta de trabalho).
+  const pastaDeEntradaDasRotinas = pastaDeEntradaDosArtefatos(pastaDeDados);
+  const arquivosDasRotinas = new ArquivosGeradosEmPastas(async (orquestradorId) => {
+    const orquestrador = repositorio.buscarPorId(orquestradorId);
+    return [
+      { caminho: path.join(pastaDeEntradaDasRotinas, "orquestradores", orquestradorId), profundidade: 1 },
+      ...(orquestrador === null ? [] : [{ caminho: orquestrador.pastaDeTrabalho.caminho, profundidade: 1 }]),
+    ];
+  });
   const rotinas = await montarRotinas({
     pastaDeDados,
     executorDePedidos: new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal }),
-    // Rotinas por evento: consulta periódica ao GitHub e ao Slack com o token das Integrações (ADR-48).
+    // Rotinas por evento: consulta periódica ao GitHub, ao Slack e ao Gmail com o token das Integrações (ADR-48).
+    // A pasta (vigia local) e o Telegram (mensagem com a palavra-chave) disparam na hora, sem consulta.
     fontesDeEventos: {
       github: new FonteDeEventosDoGitHub({ obterToken: () => servicoDeIntegracoes.tokenValido("github") }),
       slack: new FonteDeEventosDoSlack({ obterToken: () => servicoDeIntegracoes.tokenValido("slack") }),
+      gmail: new FonteDeEventosDoGmail({ obterToken: () => servicoDeIntegracoes.tokenValido("gmail") }),
     },
-    fonteConectada: (fonte) => servicoDeIntegracoes.buscar(fonte).conectada,
+    fonteConectada: (fonte) => {
+      switch (fonte) {
+        case "pasta":
+          return true;
+        case "telegram":
+          return canalDoCelular?.estaConectado() ?? false;
+        default:
+          return servicoDeIntegracoes.buscar(fonte).conectada;
+      }
+    },
+    arquivosNovos: async (orquestradorIds, desde) => {
+      const achados: string[] = [];
+      for (const orquestradorId of orquestradorIds) {
+        achados.push(...(await arquivosDasRotinas.novosDesde({ orquestradorId, inicioEmMs: desde.getTime() })));
+      }
+      return [...new Set(achados)];
+    },
   });
 
   // Telegram: pedidos do celular por um bot próprio (long polling), atendidos pelo "Assistente do Telegram".
@@ -746,6 +778,10 @@ async function iniciar(): Promise<void> {
     pastaDeDocumentos: process.env.ORQUESTRADOR_PASTA_DE_DOCUMENTOS || undefined,
     motorPadrao: () => motorPadrao.efetivo(),
   });
+  canalDoCelular = telegram.canal;
+  rotinas.definirCanalDoCelular(telegram.canal);
+  // Automações com gatilho "mensagem no Telegram": a palavra-chave dispara na hora, sem virar pedido ao Assistente.
+  telegram.servico.aoReceberMensagem(rotinas.interceptadorDoTelegram);
 
   // A tela consulta /api/saude a cada poucos segundos para saber se o servidor
   // está no ar. O instante de início denuncia um reinício: os pedidos que

@@ -60,6 +60,7 @@ describe("Rotina: criar", () => {
       planoNaPrimeiraEtapa: true,
       marcadorDeEventos: null,
       disparosPorEventoEm: [],
+      avisarNoTelegram: false,
     });
   });
 

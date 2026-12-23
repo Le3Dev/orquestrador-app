@@ -16,9 +16,17 @@ export type DadosDoGatilho =
   | { tipo: "uma_vez"; em: string }
   | GatilhoPorEvento;
 
-export type FonteDeEvento = "github" | "slack";
+/**
+ * De onde vem o evento. Eventos: github `pr_aberto` | `issue_nova` | `ci_quebrado`;
+ * slack `mensagem`; gmail `email-recebido`; pasta `arquivo-novo`; telegram `mensagem`.
+ */
+export type FonteDeEvento = "github" | "slack" | "gmail" | "pasta" | "telegram";
 
-/** "Quando acontecer": `repositorios` ("dono/repo") no GitHub, `canais` (IDs) no Slack. */
+/**
+ * "Quando acontecer": `repositorios` ("dono/repo") no GitHub, `canais` (IDs) no
+ * Slack, `pasta` (caminho absoluto, obrigatório) na pasta e `palavraChave`
+ * (obrigatória) no Telegram.
+ */
 export interface GatilhoPorEvento {
   tipo: "evento";
   fonte: FonteDeEvento;
@@ -29,6 +37,16 @@ export interface GatilhoPorEvento {
     palavraChave?: string;
     /** Só no Slack; o servidor assume true. */
     ignorarMinhasMensagens?: boolean;
+    /** Gmail: o remetente contém este texto (nome ou e-mail). */
+    remetente?: string;
+    /** Gmail: o assunto contém este texto. */
+    assuntoContem?: string;
+    /** Gmail: só e-mails com um PDF anexo. */
+    comAnexoPdf?: boolean;
+    /** Pasta: o caminho absoluto da pasta vigiada. */
+    pasta?: string;
+    /** Pasta: só arquivos com estas extensões, sem o ponto (ex.: ["pdf"]). Vazio ou ausente: todos. */
+    extensoes?: string[];
   };
 }
 
@@ -103,6 +121,8 @@ export interface DadosDaRotina {
   aoPerder: AoPerder;
   /** Das rotinas por evento: a 1ª etapa de pedido roda em Plan Mode. */
   planoNaPrimeiraEtapa?: boolean;
+  /** Ao terminar cada execução (concluída, falhou, recusada), manda um resumo pelo Telegram. */
+  avisarNoTelegram?: boolean;
   criadaEm: string;
   /** Nulo enquanto nunca rodou. */
   ultimaExecucaoEm: string | null;
@@ -162,6 +182,7 @@ export interface NovaRotina {
   etapas: DadosDaEtapa[];
   aoPerder?: AoPerder;
   planoNaPrimeiraEtapa?: boolean;
+  avisarNoTelegram?: boolean;
   ativa?: boolean;
 }
 

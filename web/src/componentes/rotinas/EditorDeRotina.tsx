@@ -23,6 +23,8 @@ import {
   MAXIMO_DE_ITENS_DO_FILTRO,
   problemaDaRotina,
   type RotinaEmEdicao,
+  TAMANHO_MAXIMO_DA_PASTA,
+  TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO,
 } from "./edicao";
 import { descreverGatilho, ROTULOS_CURTOS_DOS_EVENTOS, ROTULOS_DOS_TIPOS_DE_ETAPA } from "./textos";
 
@@ -74,7 +76,13 @@ interface PropsDoGatilho {
 const NOMES_DAS_FONTES: Record<FonteDeEvento, string> = {
   github: "GitHub",
   slack: "Slack",
+  gmail: "Gmail",
+  pasta: "Pasta do computador",
+  telegram: "Telegram",
 };
+
+/** As fontes que avisam na hora (sem a consulta de 2 minutos). */
+const FONTES_IMEDIATAS: readonly FonteDeEvento[] = ["pasta", "telegram"];
 
 /** Os campos do gatilho por evento: a fonte, o evento, o filtro e o aviso se a integração não está conectada. */
 function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string }) {
@@ -95,6 +103,7 @@ function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string 
   }, []);
 
   const github = gatilho.fonte === "github";
+  const temLista = gatilho.fonte === "github" || gatilho.fonte === "slack";
   const disponivel = fontes?.fontes.find((fonte) => fonte.fonte === gatilho.fonte);
   const desconectada = disponivel !== undefined && !disponivel.conectada;
   const maximo = disponivel?.maximoDeItensDoFiltro ?? MAXIMO_DE_ITENS_DO_FILTRO[gatilho.fonte];
@@ -114,6 +123,11 @@ function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string 
               fonte,
               evento: EVENTOS_DAS_FONTES[fonte][0] ?? "",
               itens: "",
+              remetente: "",
+              assuntoContem: "",
+              comAnexoPdf: false,
+              pasta: "",
+              extensoes: "",
             });
           }}
         >
@@ -143,6 +157,75 @@ function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string 
         </div>
       )}
 
+      {gatilho.fonte === "gmail" && (
+        <>
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-secondary" htmlFor={`${id}-remetente`}>
+              Só de quem (o remetente contém)
+            </label>
+            <input
+              id={`${id}-remetente`}
+              className="input campo-escuro"
+              maxLength={TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO}
+              placeholder="Ex.: banco.com.br"
+              value={gatilho.remetente}
+              onChange={(evento) => aoMudar({ remetente: evento.target.value })}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-secondary" htmlFor={`${id}-assunto`}>
+              Só se o assunto contém
+            </label>
+            <input
+              id={`${id}-assunto`}
+              className="input campo-escuro"
+              maxLength={TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO}
+              placeholder="Ex.: boleto"
+              value={gatilho.assuntoContem}
+              onChange={(evento) => aoMudar({ assuntoContem: evento.target.value })}
+            />
+          </div>
+          <label className="flex min-h-[44px] items-center gap-2 text-[12px] text-secondary">
+            <input type="checkbox" checked={gatilho.comAnexoPdf} onChange={(evento) => aoMudar({ comAnexoPdf: evento.target.checked })} />
+            Só e-mails com PDF anexo
+          </label>
+        </>
+      )}
+
+      {gatilho.fonte === "pasta" && (
+        <>
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-secondary" htmlFor={`${id}-pasta`}>
+              Pasta a vigiar (caminho completo)
+            </label>
+            <input
+              id={`${id}-pasta`}
+              className="input campo-escuro mono"
+              maxLength={TAMANHO_MAXIMO_DA_PASTA}
+              spellCheck={false}
+              placeholder="C:\Users\voce\Downloads"
+              value={gatilho.pasta}
+              onChange={(evento) => aoMudar({ pasta: evento.target.value })}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-secondary" htmlFor={`${id}-extensoes`}>
+              Só estes tipos de arquivo (vazio: todos)
+            </label>
+            <input
+              id={`${id}-extensoes`}
+              className="input campo-escuro mono"
+              spellCheck={false}
+              placeholder="pdf, jpg"
+              value={gatilho.extensoes}
+              onChange={(evento) => aoMudar({ extensoes: evento.target.value })}
+            />
+            <span className="hint">Arquivos que ainda estão baixando ou sendo copiados esperam terminar. Os que já estavam na pasta não contam.</span>
+          </div>
+        </>
+      )}
+
+      {temLista && (
       <div className="flex flex-col gap-1">
         <label className="text-[12px] text-secondary" htmlFor={`${id}-itens`}>
           {github ? t("chatETelas.editorDeRotina.repositoriesOwnerrepoOnePerLine") : t("chatETelas.editorDeRotina.channelsIDOnePerLine")}
@@ -162,22 +245,23 @@ function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string 
           {!github && t("chatETelas.editorDeRotina.idDoCanal")}
         </span>
       </div>
+      )}
 
       <div className="flex flex-col gap-1">
         <label className="text-[12px] text-secondary" htmlFor={`${id}-palavra`}>
-          {t("chatETelas.editorDeRotina.onlyIfItContainsThis")}
+          {gatilho.fonte === "telegram" ? "A palavra que começa a automação (obrigatória)" : t("chatETelas.editorDeRotina.onlyIfItContainsThis")}
         </label>
         <input
           id={`${id}-palavra`}
           className="input campo-escuro"
           maxLength={LIMITES_DAS_ROTINAS.tamanhoDaPalavraChave}
-          placeholder={t("chatETelas.editorDeRotina.exampleBug")}
+          placeholder={gatilho.fonte === "telegram" ? "Ex.: boletos" : t("chatETelas.editorDeRotina.exampleBug")}
           value={gatilho.palavraChave}
           onChange={(evento) => aoMudar({ palavraChave: evento.target.value })}
         />
       </div>
 
-      {!github && (
+      {gatilho.fonte === "slack" && (
         <label className="flex min-h-[44px] items-center gap-2 text-[12px] text-secondary">
           <input
             type="checkbox"
@@ -188,9 +272,18 @@ function CamposDoEvento({ id, gatilho, aoMudar }: PropsDoGatilho & { id: string 
         </label>
       )}
 
+      {FONTES_IMEDIATAS.includes(gatilho.fonte) ? (
+        <span className="hint">
+          {gatilho.fonte === "telegram"
+            ? "Mande a palavra ao seu bot no Telegram: a automação começa na hora, e a mensagem não vira pedido ao Assistente."
+            : "O app olha a pasta a cada poucos segundos, enquanto estiver aberto."}{" "}
+          No máximo {fontes?.limiteDeDisparosPorHora ?? 10} {t("chatETelas.editorDeRotina.runsPerHour")}
+        </span>
+      ) : (
       <span className="hint">
         {t("chatETelas.editorDeRotina.theAppChecksTheSource")} {fontes ? Math.round(fontes.intervaloDeConsultaEmSegundos / 60) || 1 : 2} {t("chatETelas.editorDeRotina.minutesEventsThatOccurWhile")} {fontes?.limiteDeDisparosPorHora ?? 10} {t("chatETelas.editorDeRotina.runsPerHour")}
       </span>
+      )}
     </div>
   );
 }
@@ -642,6 +735,23 @@ export function EditorDeRotina({ titulo, inicial, gatilhoSalvo, orquestradores, 
             </select>
           </div>
         )}
+
+        <div className="linha-de-campo">
+          <span className="rotulo-de-campo">Avisar no Telegram</span>
+          <label className="flex min-h-[44px] items-center gap-2 text-[12.5px] text-secondary">
+            <input
+              type="checkbox"
+              checked={rotina.avisarNoTelegram}
+              onChange={(evento) =>
+                setRotina((atual) => ({
+                  ...atual,
+                  avisarNoTelegram: evento.target.checked,
+                }))
+              }
+            />
+            Ao terminar, me avisar no Telegram (com os arquivos novos)
+          </label>
+        </div>
       </div>
 
       {erro !== null && (

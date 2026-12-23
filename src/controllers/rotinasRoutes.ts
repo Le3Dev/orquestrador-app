@@ -6,12 +6,19 @@ import { ErroDeRotina, MotivoDoErroDeRotina } from "../rotinas/ErroDeRotina";
 import { EventoDeRotina, PublicadorDeRotinas } from "../rotinas/EventoDeRotina";
 import { DadosDaExecucao, TAMANHO_MAXIMO_DO_MOTIVO } from "../rotinas/ExecucaoDaRotina";
 import { FONTES_DE_EVENTO, FonteDoEvento, TIPOS_DE_EVENTO_POR_FONTE } from "../rotinas/EventoExterno";
-import { DadosDoGatilho, MAXIMO_DE_CANAIS_VIGIADOS, MAXIMO_DE_REPOSITORIOS_VIGIADOS, MENSAGEM_DE_GATILHO_INVALIDO } from "../rotinas/Gatilho";
+import {
+  DadosDoGatilho,
+  MAXIMO_DE_CANAIS_VIGIADOS,
+  MAXIMO_DE_EXTENSOES,
+  MAXIMO_DE_REPOSITORIOS_VIGIADOS,
+  MENSAGEM_DE_GATILHO_INVALIDO,
+} from "../rotinas/Gatilho";
 import {
   AO_PERDER,
   DadosDaRotina,
   LIMITE_DE_DISPAROS_POR_HORA,
   MENSAGEM_DE_AO_PERDER_INVALIDO,
+  MENSAGEM_DE_AVISAR_NO_TELEGRAM_INVALIDO,
   MENSAGEM_DE_ETAPAS_INVALIDAS,
   MENSAGEM_DE_NOME_INVALIDO,
   MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO,
@@ -92,6 +99,20 @@ function objeto<T>(mensagem: string): z.ZodType<T> {
   });
 }
 
+/** Repositórios (GitHub), canais (Slack), extensões (pasta); as demais fontes não têm lista. */
+function maximoDeItensDoFiltro(fonte: FonteDoEvento): number {
+  switch (fonte) {
+    case "github":
+      return MAXIMO_DE_REPOSITORIOS_VIGIADOS;
+    case "slack":
+      return MAXIMO_DE_CANAIS_VIGIADOS;
+    case "pasta":
+      return MAXIMO_DE_EXTENSOES;
+    default:
+      return 0;
+  }
+}
+
 const MENSAGEM_DE_ROTINA_SEM_DADOS = "Envie os dados da rotina.";
 
 const campos = {
@@ -101,6 +122,7 @@ const campos = {
   aoPerder: z.enum(AO_PERDER, { error: MENSAGEM_DE_AO_PERDER_INVALIDO }),
   ativa: z.boolean({ error: "Informe se a rotina está ativa (verdadeiro ou falso)." }),
   planoNaPrimeiraEtapa: z.boolean({ error: MENSAGEM_DE_PLANO_NA_PRIMEIRA_ETAPA_INVALIDO }),
+  avisarNoTelegram: z.boolean({ error: MENSAGEM_DE_AVISAR_NO_TELEGRAM_INVALIDO }),
 };
 
 const esquemaDaNovaRotina = z.object(
@@ -111,6 +133,7 @@ const esquemaDaNovaRotina = z.object(
     aoPerder: campos.aoPerder.optional(),
     ativa: campos.ativa.optional(),
     planoNaPrimeiraEtapa: campos.planoNaPrimeiraEtapa.optional(),
+    avisarNoTelegram: campos.avisarNoTelegram.optional(),
   },
   { error: MENSAGEM_DE_ROTINA_SEM_DADOS },
 );
@@ -123,6 +146,7 @@ const esquemaDasAlteracoes = z.object(
     aoPerder: campos.aoPerder.optional(),
     ativa: campos.ativa.optional(),
     planoNaPrimeiraEtapa: campos.planoNaPrimeiraEtapa.optional(),
+    avisarNoTelegram: campos.avisarNoTelegram.optional(),
   },
   { error: MENSAGEM_DE_ROTINA_SEM_DADOS },
 );
@@ -223,7 +247,7 @@ export function criarRotinasRoutes({ servico, canal, fonteConectada, intervaloDe
           fonte,
           conectada: fonteConectada?.(fonte) ?? false,
           eventos: [...TIPOS_DE_EVENTO_POR_FONTE[fonte]],
-          maximoDeItensDoFiltro: fonte === "github" ? MAXIMO_DE_REPOSITORIOS_VIGIADOS : MAXIMO_DE_CANAIS_VIGIADOS,
+          maximoDeItensDoFiltro: maximoDeItensDoFiltro(fonte),
         })),
         intervaloDeConsultaEmSegundos,
         limiteDeDisparosPorHora: LIMITE_DE_DISPAROS_POR_HORA,

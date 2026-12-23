@@ -37,15 +37,42 @@ export interface GatilhoEmEdicao {
   itens: string;
   palavraChave: string;
   ignorarMinhasMensagens: boolean;
+  /** Gmail: o remetente contém este texto. */
+  remetente: string;
+  /** Gmail: o assunto contém este texto. */
+  assuntoContem: string;
+  /** Gmail: só e-mails com PDF anexo. */
+  comAnexoPdf: boolean;
+  /** Pasta: o caminho completo da pasta vigiada. */
+  pasta: string;
+  /** Pasta: extensões aceitas (pdf, jpg...), separadas por vírgula ou espaço; vazio, todas. */
+  extensoes: string;
 }
 
 /** Os eventos que cada fonte oferece, no formato do servidor. */
 export const EVENTOS_DAS_FONTES: Readonly<Record<FonteDeEvento, readonly string[]>> = {
   github: ["pr_aberto", "issue_nova", "ci_quebrado"],
   slack: ["mensagem"],
+  gmail: ["email-recebido"],
+  pasta: ["arquivo-novo"],
+  telegram: ["mensagem"],
 };
 
-export const MAXIMO_DE_ITENS_DO_FILTRO: Readonly<Record<FonteDeEvento, number>> = { github: 10, slack: 5 };
+/** Repositórios (GitHub), canais (Slack) e extensões (pasta); as demais fontes não têm lista. */
+export const MAXIMO_DE_ITENS_DO_FILTRO: Readonly<Record<FonteDeEvento, number>> = { github: 10, slack: 5, gmail: 0, pasta: 20, telegram: 0 };
+
+/** Limites dos filtros novos, iguais aos do servidor (`src/rotinas/Gatilho.ts`). */
+export const TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO = 200;
+export const TAMANHO_MAXIMO_DA_PASTA = 1_000;
+
+/** Caminho completo no Windows (C:\..., \\servidor\...) ou no Mac e no Linux (/...). */
+const FORMATO_DA_PASTA = /^([A-Za-z]:[\\/]|\\\\|\/)/;
+const FORMATO_DA_EXTENSAO = /^[a-z0-9]{1,10}$/;
+
+/** As extensões do campo, sem o ponto, em minúsculas e sem repetir. */
+export function extensoesDoFiltro(texto: string): string[] {
+  return [...new Set(itensDoFiltro(texto).map((item) => item.replace(/^\.+/, "").toLowerCase()).filter((item) => item !== ""))];
+}
 
 const FORMATO_DO_REPOSITORIO = /^[\w.-]+\/[\w.-]+$/;
 const FORMATO_DO_CANAL = /^[A-Za-z0-9]+$/;
@@ -73,6 +100,8 @@ export interface RotinaEmEdicao {
   aoPerder: AoPerder;
   /** Só vale em rotinas por evento. */
   planoNaPrimeiraEtapa: boolean;
+  /** Ao terminar cada execução, manda um resumo pelo Telegram. */
+  avisarNoTelegram: boolean;
 }
 
 let contadorDeChaves = 0;
@@ -107,6 +136,11 @@ export function gatilhoPadrao(): GatilhoEmEdicao {
     itens: "",
     palavraChave: "",
     ignorarMinhasMensagens: true,
+    remetente: "",
+    assuntoContem: "",
+    comAnexoPdf: false,
+    pasta: "",
+    extensoes: "",
   };
 }
 
@@ -118,6 +152,7 @@ export function rotinaVazia(orquestradorId = ""): RotinaEmEdicao {
     etapas: [etapaVazia("pedido", orquestradorId)],
     aoPerder: AO_PERDER_PADRAO,
     planoNaPrimeiraEtapa: true,
+    avisarNoTelegram: false,
   };
 }
 
@@ -159,6 +194,11 @@ function gatilhoEmEdicao(gatilho: DadosDoGatilho): GatilhoEmEdicao {
         itens: (gatilho.fonte === "github" ? gatilho.filtro.repositorios : gatilho.filtro.canais)?.join("\n") ?? "",
         palavraChave: gatilho.filtro.palavraChave ?? "",
         ignorarMinhasMensagens: gatilho.filtro.ignorarMinhasMensagens ?? true,
+        remetente: gatilho.filtro.remetente ?? "",
+        assuntoContem: gatilho.filtro.assuntoContem ?? "",
+        comAnexoPdf: gatilho.filtro.comAnexoPdf ?? false,
+        pasta: gatilho.filtro.pasta ?? "",
+        extensoes: gatilho.filtro.extensoes?.join(", ") ?? "",
       };
   }
 }
@@ -181,13 +221,16 @@ function etapaEmEdicao(etapa: DadosDaEtapa): EtapaEmEdicao {
   }
 }
 
-export function emEdicao(rotina: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder" | "planoNaPrimeiraEtapa">): RotinaEmEdicao {
+export function emEdicao(
+  rotina: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder" | "planoNaPrimeiraEtapa" | "avisarNoTelegram">,
+): RotinaEmEdicao {
   return {
     nome: rotina.nome,
     gatilho: gatilhoEmEdicao(rotina.gatilho),
     etapas: rotina.etapas.map(etapaEmEdicao),
     aoPerder: rotina.aoPerder,
     planoNaPrimeiraEtapa: rotina.planoNaPrimeiraEtapa ?? true,
+    avisarNoTelegram: rotina.avisarNoTelegram ?? false,
   };
 }
 
@@ -223,14 +266,23 @@ export function gatilhoParaOServidor(gatilho: GatilhoEmEdicao): DadosDoGatilho |
       }
       const itens = itensDoFiltro(gatilho.itens);
       const palavraChave = gatilho.palavraChave.trim();
+      const remetente = gatilho.remetente.trim();
+      const assuntoContem = gatilho.assuntoContem.trim();
+      const extensoes = extensoesDoFiltro(gatilho.extensoes);
       return {
         tipo: "evento",
         fonte: gatilho.fonte,
         evento: gatilho.evento,
         filtro: {
-          ...(gatilho.fonte === "github" ? { repositorios: itens } : { canais: itens }),
+          ...(gatilho.fonte === "github" ? { repositorios: itens } : {}),
+          ...(gatilho.fonte === "slack" ? { canais: itens } : {}),
           ...(palavraChave === "" ? {} : { palavraChave }),
           ...(gatilho.fonte === "slack" ? { ignorarMinhasMensagens: gatilho.ignorarMinhasMensagens } : {}),
+          ...(gatilho.fonte === "gmail" && remetente !== "" ? { remetente } : {}),
+          ...(gatilho.fonte === "gmail" && assuntoContem !== "" ? { assuntoContem } : {}),
+          ...(gatilho.fonte === "gmail" && gatilho.comAnexoPdf ? { comAnexoPdf: true } : {}),
+          ...(gatilho.fonte === "pasta" ? { pasta: gatilho.pasta.trim() } : {}),
+          ...(gatilho.fonte === "pasta" && extensoes.length > 0 ? { extensoes } : {}),
         },
       };
     }
@@ -243,7 +295,27 @@ function problemaDoEvento(gatilho: GatilhoEmEdicao): string | null {
   }
   const itens = itensDoFiltro(gatilho.itens);
   const maximo = MAXIMO_DE_ITENS_DO_FILTRO[gatilho.fonte];
-  if (gatilho.fonte === "github") {
+  if (gatilho.fonte === "gmail") {
+    if (gatilho.remetente.trim().length > TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO || gatilho.assuntoContem.trim().length > TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO) {
+      return `encurte o remetente e o assunto para até ${TAMANHO_MAXIMO_DO_TEXTO_DO_FILTRO} caracteres`;
+    }
+  } else if (gatilho.fonte === "pasta") {
+    const pasta = gatilho.pasta.trim();
+    if (pasta === "") {
+      return "escolha a pasta a vigiar";
+    }
+    if (pasta.length > TAMANHO_MAXIMO_DA_PASTA || !FORMATO_DA_PASTA.test(pasta)) {
+      return "informe o caminho completo da pasta (por exemplo, C:\\Users\\voce\\Downloads)";
+    }
+    const extensoes = extensoesDoFiltro(gatilho.extensoes);
+    if (extensoes.length > maximo || extensoes.some((extensao) => !FORMATO_DA_EXTENSAO.test(extensao))) {
+      return `use até ${maximo} extensões, só letras e números (por exemplo, pdf)`;
+    }
+  } else if (gatilho.fonte === "telegram") {
+    if (gatilho.palavraChave.trim() === "") {
+      return "informe a palavra que, na sua mensagem no Telegram, começa a automação";
+    }
+  } else if (gatilho.fonte === "github") {
     if (itens.length === 0) {
       return t("chatETelas.edicao.enterAtLeastOneRepository");
     }
@@ -402,13 +474,15 @@ export function paraNovaRotina(rotina: RotinaEmEdicao): NovaRotina {
     etapas: rotina.etapas.map(etapaParaOServidor),
     aoPerder: rotina.aoPerder,
     ...(gatilho.tipo === "evento" ? { planoNaPrimeiraEtapa: rotina.planoNaPrimeiraEtapa } : {}),
+    // Desligado é o padrão do servidor: só vai no corpo quando ligado.
+    ...(rotina.avisarNoTelegram ? { avisarNoTelegram: true } : {}),
   };
 }
 
 /** O corpo do PATCH: só o que mudou em relação ao que está salvo. Vazio, nada a salvar. */
 export function paraAlteracoes(
   rotina: RotinaEmEdicao,
-  salva: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder" | "planoNaPrimeiraEtapa">,
+  salva: Pick<DadosDaRotina, "nome" | "gatilho" | "etapas" | "aoPerder" | "planoNaPrimeiraEtapa" | "avisarNoTelegram">,
 ): AlteracoesDaRotina {
   const nova = paraNovaRotina(rotina);
   const alteracoes: AlteracoesDaRotina = {};
@@ -426,6 +500,9 @@ export function paraAlteracoes(
   }
   if (nova.planoNaPrimeiraEtapa !== undefined && nova.planoNaPrimeiraEtapa !== (salva.planoNaPrimeiraEtapa ?? true)) {
     alteracoes.planoNaPrimeiraEtapa = nova.planoNaPrimeiraEtapa;
+  }
+  if (rotina.avisarNoTelegram !== (salva.avisarNoTelegram ?? false)) {
+    alteracoes.avisarNoTelegram = rotina.avisarNoTelegram;
   }
   return alteracoes;
 }

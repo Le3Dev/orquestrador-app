@@ -1,17 +1,23 @@
 import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
 
 import { Router } from "express";
 
 import { CanalDasRotinas, criarRotinasRoutes } from "../controllers/rotinasRoutes";
+import { AvisoNoCelularDasRotinas } from "../rotinas/AvisoNoCelularDasRotinas";
 import { ControleDeExecucoesDeRotinas } from "../rotinas/ControleDeExecucoesDeRotinas";
 import { FonteDoEvento } from "../rotinas/EventoExterno";
 import { ExecutorDePedidos } from "../rotinas/ExecutorDePedidos";
 import { FontesDeEventos } from "../rotinas/FonteDeEventos";
 import { ServicoDeRotinas } from "../rotinas/ServicoDeRotinas";
 import { TEMPORIZADOR_DO_SISTEMA, Temporizador } from "../rotinas/Temporizador";
+import type { CanalDoCelular } from "../telegram/CanalDoCelular";
+import type { InterceptadorDeMensagens } from "../telegram/ServicoDoTelegram";
 import { Agendador } from "./agenda/Agendador";
 import { INTERVALO_DE_CONSULTA_DE_EVENTOS_EM_MS, VigiaDeEventos } from "./agenda/VigiaDeEventos";
 import { RepositorioDeRotinasEmArquivo } from "./arquivos/RepositorioDeRotinasEmArquivo";
+import { criarDisparoPeloTelegram } from "./eventos/DisparoPeloTelegram";
+import { LeitorDePastas, VigiaDePastas } from "./eventos/VigiaDePastas";
 
 export interface OpcoesDasRotinas {
   pastaDeDados: string;
@@ -27,6 +33,21 @@ export interface OpcoesDasRotinas {
   fonteConectada?: ((fonte: FonteDoEvento) => boolean) | undefined;
   /** Padrão: 2 minutos. */
   intervaloDeConsultaDeEventosEmMs?: number | undefined;
+  /** Os arquivos que os orquestradores gravaram desde um instante (vão junto do aviso no celular). */
+  arquivosNovos?: ((orquestradorIds: readonly string[], desde: Date) => Promise<readonly string[]>) | undefined;
+  /** Padrão: o disco de verdade. */
+  leitorDePastas?: LeitorDePastas | undefined;
+  /** Confere a pasta do gatilho "arquivo novo numa pasta". Padrão: o disco de verdade. */
+  pastaExiste?: ((caminho: string) => Promise<boolean>) | undefined;
+}
+
+/** A pasta existe e é uma pasta (não um arquivo). */
+async function pastaExisteNoDisco(caminho: string): Promise<boolean> {
+  try {
+    return (await stat(caminho)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 export interface MontagemDasRotinas {
@@ -42,6 +63,10 @@ export interface MontagemDasRotinas {
   iniciar(): Promise<void>;
   /** Para o agendador, aborta as execuções em andamento (ficam `interrompida`) e espera as gravações. */
   encerrar(): Promise<void>;
+  /** Liga o canal do celular ("me avisar no Telegram"), montado depois das Rotinas. `null` desliga. */
+  definirCanalDoCelular(canal: CanalDoCelular | null): void;
+  /** Para registrar no Telegram: a mensagem com a palavra-chave de uma automação a dispara na hora. */
+  interceptadorDoTelegram: InterceptadorDeMensagens;
 }
 
 /**
@@ -52,20 +77,23 @@ export async function montarRotinas(opcoes: OpcoesDasRotinas): Promise<MontagemD
   const repositorio = await RepositorioDeRotinasEmArquivo.abrir(opcoes.pastaDeDados);
   const canal = new CanalDasRotinas();
   const temporizador = opcoes.temporizador ?? TEMPORIZADOR_DO_SISTEMA;
+  const aviso = new AvisoNoCelularDasRotinas({ publicador: canal, repositorioDeRotinas: repositorio, arquivosNovos: opcoes.arquivosNovos });
   const servico = new ServicoDeRotinas({
     repositorioDeRotinas: repositorio,
     repositorioDeExecucoes: repositorio,
     executor: opcoes.executorDePedidos,
-    publicador: canal,
+    publicador: aviso,
     controle: new ControleDeExecucoesDeRotinas(),
     temporizador,
     gerarId: randomUUID,
     agora: opcoes.agora ?? (() => new Date()),
     fontesDeEventos: opcoes.fontesDeEventos,
+    pastaExiste: opcoes.pastaExiste ?? pastaExisteNoDisco,
   });
   const agendador = new Agendador({ servico, temporizador });
   const intervaloDeEventos = opcoes.intervaloDeConsultaDeEventosEmMs ?? INTERVALO_DE_CONSULTA_DE_EVENTOS_EM_MS;
   const vigia = new VigiaDeEventos({ servico, temporizador, intervaloEmMs: intervaloDeEventos });
+  const vigiaDePastas = new VigiaDePastas({ servico, temporizador, leitor: opcoes.leitorDePastas, agora: opcoes.agora });
 
   return {
     rotas: criarRotinasRoutes({
@@ -77,11 +105,15 @@ export async function montarRotinas(opcoes: OpcoesDasRotinas): Promise<MontagemD
     iniciar: async () => {
       await agendador.iniciar();
       await vigia.iniciar();
+      await vigiaDePastas.iniciar();
     },
     encerrar: async () => {
+      await vigiaDePastas.encerrar();
       await vigia.encerrar();
       await agendador.encerrar();
       await repositorio.aguardarGravacoes();
     },
+    definirCanalDoCelular: (canalDoCelular) => aviso.definirCanal(canalDoCelular),
+    interceptadorDoTelegram: criarDisparoPeloTelegram({ servico, agora: opcoes.agora }),
   };
 }

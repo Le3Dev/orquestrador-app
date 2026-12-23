@@ -153,6 +153,9 @@ describe("rotas de rotinas", () => {
         fontes: [
           { fonte: "github", conectada: true, eventos: ["pr_aberto", "issue_nova", "ci_quebrado"], maximoDeItensDoFiltro: 10 },
           { fonte: "slack", conectada: false, eventos: ["mensagem"], maximoDeItensDoFiltro: 5 },
+          { fonte: "gmail", conectada: false, eventos: ["email-recebido"], maximoDeItensDoFiltro: 0 },
+          { fonte: "pasta", conectada: false, eventos: ["arquivo-novo"], maximoDeItensDoFiltro: 20 },
+          { fonte: "telegram", conectada: false, eventos: ["mensagem"], maximoDeItensDoFiltro: 0 },
         ],
         intervaloDeConsultaEmSegundos: 120,
         limiteDeDisparosPorHora: 10,
@@ -185,6 +188,7 @@ describe("rotas de rotinas", () => {
         planoNaPrimeiraEtapa: true,
         marcadorDeEventos: null,
         disparosPorEventoEm: [],
+        avisarNoTelegram: false,
         execucaoAtiva: null,
       });
     });
