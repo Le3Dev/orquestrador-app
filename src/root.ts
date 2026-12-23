@@ -97,7 +97,9 @@ import { montarIntegracoes } from "./infraestrutura/montarIntegracoes";
 import { montarNavegador } from "./infraestrutura/montarNavegador";
 import { FonteDeEventosDoGitHub } from "./infraestrutura/eventos/FonteDeEventosDoGitHub";
 import { FonteDeEventosDoSlack } from "./infraestrutura/eventos/FonteDeEventosDoSlack";
+import { montarReunioes } from "./infraestrutura/montarReunioes";
 import { montarRotinas } from "./infraestrutura/montarRotinas";
+import { montarTelegram } from "./infraestrutura/montarTelegram";
 import { montarComputador } from "./infraestrutura/montarComputador";
 import {
   FERRAMENTAS_DO_APP_NO_TURNO,
@@ -120,7 +122,7 @@ import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
 import { ServicoDeComandos } from "./orquestracao/ServicoDeComandos";
 import { ServicoDeOrquestracao } from "./orquestracao/ServicoDeOrquestracao";
-import { ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
+import { motorInicialDoAmbiente, ProntidaoDoMotor, ServicoDoMotorPadrao, SituacaoDosMotores } from "./orquestracao/ServicoDoMotorPadrao";
 import { subagenteProntoDesligado, subagentesProntosAtivos } from "./orquestracao/SubagentesProntos";
 import { agendadorDoRelogio } from "./orquestracao/VigiaDoTurno";
 import { CatalogoDePlugins, criarExecutorDoClaude } from "./plugins/CatalogoDePlugins";
@@ -412,8 +414,11 @@ async function iniciar(): Promise<void> {
 
   // Motor padrão dos novos Orquestradores (ADR-55): a preferência global e, pela porta, o catálogo dos motores
   // (instalado e logado), na ordem dele. Adaptador: só o que o domínio precisa saber de cada motor.
+  // Sem motor padrão gravado, vale o da primeira abertura (o Electron o passa em ORQUESTRADOR_MOTOR_PADRAO_INICIAL).
+  const motorInicial = motorInicialDoAmbiente(process.env);
   const motorPadrao = new ServicoDoMotorPadrao({
     preferencias,
+    motorInicial: () => motorInicial,
     situacao: {
       listar: async () =>
         (await motores.catalogo.listar()).map(({ motor, instalado, logado }) => ({ motor, instalado, logado })),
@@ -579,7 +584,7 @@ async function iniciar(): Promise<void> {
       return ultimaSituacaoDosMotores;
     },
   };
-  const motorPadraoDoChat = new ServicoDoMotorPadrao({ preferencias, situacao: situacaoDosMotoresParaOChat });
+  const motorPadraoDoChat = new ServicoDoMotorPadrao({ preferencias, motorInicial: () => motorInicial, situacao: situacaoDosMotoresParaOChat });
   // A melhoria e a escuta usam o motor do chat; com ele fora da máquina (ou no Automático), o motor padrão efetivo.
   const motorInstalado = async (motor: Motor): Promise<boolean | null> =>
     (await situacaoDosMotoresParaOChat.listar()).find((situacao) => situacao.motor === motor)?.instalado ?? null;
@@ -664,6 +669,19 @@ async function iniciar(): Promise<void> {
     agora: () => new Date(),
   });
 
+  // Reuniões: gravação com transcrição local e a ata por uma chamada curta no motor do chat. As atas vão para
+  // a pasta Documentos informada pelo app desktop (ORQUESTRADOR_PASTA_DE_DOCUMENTOS).
+  const reunioes = await montarReunioes({
+    pastaDeDados,
+    chamadaCurta: new RoteadorDaMelhoriaDePrompt({
+      escolher: escolherMotorDasChamadasCurtas,
+      motorDe: (motor, modelo) => (motor === "claude-code" ? melhoriaNoClaude : chamadaCurtaNo(motor, modelo)),
+    }),
+    execucoes,
+    pastaDeDocumentos: process.env.ORQUESTRADOR_PASTA_DE_DOCUMENTOS || undefined,
+  });
+  await reunioes.iniciar();
+
   // Escuta no modo invisível: confirma com uma chamada curta, sem ferramentas, no motor do chat (no Claude
   // Code, o Haiku) se um trecho do áudio transcrito é uma pergunta.
   // O mesmo controle dos turnos: ao desligar, a classificação é cancelada.
@@ -715,6 +733,18 @@ async function iniciar(): Promise<void> {
       slack: new FonteDeEventosDoSlack({ obterToken: () => servicoDeIntegracoes.tokenValido("slack") }),
     },
     fonteConectada: (fonte) => servicoDeIntegracoes.buscar(fonte).conectada,
+  });
+
+  // Telegram: pedidos do celular por um bot próprio (long polling), atendidos pelo "Assistente do Telegram".
+  const telegram = await montarTelegram({
+    pastaDeDados,
+    cofre: await CofreDeTokens.abrir(pastaDeDados, process.env),
+    servico,
+    repositorio,
+    executor: new ExecutorDePedidosDaOrquestracao({ servico, repositorio, canal }),
+    pastaRaiz: configuracao.pastaRaizDosProjetos,
+    pastaDeDocumentos: process.env.ORQUESTRADOR_PASTA_DE_DOCUMENTOS || undefined,
+    motorPadrao: () => motorPadrao.efetivo(),
   });
 
   // A tela consulta /api/saude a cada poucos segundos para saber se o servidor
@@ -802,6 +832,9 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", artefatos.rotas);
     // Rotinas agendadas: CRUD, execuções, aprovação e o SSE `/rotinas/eventos`.
     rotas.use("/api", rotinas.rotas);
+    // Reuniões (gravação, transcrição e ata) e Telegram (conectar o bot, situação).
+    rotas.use("/api", reunioes.rotas);
+    rotas.use("/api", telegram.rotas);
     // Motores instalados e logados (Claude Code, Codex, Copilot): `GET /api/motores`.
     rotas.use("/api", motores.rotas);
     // Agentes ACP cadastrados: `GET/POST /api/agentes`, `PUT/DELETE /api/agentes/:id`.
@@ -870,8 +903,8 @@ async function iniciar(): Promise<void> {
     // (que saem da fila ou cancelam o turno) antes de os turnos serem cancelados aqui; senão a execução
     // viraria "cancelada". Com um limite curto, para o app nunca ficar preso ao fechar.
     const limiteDasRotinas = new Promise<void>((resolver) => setTimeout(resolver, 4_000));
-    void Promise.race([rotinas.encerrar(), limiteDasRotinas])
-      .catch((erro: unknown) => console.warn("[rotinas] Falha ao encerrar as rotinas:", erro))
+    void Promise.race([Promise.all([rotinas.encerrar(), telegram.encerrar()]), limiteDasRotinas])
+      .catch((erro: unknown) => console.warn("[rotinas] Falha ao encerrar as rotinas e o Telegram:", erro))
       .then(() => encerrarOServidor(sinal));
   };
   const encerrarOServidor = (sinal: string): void => {
@@ -895,6 +928,7 @@ async function iniciar(): Promise<void> {
     artefatos
       .encerrar()
       .catch((erro: unknown) => console.warn("[artefatos] Falha ao encerrar a coleta:", erro));
+    reunioes.encerrar().catch((erro: unknown) => console.warn("[reunioes] Falha ao encerrar as reuniões:", erro));
     // Fechar o app derruba o que os agentes deixaram rodando (ADR-38), com um
     // limite: a listagem no Windows leva 1–2 s.
     const limite = new Promise<number>((resolver) => setTimeout(() => resolver(0), 5_000));
@@ -933,6 +967,7 @@ async function iniciar(): Promise<void> {
   // Com o servidor no ar: o que rodava quando o app fechou vira "interrompida", as horas perdidas seguem a
   // regra de cada rotina e o agendador passa a olhar as rotinas a cada ~30 s (só com o app aberto).
   rotinas.iniciar().catch((erro: unknown) => console.warn("[rotinas] Falha ao iniciar o agendador:", erro));
+  telegram.iniciar();
 }
 
 // Nos testes (vitest), só montarAplicacao é usada: importar não sobe o servidor.

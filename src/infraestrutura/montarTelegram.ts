@@ -44,8 +44,10 @@ export interface OpcoesDoTelegram {
   executor: ExecutorParaOAssistente;
   /** Onde criar o Assistente se não houver a pasta Documentos (a raiz dos projetos). */
   pastaRaiz: string;
+  /** A pasta Documentos informada pelo app desktop (`ORQUESTRADOR_PASTA_DE_DOCUMENTOS`): a preferida para o Assistente. */
+  pastaDeDocumentos?: string | undefined;
   /** O motor do Assistente ao ser criado (o motor padrão do app). */
-  motorPadrao: () => Motor;
+  motorPadrao: () => Motor | Promise<Motor>;
   /** "planejamento" (padrão): o Assistente propõe um plano antes de mexer em arquivos; a pessoa decide pelos botões. */
   modoDosPedidos?: "execucao" | "planejamento";
   fetch?: typeof fetch;
@@ -68,8 +70,11 @@ const INSTRUCOES_DO_ASSISTENTE =
   "sem termos técnicos. Grave na pasta de trabalho os arquivos que gerar (planilhas, documentos, PDFs): " +
   "eles são enviados de volta pelo Telegram. Se faltar informação, pergunte em uma frase.";
 
-/** A pasta Documentos do usuário; sem ela, a raiz dos projetos. */
-export function pastaDoAssistente(pastaRaiz: string, inicio = os.homedir()): string {
+/** A pasta Documentos informada pelo app; sem ela, a do usuário; sem nenhuma, a raiz dos projetos. */
+export function pastaDoAssistente(pastaRaiz: string, inicio = os.homedir(), pastaDeDocumentos?: string): string {
+  if (pastaDeDocumentos && existsSync(pastaDeDocumentos)) {
+    return pastaDeDocumentos;
+  }
   const documentos = path.join(inicio, "Documents");
   return existsSync(documentos) ? documentos : pastaRaiz;
 }
@@ -95,7 +100,7 @@ export function criarAssistenteNaOrquestracao(opcoes: OpcoesDoTelegram): Assiste
       if (idAtual !== null && opcoes.repositorio.buscarPorId(idAtual) !== null) {
         return idAtual;
       }
-      const pasta = pastaDoAssistente(opcoes.pastaRaiz);
+      const pasta = pastaDoAssistente(opcoes.pastaRaiz, os.homedir(), opcoes.pastaDeDocumentos);
       const existente = opcoes.repositorio
         .listar()
         .find((orquestrador) => orquestrador.nome === NOME_DO_ASSISTENTE && path.resolve(orquestrador.pastaDeTrabalho.caminho) === path.resolve(pasta));
@@ -105,7 +110,7 @@ export function criarAssistenteNaOrquestracao(opcoes: OpcoesDoTelegram): Assiste
       const criado = await opcoes.servico.criarOrquestrador({
         nome: NOME_DO_ASSISTENTE,
         pastaDeTrabalho: PastaDeTrabalho.qualquer(pasta),
-        configuracao: configuracaoDoAssistente(opcoes.motorPadrao()),
+        configuracao: configuracaoDoAssistente(await opcoes.motorPadrao()),
       });
       return criado.id;
     },

@@ -1,6 +1,6 @@
 import { ehModeloClaude } from "./ModeloClaude";
 import { modeloPadraoDoMotor, PapelDoModelo } from "./ModeloDoMotor";
-import { Motor, MOTOR_PADRAO } from "./Motor";
+import { ehMotor, Motor, MOTOR_PADRAO, motorGravado } from "./Motor";
 import { RepositorioDePreferencias } from "./RepositorioDePreferencias";
 
 /** Como um motor está nesta máquina, no que importa para escolher o padrão dos novos Orquestradores. */
@@ -23,6 +23,19 @@ export interface SituacaoDosMotores {
 export interface DependenciasDoMotorPadrao {
   situacao: SituacaoDosMotores;
   preferencias: RepositorioDePreferencias;
+  /**
+   * O motor inicial, que vale enquanto a pessoa não fixou um motor padrão (o app desktop o define pela
+   * escolha da primeira abertura). Sem ele, só a preferência e o Automático.
+   */
+  motorInicial?: (() => Motor | null) | undefined;
+}
+
+export const VARIAVEL_DO_MOTOR_PADRAO_INICIAL = "ORQUESTRADOR_MOTOR_PADRAO_INICIAL";
+
+/** O motor inicial do ambiente (`ORQUESTRADOR_MOTOR_PADRAO_INICIAL`), ou `null` se ausente ou mal formado. */
+export function motorInicialDoAmbiente(ambiente: Readonly<Record<string, string | undefined>> = process.env): Motor | null {
+  const valor = motorGravado(ambiente[VARIAVEL_DO_MOTOR_PADRAO_INICIAL]?.trim());
+  return ehMotor(valor) ? valor : null;
 }
 
 /** Pronto para um Orquestrador novo: instalado e logado, ou com o login desconhecido. */
@@ -99,7 +112,7 @@ export class ServicoDoMotorPadrao {
   constructor(private readonly dependencias: DependenciasDoMotorPadrao) {}
 
   async efetivo(): Promise<Motor> {
-    const preferido = this.dependencias.preferencias.atuais().motorPadrao;
+    const preferido = this.dependencias.preferencias.atuais().motorPadrao ?? this.dependencias.motorInicial?.() ?? null;
     let motores: readonly ProntidaoDoMotor[] | null;
     try {
       motores = await this.dependencias.situacao.listar();

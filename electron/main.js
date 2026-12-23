@@ -527,6 +527,15 @@ function ambienteDoServidor(configuracao) {
     if (valor) ambiente[variavel] = valor;
     else delete ambiente[variavel];
   }
+  // A pasta Documentos do usuário: onde vão as atas das reuniões e onde nasce o "Assistente do Telegram".
+  let pastaDeDocumentos = "";
+  try {
+    pastaDeDocumentos = app.getPath("documents");
+  } catch {
+    // Sem a pasta Documentos (perfil incomum): o servidor usa o padrão dele.
+  }
+  if (pastaDeDocumentos) ambiente.ORQUESTRADOR_PASTA_DE_DOCUMENTOS = pastaDeDocumentos;
+  else delete ambiente.ORQUESTRADOR_PASTA_DE_DOCUMENTOS;
   // Integrações em produção: o backend troca/renova tokens pelo servidor de licenças. Ele lê o token
   // atual do licenca.json (que o app regrava a cada renovação) só sob demanda; nada disso vai ao front.
   // Sem URL no config.js (dev/build de teste) ou sem licença, o backend segue o modo direto do .env.

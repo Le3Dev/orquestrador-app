@@ -5,6 +5,7 @@ import { RepositorioDePreferencias } from "./RepositorioDePreferencias";
 import {
   comMotorPadrao,
   motorAutomatico,
+  motorInicialDoAmbiente,
   motorPadraoEfetivo,
   ProntidaoDoMotor,
   ServicoDoMotorPadrao,
@@ -92,6 +93,27 @@ describe("motor padrão dos novos Orquestradores", () => {
       expect(await new ServicoDoMotorPadrao({ situacao: { listar }, preferencias: preferenciasCom(null) }).efetivo()).toBe(
         "claude-code",
       );
+    });
+
+    it("sem preferência gravada, vale o motor inicial (da primeira abertura); a preferência gravada vence", async () => {
+      const listar = vi.fn(async () => [pronto("claude-code"), pronto("codex")]);
+      const motorInicial = () => "codex";
+
+      expect(await new ServicoDoMotorPadrao({ situacao: { listar }, preferencias: preferenciasCom(null), motorInicial }).efetivo()).toBe("codex");
+      expect(
+        await new ServicoDoMotorPadrao({ situacao: { listar }, preferencias: preferenciasCom("claude-code"), motorInicial }).efetivo(),
+      ).toBe("claude-code");
+    });
+  });
+
+  describe("motorInicialDoAmbiente", () => {
+    it("lê ORQUESTRADOR_MOTOR_PADRAO_INICIAL; ausente ou mal formado vale null; o gemini antigo vira antigravity", () => {
+      expect(motorInicialDoAmbiente({ ORQUESTRADOR_MOTOR_PADRAO_INICIAL: "codex" })).toBe("codex");
+      expect(motorInicialDoAmbiente({ ORQUESTRADOR_MOTOR_PADRAO_INICIAL: " claude-code " })).toBe("claude-code");
+      expect(motorInicialDoAmbiente({ ORQUESTRADOR_MOTOR_PADRAO_INICIAL: "gemini" })).toBe("antigravity");
+      expect(motorInicialDoAmbiente({})).toBeNull();
+      expect(motorInicialDoAmbiente({ ORQUESTRADOR_MOTOR_PADRAO_INICIAL: "" })).toBeNull();
+      expect(motorInicialDoAmbiente({ ORQUESTRADOR_MOTOR_PADRAO_INICIAL: "Não É Id" })).toBeNull();
     });
   });
 
