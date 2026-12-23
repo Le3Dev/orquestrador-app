@@ -11,6 +11,18 @@ export interface Assinante {
 /** Distribui os eventos (e os sinais de vida) de cada Orquestrador para as telas conectadas a ele. */
 export class CanalDeEventos implements PublicadorDeEventos {
   private readonly assinantes = new Map<string, Set<Assinante>>();
+  private readonly assinantesDeTodos = new Set<(orquestradorId: string, evento: EventoRegistrado) => void>();
+
+  /**
+   * Recebe os eventos (do histórico) de todos os Orquestradores, inclusive os criados depois
+   * (ex.: o controle pelo celular). Devolve a função que cancela a assinatura.
+   */
+  assinarTodos(aoEvento: (orquestradorId: string, evento: EventoRegistrado) => void): () => void {
+    this.assinantesDeTodos.add(aoEvento);
+    return () => {
+      this.assinantesDeTodos.delete(aoEvento);
+    };
+  }
 
   /** Devolve a função que cancela a assinatura. */
   assinar(orquestradorId: string, assinante: Assinante): () => void {
@@ -28,6 +40,13 @@ export class CanalDeEventos implements PublicadorDeEventos {
 
   publicar(orquestradorId: string, evento: EventoRegistrado): void {
     this.entregar(orquestradorId, (assinante) => assinante.aoEvento(evento));
+    for (const aoEvento of this.assinantesDeTodos) {
+      try {
+        aoEvento(orquestradorId, evento);
+      } catch (erro) {
+        console.warn("[sse] Falha ao entregar evento:", erro);
+      }
+    }
   }
 
   sinalizar(orquestradorId: string, sinal: SinalDeVida): void {

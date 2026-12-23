@@ -104,6 +104,12 @@ export interface DadosDaConfiguracao {
    * `"todos"`. `paraDados` sempre a preenche.
    */
   subagentesProntos?: SelecaoDeSubagentesProntos | undefined;
+  /**
+   * Se o celular pareado recebe aviso (push) quando este Orquestrador precisa
+   * do usuário ou termina um pedido (ver ADR-72). Ausente nas configurações
+   * gravadas antes da opção: vale `true`. `paraDados` sempre o preenche.
+   */
+  avisarNoCelular?: boolean | undefined;
 }
 
 /** Só os campos informados mudam; os ausentes mantêm o valor atual. */
@@ -180,6 +186,7 @@ export class ConfiguracaoDoOrquestrador {
     public readonly compactarConversasLongas: boolean,
     public readonly modelosAutomaticos: boolean,
     public readonly controleDoComputador: boolean = false,
+    public readonly avisarNoCelular: boolean = true,
   ) {}
 
   static de(dados: DadosDaConfiguracao): ConfiguracaoDoOrquestrador {
@@ -226,6 +233,10 @@ export class ConfiguracaoDoOrquestrador {
         'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.',
       );
     }
+    const avisarNoCelular: unknown = dados.avisarNoCelular ?? true;
+    if (typeof avisarNoCelular !== "boolean") {
+      throw new ErroDeOrquestracao("dados_invalidos", 'A opção "Avisar no celular" deve ser verdadeira ou falsa.');
+    }
     const modelosAutomaticos: unknown = dados.modelosAutomaticos ?? false;
     if (typeof modelosAutomaticos !== "boolean") {
       throw new ErroDeOrquestracao("dados_invalidos", 'A opção "Modelos automáticos" deve ser verdadeira ou falsa.');
@@ -263,6 +274,7 @@ export class ConfiguracaoDoOrquestrador {
       compactarConversasLongas,
       modelosAutomaticos,
       controleDoComputador,
+      avisarNoCelular,
     );
   }
 
@@ -309,6 +321,7 @@ export class ConfiguracaoDoOrquestrador {
       // Os modelos automáticos são do Claude Code: num motor de reserva não valem.
       false,
       this.controleDoComputador,
+      this.avisarNoCelular,
     );
   }
 
@@ -392,6 +405,7 @@ export class ConfiguracaoDoOrquestrador {
       controleDoComputador: alteracoes.controleDoComputador ?? atual.controleDoComputador,
       compactarConversasLongas: alteracoes.compactarConversasLongas ?? atual.compactarConversasLongas,
       modelosAutomaticos: alteracoes.modelosAutomaticos ?? atual.modelosAutomaticos,
+      avisarNoCelular: alteracoes.avisarNoCelular ?? atual.avisarNoCelular,
       esforcoDoOrquestrador: alteracoes.esforcoDoOrquestrador ?? atual.esforcoDoOrquestrador,
       esforcoDosSubagentes: alteracoes.esforcoDosSubagentes ?? atual.esforcoDosSubagentes,
       // `""` limpa as instruções: só a ausência mantém as atuais.
@@ -415,6 +429,7 @@ export class ConfiguracaoDoOrquestrador {
       controleDoComputador: this.controleDoComputador,
       compactarConversasLongas: this.compactarConversasLongas,
       modelosAutomaticos: this.modelosAutomaticos,
+      avisarNoCelular: this.avisarNoCelular,
       esforcoDoOrquestrador: this.esforcoDoOrquestrador,
       esforcoDosSubagentes: this.esforcoDosSubagentes,
       instrucoesPersonalizadas: this.instrucoesPersonalizadas,

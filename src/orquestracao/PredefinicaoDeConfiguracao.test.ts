@@ -60,6 +60,8 @@ describe("PredefinicaoDeConfiguracao", () => {
       // Nem a compactação de conversas longas: a predefinição não a liga.
       compactarConversasLongas: false,
       modelosAutomaticos: false,
+      // Nem o aviso no celular, que segue ligado.
+      avisarNoCelular: true,
     });
     // A configuração de origem não muda (objeto de valor).
     expect(configuracao.modeloDoOrquestrador).toBe("fable");
