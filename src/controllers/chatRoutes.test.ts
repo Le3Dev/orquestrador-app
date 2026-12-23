@@ -18,6 +18,7 @@ import { ServicoDeChat } from "../chat/ServicoDeChat";
 import { ArmazemDeAnexosEmArquivo } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { RepositorioDoChatEmArquivo } from "../infraestrutura/arquivos/RepositorioDoChatEmArquivo";
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
+import { listaDoClaude } from "../orquestracao/ComandosDoMotor";
 import { CanalDoChat, criarChatRoutes } from "./chatRoutes";
 
 const uso = { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, modeloUsado: null };
@@ -68,6 +69,18 @@ describe("rotas do chat", () => {
     const servico = new ServicoDeChat({
       repositorio,
       motor,
+      comandos: {
+        listar: async ({ modo, nivelDePermissao }) =>
+          listaDoClaude({
+            init: null,
+            descobertos: [
+              { nome: "revisar", descricao: "Skill de revisão", tipo: "skill" },
+              { nome: "deploy", descricao: "Comando personalizado", tipo: "comando" },
+            ],
+            modo,
+            nivelDePermissao,
+          }),
+      },
       projetos: { listarProjetos: async () => [], listarOrquestradores: async () => [] },
       subagentes: { listarSubagentesProntos: async () => [] },
       anexos,
@@ -367,8 +380,8 @@ describe("rotas do chat", () => {
     const lerMotores = async () => (await fetch(`${base}/chat/motores`)).json();
     expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "claude-code", chamadasCurtas: "claude-code" });
 
-    await enviar("/chat/preferencias", "PATCH", { motor: "gemini" });
-    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "gemini", chamadasCurtas: "gemini" });
+    await enviar("/chat/preferencias", "PATCH", { motor: "antigravity" });
+    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "antigravity", chamadasCurtas: "antigravity" });
   });
 
   it("PATCH /chat/preferencias recusa com 400 o motor desconhecido e o modelo que não serve ao motor", async () => {
@@ -422,6 +435,25 @@ describe("rotas do chat", () => {
     expect(revogar.status).toBe(200);
     expect(await revogar.json()).toEqual({ autorizado: false });
     expect(((await (await fetch(`${base}/chat`)).json()) as { alteracoesAutorizadas: boolean }).alteracoesAutorizadas).toBe(false);
+  });
+
+  it("GET /chat/comandos lista só o que roda: skills, personalizados e /init só com as alterações autorizadas", async () => {
+    const nomes = async (): Promise<string[]> => {
+      const resposta = await fetch(`${base}/chat/comandos`);
+      expect(resposta.status).toBe(200);
+      const lista = (await resposta.json()) as { motor: string; comandos: { nome: string; disponivel: boolean }[] };
+      expect(lista.motor).toBe("claude-code");
+      expect(lista.comandos.every((comando) => comando.disponivel)).toBe(true);
+      return lista.comandos.map((comando) => comando.nome);
+    };
+
+    expect(await nomes()).toEqual(["clear", "compact", "context", "usage", "cost", "security-review"]);
+
+    await enviar("/chat/autorizacao", "PATCH", { autorizado: true });
+    expect(await nomes()).toEqual(["clear", "compact", "context", "usage", "cost", "init", "security-review", "revisar", "deploy"]);
+
+    await enviar("/chat/autorizacao", "PATCH", { autorizado: false });
+    expect(await nomes()).not.toContain("revisar");
   });
 
   it("PATCH /chat/autorizacao recusa corpo inválido com 400", async () => {

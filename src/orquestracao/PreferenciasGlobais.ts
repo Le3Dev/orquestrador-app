@@ -1,7 +1,8 @@
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
 import { ModoDoApp, modoDoAppEfetivo, modoDoAppValido } from "./ModoDoApp";
-import { ehMotor, Motor } from "./Motor";
+import { ehMotor, Motor, motorGravado } from "./Motor";
+
 import { DadosDoPerfilDeInstrucoes, perfisDeInstrucoesValidos } from "./PerfisDeInstrucoes";
 import { DadosDoSubagentePronto, subagentesProntosValidos } from "./SubagentesProntos";
 
@@ -10,10 +11,11 @@ import { DadosDoSubagentePronto, subagentesProntosValidos } from "./SubagentesPr
  * forma do id é conferida aqui: se o motor existe é da rota, que conhece o
  * catálogo; se ele está pronto, do `ServicoDoMotorPadrao`, a cada uso.
  */
-function motorPadraoValido(valor: unknown): Motor | null {
-  if (valor === undefined || valor === null) {
+function motorPadraoValido(gravado: unknown): Motor | null {
+  if (gravado === undefined || gravado === null) {
     return null;
   }
+  const valor = motorGravado(gravado);
   if (!ehMotor(valor)) {
     throw new ErroDeOrquestracao("dados_invalidos", "Motor padrão inválido.");
   }

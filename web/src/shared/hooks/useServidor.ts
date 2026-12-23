@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "../api/cliente";
@@ -51,7 +52,7 @@ export function useServidor(): EstadoDoServidor {
           return;
         }
         if (!saude.ok) {
-          throw new Error("O servidor respondeu, mas não está pronto.");
+          throw new Error(t("chatETelas.erro.servidorNaoPronto"));
         }
         const reiniciou = iniciadoEm.current !== null && iniciadoEm.current !== saude.iniciadoEm;
         iniciadoEm.current = saude.iniciadoEm;

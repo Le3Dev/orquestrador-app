@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { t } from "../i18n";
 import { anuncioDoDitado } from "../shared/ditado/texto";
 import { useDitado } from "../shared/ditado/useDitado";
 import { IconeFechar, IconeMicrofone } from "./Icones";
@@ -19,6 +20,8 @@ interface Props {
   /** Onde o texto vai parar, para o rótulo do botão (ex.: "a mensagem"). */
   destino: string;
   className?: string;
+  /** Com chave, a gravação e a transcrição sobrevivem ao botão ser montado de novo (ver `useDitado`). */
+  chave?: string;
 }
 
 /**
@@ -26,13 +29,15 @@ interface Props {
  * transcrição roda no próprio computador (Whisper), e o áudio não sai dele.
  * Gravando, um painel ao lado mostra o cronômetro e as ondas da voz; ao
  * transcrever, o progresso; e o campo ganha um destaque rápido quando o texto
- * entra. Esc, com o foco no microfone ou no painel, descarta a gravação (e
- * Enter no botão conclui). Por isso o botão nunca fica
+ * entra. Esc ou Enter, com o foco no microfone ou no painel, conclui (para e
+ * transcreve: o Esc pode ser o de sair da tela cheia, e a fala não se perde);
+ * descartar só pelo botão do painel. Se a transcrição falhar, o áudio fica
+ * guardado e o aviso oferece transcrever de novo. Por isso o botão nunca fica
  * `disabled` (o navegador tira o foco de um botão focado que desabilita, e o
  * Esc iria para o corpo da página): enquanto pede o microfone ou transcreve, ele
  * fica `aria-disabled` e o clique é ignorado.
  */
-export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props) {
+export function BotaoDeDitado({ aoTranscrever, destino, className = "", chave }: Props) {
   const [inserido, setInserido] = useState(false);
   const raiz = useRef<HTMLSpanElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
@@ -43,17 +48,30 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
     },
     [aoTranscrever],
   );
-  const { fase, baixando, segundosDeAudio, erro, lerNivel, alternar, descartar, fecharErro } = useDitado(aoEntregar);
+  const {
+    fase,
+    gravandoDesde,
+    onda,
+    baixando,
+    segundosDeAudio,
+    erro,
+    temAudioGuardado,
+    lerNivel,
+    alternar,
+    descartar,
+    transcreverDeNovo,
+    fecharErro,
+  } = useDitado(aoEntregar, chave);
   const gravando = fase === "gravando";
   const ocupado = fase === "pedindo-microfone" || fase === "transcrevendo";
 
   const titulo = gravando
-    ? "Gravando: clique para transformar em texto (Esc descarta)"
+    ? t("chatETelas.ditado.tituloGravando")
     : baixando !== null
-      ? `Baixando o modelo de voz: ${baixando}% (só na primeira vez, uns 250 MB)`
+      ? t("chatETelas.ditado.tituloBaixando", { pct: baixando })
       : fase === "transcrevendo"
-        ? "Transformando a fala em texto…"
-        : `Ditar ${destino} por voz (roda no seu computador, o áudio não sai dele)`;
+        ? t("chatETelas.ditado.tituloTranscrevendo")
+        : t("chatETelas.ditado.tituloDitar", { destino });
 
   // O aviso de "texto adicionado" some sozinho.
   useEffect(() => {
@@ -83,7 +101,7 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
     if (evento.key === "Escape" && gravando) {
       evento.preventDefault();
       evento.stopPropagation();
-      descartar();
+      alternar();
     }
   }
 
@@ -94,7 +112,7 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
         type="button"
         className={`botao-icone ${gravando ? "botao-ditado-gravando" : ""}`}
         title={titulo}
-        aria-label={gravando ? "Parar e transformar em texto" : `Ditar ${destino} por voz`}
+        aria-label={gravando ? t("chatETelas.ditado.pararAria") : t("chatETelas.ditado.ditarAria", { destino })}
         aria-pressed={gravando}
         aria-busy={ocupado}
         aria-disabled={ocupado}
@@ -114,14 +132,26 @@ export function BotaoDeDitado({ aoTranscrever, destino, className = "" }: Props)
         baixando={baixando}
         segundosDeAudio={segundosDeAudio}
         lerNivel={lerNivel}
+        gravandoDesde={gravandoDesde}
+        onda={onda}
         inserido={inserido}
         aoConcluir={agirNoPainel(alternar)}
         aoDescartar={agirNoPainel(descartar)}
       />
       {erro !== null && (
         <span className="balao-do-ditado balao-do-ditado-erro" role="alert">
-          <span className="flex-1">{erro}</span>
-          <button type="button" className="botao-icone shrink-0" aria-label="Fechar aviso do ditado" onClick={fecharErro}>
+          <span className="flex-1">
+            {erro}
+            {temAudioGuardado && (
+              <>
+                {" "}
+                <button type="button" className="botao-link" onClick={transcreverDeNovo}>
+                  {t("chatETelas.ditado.transcreverDeNovo")}
+                </button>
+              </>
+            )}
+          </span>
+          <button type="button" className="botao-icone shrink-0" aria-label={t("chatETelas.ditado.fecharAviso")} onClick={fecharErro}>
             <IconeFechar tamanho={12} />
           </button>
         </span>

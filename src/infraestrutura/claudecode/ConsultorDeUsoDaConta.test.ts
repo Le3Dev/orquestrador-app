@@ -36,8 +36,8 @@ describe("ConsultorDeUsoDaConta", () => {
     expect(resultado).toEqual({
       tipo: "janelas",
       janelas: [
-        { nome: "5 horas", utilizacao: 0.37, renovaEm: "2026-12-06T18:00:00.000Z", situacao: "allowed" },
-        { nome: "7 dias", utilizacao: 0.855, renovaEm: "2026-12-10T00:00:00.000Z", situacao: "allowed_warning" },
+        { motor: "claude-code", lidaEm: expect.any(String), nome: "5 horas", utilizacao: 0.37, renovaEm: "2026-12-06T18:00:00.000Z", situacao: "allowed" },
+        { motor: "claude-code", lidaEm: expect.any(String), nome: "7 dias", utilizacao: 0.855, renovaEm: "2026-12-10T00:00:00.000Z", situacao: "allowed_warning" },
       ],
     });
     const [endereco, opcoes] = buscar.mock.calls[0] ?? [];

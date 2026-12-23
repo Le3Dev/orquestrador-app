@@ -51,7 +51,7 @@ function lerConfiguracao(json: unknown): ConfiguracaoDoServidor {
   const bruto = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
   const provedores: ConfiguracaoDoServidor["provedores"] = {};
   const lista = typeof bruto.provedores === "object" && bruto.provedores !== null ? (bruto.provedores as Record<string, unknown>) : {};
-  for (const nome of ["github", "google", "slack", "notion"] as const) {
+  for (const nome of ["github", "google", "slack", "notion", "microsoft", "atlassian", "netlify"] as const) {
     const item = lista[nome];
     const clientId = typeof item === "object" && item !== null ? (item as { clientId?: unknown }).clientId : undefined;
     if (typeof clientId === "string" && clientId.trim() !== "") provedores[nome] = { clientId: clientId.trim() };

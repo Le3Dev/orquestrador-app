@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type {
   DadosDaConfiguracao,
   EsforcoDeRaciocinio,
@@ -18,19 +19,19 @@ export interface ModeloNoSeletor {
 }
 
 export const MODELOS_DO_CHAT: readonly ModeloNoSeletor[] = [
-  { modelo: "fable", nome: "Fable", versao: "5.2", descricao: "Para seus desafios mais difíceis" },
-  { modelo: "opus", nome: "Opus", versao: "5.5", descricao: "Para trabalhos complexos e tarefas do dia a dia" },
-  { modelo: "sonnet", nome: "Sonnet", versao: "5.5", descricao: "Mais eficiente para tarefas mais simples" },
-  { modelo: "haiku", nome: "Haiku", versao: "5.5", descricao: "Mais rápido para respostas rápidas" },
+  { modelo: "fable", nome: "Fable", versao: "5.2", descricao: t("chatETelas.modelos.fable") },
+  { modelo: "opus", nome: "Opus", versao: "5.6", descricao: t("chatETelas.modelos.opus") },
+  { modelo: "sonnet", nome: "Sonnet", versao: "5.6", descricao: t("chatETelas.modelos.sonnet") },
+  { modelo: "haiku", nome: "Haiku", versao: "5.5", descricao: t("chatETelas.modelos.haiku") },
 ];
 
 export const ESFORCOS_DO_CHAT: readonly { esforco: EsforcoDeRaciocinio; rotulo: string }[] = [
-  { esforco: "padrao", rotulo: "Padrão" },
-  { esforco: "baixo", rotulo: "Baixo" },
-  { esforco: "medio", rotulo: "Médio" },
-  { esforco: "alto", rotulo: "Alto" },
-  { esforco: "extra_alto", rotulo: "Extra alto" },
-  { esforco: "maximo", rotulo: "Máximo" },
+  { esforco: "padrao", rotulo: t("chatETelas.modelos.esforcoPadrao") },
+  { esforco: "baixo", rotulo: t("chatETelas.modelos.esforcoBaixo") },
+  { esforco: "medio", rotulo: t("chatETelas.modelos.esforcoMedio") },
+  { esforco: "alto", rotulo: t("chatETelas.modelos.esforcoAlto") },
+  { esforco: "extra_alto", rotulo: t("chatETelas.modelos.esforcoExtraAlto") },
+  { esforco: "maximo", rotulo: t("chatETelas.modelos.esforcoMaximo") },
   { esforco: "ultracode", rotulo: "Ultracode" },
 ];
 
@@ -54,7 +55,10 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
   esforcoDosSubagentes: "medio",
   ordemDeReserva: [],
   navegadorDoAgente: false,
+  controleDoComputador: false,
   compactarConversasLongas: false,
+  // Predefinição "Automático" (padrão dos novos): Opus no planejamento, Sonnet na execução, explorador em Haiku.
+  modelosAutomaticos: true,
   quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
   nivelDePermissao: "leitura",
   permitirCommitEPush: false,
@@ -64,7 +68,7 @@ export const CONFIGURACAO_PADRAO_DO_ORQUESTRADOR: DadosDaConfiguracao = {
 
 /* ---------------- Motores ----------------
  * Cada papel (Orquestrador e Subagentes) roda num motor: o Claude Code (o original e o padrão), outro CLI embutido
- * (Codex, GitHub Copilot CLI, Gemini CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
+ * (Codex, GitHub Copilot CLI, Antigravity CLI) ou um agente ACP que o usuário cadastrou. Quem é cada um (nome, nome curto,
  * se fala os modelos do Claude) vem do catálogo (`catalogoDosMotores`); os modelos, a reserva e o esforço dependem
  * do motor. */
 
@@ -78,7 +82,43 @@ export {
 
 /** O modelo que o próprio CLI usa quando nenhum é pedido (todos os motores menos o Claude Code). */
 export const MODELO_PADRAO_DO_CLI = "padrao";
-export const ROTULO_DO_MODELO_PADRAO_DO_CLI = "Padrão do CLI";
+export const ROTULO_DO_MODELO_PADRAO_DO_CLI = t("chatETelas.modelos.padraoDoCli");
+
+interface ModeloDoCli {
+  modelo: string;
+  nome: string;
+}
+
+const modelosPorMotor = new Map<Motor, readonly ModeloDoCli[]>([
+  ["codex", [
+    { modelo: "gpt-6.3-astra", nome: "GPT-6.3 Astra" },
+    { modelo: "gpt-6.2-astra", nome: "GPT-6.2 Astra" },
+    { modelo: "gpt-6.2-sol", nome: "GPT-6.2 Sol" },
+    { modelo: "gpt-6.1-terra", nome: "GPT-6.1 Terra" },
+    { modelo: "gpt-6.1-sol", nome: "GPT-6.1 Sol" },
+    { modelo: "gpt-6-astra", nome: "GPT-6 Astra" },
+    { modelo: "gpt-6-sol", nome: "GPT-6 Sol" },
+    { modelo: "gpt-6-luna", nome: "GPT-6 Luna" },
+    { modelo: "gpt-5.6-luna", nome: "GPT-5.6 Luna" },
+  ]],
+  ["copilot", [
+    { modelo: "claude-sonnet-5.5", nome: "Claude Sonnet 5.5" },
+    { modelo: "claude-opus-5.5", nome: "Claude Opus 5.5" },
+    { modelo: "claude-haiku-5.5", nome: "Claude Haiku 5.5" },
+    { modelo: "gpt-6.2-sol", nome: "GPT-6.2 Sol" },
+    { modelo: "gpt-6.2-astra", nome: "GPT-6.2 Astra" },
+    { modelo: "gpt-6.1-terra", nome: "GPT-6.1 Terra" },
+    { modelo: "gpt-5.4", nome: "GPT-5.4" },
+    { modelo: "gpt-5.3-codex", nome: "GPT-5.3 Codex" },
+    { modelo: "gemini-3.8-flash", nome: "Gemini 3.8 Flash" },
+    { modelo: "gemini-4-hydrogen", nome: "Gemini 4 Hydrogen" },
+  ]],
+]);
+
+export function modelosDoCli(motor: Motor): readonly ModeloDoCli[] {
+  return modelosPorMotor.get(motor) ?? [];
+}
+
 /** Letras, números e `. _ : -`, de 1 a 64 caracteres: como o servidor confere o id de um modelo. */
 export const PADRAO_DO_ID_DE_MODELO = /^[A-Za-z0-9._:-]{1,64}$/;
 
@@ -110,14 +150,14 @@ export function modeloServeAoMotor(motor: Motor, modelo: string): boolean {
  */
 export function problemaDoModeloDoMotor(configuracao: DadosDaConfiguracao): string | null {
   const papeis: readonly { nome: string; motor: Motor; modelo: string }[] = [
-    { nome: "do orquestrador", motor: motorDoOrquestradorDe(configuracao), modelo: configuracao.modeloDoOrquestrador },
-    { nome: "dos subagentes", motor: motorDosSubagentesDe(configuracao), modelo: configuracao.modeloDosSubagentes },
+    { nome: t("chatETelas.modelos.doOrquestrador"), motor: motorDoOrquestradorDe(configuracao), modelo: configuracao.modeloDoOrquestrador },
+    { nome: t("chatETelas.modelos.dosSubagentes"), motor: motorDosSubagentesDe(configuracao), modelo: configuracao.modeloDosSubagentes },
   ];
   for (const { nome, motor, modelo } of papeis) {
     if (!aceitaModelosClaude(motor) && !PADRAO_DO_ID_DE_MODELO.test(modelo)) {
       return modelo.trim() === ""
-        ? `Informe o modelo ${nome} (ou escolha o padrão do CLI).`
-        : `O modelo ${nome} só aceita letras, números, ponto, hífen, sublinhado e dois-pontos (até 64 caracteres).`;
+        ? t("chatETelas.modelos.informeModelo", { nome })
+        : t("chatETelas.modelos.modeloInvalido", { nome });
     }
   }
   return null;
@@ -222,14 +262,13 @@ export function comPredefinicao(
   };
 }
 
-/**
- * O modelo de um papel como a tela o mostra: "Opus 5.5" no Claude Code; "Padrão do CLI" ou o id nos outros motores.
- */
+/** Mostra o nome do catálogo e preserva o id de modelos personalizados. */
 export function nomeDoModeloDoMotor(motor: Motor, modelo: ModeloDoMotor, modeloUsado: string | null = null): string {
   if (aceitaModelosClaude(motor)) {
     return ehModeloClaude(modelo) ? nomeComVersao(modelo, modeloUsado) : modelo;
   }
-  return modelo === MODELO_PADRAO_DO_CLI ? ROTULO_DO_MODELO_PADRAO_DO_CLI : modelo;
+  if (modelo === MODELO_PADRAO_DO_CLI) return ROTULO_DO_MODELO_PADRAO_DO_CLI;
+  return modelosDoCli(motor).find((item) => item.modelo === modelo)?.nome ?? modelo;
 }
 
 export function modeloNoSeletor(modelo: ModeloClaude): ModeloNoSeletor {

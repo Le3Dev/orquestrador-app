@@ -2,13 +2,15 @@
 
 // Configuração local do app desktop, gravada em <userData>/config.json:
 //   { pastaRaizDosProjetos, caminhoDoClaudeCode, caminhoDoCodex, caminhoDoCopilot,
-//     caminhoDoGemini, historicoImportadoDe, porta, modoDoApp, motorPadrao }
+//     caminhoDoAntigravity, historicoImportadoDe, porta, modoDoApp, motorPadrao }
+
 // (pelo menos um dos quatro caminhos de motor de IA deve estar preenchido)
 //
 // O processo principal repassa estes valores ao servidor (PASTA_RAIZ_PROJETOS,
-// CLAUDE_CODE_BIN, CODEX_BIN, COPILOT_BIN, GEMINI_BIN e PORTA). As funções recebem o `fs`, o ambiente e o teste de
+// CLAUDE_CODE_BIN, CODEX_BIN, COPILOT_BIN, ANTIGRAVITY_BIN e PORTA). As funções recebem o `fs`, o ambiente e o teste de
 // existência por parâmetro, para serem testadas sem tocar no disco real.
 
+const { t } = require("./textos");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -34,7 +36,8 @@ function normalizar(dados) {
     caminhoDoClaudeCode: textoOuVazio(origem.caminhoDoClaudeCode).trim(),
     caminhoDoCodex: textoOuVazio(origem.caminhoDoCodex).trim(),
     caminhoDoCopilot: textoOuVazio(origem.caminhoDoCopilot).trim(),
-    caminhoDoGemini: textoOuVazio(origem.caminhoDoGemini).trim(),
+    // Um `caminhoDoGemini` antigo é de outro executável: é descartado, e a detecção procura o `agy` no PATH.
+    caminhoDoAntigravity: textoOuVazio(origem.caminhoDoAntigravity).trim(),
     historicoImportadoDe:
       typeof origem.historicoImportadoDe === "string" && origem.historicoImportadoDe !== ""
         ? origem.historicoImportadoDe
@@ -43,12 +46,17 @@ function normalizar(dados) {
     // null: config.json de antes da escolha (o app segue como sempre foi, no Avançado).
     modoDoApp: MODOS_DO_APP.includes(origem.modoDoApp) ? origem.modoDoApp : null,
     // O motor escolhido na primeira abertura (o servidor o recebe como ORQUESTRADOR_MOTOR_PADRAO_INICIAL).
-    motorPadrao: MOTORES_PADRAO_ACEITOS.includes(origem.motorPadrao) ? origem.motorPadrao : null,
+    // O `gemini` antigo (Gemini CLI, desligado) vira `antigravity`, como no servidor.
+    motorPadrao: motorPadraoAceito(origem.motorPadrao === "gemini" ? "antigravity" : origem.motorPadrao),
   };
 }
 
 const MODOS_DO_APP = ["simples", "avancado"];
-const MOTORES_PADRAO_ACEITOS = ["claude-code", "codex", "copilot", "gemini"];
+const MOTORES_PADRAO_ACEITOS = ["claude-code", "codex", "copilot", "antigravity"];
+
+function motorPadraoAceito(valor) {
+  return MOTORES_PADRAO_ACEITOS.includes(valor) ? valor : null;
+}
 
 // Devolve a configuração ou null quando ainda não existe (primeira abertura).
 // Um arquivo ilegível gera um erro com o caminho, para o main decidir o que
@@ -60,12 +68,12 @@ function lerConfiguracaoLocal(pastaDoUsuario, sistemaDeArquivos = fs) {
     conteudo = sistemaDeArquivos.readFileSync(arquivo, "utf8");
   } catch (erro) {
     if (erro && erro.code === "ENOENT") return null;
-    throw new Error(`Não foi possível ler a configuração em "${arquivo}": ${erro.message || erro}`);
+    throw new Error(t("config.ler", { arquivo, erro: erro.message || erro }));
   }
   try {
     return normalizar(JSON.parse(conteudo));
   } catch (erro) {
-    throw new Error(`A configuração em "${arquivo}" está corrompida: ${erro.message || erro}`);
+    throw new Error(t("config.corrompida", { arquivo, erro: erro.message || erro }));
   }
 }
 
@@ -85,7 +93,7 @@ function gravarConfiguracaoLocal(pastaDoUsuario, dados, sistemaDeArquivos = fs) 
     } catch {
       /* nada a limpar */
     }
-    throw new Error(`Não foi possível gravar a configuração em "${arquivo}": ${erro.message || erro}`);
+    throw new Error(t("config.gravar", { arquivo, erro: erro.message || erro }));
   }
   return normalizada;
 }
@@ -124,7 +132,7 @@ function detectarClaudeCode(ambiente, existe) {
 const MOTORES_OPCIONAIS = [
   { campo: "caminhoDoCodex", executavel: "codex", rotulo: "Codex" },
   { campo: "caminhoDoCopilot", executavel: "copilot", rotulo: "GitHub Copilot CLI" },
-  { campo: "caminhoDoGemini", executavel: "gemini", rotulo: "Gemini CLI" },
+  { campo: "caminhoDoAntigravity", executavel: "agy", rotulo: "Antigravity CLI" },
 ];
 
 // No Windows, acha `<nome>.exe|.cmd|.bat` nas pastas do PATH e em %APPDATA%\npm
@@ -148,7 +156,7 @@ function detectarCliDoWindows(nome, ambiente, existe, plataforma = process.platf
 
 // O caminho de um motor opcional na tela de configuração: o gravado; vazio (um config.json
 // de antes do motor, ou o campo deixado em branco), o achado por `detectar`. É o que o
-// servidor faz: sem CODEX_BIN/COPILOT_BIN/GEMINI_BIN, ele procura o CLI no PATH.
+// servidor faz: sem CODEX_BIN/COPILOT_BIN/ANTIGRAVITY_BIN, ele procura o CLI no PATH.
 function caminhoDoMotorNaTela(atual, campo, detectar) {
   const gravado = atual && typeof atual[campo] === "string" ? atual[campo].trim() : "";
   if (gravado) return gravado;
@@ -173,21 +181,21 @@ function validarConfiguracao(dados, { ehPasta, ehArquivo }) {
   const configuracao = normalizar(dados);
   const { pastaRaizDosProjetos } = configuracao;
   if (!pastaRaizDosProjetos) {
-    erros.push("Informe a pasta raiz dos projetos.");
+    erros.push(t("config.pasta"));
   } else if (!path.isAbsolute(pastaRaizDosProjetos) || !ehPasta(pastaRaizDosProjetos)) {
-    erros.push(`A pasta dos projetos não existe: ${pastaRaizDosProjetos}`);
+    erros.push(t("config.inexistente", { pastaRaizDosProjetos }));
   }
   const motores = [
     { campo: "caminhoDoClaudeCode", rotulo: "O Claude Code" },
     ...MOTORES_OPCIONAIS.map(({ campo, rotulo }) => ({ campo, rotulo: `O ${rotulo}` })),
   ];
   if (!motores.some(({ campo }) => configuracao[campo])) {
-    erros.push("Escolha pelo menos um motor de IA: Claude Code, Codex, GitHub Copilot CLI ou Gemini CLI.");
+    erros.push(t("config.motor"));
   }
   for (const { campo, rotulo } of motores) {
     const caminho = configuracao[campo];
     if (caminho && (!path.isAbsolute(caminho) || !ehArquivo(caminho))) {
-      erros.push(`${rotulo} não foi encontrado em: ${caminho}`);
+      erros.push(t("config.motorAusente", { rotulo, caminho }));
     }
   }
   return erros;
@@ -205,7 +213,7 @@ async function escolherPortaDaInstalacao({ portaDoAmbiente, portaGravada, estaLi
   if (portaDoAmbiente !== undefined && portaDoAmbiente !== null && portaDoAmbiente !== "") {
     const porta = Number(portaDoAmbiente);
     if (!portaValida(porta)) {
-      throw new Error(`PORTA inválida no ambiente: "${portaDoAmbiente}".`);
+      throw new Error(t("config.porta", { portaDoAmbiente }));
     }
     return { porta, origem: "ambiente" };
   }

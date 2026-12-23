@@ -1,3 +1,5 @@
+import { t } from "../../i18n";
+import { nomeDaCota } from "../../shared/hooks/useGruposDaCota";
 import {
   lazy,
   type MouseEvent as EventoDeMouseDoReact,
@@ -58,13 +60,13 @@ export function AvisoDeConexao({ servidor }: { servidor: EstadoDoServidor }) {
         <span className="ponto-de-status ponto-de-status-erro" />
         <div className="flex flex-col gap-0.5">
           <strong className="font-titulo text-[13px]">
-            Servidor desconectado · há {formatarDuracao(foraHa)}
+            {t("canvasConfiguracoes.paineis.desconectado", { duracao: formatarDuracao(foraHa) })}
           </strong>
           <span>
-            Os orquestradores pararam de responder. A tela reconecta sozinha assim que o servidor voltar.
+            {t("canvasConfiguracoes.paineis.pararam")}
           </span>
           <span className="mono text-muted">
-            o aplicativo religa o servidor sozinho; se não voltar, feche e abra o Go subagents de novo
+            {t("canvasConfiguracoes.paineis.religa")}
           </span>
         </div>
       </div>
@@ -76,15 +78,14 @@ export function AvisoDeConexao({ servidor }: { servidor: EstadoDoServidor }) {
       <div className="aviso-de-conexao aviso-reconectado" role="status">
         <span className="ponto-de-status ponto-de-status-ok" />
         <div className="flex flex-col gap-0.5">
-          <strong className="font-titulo text-[13px]">Servidor reconectado</strong>
+          <strong className="font-titulo text-[13px]">{t("canvasConfiguracoes.paineis.reconectado")}</strong>
           {servidor.reiniciou && (
             <span>
-              Ele foi reiniciado: pedidos que estavam rodando aparecem como interrompidos. Reenvie se precisar — os
-              orquestradores lembram da conversa.
+              {t("canvasConfiguracoes.paineis.reiniciado")}
             </span>
           )}
         </div>
-        <button type="button" className="botao-icone" title="Fechar aviso" onClick={() => setMostrarVolta(false)}>
+        <button type="button" className="botao-icone" title={t("canvasConfiguracoes.paineis.fecharAviso")} onClick={() => setMostrarVolta(false)}>
           <IconeFechar tamanho={14} />
         </button>
       </div>
@@ -102,16 +103,16 @@ interface PropsDoErroDoCanvas {
   nivel?: "erro" | "aviso";
 }
 
-/** Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. */
+/**
+ * Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. Compacto: a largura
+ * acompanha o texto (até um máximo) e o X no canto dispensa.
+ */
 export function ErroDoCanvas({ erro, aoFechar, nivel = "erro" }: PropsDoErroDoCanvas) {
   return (
-    <div
-      className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} mt-2 flex max-w-md items-start gap-2`}
-      role="alert"
-    >
-      <span className="flex-1">{erro}</span>
-      <button type="button" className="botao-icone shrink-0" title="Fechar aviso" onClick={aoFechar}>
-        <IconeFechar tamanho={14} />
+    <div className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} aviso-do-canvas`} role="alert">
+      <span>{erro}</span>
+      <button type="button" className="botao-icone" title={t("canvasConfiguracoes.paineis.fecharAviso")} aria-label={t("canvasConfiguracoes.paineis.fecharAviso")} onClick={aoFechar}>
+        <IconeFechar tamanho={12} />
       </button>
     </div>
   );
@@ -184,7 +185,7 @@ interface PropsDoStatus {
 
 
 function descreverMemoria(memoria: LeituraDeMemoria): string {
-  return `Livre: ${formatarBytes(memoria.livreBytes)} de ${formatarBytes(memoria.totalBytes)}. Agentes: ${formatarBytes(memoria.agentesBytes)}. Servidor: ${formatarBytes(memoria.servidorBytes)}.`;
+  return t("canvasConfiguracoes.paineis.memoria", { livre: formatarBytes(memoria.livreBytes), total: formatarBytes(memoria.totalBytes), agentes: formatarBytes(memoria.agentesBytes), servidor: formatarBytes(memoria.servidorBytes) });
 }
 
 /** RAM livre do computador e quanto os agentes estão usando, com alerta quando aperta. */
@@ -200,9 +201,9 @@ function MedidorDeMemoria({ memoria }: { memoria: LeituraDeMemoria }) {
       <span className={`medidor ${nivel === "normal" ? "" : "medidor-alto"}`}>
         <span style={{ width: `${Math.round(usada * 100)}%` }} />
       </span>
-      {formatarBytes(memoria.livreBytes)} livres
+      {t("canvasConfiguracoes.paineis.livres", { livre: formatarBytes(memoria.livreBytes) })}
       {memoria.agentesBytes > 0 && (
-        <span className="status-extra text-muted">· agentes {formatarBytes(memoria.agentesBytes)}</span>
+        <span className="status-extra text-muted">· {t("canvasConfiguracoes.paineis.agentes", { agentes: formatarBytes(memoria.agentesBytes) })}</span>
       )}
     </span>
   );
@@ -245,10 +246,10 @@ function ResumoDoStatus({
   gatilho,
 }: Omit<PropsDoStatus, "trabalhando"> & { gatilho: GatilhoDoUso }) {
   const leituras: LeituraDoResumo[] = (cota ?? []).filter((janela) => janela.vencida !== true).map((janela) => ({
-    rotulo: rotuloCurtoDaCota(janela.nome),
+    rotulo: `${nomeDaCota(janela)} · ${rotuloCurtoDaCota(janela.nome)}`,
     uso: janela.utilizacao,
     alto: janela.utilizacao >= COTA_ALTA,
-    linha: `${janela.nome}: ${formatarPercentual(janela.utilizacao)}${janela.renovaEm ? ` (renova ${formatarMomento(janela.renovaEm)})` : ""}`,
+    linha: `${nomeDaCota(janela)} · ${janela.nome}: ${formatarPercentual(janela.utilizacao)}${janela.renovaEm ? ` (${t("canvasConfiguracoes.paineis.renovaMin", { quando: formatarMomento(janela.renovaEm) })})` : ""}`,
   }));
   if (memoria !== null) {
     leituras.push({
@@ -266,18 +267,18 @@ function ResumoDoStatus({
     null,
   );
   const dica = [
-    ...(bixinhosAtivos > 0 ? [`${bixinhosAtivos} ${bixinhosAtivos === 1 ? "agente ativo" : "agentes ativos"}`] : []),
+    ...(bixinhosAtivos > 0 ? [t(bixinhosAtivos === 1 ? "canvasConfiguracoes.paineis.agenteAtivo" : "canvasConfiguracoes.paineis.agentesAtivos", { n: bixinhosAtivos })] : []),
     ...leituras.map((leitura) => leitura.linha),
   ].join("\n");
   return (
     <button
       {...propsDoGatilho(gatilho)}
       className={`status-resumo items-center gap-1.5 mono whitespace-nowrap ${leituras.some((leitura) => leitura.alto) ? "text-error" : "text-muted"}`}
-      title={`${dica}\nClique para ver o uso`}
+      title={`${dica}\n${t("canvasConfiguracoes.paineis.cliqueUso")}`}
       aria-label={dica}
       data-testid="resumo-do-status"
     >
-      {bixinhosAtivos > 0 && <span className="text-active">{bixinhosAtivos} ativos ·</span>}
+      {bixinhosAtivos > 0 && <span className="text-active">{t("canvasConfiguracoes.paineis.ativos", { n: bixinhosAtivos })} ·</span>}
       {principal !== null && (
         <>
           {principal.rotulo}
@@ -313,22 +314,23 @@ function ConteudoDoStatus({ trabalhando, bixinhosAtivos, cota, memoria }: PropsD
   return (
     <>
       <span className={`etiqueta shrink-0 ${trabalhando > 0 ? "etiqueta-ativa etiqueta-pulso" : ""}`}>
-        {trabalhando > 0 ? `${trabalhando} trabalhando` : "todos ociosos"}
+        {trabalhando > 0 ? t("canvasConfiguracoes.sistema.nTrabalhando", { n: trabalhando }) : t("canvasConfiguracoes.paineis.todosOciosos")}
       </span>
       {bixinhosAtivos > 0 && (
         <span className="status-detalhe mono text-active whitespace-nowrap">
-          {bixinhosAtivos} {bixinhosAtivos === 1 ? "agente ativo" : "agentes ativos"}
+          {t(bixinhosAtivos === 1 ? "canvasConfiguracoes.paineis.agenteAtivo" : "canvasConfiguracoes.paineis.agentesAtivos", { n: bixinhosAtivos })}
         </span>
       )}
       {cota !== null && cota.length > 0 ? (
         cota.map((janela) => (
           <button
-            key={janela.nome}
+            key={JSON.stringify([janela.motor, janela.nome])}
             {...propsDoGatilho(gatilho)}
             className="status-detalhe status-da-cota flex items-center gap-1.5 mono text-muted whitespace-nowrap"
-            aria-label={`Cota de ${janela.nome}: ${janela.vencida === true ? "renovou, uso desconhecido" : formatarPercentual(janela.utilizacao)}`}
-            title={`${janela.renovaEm && janela.vencida !== true ? `Renova ${formatarMomento(janela.renovaEm)} · ` : ""}Clique para ver o uso`}
+            aria-label={`${nomeDaCota(janela)} · ${t("canvasConfiguracoes.paineis.cotaDe", { nome: janela.nome })}: ${janela.vencida === true ? t("canvasConfiguracoes.paineis.renovouDesconhecido") : formatarPercentual(janela.utilizacao)}`}
+            title={`${janela.renovaEm && janela.vencida !== true ? `${t("canvasConfiguracoes.paineis.renova", { quando: formatarMomento(janela.renovaEm) })} · ` : ""}${t("canvasConfiguracoes.paineis.cliqueUso")}`}
           >
+            {nomeDaCota(janela)}
             <span className="rotulo-completo">{janela.nome}</span>
             <span className="rotulo-curto">{rotuloCurtoDaCota(janela.nome)}</span>
             <span className={`medidor ${janela.utilizacao >= COTA_ALTA ? "medidor-alto" : ""}`}>
@@ -341,10 +343,10 @@ function ConteudoDoStatus({ trabalhando, bixinhosAtivos, cota, memoria }: PropsD
         <button
           {...propsDoGatilho(gatilho)}
           className="status-detalhe status-da-cota flex items-center gap-1.5 mono text-muted whitespace-nowrap"
-          aria-label="Cota: ainda sem dados"
-          title="A cota aparece depois do primeiro pedido · Clique para ver o uso"
+          aria-label={t("canvasConfiguracoes.paineis.cotaSemDados")}
+          title={t("canvasConfiguracoes.paineis.cotaAparece")}
         >
-          cota —
+          {t("canvasConfiguracoes.paineis.cotaTraco")}
         </button>
       )}
       {memoria !== null && <MedidorDeMemoria memoria={memoria} />}

@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
 import { VisualizadorDeArquivos } from "./VisualizadorDeArquivos";
+import { t } from "../../i18n";
 
 /** Sinais de código (`< >`) sobre uma folha: o ícone dos arquivos. */
 function IconeDeArquivos({ className = "" }: { className?: string }) {
@@ -49,10 +50,10 @@ export function BotaoDeArquivos({ orquestradorId, nomeDoOrquestrador }: { orques
         ref={botao}
         type="button"
         className="botao-icone nodrag"
-        aria-label="Arquivos"
+        aria-label={t("canvasNos.arquivos.aria")}
         aria-haspopup="dialog"
         aria-expanded={aberto}
-        title="Arquivos: navegar e ler o código da pasta deste orquestrador (só leitura)"
+        title={t("canvasNos.arquivos.title")}
         onClick={() => setAberto(true)}
       >
         <IconeDeArquivos />

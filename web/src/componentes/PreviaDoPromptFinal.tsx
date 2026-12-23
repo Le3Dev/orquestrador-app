@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { t } from "../i18n";
 import { api, mensagemDeErro } from "../shared/api/cliente";
 import type { DadosDaConfiguracao, PreviaDoPrompt } from "../shared/api/tipos";
 
@@ -7,8 +8,8 @@ import type { DadosDaConfiguracao, PreviaDoPrompt } from "../shared/api/tipos";
 const ESPERA_PARA_ATUALIZAR_MS = 400;
 
 const ORIGEM: Readonly<Record<NonNullable<PreviaDoPrompt["origemDasInstrucoes"]>, string>> = {
-  orquestrador: "valem as instruções deste orquestrador",
-  padrao: "valem as instruções gerais",
+  orquestrador: t("chatETelas.previa.origemOrquestrador"),
+  padrao: t("chatETelas.previa.origemPadrao"),
 };
 
 interface Props {
@@ -69,22 +70,22 @@ export function PreviaDoPromptFinal({ configuracao, pastaDeTrabalho, nome, comoL
         aria-expanded={aberta}
         onClick={() => setAberta((valor) => !valor)}
       >
-        {aberta ? "Esconder prompt final" : "Pré-visualizar prompt final"}
+        {aberta ? t("chatETelas.previa.esconder") : t("chatETelas.previa.visualizar")}
       </button>
       {aberta && (
         <div className="previa-do-prompt flex flex-col gap-2" aria-live="polite">
           {erro !== null && <div className="alert alert-error">{erro}</div>}
-          {previa === null && erro === null && <span className="hint">montando…</span>}
+          {previa === null && erro === null && <span className="hint">{t("chatETelas.previa.montando")}</span>}
           {previa !== null && (
             <>
               <span className="hint">
                 {previa.origemDasInstrucoes === null
-                  ? "Sem instruções personalizadas: o pedido vai exatamente como antes."
-                  : `Neste pedido ${ORIGEM[previa.origemDasInstrucoes]}.`}
+                  ? t("chatETelas.previa.semInstrucoes")
+                  : t("chatETelas.previa.nestePedido", { origem: ORIGEM[previa.origemDasInstrucoes] })}
               </span>
-              <span className="rotulo-tecnico">mensagem de cada pedido</span>
+              <span className="rotulo-tecnico">{t("chatETelas.previa.mensagemDeCada")}</span>
               <pre className="previa-do-prompt-texto custom-scrollbar">{previa.mensagem}</pre>
-              <span className="rotulo-tecnico">system prompt da conversa (fixo desde o 1º pedido)</span>
+              <span className="rotulo-tecnico">{t("chatETelas.previa.systemPrompt")}</span>
               <pre className="previa-do-prompt-texto custom-scrollbar">{previa.instrucoesIniciais}</pre>
             </>
           )}

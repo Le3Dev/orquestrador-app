@@ -1,5 +1,6 @@
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 
+import { t } from "../../i18n";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { Motor, PreferenciasDoChat } from "../../shared/api/tipos";
 import { descricaoDoMotor, useMotoresDoCatalogo } from "../../shared/catalogoDosMotores";
@@ -15,6 +16,7 @@ import {
   MODELO_PADRAO_DO_CLI,
   modeloDoChatNoMotor,
   MODELOS_DO_CHAT,
+  modelosDoCli,
   MOTOR_PADRAO,
   nomeComVersao,
   nomeCurtoDoMotor,
@@ -24,6 +26,7 @@ import {
   rotuloDoEsforco,
   rotuloDoMotor,
 } from "../../shared/modelos";
+import { IconeMarcado } from "../Icones";
 
 interface Props {
   preferencias: PreferenciasDoChat;
@@ -82,7 +85,7 @@ export function SeletorDeModelo({
       ? nomeComVersao(modelo, modeloUsado)
       : `${nomeCurtoDoMotor(motor)} · ${nomeDoModeloDoMotor(motor, modelo)}`;
   const esforco = rotuloDoEsforco(preferencias.esforco);
-  const rotuloDoEscolhido = escolhido === null ? `Automático (${nomeCurtoDoMotor(motorDoAutomatico)})` : rotuloDoMotor(escolhido);
+  const rotuloDoEscolhido = escolhido === null ? t("chatETelas.seletor.automaticoCom", { motor: nomeCurtoDoMotor(motorDoAutomatico) }) : rotuloDoMotor(escolhido);
   const outroModeloValido = PADRAO_DO_ID_DE_MODELO.test(outroModelo.trim()) && !ehModeloClaude(outroModelo.trim());
 
   function fechar(): void {
@@ -143,7 +146,7 @@ export function SeletorDeModelo({
     try {
       aoAlterar(await api.alterarPreferenciasDoChat(alteracao));
     } catch (falha) {
-      aoFalhar(`Não foi possível salvar a escolha: ${mensagemDeErro(falha)}`);
+      aoFalhar(t("chatETelas.seletor.erroSalvar", { mensagem: mensagemDeErro(falha) }));
     } finally {
       setSalvando(false);
     }
@@ -168,7 +171,11 @@ export function SeletorDeModelo({
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        aria-label={noClaude ? `Modelo: ${nomeDoModelo}, esforço ${esforco.toLowerCase()}` : `Modelo: ${nomeDoModelo}`}
+        aria-label={
+          noClaude
+            ? t("chatETelas.seletor.ariaModeloEsforco", { modelo: nomeDoModelo, esforco: esforco.toLowerCase() })
+            : t("chatETelas.seletor.ariaModelo", { modelo: nomeDoModelo })
+        }
         disabled={desabilitado || salvando}
         onClick={() => (aberto ? fechar() : setAberto(true))}
       >
@@ -191,7 +198,7 @@ export function SeletorDeModelo({
       </button>
 
       {aberto && (
-        <div id={idDoMenu} role="menu" aria-label="Modelo do chat" className="menu-do-seletor painel-flutuante">
+        <div id={idDoMenu} role="menu" aria-label={t("chatETelas.seletor.menuAria")} className="menu-do-seletor painel-flutuante">
           <div className="relative">
             <button
               type="button"
@@ -201,13 +208,13 @@ export function SeletorDeModelo({
               className="item-do-menu"
               onClick={() => alternarSubmenu("motor")}
             >
-              <span className="font-titulo text-[12.5px] font-medium text-primary">Motor</span>
+              <span className="font-titulo text-[12.5px] font-medium text-primary">{t("chatETelas.seletor.motor")}</span>
               <span className="min-w-0 truncate text-secondary">
                 {rotuloDoEscolhido} <span aria-hidden="true">›</span>
               </span>
             </button>
             {submenu === "motor" && (
-              <div role="menu" aria-label="Motor do chat" className="submenu-do-seletor painel-flutuante">
+              <div role="menu" aria-label={t("chatETelas.seletor.motorAria")} className="submenu-do-seletor painel-flutuante">
                 <button
                   type="button"
                   role="menuitemradio"
@@ -216,11 +223,11 @@ export function SeletorDeModelo({
                   onClick={() => void escolher({ motor: null })}
                 >
                   <span className="flex min-w-0 flex-col">
-                    <span className="text-[12.5px] text-primary">Automático</span>
-                    <span className="text-[11px] text-secondary">O padrão dos novos orquestradores: agora, {rotuloDoMotor(motorDoAutomatico)}</span>
+                    <span className="text-[12.5px] text-primary">{t("chatETelas.seletor.automatico")}</span>
+                    <span className="text-[11px] text-secondary">{t("chatETelas.seletor.automaticoDescricao", { motor: rotuloDoMotor(motorDoAutomatico) })}</span>
                   </span>
                   <span aria-hidden="true" className="marca-do-item">
-                    {escolhido === null ? "✓" : ""}
+                    {escolhido === null && <IconeMarcado tamanho={13} />}
                   </span>
                 </button>
                 {motores.map((item) => (
@@ -234,7 +241,7 @@ export function SeletorDeModelo({
                   >
                     <span className="text-[12.5px] text-primary">{item.rotulo}</span>
                     <span aria-hidden="true" className="marca-do-item">
-                      {escolhido === item.motor ? "✓" : ""}
+                      {escolhido === item.motor && <IconeMarcado tamanho={13} />}
                     </span>
                   </button>
                 ))}
@@ -262,7 +269,7 @@ export function SeletorDeModelo({
                     <span className="text-[11px] text-secondary">{item.descricao}</span>
                   </span>
                   <span aria-hidden="true" className="marca-do-item">
-                    {marcado ? "✓" : ""}
+                    {marcado && <IconeMarcado tamanho={13} />}
                   </span>
                 </button>
               );
@@ -280,43 +287,62 @@ export function SeletorDeModelo({
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="font-titulo text-[12.5px] font-medium text-primary">{ROTULO_DO_MODELO_PADRAO_DO_CLI}</span>
-                  <span className="text-[11px] text-secondary">O modelo que o {nomeCurtoDoMotor(motor)} já tem configurado</span>
+                  <span className="text-[11px] text-secondary">{t("chatETelas.seletor.modeloDoCli", { motor: nomeCurtoDoMotor(motor) })}</span>
                 </span>
                 <span aria-hidden="true" className="marca-do-item">
-                  {modelo === MODELO_PADRAO_DO_CLI ? "✓" : ""}
+                  {modelo === MODELO_PADRAO_DO_CLI && <IconeMarcado tamanho={13} />}
                 </span>
               </button>
-              {modelo !== MODELO_PADRAO_DO_CLI && (
+              {modelosDoCli(motor).map((item) => {
+                const marcado = item.modelo === modelo;
+                return (
+                  <button
+                    key={item.modelo}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={marcado}
+                    className="item-do-menu"
+                    disabled={escolhido === null}
+                    onClick={() => void escolher({ modelo: item.modelo })}
+                  >
+                    <span className="font-titulo text-[12.5px] font-medium text-primary">{item.nome}</span>
+                    <span aria-hidden="true" className="marca-do-item">
+                      {marcado ? "✓" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+              {modelo !== MODELO_PADRAO_DO_CLI && !modelosDoCli(motor).some((item) => item.modelo === modelo) && (
                 <button type="button" role="menuitemradio" aria-checked={true} className="item-do-menu" onClick={fechar}>
                   <span className="mono truncate text-[12.5px] text-primary">{modelo}</span>
                   <span aria-hidden="true" className="marca-do-item">
-                    ✓
+                    <IconeMarcado tamanho={13} />
                   </span>
                 </button>
               )}
               {escolhido === null ? (
                 <p className="hint px-2.5 pt-1 pb-1.5 leading-snug">
-                  No Automático, fora do Claude Code vale o modelo do próprio CLI. Escolha o motor para trocar o modelo.
+                  {t("chatETelas.seletor.dicaAutomatico")}
                 </p>
               ) : agenteCadastrado ? (
                 <p className="hint px-2.5 pt-1 pb-1.5 leading-snug">
-                  Num agente cadastrado, vale o modelo que ele tem configurado.
+                  {t("chatETelas.seletor.dicaAgente")}
                 </p>
               ) : (
                 <form className="flex items-center gap-1.5 px-2.5 pt-1 pb-1.5" onSubmit={usarOutroModelo}>
                   <label htmlFor={idDoOutroModelo} className="sr-only">
-                    Outro modelo do {rotuloDoMotor(motor)}
+                    {t("chatETelas.seletor.outroModeloDo", { motor: rotuloDoMotor(motor) })}
                   </label>
                   <input
                     id={idDoOutroModelo}
                     className="input campo-escuro campo-do-id-do-modelo"
-                    placeholder="id do modelo"
+                    placeholder={t("chatETelas.seletor.outroModeloId")}
                     value={outroModelo}
                     aria-invalid={outroModelo.trim() !== "" && !outroModeloValido}
                     onChange={(evento) => setOutroModelo(evento.target.value)}
                   />
                   <button type="submit" className="btn btn-sm btn-outline" disabled={!outroModeloValido}>
-                    Usar
+                    {t("chatETelas.seletor.usar")}
                   </button>
                 </form>
               )}
@@ -335,13 +361,13 @@ export function SeletorDeModelo({
                   className="item-do-menu"
                   onClick={() => alternarSubmenu("esforco")}
                 >
-                  <span className="font-titulo text-[12.5px] font-medium text-primary">Esforço</span>
+                  <span className="font-titulo text-[12.5px] font-medium text-primary">{t("chatETelas.seletor.esforco")}</span>
                   <span className="text-secondary">
                     {esforco} <span aria-hidden="true">›</span>
                   </span>
                 </button>
                 {submenu === "esforco" && (
-                  <div role="menu" aria-label="Esforço" className="submenu-do-seletor painel-flutuante">
+                  <div role="menu" aria-label={t("chatETelas.seletor.esforco")} className="submenu-do-seletor painel-flutuante">
                     {ESFORCOS_DO_CHAT.map((item) => {
                       const marcado = item.esforco === preferencias.esforco;
                       return (
@@ -355,7 +381,7 @@ export function SeletorDeModelo({
                         >
                           <span className="text-[12.5px] text-primary">{item.rotulo}</span>
                           <span aria-hidden="true" className="marca-do-item">
-                            {marcado ? "✓" : ""}
+                            {marcado && <IconeMarcado tamanho={13} />}
                           </span>
                         </button>
                       );
@@ -377,10 +403,10 @@ export function SeletorDeModelo({
               >
                 <span className="flex min-w-0 flex-col">
                   <span className="font-titulo text-[12.5px] font-medium text-primary">{ROTULO_DOS_ARTEFATOS_ONLINE}</span>
-                  <span className="text-[11px] text-secondary">Publica páginas na sua conta e devolve o link.</span>
+                  <span className="text-[11px] text-secondary">{t("chatETelas.seletor.publicaPaginas")}</span>
                 </span>
                 <span aria-hidden="true" className="marca-do-item">
-                  {preferencias.permitirArtefatosOnline ? "✓" : ""}
+                  {preferencias.permitirArtefatosOnline && <IconeMarcado tamanho={13} />}
                 </span>
               </button>
             </>

@@ -1,5 +1,6 @@
 import { type KeyboardEvent as EventoDeTecladoDoReact, useEffect, useId, useRef, useState } from "react";
 
+import { t } from "../../i18n";
 import type { ApiDaPrevia } from "../../shared/ponteDoDesktop";
 
 type SituacaoDoSair = "pronto" | "confirmando" | "saindo" | "feito" | "erro";
@@ -67,11 +68,11 @@ export function MenuDaPrevia({
   }
 
   const rotulos: Record<SituacaoDoSair, string> = {
-    pronto: "Sair das contas",
-    confirmando: "Confirmar: sair de todas as contas",
-    saindo: "Saindo das contas…",
-    feito: "Sair das contas",
-    erro: "Tentar sair das contas de novo",
+    pronto: t("canvasConfiguracoes.previa.sair"),
+    confirmando: t("canvasConfiguracoes.previa.confirmar"),
+    saindo: t("canvasConfiguracoes.previa.saindo"),
+    feito: t("canvasConfiguracoes.previa.sair"),
+    erro: t("canvasConfiguracoes.previa.tentar"),
   };
 
   return (
@@ -79,17 +80,17 @@ export function MenuDaPrevia({
       <button
         type="button"
         className="botao-icone nodrag"
-        aria-label="Menu da prévia"
+        aria-label={t("canvasConfiguracoes.previa.menu")}
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        title="Menu da prévia"
+        title={t("canvasConfiguracoes.previa.menu")}
         onClick={alternar}
       >
         ⋯
       </button>
       {aberto && (
-        <div id={idDoMenu} role="menu" aria-label="Menu da prévia" className="menu-da-previa painel-flutuante nowheel">
+        <div id={idDoMenu} role="menu" aria-label={t("canvasConfiguracoes.previa.menu")} className="menu-da-previa painel-flutuante nowheel">
           <button
             type="button"
             role="menuitem"
@@ -101,12 +102,12 @@ export function MenuDaPrevia({
           </button>
           <p className="aviso-do-menu-da-previa" role="status">
             {situacao === "confirmando"
-              ? "Apaga o login e os dados dos sites abertos nas prévias externas. Clique de novo para confirmar."
+              ? t("canvasConfiguracoes.previa.apaga")
               : situacao === "feito"
-                ? "Pronto: as prévias externas foram recarregadas sem login."
+                ? t("canvasConfiguracoes.previa.pronto")
                 : situacao === "erro"
-                  ? "Não foi possível limpar a sessão."
-                  : "O login dos sites externos fica salvo nesta sessão, separada do resto do app."}
+                  ? t("canvasConfiguracoes.previa.erro")
+                  : t("canvasConfiguracoes.previa.padrao")}
           </p>
         </div>
       )}

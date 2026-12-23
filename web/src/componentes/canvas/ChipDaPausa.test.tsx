@@ -18,7 +18,7 @@ describe("ChipDaPausa · pausa longa", () => {
   it("congelado: antes de 2 min, só o tempo; passados 2 min, o aviso entra sozinho no chip e no tooltip", async () => {
     render(<ChipDaPausa desde={DESDE} modo="congelado" />);
 
-    const chip = screen.getByText("⏸ pausado há 1 min");
+    const chip = screen.getByText("pausado há 1 min");
     expect(chip).toHaveAttribute("title", expect.stringContaining("segue exatamente de onde parou") as string);
     expect(chip).not.toHaveAttribute("data-pausa-longa");
 
@@ -31,7 +31,7 @@ describe("ChipDaPausa · pausa longa", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
-    const longo = screen.getByText("⏸ pausado há 2 min · ao continuar, o passo atual pode ser refeito");
+    const longo = screen.getByText("pausado há 2 min · ao continuar, o passo atual pode ser refeito");
     expect(longo).toHaveAttribute("data-pausa-longa");
     expect(longo).toHaveAttribute("title", expect.stringContaining("congelado há mais de 2 min") as string);
     expect(longo).toHaveAttribute("title", expect.stringContaining("o passo atual pode ser refeito") as string);
@@ -41,7 +41,7 @@ describe("ChipDaPausa · pausa longa", () => {
     vi.setSystemTime(new Date("2026-11-22T12:06:10Z"));
     render(<ChipDaPausa desde={DESDE} modo="retomada" />);
 
-    const chip = screen.getByText("⏸ pausado há 6 min");
+    const chip = screen.getByText("pausado há 6 min");
     expect(chip).not.toHaveAttribute("data-pausa-longa");
     expect(chip).toHaveAttribute("title", expect.stringContaining("o Continuar segue pela conversa") as string);
     expect(screen.queryByText(/o passo atual pode ser refeito/)).not.toBeInTheDocument();
@@ -56,6 +56,6 @@ describe("ChipDaPausa · pausa longa", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(screen.getByText("⏸ pausado agora")).toBeInTheDocument();
+    expect(screen.getByText("pausado agora")).toBeInTheDocument();
   });
 });

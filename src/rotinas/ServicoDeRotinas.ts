@@ -6,12 +6,14 @@ import {
   MENSAGEM_DE_ROTINA_NAO_ENCONTRADA,
 } from "./ErroDeRotina";
 import { PublicadorDeRotinas } from "./EventoDeRotina";
+import { EventoExterno, pedidoComEvento } from "./EventoExterno";
+import { FontesDeEventos } from "./FonteDeEventos";
 import { ExecucaoDaRotina, OrigemDaExecucao } from "./ExecucaoDaRotina";
 import { ExecutorDePedidos, ResultadoDoPedidoDaRotina } from "./ExecutorDePedidos";
 import { DadosDoGatilho } from "./Gatilho";
 import { RepositorioDeExecucoes } from "./RepositorioDeExecucoes";
 import { RepositorioDeRotinas } from "./RepositorioDeRotinas";
-import { AoPerder, Rotina } from "./Rotina";
+import { AoPerder, LIMITE_DE_DISPAROS_POR_HORA, Rotina } from "./Rotina";
 import { Temporizador } from "./Temporizador";
 
 export const LIMITE_DE_ROTINAS = 50;
@@ -28,8 +30,10 @@ export const MOTIVO_DE_INTERRUPCAO = "O app foi fechado durante a execução.";
 export const MOTIVO_DE_OCORRENCIA_PERDIDA = "O app estava fechado na hora agendada.";
 export const MOTIVO_DE_EXECUCAO_EM_ANDAMENTO = "A execução anterior ainda está em andamento.";
 export const MOTIVO_DE_EXECUCAO_AGUARDANDO = "A execução anterior ainda aguarda aprovação.";
+export const MOTIVO_DE_LIMITE_DE_DISPAROS = `Esta rotina já foi disparada por eventos ${LIMITE_DE_DISPAROS_POR_HORA} vezes na última hora. Os eventos seguintes ficam sem execução até a hora passar.`;
 
 const UM_MINUTO_EM_MS = 60_000;
+const UMA_HORA_EM_MS = 60 * UM_MINUTO_EM_MS;
 
 export interface DependenciasDoServicoDeRotinas {
   repositorioDeRotinas: RepositorioDeRotinas;
@@ -40,6 +44,8 @@ export interface DependenciasDoServicoDeRotinas {
   temporizador: Temporizador;
   gerarId: () => string;
   agora: () => Date;
+  /** De onde vêm os eventos das rotinas por evento. Sem a fonte de um evento, a rotina fica quieta. */
+  fontesDeEventos?: FontesDeEventos | undefined;
 }
 
 export interface PedidoDeRotina {
@@ -49,6 +55,8 @@ export interface PedidoDeRotina {
   aoPerder?: AoPerder | undefined;
   /** Padrão: ativa. */
   ativa?: boolean | undefined;
+  /** Padrão: sim. Só tem efeito com gatilho por evento. */
+  planoNaPrimeiraEtapa?: boolean | undefined;
 }
 
 /** Só o que vier preenchido muda; o resto da Rotina fica como está. */
@@ -58,6 +66,7 @@ export interface AlteracoesPedidasDaRotina {
   etapas?: readonly DadosDaEtapa[] | undefined;
   aoPerder?: AoPerder | undefined;
   ativa?: boolean | undefined;
+  planoNaPrimeiraEtapa?: boolean | undefined;
 }
 
 type RetomadaDaExecucao = "etapa_atual" | "plano_aprovado";
@@ -75,6 +84,11 @@ function detalheDe(erro: unknown): string {
  * pelo `ExecutorDePedidos`.
  */
 export class ServicoDeRotinas {
+  /** Por rotina, o último erro de consulta que já foi para o log: o mesmo erro a cada 2 minutos não se repete. */
+  private readonly errosDeEventos = new Map<string, string>();
+  /** Por rotina e motivo, quando o último salto por evento foi registrado: o registro de saltos não inunda o histórico. */
+  private readonly saltosDeEventos = new Map<string, number>();
+
   constructor(private readonly dependencias: DependenciasDoServicoDeRotinas) {}
 
   listar(): readonly Rotina[] {
@@ -104,6 +118,7 @@ export class ServicoDeRotinas {
     const { repositorioDeRotinas, publicador, gerarId, agora } = this.dependencias;
     const rotina = Rotina.criar({ ...pedido, id: gerarId(), agora: agora() });
     await this.garantirOrquestradores(rotina.etapas);
+    await this.prepararMarcador(rotina);
     // O limite é conferido depois da espera: dois pedidos juntos não passam dele.
     if (repositorioDeRotinas.todas().length >= LIMITE_DE_ROTINAS) {
       throw new ErroDeRotina("conflito", MENSAGEM_DE_LIMITE_DE_ROTINAS);
@@ -132,6 +147,7 @@ export class ServicoDeRotinas {
     const rotina = this.buscar(id);
     const antes = JSON.stringify(rotina.paraDados());
     this.aplicar(rotina, alteracoes, agora());
+    await this.prepararMarcador(rotina);
     if (JSON.stringify(rotina.paraDados()) === antes) {
       return rotina;
     }
@@ -279,6 +295,28 @@ export class ServicoDeRotinas {
   }
 
   /**
+   * Ao abrir o app: cada rotina por evento passa a valer só dali em diante. O
+   * que aconteceu com o app fechado não dispara nada: o marcador vai para
+   * "agora", seja qual for o que estava gravado.
+   */
+  async inicializarMarcadoresDeEventos(): Promise<void> {
+    for (const { id } of this.dependencias.repositorioDeRotinas.todas()) {
+      await this.consultarEventosDaRotina(id, true);
+    }
+  }
+
+  /**
+   * Um ciclo da vigia: pergunta às fontes o que aconteceu desde o marcador de
+   * cada rotina por evento ativa e dispara as que se interessam. A rotina que
+   * ainda não tem marcador só o inicializa.
+   */
+  async consultarEventos(): Promise<void> {
+    for (const { id } of this.dependencias.repositorioDeRotinas.todas()) {
+      await this.consultarEventosDaRotina(id, false);
+    }
+  }
+
+  /**
    * O app vai fechar: as execuções que rodam são abortadas e ficam
    * `interrompida`. As que esperam aprovação ficam como estão.
    */
@@ -305,6 +343,94 @@ export class ServicoDeRotinas {
     } else if (ativa === false) {
       rotina.desativar();
     }
+  }
+
+  /** Rotina por evento sem marcador: parte de agora. Sem a fonte (ou com ela fora do ar), o marcador fica para a vigia. */
+  private async prepararMarcador(rotina: Rotina): Promise<void> {
+    const gatilho = rotina.gatilho.dadosDoEvento();
+    const fonte = gatilho === null ? undefined : this.dependencias.fontesDeEventos?.[gatilho.fonte];
+    if (gatilho === null || fonte === undefined || !rotina.vigiaEventos || rotina.marcadorDeEventos !== null) {
+      return;
+    }
+    try {
+      const { marcador } = await fonte.buscar({ evento: gatilho.evento, filtro: gatilho.filtro, desde: null });
+      rotina.definirMarcadorDeEventos(marcador);
+    } catch (erro) {
+      console.warn(`[rotinas] Não foi possível iniciar a vigia da rotina "${rotina.id}":`, detalheDe(erro));
+    }
+  }
+
+  private async consultarEventosDaRotina(id: string, reiniciar: boolean): Promise<void> {
+    const { repositorioDeRotinas, fontesDeEventos, agora } = this.dependencias;
+    try {
+      const rotina = repositorioDeRotinas.buscar(id);
+      const gatilho = rotina?.gatilho.dadosDoEvento() ?? null;
+      const fonte = gatilho === null ? undefined : fontesDeEventos?.[gatilho.fonte];
+      if (rotina === null || gatilho === null || fonte === undefined || !rotina.vigiaEventos) {
+        return;
+      }
+      const desde = reiniciar ? null : rotina.marcadorDeEventos;
+      const resultado = await fonte.buscar({ evento: gatilho.evento, filtro: gatilho.filtro, desde });
+      this.errosDeEventos.delete(id);
+
+      // A Rotina pode ter mudado durante a consulta: o resultado só vale para o mesmo gatilho.
+      const atual = repositorioDeRotinas.buscar(id);
+      if (atual === null || !atual.vigiaEventos || !atual.gatilho.igualA(rotina.gatilho)) {
+        return;
+      }
+      if (atual.marcadorDeEventos !== resultado.marcador) {
+        atual.definirMarcadorDeEventos(resultado.marcador);
+        // O marcador vai para o disco antes de qualquer disparo: um evento dispara no máximo uma vez.
+        await repositorioDeRotinas.salvar(atual);
+      }
+      if (desde === null) {
+        return;
+      }
+      for (const evento of resultado.eventos) {
+        if (atual.gatilho.aceita(evento)) {
+          await this.dispararPorEvento(atual, evento, agora());
+        }
+      }
+    } catch (erro) {
+      const detalhe = detalheDe(erro);
+      if (this.errosDeEventos.get(id) !== detalhe) {
+        this.errosDeEventos.set(id, detalhe);
+        console.error(`[rotinas] Falha ao consultar os eventos da rotina "${id}":`, detalhe);
+      }
+    }
+  }
+
+  /**
+   * Um evento interessa à Rotina. A execução é pulada, com o motivo registrado,
+   * se a anterior não terminou ou se a rotina já chegou ao teto de disparos da
+   * hora; o salto é registrado no máximo uma vez por hora e motivo.
+   */
+  private async dispararPorEvento(rotina: Rotina, evento: EventoExterno, agora: Date): Promise<void> {
+    const { repositorioDeRotinas, repositorioDeExecucoes, publicador, gerarId } = this.dependencias;
+    const ativa = repositorioDeExecucoes.ativaDaRotina(rotina.id);
+    let motivoDoSalto: string | null = null;
+    if (ativa !== null) {
+      motivoDoSalto = ativa.situacao === "aguardando_aprovacao" ? MOTIVO_DE_EXECUCAO_AGUARDANDO : MOTIVO_DE_EXECUCAO_EM_ANDAMENTO;
+    } else if (!rotina.podeDispararPorEvento(agora)) {
+      motivoDoSalto = MOTIVO_DE_LIMITE_DE_DISPAROS;
+    }
+
+    if (motivoDoSalto === null) {
+      rotina.registrarDisparoPorEvento(agora);
+      rotina.registrarExecucao(agora);
+      await this.comecar(rotina, "evento", agora, evento);
+      return;
+    }
+
+    const chave = `${rotina.id}|${motivoDoSalto}`;
+    const ultimo = this.saltosDeEventos.get(chave);
+    if (ultimo !== undefined && agora.getTime() - ultimo < UMA_HORA_EM_MS) {
+      return;
+    }
+    this.saltosDeEventos.set(chave, agora.getTime());
+    const execucao = ExecucaoDaRotina.pular({ id: gerarId(), rotina, origem: "evento", agora, motivo: motivoDoSalto, evento });
+    await repositorioDeExecucoes.salvarExecucao(execucao);
+    publicador.publicar({ tipo: "execucao_encerrada", execucao: execucao.paraDados(), situacao: execucao.situacao });
   }
 
   private async garantirOrquestradores(etapas: readonly EtapaDaRotina[]): Promise<void> {
@@ -397,9 +523,14 @@ export class ServicoDeRotinas {
   }
 
   /** Grava a Rotina (com a agenda e a última execução já ajustadas) e a nova execução, e começa a conduzi-la. */
-  private async comecar(rotina: Rotina, origem: OrigemDaExecucao, agora: Date): Promise<ExecucaoDaRotina> {
+  private async comecar(
+    rotina: Rotina,
+    origem: OrigemDaExecucao,
+    agora: Date,
+    evento?: EventoExterno,
+  ): Promise<ExecucaoDaRotina> {
     const { repositorioDeRotinas, repositorioDeExecucoes, publicador, controle, gerarId } = this.dependencias;
-    const execucao = ExecucaoDaRotina.iniciar({ id: gerarId(), rotina, origem, agora });
+    const execucao = ExecucaoDaRotina.iniciar({ id: gerarId(), rotina, origem, agora, evento });
     // As duas gravações são pedidas sem espera entre elas: outra execução da mesma Rotina já encontra esta.
     await Promise.all([repositorioDeRotinas.salvar(rotina), repositorioDeExecucoes.salvarExecucao(execucao)]);
     publicador.publicar({ tipo: "rotina_alterada", rotina: rotina.paraDados() });
@@ -485,7 +616,7 @@ export class ServicoDeRotinas {
         continue;
       }
 
-      const resultado = await this.pedirAoOrquestrador(dados, planoAprovado, sinal);
+      const resultado = await this.pedirAoOrquestrador(dados, planoAprovado, sinal, execucao.evento);
       planoAprovado = false;
       if (sinal.aborted) {
         return;
@@ -498,6 +629,7 @@ export class ServicoDeRotinas {
     pedido: { orquestradorId: string; texto: string; modo: "execucao" | "planejamento" },
     planoAprovado: boolean,
     sinal: AbortSignal,
+    evento: EventoExterno | null,
   ): Promise<ResultadoDoPedidoDaRotina> {
     const { executor } = this.dependencias;
     try {
@@ -505,7 +637,11 @@ export class ServicoDeRotinas {
         return await executor.aprovarPlano(pedido.orquestradorId, sinal);
       }
       return await executor.executar(
-        { orquestradorId: pedido.orquestradorId, texto: pedido.texto, modo: pedido.modo },
+        {
+          orquestradorId: pedido.orquestradorId,
+          texto: evento === null ? pedido.texto : pedidoComEvento(pedido.texto, evento),
+          modo: pedido.modo,
+        },
         sinal,
       );
     } catch (erro) {

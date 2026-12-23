@@ -1,4 +1,5 @@
 import { CausaDaTrocaDeConta, ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
+import { PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { DadosDoAnexo } from "./Anexo";
 import { DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
@@ -19,6 +20,9 @@ export interface UsoDoTurno {
 
 /** Uma janela de limite da assinatura (ex.: 5 horas, 7 dias) e quanto dela já foi usado. */
 export interface JanelaDaCota {
+  /** Leituras antigas sem motor são do Claude. */
+  motor?: Motor;
+  lidaEm?: string;
   nome: string;
   /** De 0 a 1. */
   utilizacao: number;
@@ -137,6 +141,14 @@ export type EventoDeTurno =
        * há contas conectadas. Ausente: o login padrão da máquina, ou outro motor.
        */
       contaDoClaude?: ContaDoClaude;
+      /** "continuacao": mensagem automática do app que retoma o pedido após um cartão de permissão. Ausente: do usuário. */
+      origem?: "usuario" | "continuacao";
+      /**
+       * O turno executa um comando de barra (nome sem a barra, ex.: "compact"):
+       * o texto foi ao motor cru, sem o bloco de configuração. Ausente nos
+       * turnos normais.
+       */
+      comando?: string;
     }
   | {
       tipo: "turno_concluido";
@@ -155,6 +167,13 @@ export type EventoDeTurno =
        */
       perguntas: PerguntaDoApp[];
       /**
+       * Pedidos de permissão para integrações que o Orquestrador fez na
+       * resposta final (blocos ```permissao-do-app), já fora de `resposta` e
+       * aceitos pelo servidor (integração conectada e ainda não liberada).
+       * Ausente nos eventos gravados antes do campo: valem [].
+       */
+      permissoes: PedidoDePermissao[];
+      /**
        * Endereços das prévias ao vivo que o Orquestrador pediu para fechar na
        * resposta final (bloco ```previa-do-app), normalizados e já fora de
        * `resposta`: até 10. Ausente ou vazio quando não pediu.
@@ -162,7 +181,12 @@ export type EventoDeTurno =
       previasParaFechar?: string[];
     }
   | { tipo: "turno_cancelado" }
-  | { tipo: "turno_falhou"; motivo: string }
+  /**
+   * `causa`: só quando a tela age diferente por ela. "login_expirado": a sessão
+   * da conta expirou ou foi revogada, a tela oferece entrar de novo e repetir o
+   * pedido. Ausente nas demais falhas (e nas gravadas antes do campo).
+   */
+  | { tipo: "turno_falhou"; motivo: string; causa?: "login_expirado" }
   | { tipo: "turno_interrompido" }
   /** A decisão do usuário sobre o Plano pendente de um turno já concluído. */
   | { tipo: "plano_aprovado" }
@@ -254,6 +278,8 @@ export type EventoDeOrquestracao =
     }
   /** O usuário trocou o nome do Orquestrador (já aparado). Não pertence a nenhum turno. */
   | { tipo: "orquestrador_renomeado"; nome: string }
+  /** O usuário permitiu ou recusou um pedido de permissão para uma integração. Não pertence a nenhum turno. */
+  | { tipo: "permissao_resolvida"; orquestradorId: string; pedido: PedidoDePermissao }
   /**
    * A conversa foi limpa ("/clear"): o histórico anterior foi arquivado e o
    * próximo turno começa uma sessão nova. É o primeiro evento da conversa
@@ -313,6 +339,20 @@ export type EventoDeOrquestracao =
    * logo depois). `cancelado`: saiu da pausa porque o usuário cancelou.
    */
   | { tipo: "orquestrador_continuado"; orquestradorId: string; modo: ModoDaPausa; cancelado?: true };
+
+/**
+ * A pergunta de lado (`/btw`): roda numa cópia descartável da sessão, sem
+ * entrar na conversa. Passageiro: vai à tela ao vivo como o evento SSE `btw`
+ * (`data` = { orquestradorId, ...evento }) e nunca entra no histórico nem no
+ * contexto da conversa principal. `texto` é sempre o acumulado.
+ */
+export type EventoDoBtw =
+  | { tipo: "btw_parcial"; btwId: string; texto: string }
+  | { tipo: "btw_concluido"; btwId: string; texto: string }
+  | { tipo: "btw_falhou"; btwId: string; motivo: string };
+
+/** O nome do evento SSE que leva os `EventoDoBtw`. */
+export const EVENTO_SSE_DO_BTW = "btw";
 
 /** Evento já gravado no histórico, com a posição na sequência e o instante. */
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };

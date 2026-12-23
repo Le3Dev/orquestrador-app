@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiDosArtefatos, type TracoGravado } from "./api/artefatos";
@@ -144,7 +145,7 @@ export function useDesenhoDoArtefato(
           return true;
         },
         (falha: unknown) => {
-          setProblemaAoGravar(`Não foi possível gravar o desenho: ${mensagemDeErro(falha)}`);
+          setProblemaAoGravar(t("chatETelas.erro.gravarDesenho", { detalhe: mensagemDeErro(falha) }));
           return false;
         },
       ),
@@ -215,7 +216,7 @@ export function useDesenhoDoArtefato(
           return;
         }
         trocar({ chave, situacao: "erro", tracos: [], largura: null, passados: [] });
-        setProblemaAoLer({ chave, mensagem: `Não foi possível carregar o desenho: ${mensagemDeErro(falha)}` });
+        setProblemaAoLer({ chave, mensagem: t("chatETelas.erro.carregarDesenho", { detalhe: mensagemDeErro(falha) }) });
       },
     );
     return () => {

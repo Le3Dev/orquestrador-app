@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { TAXA_DE_AMOSTRAGEM } from "./DetectorDeVoz";
 
 /** Quem recebe o áudio capturado e o aviso de que a captura acabou sozinha. */
@@ -33,9 +34,8 @@ export const NOME_DO_PROCESSADOR = "processador-da-escuta";
 /** O worklet junta ~100 ms (1.600 amostras a 16 kHz) antes de mandar à thread da tela. */
 export const AMOSTRAS_POR_PEDACO = TAXA_DE_AMOSTRAGEM / 10;
 
-export const MENSAGEM_SEM_AUDIO = "O áudio do computador não veio na captura.";
-export const MENSAGEM_CAPTURA_ENCERRADA =
-  "A captura do áudio do computador terminou. Clique em retomar no indicador da escuta.";
+export const MENSAGEM_SEM_AUDIO = t("chatETelas.escuta.semAudio");
+export const MENSAGEM_CAPTURA_ENCERRADA = t("chatETelas.escuta.capturaEncerrada");
 
 /**
  * Código do AudioWorklet, carregado de um Blob: funciona igual no dev e no
@@ -81,20 +81,20 @@ export function mensagemDoErroDeCaptura(erro: unknown): string {
   switch (nomeDoErro(erro)) {
     case "NotAllowedError":
     case "SecurityError":
-      return "A captura do áudio não foi liberada. Clique em retomar no indicador da escuta.";
+      return t("chatETelas.escuta.naoLiberada");
     case "InvalidStateError":
-      return "A captura do áudio precisa de um clique. Clique em retomar no indicador da escuta.";
+      return t("chatETelas.escuta.precisaDeClique");
     case "NotSupportedError":
-      return "Este computador não oferece a captura do áudio do sistema. A escuta só funciona no app desktop, no Windows.";
+      return t("chatETelas.escuta.naoSuportada");
     case "NotFoundError":
-      return "Nenhuma fonte de áudio do computador foi encontrada para capturar.";
+      return t("chatETelas.escuta.semFonte");
     case "NotReadableError":
     case "AbortError":
-      return "O áudio do computador não pôde ser lido. Clique em retomar no indicador da escuta para tentar de novo.";
+      return t("chatETelas.escuta.ilegivel");
     default: {
       const mensagem = erro instanceof Error ? erro.message : String(erro);
       if (mensagem === MENSAGEM_SEM_AUDIO || mensagem === MENSAGEM_CAPTURA_ENCERRADA) return mensagem;
-      return `A captura do áudio do computador falhou: ${mensagem}`;
+      return t("chatETelas.escuta.falhou", { detalhe: mensagem });
     }
   }
 }

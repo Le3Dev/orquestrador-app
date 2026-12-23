@@ -1,0 +1,117 @@
+/* ==========================================================================
+   Tema Claude — claro
+   ==========================================================================
+   Ligado por data-tema="claro" no <html> (o escuro é o padrão, sem o atributo). O modo invisível
+   (.modo-invisivel) também segue o tema. Só sobrescreve tokens de index.css e poucos casos de
+   cor fixa; carregue DEPOIS de index.css.
+
+   Base: creme #faf9f5 e cinza #e8e6dc da paleta Anthropic. O destaque segue o terracota, escurecido
+   (#a94a28) para dar contraste AA como texto sobre o creme e com texto branco em cima (5,7:1).
+   O código (blocos, visualizador de arquivos e terminal) segue escuro, como no claude.ai.
+   ========================================================================== */
+
+html[data-tema="claro"] {
+  color-scheme: light;
+
+  /* Mesmos valores usados pelo Electron (fundo da janela e overlay da barra de título). */
+  --screen-bg: #f0eee6;
+  --barra-de-titulo: #f0eee6;
+
+  /* Paleta: acentos escurecidos para texto sobre claro (AA >= 4,5:1 sobre #f0eee6). */
+  --claude-laranja: #9c4527; /* links e texto de destaque: ~6:1 sobre o creme */
+  --ambar: #c29a45;
+  --claude-azul: #386a9a;
+  --claude-verde: #55693c;
+  --claude-vermelho: #a8362d;
+  --claude-kraft: #8a5a14;
+
+  /* Tintas das camadas translúcidas, textos clareados e sombras. */
+  --veu: var(--claude-escuro);
+  --realce: var(--claude-escuro);
+  --sombra-cor: rgb(60 45 25);
+
+  /* Superfícies: o creme sobe para o branco quente; a faixa funda é o cinza da paleta. */
+  --surface: #faf9f5;
+  --surface-2: #fffefb;
+  --surface-3: #e8e6dc;
+  --border: color-mix(in srgb, var(--claude-escuro) 13%, transparent);
+  --border-forte: color-mix(in srgb, var(--claude-escuro) 34%, transparent);
+
+  /* Texto (>= 4,5:1 também sobre --surface-3). */
+  --primary: #141413;
+  --secondary: #5a5850;
+  --muted: #65635a;
+  --caption: #3d3d3a;
+  --placeholder: #6f6d64;
+
+  --active-forte: color-mix(in srgb, var(--claude-laranja) 82%, black);
+  --success: #4a6330;
+  --warning: var(--claude-kraft);
+  --error: #a8362d;
+
+  --shadow-card: 0 1px 0 color-mix(in srgb, #fff 70%, transparent) inset,
+    0 10px 28px -16px color-mix(in srgb, var(--sombra-cor) 45%, transparent);
+
+  /* Vidro: mais opaco, senão o desfoque sobre o fundo claro fica lavado. */
+  --ilha-fundo: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  --ilha-borda: color-mix(in srgb, var(--claude-escuro) 14%, transparent);
+  --ilha-sombra:
+    0 1px 0 color-mix(in srgb, #fff 80%, transparent) inset,
+    0 18px 40px -18px color-mix(in srgb, var(--sombra-cor) 55%, transparent);
+  --ilha-desfoque: blur(24px) saturate(1.3);
+
+  --no-fundo: color-mix(in srgb, var(--surface) 94%, transparent);
+  --no-barra-fundo: color-mix(in srgb, var(--claude-escuro) 4%, transparent);
+  --no-borda: color-mix(in srgb, var(--claude-escuro) 16%, transparent);
+  --no-borda-ativa: color-mix(in srgb, var(--claude-laranja) 75%, transparent);
+  --no-sombra: 0 24px 48px -24px color-mix(in srgb, var(--sombra-cor) 50%, transparent);
+  --no-sombra-ativa:
+    0 0 56px -8px color-mix(in srgb, var(--claude-laranja) 38%, transparent),
+    0 28px 52px -24px color-mix(in srgb, var(--sombra-cor) 50%, transparent);
+
+  --papel-fundo: #ffffff;
+  --grade-cor: color-mix(in srgb, var(--claude-escuro) 13%, transparent);
+  --lig-b: #d9a35a;
+  --lig-brilho: drop-shadow(0 0 5px color-mix(in srgb, var(--claude-laranja) 40%, transparent));
+
+  --ficha-fundo: color-mix(in srgb, var(--claude-escuro) 6%, transparent);
+
+  /* Botões de ação: o degradê do escuro, do terracota da marca ao champanhe, com texto escuro
+   * (#141413 sobre #d97757 dá cerca de 6:1). Escolhido entre 7 protótipos (opção E). */
+  --botao-fundo: linear-gradient(135deg, #d97757, #e9b98a 60%, #f3dfa0);
+  --botao-texto: var(--claude-escuro);
+  --botao-sombra: 0 8px 20px -8px color-mix(in srgb, #d97757 65%, transparent);
+}
+
+/* Texto sobre fundos terracota e kraft (o escuro usa texto escuro). */
+html[data-tema="claro"] .mk-linha:not([data-ja-tem]):hover .mk-instalar,
+html[data-tema="claro"] .painel-transcricao-responder,
+html[data-tema="claro"] .botao-de-autorizar,
+html[data-tema="claro"] .revogar-autorizacao {
+  color: #ffffff;
+}
+
+/* Interruptor ligado: o mesmo degradê dos botões (opção E), com a bolinha clara; ligado mas sem
+ * efeito continua cinza. */
+html[data-tema="claro"] .interruptor[aria-checked="true"] .interruptor-trilho:not(.interruptor-sem-efeito) {
+  background: var(--botao-fundo);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #d97757 55%, transparent);
+}
+html[data-tema="claro"] .interruptor[aria-checked="true"] .interruptor-trilho:not(.interruptor-sem-efeito)::after {
+  background: #fffefb;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--sombra-cor) 35%, transparent);
+}
+
+/* Código inline e o bloco: o inline acompanha o claro; os blocos ficam escuros (a sintaxe é Dark+). */
+html[data-tema="claro"] .markdown code { color: var(--caption); }
+html[data-tema="claro"] .bloco-de-codigo {
+  --primary: #faf9f5;
+  --secondary: #b0aea5;
+  --muted: #9a988f;
+  --veu: var(--claude-claro);
+  color: #e8e6dc;
+}
+html[data-tema="claro"] .bloco-de-codigo code { color: inherit; background: transparent; }
+
+/* Traço de cor "claro" do desenho livre some no fundo creme: vira o escuro. */
+html[data-tema="claro"] .traco-cor-claro { --cor-do-traco: var(--claude-escuro); }

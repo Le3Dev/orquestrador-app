@@ -1,11 +1,23 @@
 import path from "node:path";
 
 import { CausaDaTrocaDeConta, ContaDoClaude, ContaEscolhida } from "../contas-do-claude/ContaDoClaude";
+import { ErroDeIntegracao, IdDaIntegracao, integracoesParaPedir, liberarIntegracao } from "../integracoes";
+import {
+  alteracoesParaAtivar,
+  ehOProprioApp,
+  normalizarAplicativo,
+  NOMES_DAS_OPCOES,
+  opcoesParaPedir,
+  PedidoDePermissao,
+  PermissaoPedida,
+  separarPermissoesDoApp,
+} from "../integracoes/PermissaoDoApp";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
 import { separarBlocosDeVinculo, VinculadoNoPrompt } from "../vinculos/BlocosDeVinculo";
 import { Anexo } from "./Anexo";
 import { ArmazemDeAnexos } from "./ArmazemDeAnexos";
+import type { ComandoDoTurno } from "./ComandosDoMotor";
 import {
   AlteracoesDaConfiguracao,
   ConfiguracaoDoOrquestrador,
@@ -52,6 +64,7 @@ import { RepositorioDeOrquestradores } from "./RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "./RepositorioDePreferencias";
 import { ServicoDoMotorPadrao } from "./ServicoDoMotorPadrao";
 import { DadosDoSubagentePronto, subagentesProntosSelecionados } from "./SubagentesProntos";
+import { OrigemDoTurno } from "./Turno";
 import { AgendadorDeTarefas, agendadorDoRelogio, VigiaDoTurno } from "./VigiaDoTurno";
 import { VinculosDoOrquestrador } from "./VinculosDoOrquestrador";
 
@@ -149,6 +162,8 @@ interface PedidoEnviado {
   previasAbertas: readonly string[];
   /** De quem veio, se for uma mensagem de vínculo: a reserva a reenvia com a mesma origem (e os mesmos saltos). */
   origem: OrigemDoPedido | null;
+  /** O comando de barra do turno (texto cru ao motor); ausente ou nulo nos pedidos normais. Nunca é retomado. */
+  comando?: ComandoDoTurno | null;
 }
 
 /** O motor que executa um turno e por onde o pedido já passou. */
@@ -501,12 +516,76 @@ export class ServicoDeOrquestracao {
     itensLigados: readonly ItemLigado[] = [],
     previasAbertas: readonly string[] = [],
   ): Promise<MensagemEnviada> {
+    // Mensagem do usuário: encerra o pedido anterior, e com ele os aplicativos liberados ao controle do computador.
+    this.buscar(id).limparAplicativosLiberados();
+    return this.enviarMensagemInterna(id, texto, anexosRecebidos, modo, itensLigados, previasAbertas);
+  }
+
+  /** O app liberado ao controle do computador neste pedido (nome normalizado)? Usado pelas ferramentas `computador_*`. */
+  aplicativoPermitido(orquestradorId: string, aplicativo: string): boolean {
+    const nome = normalizarAplicativo(aplicativo);
+    return !ehOProprioApp(nome) && this.buscar(orquestradorId).aplicativoLiberado(nome);
+  }
+
+  private async enviarMensagemInterna(
+    id: string,
+    texto: string,
+    anexosRecebidos: readonly AnexoRecebido[] = [],
+    modo: ModoDoTurno = "execucao",
+    itensLigados: readonly ItemLigado[] = [],
+    previasAbertas: readonly string[] = [],
+    origemDoTurno: OrigemDoTurno = "usuario",
+  ): Promise<MensagemEnviada> {
     const orquestrador = this.buscar(id);
     const itens = this.itensComCaminhos(orquestrador, itensLigados);
     if (orquestrador.pausa !== null) {
       return this.enviarDuranteAPausa(orquestrador, { texto, anexosRecebidos, modo, itensLigados: itens, previasAbertas, pedidoDaFila: null });
     }
-    return this.iniciarTurno(orquestrador, texto, anexosRecebidos, modo, null, null, itens, previasAbertas);
+    return this.iniciarTurno(orquestrador, texto, anexosRecebidos, modo, null, null, itens, previasAbertas, null, null, null, origemDoTurno);
+  }
+
+  /**
+   * Executa um comando de barra (`/compact`, `/context`, uma skill...) num
+   * turno próprio, no motor principal do Orquestrador: o texto vai cru ao
+   * motor (ou vira a chamada do protocolo, no Codex), sem o bloco de
+   * configuração e sem mexer no estado dele nem nas instruções já enviadas.
+   *
+   * Comandos não entram na fila: com um turno em andamento, o Orquestrador
+   * pausado ou uma retomada marcada, são recusados (409) e o usuário manda de
+   * novo quando ele estiver livre. Um turno de comando nunca é retomado nem
+   * passa para outra conta ou motor, e não conta como conversa para o
+   * contexto da troca de motor.
+   */
+  async enviarComando(
+    id: string,
+    texto: string,
+    comando: ComandoDoTurno,
+    modo: ModoDoTurno = "execucao",
+  ): Promise<MensagemEnviada> {
+    const orquestrador = this.buscar(id);
+    if (orquestrador.retomadaPendente !== null) {
+      throw new ErroDeOrquestracao(
+        "turno_em_andamento",
+        `"${orquestrador.nome}" vai retomar o pedido anterior em instantes. Aguarde ou cancele a retomada antes do comando.`,
+      );
+    }
+    const destino = await this.destinoDoComando(orquestrador);
+    return this.iniciarTurno(orquestrador, texto, [], modo, null, null, [], [], destino, null, comando);
+  }
+
+  /**
+   * O destino de um comando: sempre o motor principal (o comando é dele), sem
+   * reserva. No Claude Code, a conta que um pedido novo usaria (a sessão é a
+   * dela), sem anunciar troca de conta: o comando não leva contexto.
+   */
+  private async destinoDoComando(orquestrador: Orquestrador): Promise<DestinoDoTurno> {
+    const principal = orquestrador.configuracao.motorDoOrquestrador;
+    const destino: DestinoDoTurno = { motor: principal, motoresTentados: [principal] };
+    if (principal !== "claude-code") {
+      return destino;
+    }
+    const { trocaDeConta: _ignorada, ...comConta } = await this.comAContaDoPedidoNovo(orquestrador, destino, this.dependencias.agora());
+    return comConta;
   }
 
   /**
@@ -524,6 +603,21 @@ export class ServicoDeOrquestracao {
     origem: OrigemDoPedido | null = null,
     anexosRecebidos: readonly AnexoRecebido[] = [],
   ): Promise<PedidoEnfileirado> {
+    // Pedido do usuário (ou de vínculo/agenda): também encerra o pedido anterior.
+    this.buscar(id).limparAplicativosLiberados();
+    return this.enfileirarPedidoInterno(id, texto, modo, itensLigados, previasAbertas, origem, anexosRecebidos);
+  }
+
+  private async enfileirarPedidoInterno(
+    id: string,
+    texto: string,
+    modo: ModoDoTurno = "execucao",
+    itensLigados: readonly ItemLigado[] = [],
+    previasAbertas: readonly string[] = [],
+    origem: OrigemDoPedido | null = null,
+    anexosRecebidos: readonly AnexoRecebido[] = [],
+    continuacao = false,
+  ): Promise<PedidoEnfileirado> {
     const { repositorio, gerarId, agora } = this.dependencias;
     const orquestrador = this.buscar(id);
     // Os arquivos vão para o disco já ao enfileirar: o pedido sai mais tarde com eles.
@@ -537,6 +631,7 @@ export class ServicoDeOrquestracao {
         itensLigados: this.itensComCaminhos(orquestrador, itensLigados),
         previasAbertas,
         origem,
+        continuacao,
       },
       anexosRecebidos,
     );
@@ -890,8 +985,11 @@ export class ServicoDeOrquestracao {
     previasAbertas: readonly string[] = [],
     destinoEscolhido: DestinoDoTurno | null = null,
     pausaContinuada: DadosDaPausa | null = null,
+    comando: ComandoDoTurno | null = null,
+    origemSolicitada: OrigemDoTurno = "usuario",
   ): Promise<MensagemEnviada> {
     const { repositorio, execucoes, anexos, gerarId, agora } = this.dependencias;
+    const origemDoTurno: OrigemDoTurno = pedidoDaFila?.continuacao === true ? "continuacao" : origemSolicitada;
     const turnoId = gerarId();
     const destino = destinoEscolhido ?? (await this.destinoDoPedidoNovo(orquestrador));
 
@@ -913,6 +1011,8 @@ export class ServicoDeOrquestracao {
       destino.motor,
       pausaContinuada !== null,
       destino.conta?.id ?? null,
+      comando?.nome ?? null,
+      origemDoTurno,
     );
     // De quem veio o pedido (uma mensagem de vínculo): na fila, ou, no pedido reenviado a outro motor, a do original.
     const origemDoPedido = pedidoDaFila?.origem ?? destino.origem ?? null;
@@ -933,7 +1033,9 @@ export class ServicoDeOrquestracao {
     // Resolvidas agora, junto com a configuração: mudar o padrão global com o
     // turno rodando também só vale a partir do próximo.
     const instrucoesDoTurno = this.instrucoesPara(configuracaoDoTurno);
-    const { revogarAnteriores } = orquestrador.registrarInstrucoesDoPedido(instrucoesDoTurno !== null);
+    // O comando vai cru: não leva instruções, nem conta como pedido que as levou.
+    const { revogarAnteriores } =
+      comando === null ? orquestrador.registrarInstrucoesDoPedido(instrucoesDoTurno !== null) : { revogarAnteriores: false };
     // O sinal nasce antes de qualquer espera: um cancelamento que chegue
     // enquanto o turno é gravado já encontra a execução registrada.
     const sinal = execucoes.iniciar(orquestrador.id);
@@ -993,6 +1095,7 @@ export class ServicoDeOrquestracao {
       itensLigados,
       previasAbertas,
       origem: origemDoPedido,
+      comando,
     };
     const execucao = this.executar(
       orquestrador,
@@ -1179,6 +1282,136 @@ export class ServicoDeOrquestracao {
       [],
       await this.destinoDoPedidoNovo(orquestrador, motorDoPlano),
     );
+  }
+
+  /**
+   * Dos pedidos de permissão que o modelo fez, só os de integração conectada e
+   * ainda não liberada a este Orquestrador viram pedido (pendente).
+   */
+  private pedidosDePermissaoAceitos(orquestradorId: string, pedidos: readonly PermissaoPedida[]): PedidoDePermissao[] {
+    const pediveis = integracoesParaPedir(orquestradorId);
+    // Das opções, só as desligadas na configuração configurada (o nível do turno no planejamento é sempre leitura).
+    const opcoesPediveis = opcoesParaPedir(this.buscar(orquestradorId).configuracao);
+    const aceitos: PedidoDePermissao[] = [];
+    const orquestrador = this.buscar(orquestradorId);
+    for (const pedido of pedidos) {
+      if ("aplicativo" in pedido) {
+        // Só com o controle do computador ligado, e nunca o próprio app nem um já liberado.
+        const aplicativo = normalizarAplicativo(pedido.aplicativo);
+        if (
+          orquestrador.configuracao.controleDoComputador &&
+          !ehOProprioApp(aplicativo) &&
+          !orquestrador.aplicativoLiberado(aplicativo) &&
+          !aceitos.some((aceito) => aceito.tipo === "aplicativo" && aceito.aplicativo === aplicativo)
+        ) {
+          aceitos.push({
+            id: this.dependencias.gerarId(),
+            tipo: "aplicativo",
+            aplicativo,
+            motivo: pedido.motivo,
+            estado: "pendente",
+          });
+        }
+        continue;
+      }
+      if ("opcao" in pedido) {
+        if (opcoesPediveis.some((candidata) => candidata.id === pedido.opcao)) {
+          aceitos.push({
+            id: this.dependencias.gerarId(),
+            tipo: "opcao",
+            opcao: pedido.opcao,
+            nomeDaOpcao: NOMES_DAS_OPCOES[pedido.opcao],
+            motivo: pedido.motivo,
+            estado: "pendente",
+          });
+        }
+        continue;
+      }
+      const integracao = pediveis.find((candidata) => candidata.id === pedido.integracao);
+      if (integracao !== undefined) {
+        aceitos.push({
+          id: this.dependencias.gerarId(),
+          integracao: integracao.id,
+          nomeDaIntegracao: integracao.nome,
+          motivo: pedido.motivo,
+          estado: "pendente",
+        });
+      }
+    }
+    return aceitos;
+  }
+
+  /**
+   * O usuário decide um pedido de permissão do Orquestrador. Permitida: liga a
+   * integração a ele (para sempre) e o retoma com uma mensagem curta, como a
+   * resposta a uma pergunta; se há turno em andamento, a mensagem entra na fila.
+   * Repetir a mesma resolução devolve o pedido sem refazer nada.
+   */
+  async resolverPermissao(id: string, pedidoId: string, resolucao: "permitida" | "recusada"): Promise<PedidoDePermissao> {
+    const orquestrador = this.buscar(id);
+    const atual = orquestrador.buscarPedidoDePermissao(pedidoId);
+    if (atual !== null && atual.estado === resolucao) {
+      return atual;
+    }
+    if (atual === null) {
+      throw new ErroDeOrquestracao("nao_encontrado", "Pedido de permissão não encontrado.");
+    }
+    if (atual.estado !== "pendente") {
+      throw new ErroDeOrquestracao("dados_invalidos", `Este pedido já foi ${atual.estado === "permitida" ? "permitido" : "recusado"}.`);
+    }
+    if (resolucao === "permitida" && atual.tipo === "aplicativo") {
+      if (!orquestrador.configuracao.controleDoComputador || ehOProprioApp(atual.aplicativo)) {
+        throw new ErroDeOrquestracao("dados_invalidos", "Não é possível liberar este aplicativo.");
+      }
+      orquestrador.liberarAplicativo(normalizarAplicativo(atual.aplicativo));
+    }
+    if (resolucao === "permitida" && (atual.tipo === undefined || atual.tipo === "integracao")) {
+      try {
+        await liberarIntegracao(atual.integracao as IdDaIntegracao, orquestrador.id);
+      } catch (erro) {
+        // Por exemplo, a integração foi desconectada depois do pedido.
+        throw erro instanceof ErroDeIntegracao ? new ErroDeOrquestracao("dados_invalidos", erro.message) : erro;
+      }
+    }
+    if (resolucao === "permitida" && atual.tipo === "opcao") {
+      // Muda a configuração de vez (publica o evento e grava); nunca rebaixa o nível.
+      await this.alterarConfiguracao(id, alteracoesParaAtivar(atual.opcao, orquestrador.configuracao));
+    }
+    // O último pedido do usuário, lido antes de qualquer turno novo.
+    const pedidoDoUsuario = (orquestrador.textoDoPedidoDoUsuario(pedidoId) ?? "").replace(/\s+/g, " ").trim();
+    const citado = pedidoDoUsuario.length > 300 ? `${pedidoDoUsuario.slice(0, 300)}…` : pedidoDoUsuario;
+    const evento = orquestrador.resolverPermissao(pedidoId, resolucao);
+    if (evento.tipo !== "permissao_resolvida") {
+      throw new ErroDeOrquestracao("dados_invalidos", "Não foi possível resolver o pedido.");
+    }
+    const { pedido } = evento;
+    this.publicar(orquestrador, evento);
+    const nome =
+      pedido.tipo === "aplicativo"
+        ? `Aplicativo "${pedido.aplicativo}"`
+        : pedido.tipo === "opcao"
+          ? `"${pedido.nomeDaOpcao}"`
+          : `Permissão para ${pedido.nomeDaIntegracao}`;
+    let texto: string;
+    if (resolucao === "recusada") {
+      if (pedido.tipo !== "aplicativo" && pedido.tipo !== "opcao") {
+        await this.dependencias.repositorio.salvar(orquestrador);
+        return pedido;
+      }
+      texto = `O usuário não ativou ${nome}. Continue sem isso: faça o que der por outro caminho permitido ou explique em uma frase o que não dá para fazer.`;
+    } else {
+      const ativado = pedido.tipo === "aplicativo" ? `${nome} liberado` : pedido.tipo === "opcao" ? `${nome} ativado` : `${nome} concedida`;
+      texto = citado === "" ? `${ativado}; continue.` : `${ativado}. Retome agora o pedido do usuário: "${citado}".`;
+    }
+    // A continuação automática não zera os aplicativos liberados: só a mensagem do usuário.
+    if (orquestrador.turnoEmAndamento !== null) {
+      await this.dependencias.repositorio.salvar(orquestrador);
+      await this.enfileirarPedidoInterno(id, texto, "execucao", [], [], null, [], true);
+    } else {
+      // `iniciarTurno` grava o Orquestrador, já com a decisão registrada.
+      await this.enviarMensagemInterna(id, texto, [], "execucao", [], [], "continuacao");
+    }
+    return pedido;
   }
 
   async descartarPlano(id: string): Promise<void> {
@@ -1413,6 +1646,9 @@ export class ServicoDeOrquestracao {
           sessaoIniciada: sessaoDoMotor.iniciada,
           motor: motorDoTurno,
           contextoDaTroca,
+          blocoDaSessao: motorDoTurno === "claude-code" ? orquestrador.blocoDaSessao : null,
+          aoEnviarBloco: (estado) => orquestrador.registrarBlocoDaSessao(estado),
+          comando: pedidoEnviado.comando ?? null,
           pastaDeConfiguracaoDoClaude: contaDoTurno?.pastaDeConfiguracao ?? null,
           texto: turno?.texto ?? "",
           configuracao: configuracaoDoTurno,
@@ -1515,6 +1751,16 @@ export class ServicoDeOrquestracao {
           motivo: `O app encerrou o turno porque o ${nomeCurtoDoMotor(motorDoTurno)} ficou sem dar notícias (${diagnostico}).`,
         };
         this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
+      } else if (resultado !== null && resultado.sucesso && (pedidoEnviado.comando ?? null) !== null) {
+        // A saída de um comando de barra é do motor, não do Orquestrador: vai como veio, sem blocos do app nem Plano.
+        this.publicar(orquestrador, orquestrador.concluirTurno(turnoId, resultado.resposta, resultado.uso, agora()));
+        if (concluiuNaPausa) {
+          this.dependencias.execucoes.descongelar(orquestrador.id);
+          const saida = orquestrador.limparPausa(false);
+          if (saida !== null) {
+            this.publicar(orquestrador, saida);
+          }
+        }
       } else if (resultado !== null && resultado.sucesso) {
         // Só a resposta final do Orquestrador: o texto dos Subagentes nunca
         // chega aqui. Os blocos de pergunta saem do texto e viram perguntas;
@@ -1526,7 +1772,13 @@ export class ServicoDeOrquestracao {
         // O marcador sai sempre da resposta; só vira Plano pendente num turno
         // de execução (no planejamento, o turno já termina em Plano).
         // O bloco das prévias a fechar também sai sempre; não tem aviso, o turno nunca quebra por ele.
-        const semPrevias = separarPreviasDoApp(semPerguntas.texto);
+        // Os pedidos de permissão também saem sempre; só valem os de integração conectada e ainda não liberada.
+        const semPermissoes = separarPermissoesDoApp(semPerguntas.texto);
+        for (const aviso of semPermissoes.avisos) {
+          console.warn(`[orquestracao] Turno ${turnoId}: ${aviso}`);
+        }
+        const permissoes = this.pedidosDePermissaoAceitos(orquestrador.id, semPermissoes.pedidos);
+        const semPrevias = separarPreviasDoApp(semPermissoes.texto);
         // Os blocos de vínculo também saem sempre; só valem num turno de execução sem Plano pendente.
         const semVinculos = separarBlocosDeVinculo(semPrevias.texto);
         const { resposta, planoProposto } = separarPropostaDePlano(semVinculos.texto);
@@ -1541,6 +1793,7 @@ export class ServicoDeOrquestracao {
             planoPendente,
             semPerguntas.perguntas,
             semPrevias.previasParaFechar,
+            permissoes,
           ),
         );
         if (concluiuNaPausa) {
@@ -1558,7 +1811,7 @@ export class ServicoDeOrquestracao {
           resultado !== null && !resultado.sucesso
             ? { causa: resultado.causa ?? "outro", liberaEm: resultado.liberaEm ?? null, motivo: resultado.motivo }
             : { causa: "outro", liberaEm: null, motivo: descreverErro(erro) };
-        this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora()));
+        this.publicar(orquestrador, orquestrador.falharTurno(turnoId, encerrado.falha.motivo, agora(), encerrado.falha.causa));
       }
       await repositorio.salvar(orquestrador);
     } catch (falha) {
@@ -1683,6 +1936,10 @@ export class ServicoDeOrquestracao {
    * autorrecuperação de sempre (`decidirRecuperacao`). Nunca rejeita.
    */
   private async recuperar(orquestradorId: string, encerrado: TurnoEncerrado): Promise<void> {
+    // Um comando de barra que falhou não é retomado nem reenviado: o usuário manda de novo se quiser.
+    if ((encerrado.pedido.comando ?? null) !== null) {
+      return;
+    }
     if (await this.passarParaAOutraConta(orquestradorId, encerrado)) {
       return;
     }

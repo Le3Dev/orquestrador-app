@@ -12,7 +12,7 @@ describe("modelo do chat em cada motor", () => {
     expect(modeloDoChatNoMotor({ motor: null, modelo: "opus" }, "claude-code")).toBe("opus");
     expect(modeloDoChatNoMotor({ motor: null, modelo: "opus" }, "codex")).toBe("padrao");
     expect(modeloDoChatNoMotor({ motor: "codex", modelo: "gpt-5-codex" }, "codex")).toBe("gpt-5-codex");
-    expect(modeloDoChatNoMotor({ motor: "codex", modelo: "gpt-5-codex" }, "gemini")).toBe("padrao");
+    expect(modeloDoChatNoMotor({ motor: "codex", modelo: "gpt-5-codex" }, "antigravity")).toBe("padrao");
     expect(modeloDoChatNoMotor({ motor: "codex", modelo: "gpt-5-codex" }, "claude-code")).toBe("sonnet");
     expect(modeloDoChatNoMotor({ modelo: "haiku" }, "claude-code")).toBe("haiku");
   });
@@ -31,18 +31,18 @@ describe("useMotoresDoChat", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("lê os motores do servidor e o escolhido vence o do Automático", async () => {
-    vi.spyOn(api, "lerMotoresDoChat").mockResolvedValue({ automatico: "gemini", chat: "gemini", chamadasCurtas: "gemini" });
+    vi.spyOn(api, "lerMotoresDoChat").mockResolvedValue({ automatico: "antigravity", chat: "antigravity", chamadasCurtas: "antigravity" });
     const { result, rerender } = renderHook(({ escolhido }) => useMotoresDoChat(escolhido, true), {
       initialProps: { escolhido: null as string | null },
     });
     expect(result.current).toEqual({ automatico: "claude-code", chat: "claude-code", chamadasCurtas: "claude-code" });
-    await waitFor(() => expect(result.current).toEqual({ automatico: "gemini", chat: "gemini", chamadasCurtas: "gemini" }));
+    await waitFor(() => expect(result.current).toEqual({ automatico: "antigravity", chat: "antigravity", chamadasCurtas: "antigravity" }));
 
     // Trocado o motor, a leitura antiga não vale para as chamadas curtas até a próxima.
-    vi.spyOn(api, "lerMotoresDoChat").mockResolvedValue({ automatico: "gemini", chat: "codex", chamadasCurtas: "gemini" });
+    vi.spyOn(api, "lerMotoresDoChat").mockResolvedValue({ automatico: "antigravity", chat: "codex", chamadasCurtas: "antigravity" });
     rerender({ escolhido: "codex" });
-    expect(result.current).toEqual({ automatico: "gemini", chat: "codex", chamadasCurtas: "codex" });
-    await waitFor(() => expect(result.current.chamadasCurtas).toBe("gemini"));
+    expect(result.current).toEqual({ automatico: "antigravity", chat: "codex", chamadasCurtas: "codex" });
+    await waitFor(() => expect(result.current.chamadasCurtas).toBe("antigravity"));
   });
 
   it("desconectado não lê; uma resposta inválida é ignorada", async () => {
@@ -77,8 +77,8 @@ describe("textos que dizem o motor", () => {
   });
 
   it("o aviso da escuta diz quem confirma as perguntas (o Haiku só no Claude)", () => {
-    const { rerender } = render(<AvisoDaEscuta aoConfirmar={vi.fn()} aoRecusar={vi.fn()} nomeDoMotor="Gemini" />);
-    expect(screen.getByRole("dialog")).toHaveTextContent("vão ao Gemini, que confirma");
+    const { rerender } = render(<AvisoDaEscuta aoConfirmar={vi.fn()} aoRecusar={vi.fn()} nomeDoMotor="Antigravity" />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("vão ao Antigravity, que confirma");
     rerender(<AvisoDaEscuta aoConfirmar={vi.fn()} aoRecusar={vi.fn()} />);
     expect(screen.getByRole("dialog")).toHaveTextContent("vão ao Claude (Haiku), que confirma");
   });

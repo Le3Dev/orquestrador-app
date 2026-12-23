@@ -65,6 +65,31 @@ function escolherEsforco(dono: Dono, nivel: string): void {
   fireEvent.keyDown(document, { key: "Escape" });
 }
 
+it.each([
+  ["codex", "GPT-6.3 Astra", "gpt-6.3-astra", 9],
+  ["copilot", "Claude Sonnet 5.5", "claude-sonnet-5.5", 10],
+] as const)("seleciona modelos do %s nas duas linhas sem digitar", (motor, nome, id, quantidade) => {
+  const { aoMudar } = renderizar({
+    motorDoOrquestrador: motor, modeloDoOrquestrador: "padrao",
+    motorDosSubagentes: motor, modeloDosSubagentes: "padrao",
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  });
+  for (const dono of ["do orquestrador", "dos subagentes"] as const) {
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(quantidade + 2);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: nome }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(menuDoModelo(dono)).toHaveTextContent(nome);
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName(nome);
+    fireEvent.keyDown(document, { key: "Escape" });
+  }
+  expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({
+    modeloDoOrquestrador: id, modeloDosSubagentes: id,
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  }));
+});
+
 const ECONOMICO: DadosDaPredefinicao = {
   nome: "economico",
   rotulo: "Modo econômico",
@@ -99,8 +124,8 @@ describe("CamposDaConfiguracao", () => {
     renderizar();
 
     expect(screen.getByRole("radiogroup", { name: "Permissão" })).toBeInTheDocument();
-    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Opus 5.5");
-    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.5");
+    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Opus 5.6");
+    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.6");
     expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço padrão");
     expect(menuDoModelo("dos subagentes")).toHaveTextContent("esforço padrão");
     expect(screen.getByRole("radiogroup", { name: "Quantidade de subagentes" })).toBeInTheDocument();
@@ -110,10 +135,10 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.queryByRole("combobox", { name: "Pasta de trabalho" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
     // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
-    // artefatos online, o navegador do agente e compactar conversas longas.
+    // artefatos online, o navegador do agente, o controle do computador e compactar conversas longas.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getAllByRole("switch")).toHaveLength(4);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
   });
 
   describe("permissão", () => {
@@ -127,7 +152,7 @@ describe("CamposDaConfiguracao", () => {
         "edicao_e_comandos",
       ]);
       expect(within(grupo).getByRole("radio", { name: "Somente leitura" })).toBeChecked();
-      expect(screen.getByText(/Não altera nada/)).toHaveClass("text-secondary");
+      expect(screen.queryByText(/Não altera nada/)).toBeNull();
 
       fireEvent.click(within(grupo).getByRole("radio", { name: "Ler e editar arquivos" }));
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, nivelDePermissao: "edicao" });
@@ -555,9 +580,7 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenLastCalledWith(
         expect.objectContaining({ motorDoOrquestrador: "agente-qwen", modeloDoOrquestrador: "padrao" }),
       );
-      // Não fala os modelos do Claude: no lugar do menu, o modelo do CLI e a dica do esforço.
-      expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
-      expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
+      expect(menuDoModelo("do orquestrador")).toHaveAccessibleName("Modelo do orquestrador: Padrão do CLI");
     });
 
     it("um motor salvo que o catálogo não conhece (agente removido) continua na lista, pelo id", () => {
@@ -576,7 +599,7 @@ describe("CamposDaConfiguracao", () => {
           "Claude Code",
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(menuDoModelo(dono)).toBeInTheDocument();
       }
@@ -598,29 +621,23 @@ describe("CamposDaConfiguracao", () => {
         ordemDeReserva: [],
       });
       expect(motorDe("do orquestrador")).toHaveValue("codex");
-      // Sem o menu do Claude: no lugar, o modelo do CLI e o esforço do Codex (sem máximo nem ultracode).
-      expect(screen.queryByRole("button", { name: /^Modelo do orquestrador:/ })).not.toBeInTheDocument();
-      expect(screen.getByRole("combobox", { name: "Modelo do orquestrador" })).toHaveValue("padrao");
-      const esforco = screen.getByRole("combobox", { name: "Esforço do orquestrador" });
-      expect(esforco).toHaveValue("alto");
-      expect(within(esforco).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
-        "Esforço padrão do CLI",
-        "Esforço baixo",
-        "Esforço médio",
-        "Esforço alto",
-        "Esforço extra alto",
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("Padrão do CLI· esforço alto");
+      fireEvent.click(menuDoModelo("do orquestrador"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Esforço/ }));
+      expect(screen.getAllByRole("menuitemradio").map((opcao) => opcao.textContent?.replace("✓", ""))).toEqual([
+        "Padrão do CLI", "Baixo", "Médio", "Alto", "Extra alto",
       ]);
-      fireEvent.change(esforco, { target: { value: "baixo" } });
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Baixo" }));
       expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ motorDoOrquestrador: "codex", esforcoDoOrquestrador: "baixo" }));
       // O outro papel segue no Claude Code, com o menu dele.
       expect(menuDoModelo("dos subagentes")).toBeInTheDocument();
     });
 
     it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
-      renderizar({ motorDoOrquestrador: "gemini", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+      renderizar({ motorDoOrquestrador: "antigravity", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
 
-      expect(screen.getByRole("combobox", { name: "Esforço do orquestrador" })).toHaveValue("alto");
-      expect(screen.getByText("Ultracode não existe no Gemini CLI: vale alto.")).toBeInTheDocument();
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço máximo");
+      expect(screen.getByText("Ultracode não existe no Antigravity CLI: vale máximo.")).toBeInTheDocument();
     });
 
     it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
@@ -640,7 +657,7 @@ describe("CamposDaConfiguracao", () => {
         modeloDosSubagentes: "padrao",
       });
       expect(menuDoModelo("do orquestrador")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /^Modelo dos subagentes:/ })).not.toBeInTheDocument();
+      expect(menuDoModelo("dos subagentes")).toHaveTextContent("Padrão do CLI");
 
       fireEvent.change(motorDe("dos subagentes"), { target: { value: "claude-code" } });
       expect(aoMudar).toHaveBeenLastCalledWith({
@@ -653,14 +670,8 @@ describe("CamposDaConfiguracao", () => {
 
     it("fora do Claude Code, o modelo é o padrão do CLI ou um id digitado", () => {
       const { aoMudar } = renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao" });
-      const modelo = () => screen.getByRole("combobox", { name: "Modelo do orquestrador" });
-      expect(within(modelo()).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
-        "Padrão do CLI",
-        "Outro modelo…",
-      ]);
-      expect(screen.queryByRole("textbox", { name: "Id do modelo do orquestrador" })).not.toBeInTheDocument();
-
-      fireEvent.change(modelo(), { target: { value: "outro" } });
+      fireEvent.click(menuDoModelo("do orquestrador"));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
       const campo = screen.getByRole("textbox", { name: "Id do modelo do orquestrador" });
       expect(campo).toHaveValue("");
       expect(campo).toHaveAttribute("aria-invalid", "true");
@@ -673,7 +684,8 @@ describe("CamposDaConfiguracao", () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt 5" } });
       expect(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" })).toHaveAttribute("aria-invalid", "true");
 
-      fireEvent.change(modelo(), { target: { value: "padrao" } });
+      fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Padrão do CLI" }));
       expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ modeloDoOrquestrador: "padrao" }));
       expect(screen.queryByRole("textbox", { name: "Id do modelo do orquestrador" })).not.toBeInTheDocument();
     });
@@ -723,7 +735,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "Codex",
           "GitHub Copilot CLI",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
         expect(
@@ -744,7 +756,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
@@ -762,7 +774,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Codex",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
 
         fireEvent.click(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" }));
@@ -779,7 +791,7 @@ describe("CamposDaConfiguracao", () => {
         expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
           "GitHub Copilot CLI",
           "Claude Code",
-          "Gemini CLI",
+          "Antigravity CLI",
         ]);
         expect(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" })).toBeChecked();
         expect(within(reserva()).getByRole("checkbox", { name: "Claude Code" })).not.toBeChecked();
@@ -818,6 +830,39 @@ describe("CamposDaConfiguracao", () => {
     it("carrega já ligada", () => {
       renderizar({ compactarConversasLongas: true });
       expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  describe("controle do computador", () => {
+    afterEach(() => {
+      delete (window as unknown as { electron?: unknown }).electron;
+    });
+    const comPlataforma = (plataforma: string) => {
+      (window as unknown as { electron?: unknown }).electron = { desktop: true, plataforma, janela: {} };
+    };
+
+    it("no Windows começa desligado e alterna só o próprio campo", () => {
+      comPlataforma("win32");
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeEnabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: true });
+      expect(screen.getByRole("switch", { name: "Controle do computador" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Controle do computador" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
+    });
+
+    it("fora do Windows fica desabilitado e explica o motivo", () => {
+      comPlataforma("darwin");
+      renderizar({ controleDoComputador: true });
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeDisabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByText("Disponível só no Windows nesta versão")).toBeInTheDocument();
     });
   });
 

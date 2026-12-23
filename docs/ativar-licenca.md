@@ -12,18 +12,37 @@ Este repositório é **público**: só URLs e a chave **pública** entram aqui. 
 
 - `electron/main.js`: `EXIGE_LICENCA = app.isPackaged && !BUILD_DE_TESTE && config.exigirLicenca === true`. Em desenvolvimento (`npm run desktop`, `desktop:dev`) e no build de teste (`dist:win:teste`) a licença é **sempre pulada**.
 - `electron/licenca.js` só considera o app configurado se `urlDoServicoDeLicencas` **e** `chavePublicaDaLicenca` estiverem preenchidos. Sem eles, devolve `sem-configuracao` e bloqueia.
-- **Entrada, sem e-mail (o serviço não envia e-mail porque ainda não há domínio):** a tela `electron/ativacao.html` tem uma única opção, **sem teste grátis** (decisão do dono).
+- **Entrada por código de ativação** para assinaturas em teste, assinaturas pagas e cortesias.
   - *Já sou cliente*: e-mail + **código de ativação** (`ORQ-XXXX-XXXX-XXXX`, mostrado na tela de sucesso da compra na landing) → `POST /v1/entrar/ativar`. O app aceita o código em minúsculas, colado com ou sem hífens/espaços e até sem o `ORQ`.
   - **Quem recebeu um código de cortesia** entra pelo mesmo fluxo: "Já sou cliente" com o e-mail e o código que o dono entrega. Não há tela separada.
-  - Quem ainda não é cliente vê o texto "Ainda não é cliente? Assine para usar o app." e o botão **Assinar** (abre `urlParaAssinar`), sempre visível.
-  - **Teste grátis desligado:** `testeGratis: false` em `electron/config.js` esconde a aba "Teste grátis de 7 dias" e faz `iniciarTeste` recusar com `teste-desativado` (mensagem amigável) **sem chamar a rede**. Só religue (`true`) se o serviço também tiver `TESTE_GRATIS_ATIVO=true`; senão o serviço responde `teste-desativado` e a tela mostra a mesma mensagem.
+  - Novos clientes escolhem o plano na página aberta por `urlParaAssinar`.
+  - **Teste legado só por e-mail** permanece desligado. Com `testeGratis: false`, `iniciarTeste` recusa localmente com `teste-desativado`. Mantenha também `TESTE_GRATIS_ATIVO` desligado no serviço.
   - Recusas tratadas na tela: `codigo-invalido`, `assinatura-inativa`, `limite-de-maquinas` (a tela pergunta se quer trocar de computador e reenvia com `substituirOutraMaquina: true`), `muitas-tentativas` e `teste-desativado`. Com o teste religado também aparecem `teste-ja-usado` e `use-codigo-de-ativacao` (e-mail de cliente pago tentando o teste: a tela leva para a aba do código).
   - O botão "Gerenciar assinatura" (portal do Stripe) e a troca de computador continuam iguais.
 - Depois da entrada o app chama `/v1/licencas/validar` (a cada abertura e a cada 24 h com o app aberto) e `/v1/sair`. `sessao-invalida` na revalidação desconecta e leva de volta à tela de entrada. Recebe um token JWS (`alg: EdDSA`, Ed25519) e confere a assinatura com `chavePublicaDaLicenca` (**SPKI PEM**, `-----BEGIN PUBLIC KEY-----`), a versão do token, a máquina e a validade.
+- **Id da máquina** (`maquina.id` enviado ao serviço e conferido no token): sha256 do `MachineGuid` no Windows e do `IOPlatformUUID` no Mac (`ioreg -rd1 -c IOPlatformExpertDevice`, timeout de 4 s). Só se a leitura falhar cai em sha256 de `hostname::MAC`. No Mac, hostname e MAC não servem sozinhos: o Wi-Fi usa endereço privado que roda e o hostname ganha sufixo por conflito Bonjour (`-5`), o que derrubava a sessão com `outra-maquina` a cada poucos dias.
+  - O `licenca.json` guarda em `maquina` o id usado na entrada. Enquanto houver sessão, esse id vale para conferir o token e para `/v1/licencas/validar` e `/v1/sair`, mesmo que a máquina passe a calcular outro. Uma entrada nova (ativar depois de sair ou de uma recusa) usa o id estável; sair, apagar o arquivo ou a recusa do servidor limpam o campo.
+  - Arquivo antigo sem `maquina`: se o `maquina` do token bate com o id legado (hostname::MAC de agora) ou com o novo, o app adota esse id e grava no arquivo, sem novo login. Se o hostname já tinha mudado antes da atualização, o token não bate e é preciso entrar de novo uma vez.
+  - Copiar o `licenca.json` para outro computador não funciona: a sessão é cifrada pelo `safeStorage` (chaveiro do Mac, DPAPI no Windows).
 - **Login por código de 6 dígitos enviado ao e-mail** (`/v1/entrar/codigo` e `/v1/entrar/confirmar`): continua no código, mas **desligado** pela constante `ENTRADA_POR_EMAIL = false` em `electron/licenca.js` (`pedirCodigo` e `entrar` respondem `entrada-por-email-desligada`). Para religar quando houver domínio: mude a constante para `true` **e** devolva a tela `ativacao.html` aos passos e-mail → código (o código do app não os mostra mais).
 - `urlParaAssinar` e `urlDoPortalDoCliente` não bloqueiam nada: só habilitam os botões "Assinar" e "Gerenciar assinatura" (vazios, não abrem nada). O portal do cliente já está configurado, então "Gerenciar assinatura" aparece.
 
 Os 3 campos que bloqueiam ou habilitam o fluxo (`urlDoServicoDeLicencas`, `chavePublicaDaLicenca`, `urlParaAssinar`) já estão preenchidos. Cobertura de teste: `electron/licenca.test.js` (ativar, teste grátis desligado e religado, normalização do código, assinatura, máquina, validade, relógio, falta de configuração e o fluxo por e-mail desligado).
+
+## Teste Stripe com cartão
+
+O cliente escolhe mensal ou anual, cadastra um cartão obrigatório no Stripe e ativa pelo código da página de sucesso. O acesso é integral por sete dias. O teste com cartão independe de `testeGratis`.
+
+O JWS de ativação e validação mantém `plano` mensal ou anual. Somente no estado `em-teste` o serviço inclui `testeAte` numérico (`trial_end` em segundos multiplicado por 1000). O booleano opcional `cancelamentoAgendado` vale `true` quando a assinatura termina no fim do período. O status repassa esse indicador e, enquanto o prazo for futuro, expõe `testeAte` e `diasRestantesDoTeste` arredondados para cima. A idade da licença e `pagaAte` não identificam o teste Stripe. Offline, vale o último token assinado até `expiraEm`. O serviço deve limitar esse prazo ao acesso autorizado. O fim da contagem por si só não confirma pagamento.
+
+### Homologação no modo de teste do Stripe
+
+- [ ] Nos dois planos, confirme que o checkout exige cartão, mostra a primeira cobrança após sete dias e entrega o código. Ative e confira acesso integral e contagem.
+- [ ] Abra o app duas vezes no mesmo dia local. Confira um único aviso com contagem e data e hora locais previstas. Clique em **Gerenciar assinatura** e confira o portal. Verifique também a entrega do lembrete prévio do Stripe com o app fechado.
+- [ ] Agende o cancelamento no portal e revalide. No próximo aviso, confira o fim do acesso sem anúncio de cobrança. Avance o relógio de teste do Stripe até o término, aguarde os webhooks e confirme ausência de débito e bloqueio na validação.
+- [ ] Em outra conta, deixe converter. Confira uma única cobrança no plano escolhido e, após validar, acesso sem contagem nem aviso, com o mesmo código.
+- [ ] Simule falha na primeira cobrança. Confira o estado no serviço após os webhooks, sem novo teste, e o bloqueio quando o serviço recusar a licença. Regularize pelo portal e valide novamente.
+- [ ] Repita o checkout com o mesmo cliente, inclusive trocando de plano, e reenvie o webhook. Confira que não recebe outros sete dias nem lembrete duplicado.
 
 ## Checklist de ativação (nesta ordem)
 
@@ -53,7 +72,7 @@ Estado atual (já feito no repositório):
 1. Troque temporariamente `exigirLicenca` para `true` em `electron/config.js`.
 2. `npm run dist:win` (roda `npm run build` e `electron-builder --win --publish never`; nunca publica). O app sai em `dist_electron/win-unpacked/Orquestrador de Agentes.exe`, mais o instalador em `dist_electron/`.
 3. Abra esse `.exe` e confira:
-   - [ ] aparece a tela de entrada só com "Já sou cliente" (e-mail + código de ativação), o texto "Ainda não é cliente? Assine para usar o app." e o botão Assinar; **sem** a aba de teste grátis (não a mensagem "sem configuração");
+   - [ ] a tela de entrada oferece ativação por e-mail e código e acesso aos planos, sem a aba de teste só por e-mail.
    - [ ] um código de cortesia entregue por você entra pelo mesmo "Já sou cliente";
    - [ ] "Assinar" abre a seção de planos da landing; "Gerenciar assinatura" abre o portal do cliente do Stripe;
    - [ ] fechar e abrir de novo mantém a sessão; sem internet o app abre enquanto o token valer;
@@ -71,7 +90,7 @@ Use o `.exe` do passo 3 e um e-mail que você controla. Marque cada etapa:
 4. [ ] **Trocar de computador**: num segundo computador (ou apagando o `licenca.json` da pasta de dados do app e usando outro nome de máquina), ative com o mesmo e-mail e código. A tela deve avisar "já está em uso em <nome do outro>" e perguntar se quer usar aqui; ao confirmar, entra. De volta ao primeiro computador, na próxima validação (ou ao reabrir) ele é desconectado (`maquina-substituida` / `sessao-invalida`) e volta à tela de entrada.
 5. [ ] **Cancelar**: cancele a assinatura no Stripe (Dashboard ou Portal). Reabra o app: enquanto o período pago não acabar o app segue liberado; depois de vencido, a validação recusa com `assinatura-inativa` e a tela de entrada mostra a mensagem com o botão "Assinar".
 6. [ ] **Offline 7 dias**: com uma conta ativa, desligue a internet (ou bloqueie o endereço do serviço) e abra o app: deve abrir normalmente enquanto o token guardado valer (até 7 dias sem validar). Para simular sem esperar, adiante o relógio do computador em 6 dias (ainda abre, com aviso de que precisa conectar) e em 8 dias (bloqueia: `token-expirado`); depois volte o relógio e confira que o app **não** abre se o relógio ficar para trás do último uso (`relogio-alterado`). Reconecte a internet e confirme que valida de novo.
-7. [ ] **Sem teste grátis**: confirme que a tela não oferece teste grátis. (Só se religar `testeGratis` e o `TESTE_GRATIS_ATIVO` do serviço: teste com outro e-mail e confira os "dias restantes"; o e-mail do cliente pago deve ouvir "use o código de ativação".)
+7. [ ] Confirme que o app não inicia teste só por e-mail e execute a homologação com cartão abaixo.
 
 Se o `dist:win` parar com erro de symlink no Windows, veja a seção do README sobre `winCodeSign` (Modo de Desenvolvedor ou extração manual do `.7z`).
 

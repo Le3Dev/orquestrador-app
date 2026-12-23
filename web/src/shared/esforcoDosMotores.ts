@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { EsforcoDeRaciocinio, Motor } from "./api/tipos";
 
 /*
@@ -18,13 +19,13 @@ const ORDEM: readonly EsforcoDeRaciocinio[] = ["baixo", "medio", "alto", "extra_
  * - Claude Code: todos (`--effort`);
  * - Codex: até `xhigh` (`model_reasoning_effort`);
  * - GitHub Copilot CLI: até `max` (`--reasoning-effort`);
- * - Gemini CLI: `LOW`, `MEDIUM` e `HIGH` (`thinkingLevel` dos modelos Gemini 3).
+ * - Antigravity CLI: `low`, `medium`, `high`, `xhigh` e `max` (o esforço vale em todos os níveis do app; o Ultracode roda em `max`).
  */
 const NIVEIS_POR_MOTOR: Readonly<Record<string, readonly EsforcoDeRaciocinio[]>> = {
   "claude-code": ORDEM,
   codex: ["baixo", "medio", "alto", "extra_alto"],
   copilot: ["baixo", "medio", "alto", "extra_alto", "maximo"],
-  gemini: ["baixo", "medio", "alto"],
+  antigravity: ["baixo", "medio", "alto", "extra_alto", "maximo"],
 };
 
 /** Se o motor recebe o esforço escolhido (o Claude Code e os CLIs embutidos que o aceitam). */
@@ -46,7 +47,7 @@ export function esforcosDoMotor(motor: Motor, papel: PapelDoEsforco): readonly E
 
 /**
  * O esforço que de fato vale no motor: o escolhido, se o motor o tem; senão, o mais alto que ele tem abaixo do
- * escolhido. Fora do Claude Code, o "Ultracode" é o raciocínio dele, o "Extra alto" (os workflows não existem lá).
+ * escolhido. Fora do Claude Code, o "Ultracode" é o raciocínio dele, o "Extra alto" (no Antigravity, o "Máximo"; os workflows não existem lá).
  * "padrao" num motor sem esforço (agente cadastrado), sempre.
  */
 export function esforcoQueValeNoMotor(motor: Motor, esforco: EsforcoDeRaciocinio): EsforcoDeRaciocinio {
@@ -57,11 +58,11 @@ export function esforcoQueValeNoMotor(motor: Motor, esforco: EsforcoDeRaciocinio
   if (niveis.includes(esforco)) {
     return esforco;
   }
-  const pedido = esforco === "ultracode" ? "extra_alto" : esforco;
+  const pedido = esforco === "ultracode" ? (motor === "antigravity" ? "maximo" : "extra_alto") : esforco;
   const ate = ORDEM.slice(0, ORDEM.indexOf(pedido) + 1).filter((nivel) => niveis.includes(nivel));
   return ate.at(-1) ?? "padrao";
 }
 
 /** A dica no lugar do esforço, num motor que não o recebe (os agentes ACP cadastrados). */
 export const DICA_DO_ESFORCO_SEM_SUPORTE =
-  "Este agente não recebe o esforço do app: vale o que estiver configurado nele. O esforço vale no Claude Code, no Codex, no Copilot e no Gemini.";
+  t("chatETelas.esforcoDosMotores.thisAgentUsesItsOwn");

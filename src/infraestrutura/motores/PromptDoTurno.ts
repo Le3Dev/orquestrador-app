@@ -1,4 +1,4 @@
-import { integracoesLigadas } from "../../integracoes";
+import { integracoesLigadas, integracoesParaPedir } from "../../integracoes";
 import {
   instrucoesDoOrquestrador,
   instrucoesDoSubagente,
@@ -7,7 +7,7 @@ import {
   precisaDeDelegacaoPeloApp,
 } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
-import { DadosDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import { DadosDoSubagentePronto, motorDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
 import { instrucoesDoUsuarioParaMotores } from "./InstrucoesDoUsuarioParaMotores";
 
 /** Marca que envolve as regras fixas do Orquestrador quando elas vão dentro do prompt. */
@@ -36,10 +36,11 @@ export function mensagemDoTurno(pedido: PedidoDeTurno, plataforma: Plataforma): 
     pedido.itensLigados ?? [],
     pedido.previasAbertas ?? [],
     pedido.contextoDaTroca,
-    precisaDeDelegacaoPeloApp(pedido.configuracao),
+    precisaDeDelegacaoPeloApp(pedido.configuracao, pedido.subagentesProntos),
     pedido.vinculados ?? [],
     pedido.origemDaMensagem ?? null,
     integracoesLigadas(pedido.orquestradorId),
+    integracoesParaPedir(pedido.orquestradorId),
   );
 }
 
@@ -57,7 +58,7 @@ function comInstrucoesDoUsuario(regras: string, pedido: PedidoDeTurno): string {
  * sistema). Num motor fora do Claude Code, também as instruções do usuário.
  */
 export function regrasDoOrquestrador(pedido: PedidoDeTurno): string {
-  const regras = instrucoesDoOrquestrador(pedido.pastaDeTrabalho, precisaDeDelegacaoPeloApp(pedido.configuracao));
+  const regras = instrucoesDoOrquestrador(pedido.pastaDeTrabalho, precisaDeDelegacaoPeloApp(pedido.configuracao, pedido.subagentesProntos));
   return pedido.motor === "claude-code" ? regras : comInstrucoesDoUsuario(regras, pedido);
 }
 
@@ -85,8 +86,9 @@ export interface SubtarefaParaOPrompt {
 /**
  * As regras de um Subagente (`executor` ou um subagente pronto, com a
  * especialidade). Valem as permissões do pedido: a regra de commit é a de
- * sempre, e só vale para quem a subtarefa designar. Com os subagentes fora do
- * Claude Code, também as instruções do usuário (no Claude Code, ele já as lê).
+ * sempre, e só vale para quem a subtarefa designar. Com o subagente fora do
+ * Claude Code (o motor dele ou o dos subagentes), também as instruções do
+ * usuário (no Claude Code, ele já as lê).
  */
 export function regrasDoSubagente(
   pedido: PedidoDeTurno,
@@ -101,7 +103,9 @@ export function regrasDoSubagente(
     plataforma,
     false,
   );
-  return pedido.configuracao.motorDosSubagentes === "claude-code" ? regras : comInstrucoesDoUsuario(regras, pedido);
+  return motorDoSubagentePronto(especialidade, pedido.configuracao) === "claude-code"
+    ? regras
+    : comInstrucoesDoUsuario(regras, pedido);
 }
 
 /** O pedido da subtarefa em si, sem as regras. */

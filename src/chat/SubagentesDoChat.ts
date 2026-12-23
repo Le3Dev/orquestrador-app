@@ -1,3 +1,4 @@
+import type { Motor } from "../orquestracao/Motor";
 import type { ModeloDoSubagentePronto } from "../orquestracao/SubagentesProntos";
 
 /**
@@ -7,6 +8,9 @@ import type { ModeloDoSubagentePronto } from "../orquestracao/SubagentesProntos"
 export interface SubagenteDoChat {
   nome: string;
   descricao: string;
+  /** Ausente ou nulo: herda o motor dos subagentes do orquestrador que o lançar. */
+  motor?: Motor | null;
+  /** `herdar`: o modelo dos subagentes do orquestrador (ou o padrão do motor dele). */
   modelo: ModeloDoSubagentePronto;
 }
 

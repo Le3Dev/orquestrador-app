@@ -1,4 +1,21 @@
-import { comandoDoPrompt, completarComando, dicaDeComando, dicaDePedidoGrande, pedidoGrande } from "./comandosDoPrompt";
+import { fixarIdiomaParaTestes } from "../i18n";
+import type { ComandoDoPrompt } from "./api/tipos";
+import {
+  comandoDoPrompt,
+  comandosDoApp,
+  completarComando,
+  dicaDeComando,
+  dicaDoComando,
+  formatarDicaDeArgumento,
+  dicaDePedidoGrande,
+  filtrarComandos,
+  juntarComandos,
+  lerComandoDigitado,
+  nomeSendoDigitado,
+  pedeArgumento,
+  pedidoGrande,
+  textoCompletado,
+} from "./comandosDoPrompt";
 
 describe("comandosDoPrompt", () => {
   it("/clear sozinho é o comando de limpar, tolerando espaços e maiúsculas", () => {
@@ -55,5 +72,118 @@ describe("comandosDoPrompt", () => {
     expect(dicaDePedidoGrande(grande, "execucao")).toBe("pedido grande? shift+tab para planejar antes");
     expect(dicaDePedidoGrande(grande, "planejamento")).toBeNull();
     expect(dicaDePedidoGrande("corrija o bug", "execucao")).toBeNull();
+  });
+});
+
+describe("comandos de barra", () => {
+  const comando = (nome: string, grupo: ComandoDoPrompt["grupo"]): ComandoDoPrompt => ({
+    nome,
+    descricao: nome,
+    grupo,
+    acao: "turno",
+    disponivel: true,
+  });
+
+  it("lê o comando inteiro, mas não um caminho nem um texto que só cita a barra", () => {
+    expect(lerComandoDigitado(" /Review  src/app.ts ")).toEqual({ nome: "Review", argumento: "src/app.ts" });
+    expect(lerComandoDigitado("/btw")).toEqual({ nome: "btw", argumento: "" });
+    expect(lerComandoDigitado("/Users/ana/x")).toBeNull();
+    expect(lerComandoDigitado("veja /clear")).toBeNull();
+    expect(nomeSendoDigitado("/re")).toBe("re");
+    expect(nomeSendoDigitado("/review agora")).toBeNull();
+  });
+
+  it("filtra com quem começa pelo texto antes de quem só o contém, na ordem dos grupos em cada faixa", () => {
+    const lista = [comando("deploy-review", "plugin"), comando("prereview", "motor"), comando("review", "skill"), comando("revisar", "motor")];
+
+    expect(filtrarComandos(lista, "rev").map((item) => item.nome)).toEqual(["revisar", "review", "prereview", "deploy-review"]);
+  });
+
+  it("o começo vale também no nome sem o prefixo do plugin; no meio da palavra fica para depois", () => {
+    const lista = [
+      comando("anthropic-skills:android-widget-builder", "skill"),
+      comando("anthropic-skills:built-in-browser", "skill"),
+      comando("debug", "motor"),
+      comando("btw", "app"),
+    ];
+
+    expect(filtrarComandos(lista, "b").map((item) => item.nome)).toEqual([
+      "btw",
+      "anthropic-skills:built-in-browser",
+      "debug",
+      "anthropic-skills:android-widget-builder",
+    ]);
+  });
+
+  it("a lista do servidor vale, mas o /clear segue indisponível durante um pedido", () => {
+    const doApp = comandosDoApp({ comPedido: true, comModelo: false, comBtw: false });
+    const juntos = juntarComandos(doApp, [{ ...comando("clear", "app"), acao: "app" }, comando("review", "motor")]);
+
+    expect(juntos.map((item) => item.nome)).toEqual(["clear", "review", "plan"]);
+    expect(juntos[0]).toMatchObject({ disponivel: false, motivo: "indisponível durante um pedido" });
+  });
+
+  it("só o argumento obrigatório pede texto; o opcional ainda ganha o espaço no Tab", () => {
+    const btw = comandosDoApp({ comPedido: false, comModelo: true, comBtw: true }).find((item) => item.nome === "btw");
+    const compact = { ...comando("compact", "motor"), dicaDeArgumento: "instruções" };
+
+    expect(btw).toMatchObject({ argumentoObrigatorio: true });
+    expect(comandosDoApp({ comPedido: false, comModelo: true, comBtw: true }).filter(pedeArgumento).map((item) => item.nome)).toEqual(["btw"]);
+    expect(pedeArgumento(compact)).toBe(false);
+    expect(textoCompletado(compact)).toBe("/compact ");
+    expect(textoCompletado(comando("review", "motor"))).toBe("/review");
+  });
+
+  it("a dica do argumento: <x> obrigatório, [x] opcional, sem sinal dobrado", () => {
+    const modelo = { ...comando("model", "app"), dicaDeArgumento: "modelo" };
+    const pergunta = { ...comando("btw", "app"), acao: "btw" as const, dicaDeArgumento: "pergunta", argumentoObrigatorio: true };
+
+    expect(formatarDicaDeArgumento(modelo)).toBe("[modelo]");
+    expect(formatarDicaDeArgumento(pergunta)).toBe("<pergunta>");
+    expect(formatarDicaDeArgumento({ ...modelo, dicaDeArgumento: "[modelo]" })).toBe("[modelo]");
+    expect(formatarDicaDeArgumento({ ...pergunta, dicaDeArgumento: "<pergunta>" })).toBe("<pergunta>");
+    expect(formatarDicaDeArgumento(comando("review", "motor"))).toBeNull();
+    expect(dicaDoComando(modelo, false)).toBe("/model [modelo] · model · enter");
+    expect(dicaDoComando(pergunta, false)).toBe("/btw <pergunta> · btw · tab completa");
+    expect(dicaDoComando(modelo, false, false)).toBe("/model [modelo] · model · tab completa");
+  });
+});
+
+describe("textos do servidor no idioma da tela", () => {
+  afterEach(() => fixarIdiomaParaTestes("pt-BR"));
+
+  const doServidor: ComandoDoPrompt = {
+    nome: "config",
+    descricao: "Configurações do Claude Code",
+    chaveDaDescricao: "claude.config",
+    grupo: "motor",
+    acao: "turno",
+    disponivel: false,
+    motivo: "Altera a configuração global do Claude Code",
+    codigoDoMotivo: "altera-configuracao",
+  };
+
+  it("em inglês, a dica traduz o motivo e a descrição pelos códigos", () => {
+    fixarIdiomaParaTestes("en");
+    expect(dicaDoComando(doServidor, false)).toBe("/config · Changes the global Claude Code settings");
+    expect(dicaDoComando({ ...doServidor, disponivel: true }, false)).toBe("/config · Claude Code settings · enter");
+  });
+
+  it("sem a chave no dicionário (ou sem código), fica o texto do servidor; a skill nunca se traduz", () => {
+    fixarIdiomaParaTestes("en");
+    expect(dicaDoComando({ ...doServidor, codigoDoMotivo: "outro" }, false)).toBe("/config · Altera a configuração global do Claude Code");
+    expect(dicaDoComando({ ...doServidor, disponivel: true, chaveDaDescricao: "claude.outro" }, false)).toBe(
+      "/config · Configurações do Claude Code · enter",
+    );
+    const skill: ComandoDoPrompt = { nome: "relatorio", descricao: "gera o relatório", grupo: "skill", acao: "turno", disponivel: true };
+    expect(dicaDoComando(skill, false)).toBe("/relatorio · gera o relatório · enter");
+  });
+
+  it("o motivo da tela (o /clear durante um pedido) troca o código do servidor", () => {
+    fixarIdiomaParaTestes("en");
+    const local: ComandoDoPrompt = { nome: "clear", descricao: "x", grupo: "app", acao: "app", disponivel: false, motivo: "local" };
+    const [junto] = juntarComandos([local], [{ ...doServidor, nome: "clear", disponivel: true }]);
+    expect(junto?.codigoDoMotivo).toBeUndefined();
+    expect(dicaDoComando(junto!, false)).toBe("/clear · local");
   });
 });

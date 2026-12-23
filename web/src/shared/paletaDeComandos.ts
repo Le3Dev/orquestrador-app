@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { FormatoDoArtefato, OrigemDoArtefato } from "./api/artefatos";
 import type { ResumoDoOrquestrador } from "./api/tipos";
 import { descreverAtualizacao } from "./atualizacao";
@@ -126,18 +127,18 @@ const ORDEM_DOS_TIPOS: Readonly<Record<TipoDeItemDaPaleta, number>> = {
 };
 
 export const ROTULOS_DOS_TIPOS: Readonly<Record<TipoDeItemDaPaleta, string>> = {
-  acao: "Ações",
-  orquestrador: "Orquestradores",
-  nota: "Notas",
-  artefato: "Artefatos",
-  pedido: "Pedidos",
+  acao: t("chatETelas.paleta.tipoAcoes"),
+  orquestrador: t("chatETelas.paleta.tipoOrquestradores"),
+  nota: t("chatETelas.paleta.tipoNotas"),
+  artefato: t("chatETelas.paleta.tipoArtefatos"),
+  pedido: t("chatETelas.paleta.tipoPedidos"),
 };
 
 const ROTULOS_DOS_FORMATOS: Readonly<Record<FormatoDoArtefato, string>> = { html: "HTML", markdown: "Markdown" };
 /** Palavras a mais que a busca considera para cada formato (ex.: "md", "pagina"). */
 const BUSCA_DOS_FORMATOS: Readonly<Record<FormatoDoArtefato, string>> = {
-  html: "pagina web",
-  markdown: "md documento",
+  html: t("chatETelas.paleta.formatoHtmlBusca"),
+  markdown: t("chatETelas.paleta.formatoMarkdownBusca"),
 };
 
 /** Sem acentos e em minúsculas: "Ação" e "acao" casam. */
@@ -161,9 +162,9 @@ function acaoDeAtualizacao(estado: EstadoDaAtualizacao): ItemDeAcao {
     tipo: "acao",
     id: "acao:procurar-atualizacoes",
     acao: "procurar-atualizacoes",
-    titulo: "Procurar atualizações",
+    titulo: t("chatETelas.paleta.atualizacoes"),
     detalhe: descreverAtualizacao(estado),
-    busca: "atualizar atualizacao versao nova update",
+    busca: t("chatETelas.paleta.atualizacoesBusca"),
     atalho: null,
     mantemAPaletaAberta: true,
   };
@@ -180,81 +181,81 @@ function acoes(
       tipo: "acao",
       id: "acao:novo-orquestrador",
       acao: "novo-orquestrador",
-      titulo: "Novo orquestrador",
-      detalhe: "Abre o formulário de um terminal novo",
-      busca: "criar terminal",
+      titulo: t("chatETelas.paleta.novoOrquestrador"),
+      detalhe: t("chatETelas.paleta.novoOrquestradorDetalhe"),
+      busca: t("chatETelas.paleta.novoOrquestradorBusca"),
       atalho: "Ctrl+N",
     },
     {
       tipo: "acao",
       id: "acao:nova-nota",
       acao: "nova-nota",
-      titulo: "Nova nota",
-      detalhe: "Cria uma nota no centro da tela",
-      busca: "criar notas bloco",
+      titulo: t("chatETelas.paleta.novaNota"),
+      detalhe: t("chatETelas.paleta.novaNotaDetalhe"),
+      busca: t("chatETelas.paleta.novaNotaBusca"),
       atalho: "Ctrl+Shift+N",
     },
     {
       tipo: "acao",
       id: "acao:nova-previa",
       acao: "nova-previa",
-      titulo: "Nova prévia",
-      detalhe: "Abre um navegador no canvas para ver o site rodando",
-      busca: "criar previa navegador site localhost",
+      titulo: t("chatETelas.paleta.novaPrevia"),
+      detalhe: t("chatETelas.paleta.novaPreviaDetalhe"),
+      busca: t("chatETelas.paleta.novaPreviaBusca"),
       atalho: null,
     },
     {
       tipo: "acao",
       id: "acao:organizar",
       acao: "organizar",
-      titulo: "Organizar",
-      detalhe: "Terminais lado a lado; notas e artefatos em colunas à direita",
-      busca: "arrumar grade",
+      titulo: t("chatETelas.paleta.organizar"),
+      detalhe: t("chatETelas.paleta.organizarDetalhe"),
+      busca: t("chatETelas.paleta.organizarBusca"),
       atalho: null,
     },
     {
       tipo: "acao",
       id: "acao:zoom-100",
       acao: "zoom-100",
-      titulo: "Zoom 100%",
-      detalhe: "Volta o zoom para 100% sem sair do lugar (texto nítido)",
-      busca: "cem por cento",
+      titulo: t("chatETelas.paleta.zoom"),
+      detalhe: t("chatETelas.paleta.zoomDetalhe"),
+      busca: t("chatETelas.paleta.zoomBusca"),
       atalho: "Ctrl+0",
     },
     {
       tipo: "acao",
       id: "acao:enquadrar-tudo",
       acao: "enquadrar-tudo",
-      titulo: "Enquadrar tudo",
-      detalhe: "Mostra tudo o que está no canvas, sem passar de 100%",
-      busca: "ver tudo ajustar zoom",
+      titulo: t("chatETelas.paleta.enquadrar"),
+      detalhe: t("chatETelas.paleta.enquadrarDetalhe"),
+      busca: t("chatETelas.paleta.enquadrarBusca"),
       atalho: null,
     },
     {
       tipo: "acao",
       id: "acao:focar-chat",
       acao: "focar-chat",
-      titulo: "Focar o chat rápido",
-      detalhe: "Leva o cursor ao campo do chat (mostra a conversa, se estiver oculta)",
-      busca: "chat conversa perguntar claude escrever mensagem campo",
+      titulo: t("chatETelas.paleta.focarChat"),
+      detalhe: t("chatETelas.paleta.focarChatDetalhe"),
+      busca: t("chatETelas.paleta.focarChatBusca"),
       atalho: "Ctrl+J",
     },
     {
       tipo: "acao",
       id: "acao:entrar-modo-fantasma",
       acao: "entrar-modo-fantasma",
-      titulo: "Entrar no modo fantasma",
-      detalhe: "Janela transparente com só o chat rápido; o Claude vê a tela a cada pergunta (Ctrl+Shift+I sai)",
-      busca: "invisivel transparente tela escuta espiar",
+      titulo: t("chatETelas.paleta.fantasma"),
+      detalhe: t("chatETelas.paleta.fantasmaDetalhe"),
+      busca: t("chatETelas.paleta.fantasmaBusca"),
       atalho: "Ctrl+\\",
     },
     {
       tipo: "acao",
       id: "acao:ajustes-do-aplicativo",
       acao: "ajustes-do-aplicativo",
-      titulo: "Pastas e Claude Code",
-      detalhe: "Abre os ajustes: pasta dos projetos e Claude Code",
-      busca: "ajustes configuracao pasta projetos claude code engrenagem",
+      titulo: t("chatETelas.paleta.ajustes"),
+      detalhe: t("chatETelas.paleta.ajustesDetalhe"),
+      busca: t("chatETelas.paleta.ajustesBusca"),
       atalho: null,
     },
   ];
@@ -270,10 +271,10 @@ function acoes(
 /** De onde o artefato veio, para o detalhe: "de <Orquestrador>" ou "do chat rápido". */
 function origemDoArtefato(origem: OrigemDoArtefato, nomes: ReadonlyMap<string, string>): string {
   if (origem.tipo === "chat") {
-    return "do chat rápido";
+    return t("chatETelas.paleta.doChatRapido");
   }
   const nome = origem.id === null ? undefined : nomes.get(origem.id);
-  return nome === undefined ? "de um orquestrador" : `de ${nome}`;
+  return nome === undefined ? t("chatETelas.paleta.deUmOrquestrador") : t("chatETelas.paleta.deNome", { nome });
 }
 
 /**
@@ -295,8 +296,12 @@ export function montarItensDaPaleta(fonte: FonteDaPaleta): ItemDaPaleta[] {
       titulo: orquestrador.nome,
       detalhe: [
         orquestrador.nomeDaPasta,
-        ...(trabalhando ? ["trabalhando"] : orquestrador.situacao === "pausado" ? ["pausado"] : []),
-        aberto ? "no canvas" : "abrir",
+        ...(trabalhando
+          ? [t("chatETelas.acao.trabalhando")]
+          : orquestrador.situacao === "pausado"
+            ? [t("chatETelas.pausa.pausado")]
+            : []),
+        aberto ? t("chatETelas.paleta.noCanvas") : t("chatETelas.acao.abrir"),
       ].join(" · "),
       busca: "",
       trabalhando,
@@ -309,8 +314,8 @@ export function montarItensDaPaleta(fonte: FonteDaPaleta): ItemDaPaleta[] {
       tipo: "nota",
       id: `nota:${nota.notaId}`,
       notaId: nota.notaId,
-      titulo: nota.titulo.trim() === "" ? "Nota sem título" : nota.titulo.trim(),
-      detalhe: nota.texto.trim() === "" ? "nota vazia" : primeiraLinha(nota.texto),
+      titulo: nota.titulo.trim() === "" ? t("chatETelas.paleta.notaSemTitulo") : nota.titulo.trim(),
+      detalhe: nota.texto.trim() === "" ? t("chatETelas.paleta.notaVazia") : primeiraLinha(nota.texto),
       busca: nota.texto.slice(0, TAMANHO_MAXIMO_DA_BUSCA),
     }),
   );
@@ -320,13 +325,13 @@ export function montarItensDaPaleta(fonte: FonteDaPaleta): ItemDaPaleta[] {
       tipo: "artefato",
       id: `artefato:${artefato.artefatoId}`,
       artefatoId: artefato.artefatoId,
-      titulo: artefato.titulo.trim() === "" ? "Artefato sem título" : artefato.titulo.trim(),
+      titulo: artefato.titulo.trim() === "" ? t("chatETelas.paleta.artefatoSemTitulo") : artefato.titulo.trim(),
       detalhe: [
         ROTULOS_DOS_FORMATOS[artefato.formato],
         origemDoArtefato(artefato.origem, nomes),
-        artefato.aberto ? "no canvas" : "abrir",
+        artefato.aberto ? t("chatETelas.paleta.noCanvas") : t("chatETelas.acao.abrir"),
       ].join(" · "),
-      busca: `artefato ${BUSCA_DOS_FORMATOS[artefato.formato]}`,
+      busca: `${t("chatETelas.paleta.artefatoBusca")} ${BUSCA_DOS_FORMATOS[artefato.formato]}`,
       formato: artefato.formato,
       aberto: artefato.aberto,
     }),
@@ -347,7 +352,7 @@ export function montarItensDaPaleta(fonte: FonteDaPaleta): ItemDaPaleta[] {
         orquestradorId,
         turnoId: turno.id,
         titulo: trecho(turno.texto, TAMANHO_DO_TRECHO),
-        detalhe: nomes.get(orquestradorId) ?? "Orquestrador",
+        detalhe: nomes.get(orquestradorId) ?? t("chatETelas.paleta.orquestrador"),
         busca: turno.texto.slice(0, TAMANHO_MAXIMO_DA_BUSCA),
       }),
     );

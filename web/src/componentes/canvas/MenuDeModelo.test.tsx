@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 
-import type { EsforcoDeRaciocinio, ModeloClaude } from "../../shared/api/tipos";
+import type { EsforcoDeRaciocinio } from "../../shared/api/tipos";
 import { MenuDeModelo } from "./MenuDeModelo";
 
 interface Registro {
-  modelo: ModeloClaude;
+  modelo: string;
   esforco: EsforcoDeRaciocinio;
 }
 
@@ -21,6 +21,7 @@ function Controlado({
   const [valor, setValor] = useState<Registro>(inicial);
   return (
     <MenuDeModelo
+      motor="claude-code"
       rotulo="Modelo do orquestrador"
       modelo={valor.modelo}
       esforco={valor.esforco}
@@ -45,7 +46,7 @@ describe("MenuDeModelo", () => {
   it("o botão resume o modelo com versão e o esforço, e começa fechado", () => {
     render(<Controlado />);
 
-    expect(botao()).toHaveTextContent("Opus 5.5");
+    expect(botao()).toHaveTextContent("Opus 5.6");
     expect(botao()).toHaveTextContent("· esforço padrão");
     expect(botao()).toHaveAttribute("aria-haspopup", "menu");
     expect(botao()).toHaveAttribute("aria-expanded", "false");
@@ -66,12 +67,12 @@ describe("MenuDeModelo", () => {
     const modelos = within(menu).getAllByRole("menuitemradio");
     expect(modelos.map((item) => item.querySelector(".menu-de-modelo-titulo")?.textContent)).toEqual([
       "Fable 5.2",
-      "Opus 5.5",
-      "Sonnet 5.5",
+      "Opus 5.6",
+      "Sonnet 5.6",
       "Haiku 5.5",
     ]);
     expect(modelos[1]).toHaveAttribute("aria-checked", "true");
-    expect(modelos[1]).toHaveTextContent("✓");
+    expect(modelos[1]?.querySelector(".menu-de-modelo-marca svg")).not.toBeNull();
     expect(modelos[0]).toHaveAttribute("aria-checked", "false");
     expect(within(menu).getByRole("menuitem", { name: /^Esforço/ })).toHaveTextContent("Padrão");
   });

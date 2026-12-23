@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { acharNoTexto, linhaCurta } from "./dadosDoPlugin";
 import { IconeSetaDireita } from "./IconesDasIlhas";
 import { IconeConfirmar, IconeCopiar } from "./IconesDoMarketplace";
+import { t } from "../../i18n";
 
 /** Quanto tempo o botão diz "Copiado" antes de voltar a "Copiar". */
 const DURACAO_DO_COPIADO_MS = 1500;
@@ -54,7 +55,7 @@ export function ItemDeSkill({ nome, nomeCompleto, descricao, origem, termo = "" 
   const semDescricao = descricaoLimpa === "";
   const casouNoNome = acharNoTexto(nome, termo) !== null;
   const resumo = semDescricao
-    ? "Sem descrição."
+    ? t("canvasNos.skill.semDescricao")
     : !casouNoNome && acharNoTexto(descricaoLimpa, termo, MARGEM_DO_TRECHO) !== null
       ? comDestaque(descricaoLimpa, termo, MARGEM_DO_TRECHO)
       : linhaCurta(nome, descricao);
@@ -91,18 +92,18 @@ export function ItemDeSkill({ nome, nomeCompleto, descricao, origem, termo = "" 
         <div id={`${id}-corpo`} className="mk-skill-corpo" role="region" aria-labelledby={`${id}-botao`}>
           {!semDescricao && <p className="mk-skill-texto">{comDestaque(descricaoLimpa, termo)}</p>}
           <dl className="mk-skill-ficha">
-            <dt>Nome completo</dt>
+            <dt>{t("canvasNos.skill.nomeCompleto")}</dt>
             <dd>
               <span className="mono">{nomeCompleto}</span>
               <button type="button" className="btn btn-ghost mk-copiar" onClick={copiar}>
                 {copiado ? <IconeConfirmar tamanho={13} /> : <IconeCopiar tamanho={13} />}
-                {copiado ? "Copiado" : "Copiar"}
+                {copiado ? t("canvasNos.skill.copiado") : t("canvasNos.skill.copiar")}
               </button>
               <span className="sr-only" role="status">
-                {copiado ? "Nome copiado" : ""}
+                {copiado ? t("canvasNos.skill.nomeCopiado") : ""}
               </span>
             </dd>
-            <dt>Origem</dt>
+            <dt>{t("canvasNos.skill.origem")}</dt>
             <dd>{origem}</dd>
           </dl>
         </div>

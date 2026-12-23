@@ -1,9 +1,11 @@
+import { useGruposDaCota } from "../../shared/hooks/useGruposDaCota";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import type { ConsumoDoOrquestrador, JanelaDaCota } from "../../shared/api/tipos";
 import { descreverRenovacao, formatarPercentual, TEXTO_DA_JANELA_RENOVADA, formatarTokens } from "../../shared/formatacao";
+import { t } from "../../i18n";
 
 /** A partir daqui o medidor da cota fica vermelho. */
 export const COTA_ALTA = 0.8;
@@ -15,21 +17,18 @@ export const COTA_ALTA = 0.8;
 export const ATRIBUTO_DO_GATILHO = "data-abre-o-uso";
 
 const EXPLICACAO_DO_CONSUMO =
-  "Soma dos pedidos medidos na conversa atual de cada orquestrador (recomeça ao limpar a conversa). Índice de custo = " +
-  "entrada + 1,25 × criação de cache + 0,1 × leitura de cache + 5 × saída, em tokens de entrada equivalentes: " +
-  "compara os orquestradores, não é preço nem porcentagem da cota.";
+  t("canvasNos.uso.explicacaoConsumo");
 
 /** O índice só mede o Claude Code: os pedidos nos outros motores não entram na soma (e não contam como zero). */
 export const NOTA_DOS_OUTROS_MOTORES =
-  "Só os pedidos no Claude Code entram no índice. No Codex, no Copilot, no Gemini e nos agentes ACP, cada pedido " +
-  "mostra só os tokens que o CLI informa, sem índice de custo.";
+  t("canvasNos.uso.notaOutrosMotores");
 
 /** "7 dias (Opus)" → janela de um modelo só. */
 const JANELA_DE_MODELO = /\([^)]+\)\s*$/;
 
 /** "5 horas" → "Limite de 5 horas"; nomes desconhecidos ficam como vieram. */
 function nomeLegivel(nome: string): string {
-  return /^\d+\s+(horas?|dias?)\b/.test(nome) ? `Limite de ${nome}` : nome;
+  return /^\d+\s+(horas?|dias?)\b/.test(nome) ? t("canvasNos.uso.limiteNome", { nome }) : nome;
 }
 
 function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
@@ -51,16 +50,16 @@ function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={vencida ? undefined : percentual}
-        aria-valuetext={vencida ? "uso desconhecido" : undefined}
+        aria-valuetext={vencida ? t("canvasNos.uso.desconhecido") : undefined}
       >
         <span style={{ width: `${vencida ? 0 : percentual}%` }} />
       </span>
       <span className="mono text-muted">
-        {janela.situacao === "rejected" && <span className="text-error">no limite · </span>}
+        {janela.situacao === "rejected" && <span className="text-error">{t("canvasNos.uso.noLimite")}</span>}
         {vencida
           ? TEXTO_DA_JANELA_RENOVADA
           : janela.renovaEm === null
-            ? "sem horário de renovação"
+            ? t("canvasNos.uso.semHorario")
             : descreverRenovacao(janela.renovaEm, agora)}
       </span>
     </div>
@@ -73,18 +72,20 @@ function LinhaDoConsumo({ consumo, total }: { consumo: ConsumoDoOrquestrador; to
   return (
     <div
       className="linha-do-uso"
-      title={`Tokens: entrada ${formatarTokens(entrada)} · criação de cache ${formatarTokens(criacaoDeCache)} · leitura de cache ${formatarTokens(leituraDeCache)} · saída ${formatarTokens(saida)}`}
+      title={t("canvasNos.uso.tokensTitle", { entrada: formatarTokens(entrada), criacao: formatarTokens(criacaoDeCache), leitura: formatarTokens(leituraDeCache), saida: formatarTokens(saida) })}
     >
       <div className="cabeca-da-linha-do-uso">
         <span className="truncate">{consumo.nome}</span>
-        <span className="mono shrink-0">índice {formatarTokens(consumo.indiceDeCusto)}</span>
+        <span className="mono shrink-0">{t("canvasNos.uso.indice", { indice: formatarTokens(consumo.indiceDeCusto) })}</span>
       </div>
       <span className="medidor medidor-largo" aria-hidden="true">
         <span style={{ width: `${Math.round(parte * 100)}%` }} />
       </span>
       <span className="mono text-muted">
-        {consumo.turnosMedidos} {consumo.turnosMedidos === 1 ? "pedido medido" : "pedidos medidos"} ·{" "}
-        {formatarPercentual(parte)} do total{consumo.parcial ? " · parcial" : ""}
+        {consumo.turnosMedidos}{" "}
+        {consumo.turnosMedidos === 1 ? t("canvasNos.uso.pedidoMedido") : t("canvasNos.uso.pedidosMedidos")} ·{" "}
+        {t("canvasNos.uso.doTotal", { pct: formatarPercentual(parte) })}
+        {consumo.parcial ? t("canvasNos.uso.parcial") : ""}
       </span>
     </div>
   );
@@ -168,9 +169,7 @@ export function PopoverDoUso({ id, cota, gatilho, aoFechar }: PropsDoPopoverDoUs
     };
   }, [gatilho, aoFechar]);
 
-  const janelas = cota ?? [];
-  const gerais = janelas.filter((janela) => !JANELA_DE_MODELO.test(janela.nome));
-  const porModelo = janelas.filter((janela) => JANELA_DE_MODELO.test(janela.nome));
+  const grupos = useGruposDaCota(cota);
   const total = (consumos ?? []).reduce((soma, consumo) => soma + consumo.indiceDeCusto, 0);
 
   return createPortal(
@@ -178,51 +177,49 @@ export function PopoverDoUso({ id, cota, gatilho, aoFechar }: PropsDoPopoverDoUs
       ref={painel}
       id={id}
       role="dialog"
-      aria-label="Uso da assinatura"
+      aria-label={t("canvasNos.uso.dialogoAria")}
       tabIndex={-1}
-      className="popover-do-uso painel-flutuante no-drag"
+      className="popover-do-uso painel-flutuante vidro-modal no-drag"
       style={{ top: posicao.top, right: posicao.right }}
     >
-      <section className="secao-do-uso" aria-label="Cotas da assinatura">
-        <span className="rotulo-tecnico">cotas da assinatura</span>
-        {janelas.length === 0 ? (
-          <p className="nota-do-uso">
-            A cota aparece depois do primeiro pedido: o Claude informa o uso a cada resposta.
-          </p>
-        ) : (
-          <>
-            {gerais.map((janela) => (
-              <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
-            ))}
-            {porModelo.length > 0 && (
-              <>
-                <span className="rotulo-tecnico">por modelo</span>
-                {porModelo.map((janela) => (
-                  <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
-                ))}
-              </>
-            )}
-          </>
-        )}
+      <section className="secao-do-uso" aria-label={t("canvasNos.uso.cotasAria")}>
+        <span className="rotulo-tecnico">{t("canvasNos.uso.cotas")}</span>
+        {grupos.length === 0 && <p className="nota-do-uso">{t("canvasNos.uso.nenhumMotor")}</p>}
+        {grupos.map(({ motor, nome, janelas }) => {
+          const porModelo = janelas.filter((janela) => JANELA_DE_MODELO.test(janela.nome));
+          return (
+            <section className="secao-do-uso" key={motor} aria-label={nome}>
+              <strong>{nome}</strong>
+              {!janelas.length && <p className="nota-do-uso">{t("canvasNos.uso.indisponivel")}</p>}
+              {janelas.filter((j) => !porModelo.includes(j)).map((janela) => (
+                <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
+              ))}
+              {porModelo.length > 0 && <span className="rotulo-tecnico">{t("canvasNos.uso.porModelo")}</span>}
+              {porModelo.map((janela) => (
+                <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
+              ))}
+            </section>
+          );
+        })}
       </section>
       <hr className="separador-do-menu" />
-      <section className="secao-do-uso" aria-label="Consumo por orquestrador">
+      <section className="secao-do-uso" aria-label={t("canvasNos.uso.consumoAria")}>
         <span className="rotulo-tecnico" title={EXPLICACAO_DO_CONSUMO}>
-          consumo por orquestrador · conversa atual
+          {t("canvasNos.uso.consumoRotulo")}
         </span>
         {erro !== null ? (
           <p className="nota-do-uso text-error" role="alert">
             {erro}
           </p>
         ) : consumos === null ? (
-          <p className="nota-do-uso">carregando…</p>
+          <p className="nota-do-uso">{t("canvasNos.uso.carregando")}</p>
         ) : consumos.length === 0 ? (
-          <p className="nota-do-uso">Nenhum pedido medido ainda nas conversas atuais.</p>
+          <p className="nota-do-uso">{t("canvasNos.uso.nenhumPedido")}</p>
         ) : (
           consumos.map((consumo) => <LinhaDoConsumo key={consumo.id} consumo={consumo} total={total} />)
         )}
         <p className="nota-do-uso">
-          Índice de custo em tokens de entrada equivalentes: compara os orquestradores, não é preço nem % da cota.
+          {t("canvasNos.uso.notaIndice")}
         </p>
         <p className="nota-do-uso">{NOTA_DOS_OUTROS_MOTORES}</p>
       </section>

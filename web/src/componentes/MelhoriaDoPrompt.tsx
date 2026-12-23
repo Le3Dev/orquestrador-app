@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { formatarTokens } from "../shared/formatacao";
 import type { MelhoriaDoPrompt } from "../shared/hooks/useMelhorarPrompt";
 import { IconeBrilho } from "./Icones";
@@ -12,17 +13,17 @@ interface PropsDoBotao {
 
 /** O ✨ ao lado do campo; melhorando, vira "cancelar". */
 export function BotaoDeMelhorar({ melhoria, desabilitado, nomeDoMotor }: PropsDoBotao) {
-  const comOMotor = nomeDoMotor === undefined ? "" : ` com o ${nomeDoMotor}`;
+  const comOMotor = nomeDoMotor === undefined ? "" : t("chatETelas.melhoria.comOMotor", { motor: nomeDoMotor });
   if (melhoria.melhorando) {
     return (
       <button
         type="button"
         className="btn btn-sm btn-ghost"
-        aria-label="Cancelar a melhoria do pedido"
-        title={`Cancelar a melhoria${comOMotor} (o texto fica como estava)`}
+        aria-label={t("chatETelas.melhoria.cancelarAria")}
+        title={t("chatETelas.melhoria.cancelarTitulo", { comOMotor })}
         onClick={melhoria.cancelar}
       >
-        cancelar
+        {t("chatETelas.chat.cancelar")}
       </button>
     );
   }
@@ -30,8 +31,8 @@ export function BotaoDeMelhorar({ melhoria, desabilitado, nomeDoMotor }: PropsDo
     <button
       type="button"
       className="botao-icone botao-de-melhorar"
-      aria-label="Melhorar o pedido"
-      title={`Melhorar o pedido${comOMotor}`}
+      aria-label={t("chatETelas.chat.melhorar")}
+      title={t("chatETelas.melhoria.melhorarTitulo", { comOMotor })}
       disabled={desabilitado}
       onClick={melhoria.melhorar}
     >
@@ -53,21 +54,23 @@ export function AvisoDaMelhoria({ melhoria, className = "", nomeDoMotor }: Props
   if (estado.fase === "melhorando") {
     return (
       <p className={`mono hint ${className}`} role="status">
-        melhorando o pedido{nomeDoMotor === undefined ? "" : ` com o ${nomeDoMotor}`}…
+        {t("chatETelas.melhoria.melhorando", {
+          comOMotor: nomeDoMotor === undefined ? "" : t("chatETelas.melhoria.comOMotor", { motor: nomeDoMotor }),
+        })}
       </p>
     );
   }
   if (estado.fase === "melhorado") {
     return (
       <p className={`mono hint ${className}`} role="status">
-        melhorado · ≈ índice {formatarTokens(estado.indiceDeCusto)} ·{" "}
+        {t("chatETelas.melhoria.melhorado", { indice: formatarTokens(estado.indiceDeCusto) })} ·{" "}
         <button
           type="button"
           className="botao-de-texto"
-          title="Volta o texto de antes da melhoria"
+          title={t("chatETelas.melhoria.desfazerTitulo")}
           onClick={melhoria.desfazer}
         >
-          desfazer
+          {t("chatETelas.melhoria.desfazer")}
         </button>
       </p>
     );

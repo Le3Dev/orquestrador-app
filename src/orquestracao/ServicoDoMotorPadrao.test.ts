@@ -24,15 +24,15 @@ describe("motor padrão dos novos Orquestradores", () => {
   describe("Automático", () => {
     it("é o primeiro motor instalado e logado, na ordem do catálogo", () => {
       expect(motorAutomatico([pronto("claude-code"), pronto("codex")])).toBe("claude-code");
-      expect(motorAutomatico([ausente("claude-code"), semLogin("codex"), pronto("copilot"), pronto("gemini")])).toBe("copilot");
+      expect(motorAutomatico([ausente("claude-code"), semLogin("codex"), pronto("copilot"), pronto("antigravity")])).toBe("copilot");
     });
 
     it("aceita o login desconhecido (o CLI não diz sem gastar cota)", () => {
-      expect(motorAutomatico([ausente("claude-code"), ausente("codex"), loginDesconhecido("gemini")])).toBe("gemini");
+      expect(motorAutomatico([ausente("claude-code"), ausente("codex"), loginDesconhecido("antigravity")])).toBe("antigravity");
     });
 
     it("chega a um agente cadastrado, depois dos embutidos", () => {
-      expect(motorAutomatico([ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("gemini"), pronto("qwen-code")])).toBe(
+      expect(motorAutomatico([ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("antigravity"), pronto("qwen-code")])).toBe(
         "qwen-code",
       );
     });
@@ -45,7 +45,7 @@ describe("motor padrão dos novos Orquestradores", () => {
   });
 
   describe("efetivo", () => {
-    const catalogo = [ausente("claude-code"), pronto("codex"), semLogin("copilot"), ausente("gemini")];
+    const catalogo = [ausente("claude-code"), pronto("codex"), semLogin("copilot"), ausente("antigravity")];
 
     it("vale a preferência quando o motor está instalado, mesmo sem login", () => {
       expect(motorPadraoEfetivo("codex", catalogo)).toBe("codex");
@@ -53,7 +53,7 @@ describe("motor padrão dos novos Orquestradores", () => {
     });
 
     it("uma preferência não instalada (ou que não existe mais) cai no Automático", () => {
-      expect(motorPadraoEfetivo("gemini", catalogo)).toBe("codex");
+      expect(motorPadraoEfetivo("antigravity", catalogo)).toBe("codex");
       expect(motorPadraoEfetivo("agente-removido", catalogo)).toBe("codex");
     });
 
@@ -63,7 +63,7 @@ describe("motor padrão dos novos Orquestradores", () => {
     });
 
     it("sem saber a situação, vale a preferência, se houver; senão o Claude Code", () => {
-      expect(motorPadraoEfetivo("gemini", null)).toBe("gemini");
+      expect(motorPadraoEfetivo("antigravity", null)).toBe("antigravity");
       expect(motorPadraoEfetivo(null, null)).toBe("claude-code");
     });
   });
@@ -88,7 +88,7 @@ describe("motor padrão dos novos Orquestradores", () => {
         throw new Error("CLI travou");
       });
 
-      expect(await new ServicoDoMotorPadrao({ situacao: { listar }, preferencias: preferenciasCom("gemini") }).efetivo()).toBe("gemini");
+      expect(await new ServicoDoMotorPadrao({ situacao: { listar }, preferencias: preferenciasCom("antigravity") }).efetivo()).toBe("antigravity");
       expect(await new ServicoDoMotorPadrao({ situacao: { listar }, preferencias: preferenciasCom(null) }).efetivo()).toBe(
         "claude-code",
       );

@@ -2,8 +2,8 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-    <title>Configurar o Go subagents</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'" />
+    <title data-texto="inicio.titulo">Configurar o Go subagents</title>
     <style>
       :root {
         --bg: #141413;
@@ -139,165 +139,166 @@
     <div class="conteudo">
       <!-- Passos da primeira abertura. "Programação" leva à tela de sempre (#telaAvancada). -->
       <div id="telaSimples" class="oculto">
-        <ol class="passos" aria-label="Passos">
-          <li data-passo="uso"><span class="n">1</span>Como vai usar</li>
-          <li data-passo="ia"><span class="n">2</span>Conectar sua IA</li>
-          <li data-passo="pasta"><span class="n">3</span>Seus arquivos</li>
+        <ol class="passos" aria-label="Passos" data-aria-label="simples.passos">
+          <li data-passo="uso"><span class="n">1</span><span data-texto="simples.passoUso">Como vai usar</span></li>
+          <li data-passo="ia"><span class="n">2</span><span data-texto="simples.passoIa">Conectar sua IA</span></li>
+          <li data-passo="pasta"><span class="n">3</span><span data-texto="simples.passoPasta">Seus arquivos</span></li>
         </ol>
 
         <section data-etapa="uso">
-          <h1 tabindex="-1">Olá! Como você vai usar?</h1>
-          <p class="sub">Dá para mudar depois, nos Ajustes.</p>
-          <div class="cartoes" role="radiogroup" aria-label="Como você vai usar">
+          <h1 tabindex="-1" data-texto="simples.ola">Olá! Como você vai usar?</h1>
+          <p class="sub" data-texto="simples.mudarDepois">Dá para mudar depois, nos Ajustes.</p>
+          <div class="cartoes" role="radiogroup" aria-label="Como você vai usar" data-aria-label="simples.comoVaiUsar">
             <button type="button" class="cartao" role="radio" aria-checked="true" data-uso="simples">
-              <span class="titulo-cartao">Trabalho do dia a dia</span>
-              <span class="desc">Contas, comprovantes, viagens, documentos e arquivos. Você pede com suas palavras e acompanha tudo.</span>
-              <span class="rotulo">Modo Simples · recomendado</span>
+              <span class="titulo-cartao" data-texto="simples.diaADia">Trabalho do dia a dia</span>
+              <span class="desc" data-texto="simples.diaADiaDesc">Contas, comprovantes, viagens, documentos e arquivos. Você pede com suas palavras e acompanha tudo.</span>
+              <span class="rotulo" data-texto="simples.recomendado">Modo Simples · recomendado</span>
             </button>
             <button type="button" class="cartao" role="radio" aria-checked="false" data-uso="avancado">
-              <span class="titulo-cartao">Programação</span>
-              <span class="desc">Para quem cria software e quer ver e controlar cada detalhe.</span>
-              <span class="rotulo">Modo Avançado</span>
+              <span class="titulo-cartao" data-texto="simples.programacao">Programação</span>
+              <span class="desc" data-texto="simples.programacaoDesc">Para quem cria software e quer ver e controlar cada detalhe.</span>
+              <span class="rotulo" data-texto="simples.avancado">Modo Avançado</span>
             </button>
           </div>
-          <div class="rodape"><span></span><button type="button" id="continuarUso">Continuar</button></div>
+          <div class="rodape"><span></span><button type="button" id="continuarUso" data-texto="simples.continuar">Continuar</button></div>
         </section>
 
         <section data-etapa="ia" class="oculto">
-          <h1 tabindex="-1">Conectar sua IA</h1>
-          <p class="sub">Use a assinatura que você já tem. O Assistente usa a inteligência artificial da sua conta para fazer as tarefas.</p>
+          <h1 tabindex="-1" data-texto="simples.conectarIa">Conectar sua IA</h1>
+          <p class="sub" data-texto="simples.conectarSub">Use a assinatura que você já tem. O Assistente usa a inteligência artificial da sua conta para fazer as tarefas.</p>
           <div class="cartoes" id="cartoesIa">
             <button type="button" class="cartao" aria-pressed="false" data-ia="codex">
-              <span class="titulo-cartao">Entrar com o ChatGPT</span>
-              <span class="desc">Para quem tem a assinatura Plus (ou superior).</span>
+              <span class="titulo-cartao" data-texto="simples.entrarChatGPT">Entrar com o ChatGPT</span>
+              <span class="desc" data-texto="simples.chatGPTDesc">Para quem tem a assinatura Plus (ou superior).</span>
             </button>
             <button type="button" class="cartao" aria-pressed="false" data-ia="claude">
-              <span class="titulo-cartao">Entrar com o Claude</span>
-              <span class="desc">Para quem tem a assinatura Pro (ou superior).</span>
+              <span class="titulo-cartao" data-texto="simples.entrarClaude">Entrar com o Claude</span>
+              <span class="desc" data-texto="simples.claudeDesc">Para quem tem a assinatura Pro (ou superior).</span>
             </button>
           </div>
           <div id="estadoIa" class="estado oculto" aria-live="polite">
             <h2 id="estadoTitulo"></h2>
             <div id="estadoTexto"></div>
-            <div id="progresso" class="progresso oculto" role="progressbar" aria-label="Progresso da instalação"><i></i></div>
+            <div id="progresso" class="progresso oculto" role="progressbar" aria-label="Progresso da preparação" data-aria-label="simples.progresso"><i></i></div>
             <div class="acoes">
-              <button type="button" id="botaoEntrar" class="oculto">Entrar</button>
-              <button type="button" id="botaoTentar" class="oculto">Tentar de novo</button>
-              <button type="button" id="botaoAbrirLink" class="secundario oculto">O navegador não abriu? Clique aqui</button>
-              <button type="button" id="botaoCancelarEntrada" class="secundario oculto">Cancelar</button>
+              <button type="button" id="botaoEntrar" class="oculto" data-texto="simples.entrar">Entrar</button>
+              <button type="button" id="botaoTentar" class="oculto" data-texto="simples.tentar">Tentar de novo</button>
+              <button type="button" id="botaoAbrirLink" class="secundario oculto" data-texto="simples.abrirLink">O navegador não abriu? Clique aqui</button>
+              <button type="button" id="botaoCancelarEntrada" class="secundario oculto" data-texto="simples.cancelar">Cancelar</button>
             </div>
           </div>
-          <p class="aviso-assinatura">Você precisa de <strong>uma</strong> destas assinaturas: ChatGPT Plus ou Claude Pro. Se ainda não tem, dá para assinar na hora de entrar.</p>
+          <p class="aviso-assinatura"><span data-texto="simples.avisoAntes">Você precisa de </span><strong data-texto="simples.avisoUma">uma</strong><span data-texto="simples.avisoDepois"> destas assinaturas: ChatGPT Plus ou Claude Pro. Se ainda não tem, dá para assinar na hora de entrar.</span></p>
           <div class="rodape">
-            <button type="button" class="texto" data-ir="uso">Voltar</button>
-            <button type="button" id="continuarIa" disabled>Continuar</button>
+            <button type="button" class="texto" data-ir="uso" data-texto="simples.voltar">Voltar</button>
+            <button type="button" id="continuarIa" disabled data-texto="simples.continuar">Continuar</button>
           </div>
         </section>
 
         <section data-etapa="pasta" class="oculto">
-          <h1 tabindex="-1">Onde ficam seus arquivos?</h1>
-          <p class="sub">O Assistente vai trabalhar nesta pasta. Ele não mexe em nada fora dela sem perguntar.</p>
+          <h1 tabindex="-1" data-texto="simples.ondeArquivos">Onde ficam seus arquivos?</h1>
+          <p class="sub" data-texto="simples.ondeSub">O Assistente vai trabalhar nesta pasta. Ele não mexe em nada fora dela sem perguntar.</p>
           <div class="pasta-escolhida">
             <div style="flex: 1; min-width: 0">
               <div id="pastaNome" style="font-weight: 600"></div>
               <div id="pastaCaminho" class="caminho"></div>
             </div>
-            <button type="button" id="trocarPasta" class="secundario">Trocar</button>
+            <button type="button" id="trocarPasta" class="secundario" data-texto="simples.trocar">Trocar</button>
           </div>
-          <p class="dica">Dica: a maioria das pessoas usa Documentos.</p>
+          <p class="dica" data-texto="simples.dicaDocumentos">Dica: a maioria das pessoas usa Documentos.</p>
           <div class="rodape">
-            <button type="button" class="texto" data-ir="ia">Voltar</button>
-            <button type="button" data-ir="pronto">Continuar</button>
+            <button type="button" class="texto" data-ir="ia" data-texto="simples.voltar">Voltar</button>
+            <button type="button" data-ir="pronto" data-texto="simples.continuar">Continuar</button>
           </div>
         </section>
 
         <section data-etapa="pronto" class="oculto">
-          <h1 tabindex="-1">Tudo pronto!</h1>
-          <p class="sub">Agora é só dizer o que você quer fazer.</p>
+          <h1 tabindex="-1" data-texto="simples.tudoPronto">Tudo pronto!</h1>
+          <p class="sub" data-texto="simples.tudoProntoSub">Agora é só dizer o que você quer fazer.</p>
           <ul class="resumo">
-            <li>Modo Simples ligado</li>
-            <li><span id="resumoIa"></span> conectado à sua conta</li>
-            <li>Seus arquivos ficam em <strong id="resumoPasta"></strong></li>
+            <li data-texto="simples.resumoModo">Modo Simples ligado</li>
+            <li><span id="resumoIa"></span><span data-texto="simples.resumoIa"> conectado à sua conta</span></li>
+            <li><span data-texto="simples.resumoPasta">Seus arquivos ficam em </span><strong id="resumoPasta"></strong></li>
           </ul>
           <div class="rodape">
-            <button type="button" class="texto" data-ir="pasta">Voltar</button>
-            <button type="button" id="comecar">Começar a usar</button>
+            <button type="button" class="texto" data-ir="pasta" data-texto="simples.voltar">Voltar</button>
+            <button type="button" id="comecar" data-texto="simples.comecar">Começar a usar</button>
           </div>
           <div id="msgSimples" class="msg" aria-live="polite"></div>
         </section>
       </div>
 
       <div id="telaAvancada">
-      <h1 id="titulo" tabindex="-1">Bem-vindo ao Go subagents</h1>
-      <p class="sub" id="subtitulo">Antes de começar, diga onde ficam os seus projetos e quais IAs você vai usar. Você pode mudar isso depois em Ajustes.</p>
+      <h1 id="titulo" tabindex="-1" data-texto="inicio.bemVindo">Bem-vindo ao Go subagents</h1>
+      <p class="sub" id="subtitulo" data-texto="inicio.sub">Antes de começar, diga onde ficam os seus projetos e quais IAs você vai usar. Você pode mudar isso depois em Ajustes.</p>
 
       <div class="campo">
-        <label for="pasta">Pasta raiz dos projetos</label>
+        <label for="pasta" data-texto="inicio.pasta">Pasta raiz dos projetos</label>
         <div class="linha">
           <input id="pasta" type="text" autocomplete="off" spellcheck="false" />
-          <button id="escolherPasta" class="secundario" type="button">Escolher…</button>
+          <button id="escolherPasta" class="secundario" type="button" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div class="dica">Os Orquestradores trabalham nas pastas dentro desta.</div>
+        <div class="dica" data-texto="inicio.dica">Os Orquestradores trabalham nas pastas dentro desta.</div>
       </div>
 
-      <h2 id="tituloMotores" style="font-size: 14px; margin: 22px 0 4px; font-weight: 600">Motores de IA</h2>
-      <p class="sub" style="margin-bottom: 14px">Escolha pelo menos um. O Claude Code é o padrão; os outros são opcionais.</p>
+      <h2 id="tituloMotores" style="font-size: 14px; margin: 22px 0 4px; font-weight: 600" data-texto="inicio.motores">Motores de IA</h2>
+      <p class="sub" style="margin-bottom: 14px" data-texto="inicio.padrao">Escolha pelo menos um. O Claude Code é o padrão; os outros são opcionais.</p>
 
       <div class="campo">
         <label for="claude">Claude Code (claude.exe)</label>
         <div class="linha">
-          <input id="claude" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherClaude" class="secundario" type="button" aria-label="Escolher o Claude Code">Escolher…</button>
+          <input id="claude" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherClaude" class="secundario" type="button" aria-label="Escolher o Claude Code" data-aria-label="inicio.escolherClaude" data-texto="inicio.escolher">Escolher…</button>
         </div>
         <div id="dicaClaude" class="dica">
-          Instale e faça login no Claude Code — <a href="https://code.claude.com/docs" target="_blank" rel="noreferrer">https://code.claude.com/docs</a>
+          <span data-texto="inicio.claude">Instale e faça login no Claude Code — </span><a href="https://code.claude.com/docs" target="_blank" rel="noreferrer">https://code.claude.com/docs</a>
         </div>
       </div>
 
       <div class="campo">
         <label for="codex">Codex</label>
         <div class="linha">
-          <input id="codex" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherCodex" class="secundario" type="button" aria-label="Escolher o Codex">Escolher…</button>
+          <input id="codex" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherCodex" class="secundario" type="button" aria-label="Escolher o Codex" data-aria-label="inicio.escolherCodex" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaCodex" class="dica">Instale com <code>npm i -g @openai/codex</code> e depois rode <code>codex login</code>.</div>
+        <div id="dicaCodex" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>npm i -g @openai/codex</code><span data-texto="inicio.rode"> e depois rode </span><code>codex login</code>.</div>
       </div>
 
       <div class="campo">
         <label for="copilot">GitHub Copilot CLI</label>
         <div class="linha">
-          <input id="copilot" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherCopilot" class="secundario" type="button" aria-label="Escolher o GitHub Copilot CLI">Escolher…</button>
+          <input id="copilot" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherCopilot" class="secundario" type="button" aria-label="Escolher o GitHub Copilot CLI" data-aria-label="inicio.escolherGitHub" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaCopilot" class="dica">Instale com <code>npm i -g @github/copilot</code> e depois rode <code>copilot login</code>.</div>
+        <div id="dicaCopilot" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>npm i -g @github/copilot</code><span data-texto="inicio.rode"> e depois rode </span><code>copilot login</code>.</div>
       </div>
 
       <div class="campo">
-        <label for="gemini">Gemini CLI</label>
+        <label for="antigravity">Antigravity CLI</label>
         <div class="linha">
-          <input id="gemini" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" />
-          <button id="escolherGemini" class="secundario" type="button" aria-label="Escolher o Gemini CLI">Escolher…</button>
+          <input id="antigravity" type="text" autocomplete="off" spellcheck="false" placeholder="não encontrado" data-placeholder="inicio.exemplo" />
+          <button id="escolherAntigravity" class="secundario" type="button" aria-label="Escolher o Antigravity CLI" data-aria-label="inicio.escolherAntigravity" data-texto="inicio.escolher">Escolher…</button>
         </div>
-        <div id="dicaGemini" class="dica">Instale com <code>npm i -g @google/gemini-cli</code> e depois rode <code>gemini</code> para entrar.</div>
+        <div id="dicaAntigravity" class="dica"><span data-texto="inicio.instale">Instale com</span> <code>irm https://antigravity.google/cli/install.ps1 | iex</code><span data-texto="inicio.rode"> e depois rode </span><code>agy</code><span data-texto="inicio.entrar"> para entrar.</span></div>
       </div>
 
       <label id="caixaImportar" class="importar oculto">
         <input id="importar" type="checkbox" />
         <span>
-          Importar o histórico de <span id="origemHistorico" class="caminho"></span><br />
-          <span class="dica">Copia orquestradores, notas e anexos; o chat rápido antigo fica só para consulta no histórico do chat. A pasta antiga não é apagada.</span>
+          <span data-texto="inicio.importar">Importar o histórico de</span> <span id="origemHistorico" class="caminho"></span><br />
+          <span class="dica" data-texto="inicio.historico">Copia orquestradores, notas e anexos; o chat rápido antigo fica só para consulta no histórico do chat. A pasta antiga não é apagada.</span>
         </span>
       </label>
 
       <div class="acoes">
-        <button id="voltarAoInicio" class="secundario oculto" type="button">Voltar</button>
-        <button id="cancelar" class="secundario oculto" type="button">Cancelar</button>
-        <button id="salvar" class="principal" type="button">Salvar e abrir</button>
+        <button id="voltarAoInicio" class="secundario oculto" type="button" data-texto="simples.voltar">Voltar</button>
+        <button id="cancelar" class="secundario oculto" type="button" data-texto="inicio.cancelar">Cancelar</button>
+        <button id="salvar" class="principal" type="button" data-texto="inicio.abrir">Salvar e abrir</button>
       </div>
       <div id="msg" class="msg"></div>
       </div>
     </div>
 
+    <script src="textos.js"></script>
     <script>
       const ponte = window.electron;
       const campoPasta = document.getElementById("pasta");
@@ -305,7 +306,7 @@
       const dicaClaude = document.getElementById("dicaClaude");
       const campoCodex = document.getElementById("codex");
       const campoCopilot = document.getElementById("copilot");
-      const campoGemini = document.getElementById("gemini");
+      const campoAntigravity = document.getElementById("antigravity");
       const caixaImportar = document.getElementById("caixaImportar");
       const marcarImportar = document.getElementById("importar");
       const origemHistorico = document.getElementById("origemHistorico");
@@ -348,19 +349,19 @@
           campoClaude.value = dados.caminhoDoClaudeCode || "";
           campoCodex.value = dados.caminhoDoCodex || "";
           campoCopilot.value = dados.caminhoDoCopilot || "";
-          campoGemini.value = dados.caminhoDoGemini || "";
+          campoAntigravity.value = dados.caminhoDoAntigravity || "";
           // Campo vazio = motor não usado: tom neutro; só vira erro ao salvar sem nenhum.
           if (!dados.caminhoDoClaudeCode) {
-            dicaClaude.firstChild.textContent = "Não encontrado. Instale e faça login no Claude Code — ";
+            dicaClaude.firstElementChild.textContent = t("inicio.semClaude");
           }
           for (const [id, campo] of [
             ["dicaCodex", campoCodex],
             ["dicaCopilot", campoCopilot],
-            ["dicaGemini", campoGemini],
+            ["dicaAntigravity", campoAntigravity],
           ]) {
             if (!campo.value) {
               const dica = document.getElementById(id);
-              dica.insertBefore(document.createTextNode("Não encontrado. "), dica.firstChild);
+              dica.insertBefore(document.createTextNode(t("inicio.ausente")), dica.firstChild);
             }
           }
           historicoAntigo = dados.historicoAntigo || null;
@@ -370,15 +371,15 @@
             caixaImportar.classList.remove("oculto");
           }
           if (dados.modo === "ajustes") {
-            document.getElementById("titulo").textContent = "Ajustes";
+            document.getElementById("titulo").textContent = t("inicio.ajustes");
             document.getElementById("subtitulo").textContent =
-              "Ao salvar, o servidor local é reiniciado com os novos valores. Pedidos em andamento são interrompidos.";
-            botaoSalvar.textContent = "Salvar";
+              t("inicio.reiniciar");
+            botaoSalvar.textContent = t("inicio.salvar");
             botaoCancelar.classList.remove("oculto");
           }
           if (dados.aviso) mostrar(dados.aviso, "erro");
         } catch (e) {
-          mostrar("Não foi possível carregar a configuração: " + erroEmTexto(e), "erro");
+          mostrar(t("inicio.erroCarregar") + erroEmTexto(e), "erro");
         }
       }
 
@@ -387,7 +388,7 @@
           const escolhido = await funcao(campo.value.trim());
           if (escolhido) campo.value = escolhido;
         } catch (e) {
-          mostrar("Não foi possível abrir a escolha: " + erroEmTexto(e), "erro");
+          mostrar(t("inicio.erroEscolher") + erroEmTexto(e), "erro");
         }
       }
 
@@ -397,24 +398,24 @@
           caminhoDoClaudeCode: campoClaude.value.trim(),
           caminhoDoCodex: campoCodex.value.trim(),
           caminhoDoCopilot: campoCopilot.value.trim(),
-          caminhoDoGemini: campoGemini.value.trim(),
+          caminhoDoAntigravity: campoAntigravity.value.trim(),
           importarHistorico: Boolean(historicoAntigo) && marcarImportar.checked,
           // Vindo da escolha "Programação" da primeira abertura; nos Ajustes, o main mantém o gravado.
           ...(modoEscolhido === "avancado" ? { modoDoApp: "avancado" } : {}),
         };
         botaoSalvar.disabled = true;
-        mostrar("Salvando…", "");
+        mostrar(t("inicio.salvando"), "");
         try {
           const r = await ponte.primeiraAbertura.salvar(dados);
           if (r && r.ok) {
-            mostrar(r.mensagem || "Pronto. Abrindo o app…", "ok");
+            mostrar(r.mensagem || t("inicio.pronto"), "ok");
             // O main abre/recarrega a janela principal e fecha esta.
           } else {
-            mostrar((r && r.erros && r.erros.join("\n")) || "Não foi possível salvar.", "erro");
+            mostrar((r && r.erros && r.erros.join("\n")) || t("inicio.falha"), "erro");
             botaoSalvar.disabled = false;
           }
         } catch (e) {
-          mostrar("Erro ao salvar: " + erroEmTexto(e), "erro");
+          mostrar(t("inicio.erroSalvar") + erroEmTexto(e), "erro");
           botaoSalvar.disabled = false;
         }
       }
@@ -431,8 +432,8 @@
       document.getElementById("escolherCopilot").addEventListener("click", () =>
         escolher(ponte.primeiraAbertura.escolherCopilot, campoCopilot),
       );
-      document.getElementById("escolherGemini").addEventListener("click", () =>
-        escolher(ponte.primeiraAbertura.escolherGemini, campoGemini),
+      document.getElementById("escolherAntigravity").addEventListener("click", () =>
+        escolher(ponte.primeiraAbertura.escolherAntigravity, campoAntigravity),
       );
       // ── Primeira abertura em passos (Modo Simples) ─────────────────────────
       const telaSimples = document.getElementById("telaSimples");
@@ -475,7 +476,7 @@
       }
 
       function mostrarPasta() {
-        el("pastaNome").textContent = nomeDaPasta(pastaSimples) || "Nenhuma pasta escolhida";
+        el("pastaNome").textContent = nomeDaPasta(pastaSimples) || t("simples.nenhumaPasta");
         el("pastaCaminho").textContent = pastaSimples;
       }
 
@@ -497,11 +498,11 @@
       }
 
       function falhou(resposta, nome) {
-        const mensagem = (resposta && resposta.mensagem) || "Algo deu errado. Tente de novo.";
+        const mensagem = (resposta && resposta.mensagem) || t("simples.algoErrado");
         if (resposta && resposta.codigo === "cancelado") {
-          estado({ titulo: "Entrada cancelada.", texto: mensagem, botoes: ["botaoEntrar"] });
+          estado({ titulo: t("simples.cancelada"), texto: mensagem, botoes: ["botaoEntrar"] });
         } else {
-          estado({ titulo: `Não deu para conectar o ${nome}.`, texto: mensagem, tipo: "erro", botoes: ["botaoTentar"] });
+          estado({ titulo: t("simples.naoConectou", { nome }), texto: mensagem, tipo: "erro", botoes: ["botaoTentar"] });
         }
       }
 
@@ -515,16 +516,16 @@
         }
         const nome = NOME_DA_IA[ia];
         if (!motores) {
-          estado({ titulo: "Esta versão do app não consegue conectar sozinha.", texto: "Use a opção Programação.", tipo: "erro" });
+          estado({ titulo: t("simples.semConexao"), texto: t("simples.useProgramacao"), tipo: "erro" });
           return;
         }
         ocupado = true;
         try {
-          estado({ titulo: "Vamos preparar tudo para você.", texto: "Conferindo este computador…", carregando: true });
+          estado({ titulo: t("simples.preparar"), texto: t("simples.conferindo"), carregando: true });
           let situacao = await motores.situacao(ia);
           if (!situacao.ok) return falhou(situacao, nome);
           if (!situacao.instalado) {
-            estado({ titulo: `Preparando o ${nome} neste computador…`, texto: "Isso leva um ou dois minutos.", carregando: true });
+            estado({ titulo: t("simples.preparando", { nome }), texto: t("simples.minutos"), carregando: true });
             const instalado = await motores.instalar(ia);
             if (!instalado.ok) return falhou(instalado, nome);
             situacao = await motores.situacao(ia);
@@ -533,12 +534,12 @@
           caminhoDaIa = situacao.caminho || "";
           if (situacao.logado === true) return conectado(nome);
           estado({
-            titulo: `Agora entre na sua conta do ${nome}.`,
-            texto: "Vamos abrir o navegador. Entre com o seu e-mail e senha e depois volte aqui.",
+            titulo: t("simples.entreNaConta", { nome }),
+            texto: t("simples.vamosAbrir"),
             botoes: ["botaoEntrar"],
           });
         } catch (e) {
-          estado({ titulo: `Não deu para conectar o ${nome}.`, texto: erroEmTexto(e), tipo: "erro", botoes: ["botaoTentar"] });
+          estado({ titulo: t("simples.naoConectou", { nome }), texto: erroEmTexto(e), tipo: "erro", botoes: ["botaoTentar"] });
         } finally {
           ocupado = false;
         }
@@ -546,7 +547,7 @@
 
       function conectado(nome) {
         iaConectada = true;
-        estado({ titulo: "Conectado", texto: `O ${nome} está ligado à sua conta. Pode continuar.`, tipo: "ok" });
+        estado({ titulo: t("simples.conectado"), texto: t("simples.ligado", { nome }), tipo: "ok" });
         el("continuarIa").focus();
       }
 
@@ -557,8 +558,8 @@
         enderecoDeEntrada = null;
         try {
           estado({
-            titulo: "Abrimos o navegador para você entrar.",
-            texto: `Entre na sua conta do ${nome} e volte aqui. Esta tela atualiza sozinha.`,
+            titulo: t("simples.navegadorAberto"),
+            texto: t("simples.entreEVolte", { nome }),
             carregando: true,
             botoes: ["botaoCancelarEntrada"],
           });
@@ -566,7 +567,7 @@
           if (!resposta.ok) return falhou(resposta, nome);
           conectado(nome);
         } catch (e) {
-          estado({ titulo: `Não deu para conectar o ${nome}.`, texto: erroEmTexto(e), tipo: "erro", botoes: ["botaoTentar"] });
+          estado({ titulo: t("simples.naoConectou", { nome }), texto: erroEmTexto(e), tipo: "erro", botoes: ["botaoTentar"] });
         } finally {
           ocupado = false;
         }
@@ -581,7 +582,7 @@
             return;
           }
           estado({
-            titulo: `Preparando o ${NOME_DA_IA[iaEscolhida]} neste computador…`,
+            titulo: t("simples.preparando", { nome: NOME_DA_IA[iaEscolhida] }),
             texto: p.etapa,
             carregando: true,
             porcentagem: typeof p.porcentagem === "number" ? p.porcentagem : null,
@@ -636,7 +637,7 @@
             mostrarPasta();
           }
         } catch (e) {
-          el("pastaCaminho").textContent = "Não deu para abrir a escolha da pasta: " + erroEmTexto(e);
+          el("pastaCaminho").textContent = t("simples.erroPasta") + erroEmTexto(e);
         }
       });
 
@@ -648,7 +649,7 @@
           caminhoDoClaudeCode: dadosCarregados.caminhoDoClaudeCode || "",
           caminhoDoCodex: dadosCarregados.caminhoDoCodex || "",
           caminhoDoCopilot: dadosCarregados.caminhoDoCopilot || "",
-          caminhoDoGemini: dadosCarregados.caminhoDoGemini || "",
+          caminhoDoAntigravity: dadosCarregados.caminhoDoAntigravity || "",
           importarHistorico: Boolean(historicoAntigo),
           modoDoApp: "simples",
           motorPadrao: MOTOR_DO_SERVIDOR[iaEscolhida],
@@ -656,20 +657,20 @@
         if (caminhoDaIa) dados[CAMPO_DA_IA[iaEscolhida]] = caminhoDaIa;
         botao.disabled = true;
         msgSimples.className = "msg";
-        msgSimples.textContent = "Abrindo…";
+        msgSimples.textContent = t("inicio.abrindo");
         try {
           const r = await ponte.primeiraAbertura.salvar(dados);
           if (r && r.ok) {
             msgSimples.className = "msg ok";
-            msgSimples.textContent = "Pronto. Abrindo o app…";
+            msgSimples.textContent = t("inicio.pronto");
           } else {
             msgSimples.className = "msg erro";
-            msgSimples.textContent = (r && r.erros && r.erros.join("\n")) || "Não deu para salvar. Tente de novo.";
+            msgSimples.textContent = (r && r.erros && r.erros.join("\n")) || t("simples.naoSalvou");
             botao.disabled = false;
           }
         } catch (e) {
           msgSimples.className = "msg erro";
-          msgSimples.textContent = "Não deu para salvar: " + erroEmTexto(e);
+          msgSimples.textContent = t("simples.erroSalvar") + erroEmTexto(e);
           botao.disabled = false;
         }
       }

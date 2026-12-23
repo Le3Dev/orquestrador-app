@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { AnexoParaEnvio } from "./api/cliente";
 import type { CategoriaDoAnexo, TipoDeImagem } from "./api/tipos";
 
@@ -25,9 +26,9 @@ export interface FormatoDeDocumento {
 export const FORMATOS_DE_DOCUMENTO: Readonly<Record<string, FormatoDeDocumento>> = {
   pdf: { rotulo: "PDF", legado: false },
   docx: { rotulo: "Word", legado: false },
-  doc: { rotulo: "Word (formato antigo)", legado: true },
+  doc: { rotulo: t("chatETelas.anexos.wordLegacyFormat"), legado: true },
   xlsx: { rotulo: "Excel", legado: false },
-  xls: { rotulo: "Excel (formato antigo)", legado: true },
+  xls: { rotulo: t("chatETelas.anexos.excelLegacyFormat"), legado: true },
   csv: { rotulo: "CSV", legado: false },
   pptx: { rotulo: "PowerPoint", legado: false },
   html: { rotulo: "HTML", legado: false },
@@ -49,10 +50,10 @@ export const TIPOS_ACEITOS_NO_SELETOR: string = [
 
 /** Por que um .doc/.xls é aceito mas pouco útil: aparece no selo "formato antigo" do anexo. */
 export const AVISO_DO_FORMATO_ANTIGO =
-  "Formato antigo: o Claude não lê .doc e .xls direto. Salve como .docx ou .xlsx e anexe de novo para ele ler o conteúdo.";
+  t("chatETelas.anexos.claudeCannotReadLegacyDoc");
 
 const FORMATOS_ACEITOS =
-  "Dá para anexar imagens (PNG, JPEG, GIF ou WebP) e documentos (PDF, Word, Excel, CSV, PowerPoint, HTML, TXT, MD, JSON, XML, YAML ou LOG).";
+  t("chatETelas.anexos.youCanAttachImagesPNG");
 
 /** Extensões de imagem que o nome pode trazer quando o navegador manda o tipo vazio (o servidor faz o mesmo). */
 const IMAGEM_PELA_EXTENSAO: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
@@ -149,10 +150,10 @@ export function problemaDoAnexo(
 ): string | null {
   const categoria = categoriaDoArquivo(arquivo);
   if (categoria === null) {
-    return `"${arquivo.name || "O arquivo"}" tem um formato que não dá para anexar. ${FORMATOS_ACEITOS}`;
+    return t("chatETelas.anexos.hasAnUnsupportedFileFormat", { 0: arquivo.name || t("chatETelas.anexos.arquivo"), 1: FORMATOS_ACEITOS });
   }
   if (arquivo.size <= 0) {
-    return `"${arquivo.name}" está vazio.`;
+    return t("chatETelas.anexos.isEmpty", { 0: arquivo.name });
   }
   if (categoria === "imagem" && arquivo.size > TAMANHO_MAXIMO_DA_IMAGEM) {
     return `"${arquivo.name}" passa de ${megabytes(TAMANHO_MAXIMO_DA_IMAGEM)} MB, o limite do Claude por imagem.`;
@@ -161,14 +162,14 @@ export function problemaDoAnexo(
     return `"${arquivo.name}" passa de ${megabytes(TAMANHO_MAXIMO_DO_DOCUMENTO)} MB, o limite por documento.`;
   }
   if (jaAnexados.length >= MAXIMO_DE_ANEXOS) {
-    return `Dá para anexar até ${MAXIMO_DE_ANEXOS} arquivos por mensagem.`;
+    return t("chatETelas.anexos.attachUpToFilesPer", { 0: MAXIMO_DE_ANEXOS });
   }
   if (categoria === "imagem" && jaAnexados.filter((anexo) => anexo.categoria === "imagem").length >= MAXIMO_DE_IMAGENS) {
-    return `Dá para anexar até ${MAXIMO_DE_IMAGENS} imagens por mensagem.`;
+    return t("chatETelas.anexos.attachUpToImagesPer", { 0: MAXIMO_DE_IMAGENS });
   }
   const somaDosAnexados = jaAnexados.reduce((soma, anexo) => soma + anexo.tamanhoEmBytes, 0);
   if (somaDosAnexados + arquivo.size > TAMANHO_MAXIMO_DOS_ANEXOS) {
-    return `Os anexos de uma mensagem somam no máximo ${megabytes(TAMANHO_MAXIMO_DOS_ANEXOS)} MB.`;
+    return t("chatETelas.anexos.attachmentsCannotExceedMBPer", { 0: megabytes(TAMANHO_MAXIMO_DOS_ANEXOS) });
   }
   return null;
 }
@@ -176,7 +177,7 @@ export function problemaDoAnexo(
 export function lerAnexo(arquivo: File): Promise<AnexoPendente> {
   const categoria = categoriaDoArquivo(arquivo);
   if (categoria === null) {
-    return Promise.reject(new Error(`"${arquivo.name}" não é um formato aceito.`));
+    return Promise.reject(new Error(t("chatETelas.anexos.isNotASupportedFormat", { 0: arquivo.name })));
   }
   try {
     if (categoria === "imagem") {
@@ -206,7 +207,7 @@ export function lerAnexo(arquivo: File): Promise<AnexoPendente> {
       legado: formato?.legado ?? false,
     });
   } catch {
-    return Promise.reject(new Error(`Não foi possível ler "${arquivo.name}".`));
+    return Promise.reject(new Error(t("chatETelas.anexos.couldNotRead", { 0: arquivo.name })));
   }
 }
 
@@ -239,7 +240,7 @@ export function imagemDaCaptura(captura: { nome: string; tipoDeMidia: TipoDeImag
 export function base64DoArquivo(arquivo: Blob, nome: string): Promise<string> {
   return new Promise((resolver, rejeitar) => {
     const leitor = new FileReader();
-    leitor.onerror = () => rejeitar(new Error(`Não foi possível ler "${nome}".`));
+    leitor.onerror = () => rejeitar(new Error(t("chatETelas.anexos.couldNotRead", { 0: nome })));
     leitor.onload = () => {
       const endereco = String(leitor.result);
       resolver(endereco.slice(endereco.indexOf(",") + 1));

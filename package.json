@@ -1,6 +1,6 @@
 {
   "name": "orquestrador-agentes-app",
-  "version": "1.4.0",
+  "version": "1.5.2",
   "private": true,
   "description": "Central local de Orquestradores Claude: cada Orquestrador conversa com o usuário, divide o pedido em subtarefas e lança Subagentes em paralelo, com acompanhamento ao vivo pela tela.",
   "type": "commonjs",
@@ -34,6 +34,7 @@
   "dependencies": {
     "@huggingface/transformers": "4.3.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@nut-tree-fork/nut-js": "^4.2.6",
     "electron-updater": "~6.3.9",
     "express": "^5.2.1",
     "node-pty": "^1.1.0",
@@ -76,13 +77,15 @@
       "!node_modules/node-pty/prebuilds/!(${platform})-*/**",
       "!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**",
       "!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**",
-      "!node_modules/@img/*-darwin-!(${arch})/**"
+      "!node_modules/@img/*-darwin-!(${arch})/**",
+      "!node_modules/@nut-tree-fork/libnut-linux/**"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**",
       "node_modules/onnxruntime-node/bin/**",
       "node_modules/sharp/**",
-      "node_modules/@img/**"
+      "node_modules/@img/**",
+      "node_modules/@nut-tree-fork/**"
     ],
     "npmRebuild": false,
     "afterPack": "scripts/assinarMac.cjs",

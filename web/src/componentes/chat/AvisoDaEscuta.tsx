@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 
 interface Props {
@@ -44,27 +45,25 @@ export function AvisoDaEscuta({ aoConfirmar, aoRecusar, nomeDoMotor = "Claude" }
       onKeyDown={aoTeclar}
     >
       <p id={idDoTitulo} className="titulo-do-aviso-da-escuta">
-        Escutar o áudio do computador?
+        {t("chatETelas.avisoDaEscuta.listenToComputerAudio")}
       </p>
       <ul id={idDaExplicacao} className="itens-do-aviso-da-escuta">
-        <li>O áudio do computador (vídeo, chamada) é transcrito aqui mesmo, no seu computador, e não é gravado.</li>
-        <li>Só os últimos 2 min de texto ficam guardados.</li>
+        <li>{t("chatETelas.avisoDaEscuta.yourComputerTranscribesAudioFrom")}</li>
+        <li>{t("chatETelas.avisoDaEscuta.onlyTheLastMinutesOf")}</li>
         <li>
-          Trechos com cara de pergunta vão ao {nomeDoMotor === "Claude" ? "Claude (Haiku)" : nomeDoMotor}, que confirma se são
-          mesmo uma pergunta.
+          {t("chatETelas.avisoDaEscuta.potentialQuestionsGoTo")} {nomeDoMotor === "Claude" ? "Claude (Haiku)" : nomeDoMotor}{t("chatETelas.avisoDaEscuta.whichChecksWhetherTheyAre")}
         </li>
         <li>
-          A pergunta vai sozinha ao chat, com o print da tela. Com alterações autorizadas, ela vai para o campo, para
-          você conferir antes de enviar.
+          {t("chatETelas.avisoDaEscuta.theQuestionGoesStraightTo")}
         </li>
-        <li>Dá para pausar no indicador ao lado do olho e desligar o automático na faixa da transcrição.</li>
+        <li>{t("chatETelas.avisoDaEscuta.pauseUsingTheIndicatorNext")}</li>
       </ul>
       <div className="botoes-do-aviso-da-escuta">
         <button type="button" className="btn btn-sm btn-ghost" onClick={aoRecusar}>
-          Agora não
+          {t("chatETelas.avisoDaEscuta.notNow")}
         </button>
         <button type="button" className="btn btn-sm btn-cta" onClick={aoConfirmar}>
-          Começar a escutar
+          {t("chatETelas.avisoDaEscuta.startListening")}
         </button>
       </div>
     </div>

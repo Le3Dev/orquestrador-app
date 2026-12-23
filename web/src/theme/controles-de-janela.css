@@ -57,7 +57,7 @@
   transition: background-color .12s ease, color .12s ease, transform var(--tempo-de-surgir) var(--curva-de-mola);
 }
 /* Pílula com véu claro no hover (visual Aurora); o fechar continua vermelho. */
-.botao-do-no:hover:not(:disabled) { background: color-mix(in srgb, var(--claude-claro) 9%, transparent); color: var(--primary); }
+.botao-do-no:hover:not(:disabled) { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
 .botao-do-no-fechar:hover:not(:disabled) { background: color-mix(in srgb, var(--claude-vermelho) 65%, transparent); color: var(--claude-claro); }
 .botao-do-no:active:not(:disabled) { transform: scale(.92); }
 .botao-do-no:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }

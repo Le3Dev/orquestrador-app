@@ -59,7 +59,7 @@ function idDe(texto: string): IdDaIntegracao {
 export function criarIntegracoesRoutes({ servico, confirmacoes }: Dependencias): Router {
   const rotas = Router();
 
-  rotas.get("/integracoes", rota((_req, resposta) => void resposta.json({ integracoes: servico.listar() })));
+  rotas.get("/integracoes", rota(async (_req, resposta) => void resposta.json({ integracoes: await servico.listarAtualizado() })));
 
   // Retorno do OAuth do popup, caso a janela chegue a carregá-lo (o app normalmente o intercepta antes).
   rotas.get(

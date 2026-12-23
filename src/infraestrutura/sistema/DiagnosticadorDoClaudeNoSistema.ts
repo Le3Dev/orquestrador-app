@@ -106,7 +106,7 @@ interface RetratoDasTranscricoes {
 
 /**
  * `DiagnosticadorDoClaude` sobre o sistema operacional, para o motor de
- * qualquer turno (Claude Code, Codex, Copilot, Gemini ou agente ACP
+ * qualquer turno (Claude Code, Codex, Copilot, Antigravity ou agente ACP
  * cadastrado): acha o processo dele no registro pela sessão do motor, lê a
  * árvore e a CPU com um único `ps` e, só no Claude Code, compara o tamanho e a
  * data das transcrições com o diagnóstico anterior.

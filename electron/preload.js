@@ -71,10 +71,19 @@ contextBridge.exposeInMainWorld("electron", {
     entrar: (dados) => ipcRenderer.invoke("licenca:entrar", dados),
     sair: () => ipcRenderer.invoke("licenca:sair"),
     status: () => ipcRenderer.invoke("licenca:status"),
+    revalidar: () => ipcRenderer.invoke("licenca:revalidar"),
     bloqueio: () => ipcRenderer.invoke("licenca:bloqueio"),
     links: () => ipcRenderer.invoke("licenca:links"),
     abrirLink: (qual) => ipcRenderer.invoke("licenca:abrir-link", qual),
   },
+
+  // Idioma do sistema (ex.: "pt-BR"), de forma síncrona: o idioma inicial do app.
+  idiomaDoSistema: () => ipcRenderer.sendSync("idioma:sistema"),
+  // Informa o idioma escolhido no app ("pt-BR" | "en" | "sistema") para os textos do Electron (menus, bandeja, diálogos).
+  definirIdioma: (idioma) => ipcRenderer.send("idioma:definir", idioma),
+
+  // Informa o tema efetivo ("claro" | "escuro") para a barra e o fundo das janelas.
+  definirTema: (tema) => ipcRenderer.send("tema:definir", tema),
 
   configuracao: {
     // { pastaRaizDosProjetos, caminhoDoClaudeCode }
@@ -307,7 +316,7 @@ contextBridge.exposeInMainWorld("electron", {
     escolherClaudeCode: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-claude-code", atual),
     escolherCodex: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-codex", atual),
     escolherCopilot: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-copilot", atual),
-    escolherGemini: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-gemini", atual),
+    escolherAntigravity: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-antigravity", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
 
