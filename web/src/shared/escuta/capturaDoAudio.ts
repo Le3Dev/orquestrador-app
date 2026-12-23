@@ -15,7 +15,13 @@ export interface CapturaDoAudio {
 
 /** O que a captura usa do navegador; os testes trocam por falsos. */
 export interface DependenciasDaCaptura {
-  mediaDevices: { getDisplayMedia(opcoes: DisplayMediaStreamOptions): Promise<MediaStream> } | undefined;
+  mediaDevices:
+    | {
+        getDisplayMedia(opcoes: DisplayMediaStreamOptions): Promise<MediaStream>;
+        /** Só o microfone (assistente de reuniões) usa. */
+        getUserMedia?(opcoes: MediaStreamConstraints): Promise<MediaStream>;
+      }
+    | undefined;
   criarContexto(opcoes: AudioContextOptions): AudioContext;
   criarNoDoProcessador(contexto: AudioContext, nome: string, opcoes: AudioWorkletNodeOptions): AudioWorkletNode;
   criarUrl(blob: Blob): string;
@@ -136,6 +142,84 @@ export async function iniciarCapturaDoAudio(
     throw new Error(MENSAGEM_SEM_AUDIO);
   }
 
+  return montarCaptura(fluxo, trilhasDeAudio, ouvintes, dependencias, {
+    encerrada: MENSAGEM_CAPTURA_ENCERRADA,
+    mensagemDoErro: mensagemDoErroDeCaptura,
+  });
+}
+
+export const MENSAGEM_MICROFONE_ENCERRADO = "O microfone parou de mandar áudio (desconectado ou desligado).";
+
+/** Mensagem para a pessoa a partir de uma falha ao pedir ou montar a captura do microfone. */
+export function mensagemDoErroDoMicrofone(erro: unknown): string {
+  switch (nomeDoErro(erro)) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "O acesso ao microfone foi negado. Libere o microfone para o app nas configurações do sistema.";
+    case "NotFoundError":
+    case "OverconstrainedError":
+      return "Nenhum microfone foi encontrado neste computador.";
+    case "NotReadableError":
+    case "AbortError":
+      return "O microfone está em uso por outro programa ou não pôde ser lido.";
+    case "NotSupportedError":
+      return "Este navegador não oferece acesso ao microfone.";
+    default: {
+      const mensagem = erro instanceof Error ? erro.message : String(erro);
+      if (mensagem === MENSAGEM_MICROFONE_ENCERRADO) return mensagem;
+      return `A captura do microfone falhou: ${mensagem}`;
+    }
+  }
+}
+
+/**
+ * Começa a capturar o microfone (o que a própria pessoa fala), no mesmo
+ * formato da captura do sistema: pedaços mono de 16 kHz por `aoReceberAmostras`.
+ * Usa cancelamento de eco para não regravar o que sai dos alto-falantes.
+ * Nada é gravado em disco. Lança `Error` com mensagem pronta para a tela.
+ */
+export async function iniciarCapturaDoMicrofone(
+  ouvintes: OuvintesDaCaptura,
+  dependencias: DependenciasDaCaptura = dependenciasDoNavegador(),
+): Promise<CapturaDoAudio> {
+  const getUserMedia = dependencias.mediaDevices?.getUserMedia;
+  if (dependencias.mediaDevices === undefined || typeof getUserMedia !== "function") {
+    throw new Error(mensagemDoErroDoMicrofone(new DOMException("sem getUserMedia", "NotSupportedError")));
+  }
+  let fluxo: MediaStream;
+  try {
+    fluxo = await getUserMedia.call(dependencias.mediaDevices, {
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      video: false,
+    });
+  } catch (erro) {
+    throw new Error(mensagemDoErroDoMicrofone(erro));
+  }
+  const trilhasDeAudio = fluxo.getAudioTracks();
+  if (trilhasDeAudio.length === 0) {
+    for (const trilha of fluxo.getTracks()) trilha.stop();
+    throw new Error(mensagemDoErroDoMicrofone(new DOMException("sem trilha", "NotFoundError")));
+  }
+  return montarCaptura(fluxo, trilhasDeAudio, ouvintes, dependencias, {
+    encerrada: MENSAGEM_MICROFONE_ENCERRADO,
+    mensagemDoErro: mensagemDoErroDoMicrofone,
+  });
+}
+
+interface MensagensDaCaptura {
+  /** Quando a trilha acaba sozinha. */
+  readonly encerrada: string;
+  readonly mensagemDoErro: (erro: unknown) => string;
+}
+
+/** Liga um fluxo já obtido ao worklet: reamostra a 16 kHz e manda pedaços mono. */
+async function montarCaptura(
+  fluxo: MediaStream,
+  trilhasDeAudio: readonly MediaStreamTrack[],
+  ouvintes: OuvintesDaCaptura,
+  dependencias: DependenciasDaCaptura,
+  mensagens: MensagensDaCaptura,
+): Promise<CapturaDoAudio> {
   let parada = false;
   /** Só depois de montada a captura o fim da trilha vira `aoEncerrar`; antes, vira erro de `iniciar`. */
   let montada = false;
@@ -147,7 +231,7 @@ export async function iniciarCapturaDoAudio(
   const aoTerminarTrilha = (): void => {
     if (parada) return;
     parar();
-    if (montada) ouvintes.aoEncerrar(MENSAGEM_CAPTURA_ENCERRADA);
+    if (montada) ouvintes.aoEncerrar(mensagens.encerrada);
   };
 
   function parar(): void {
@@ -179,7 +263,7 @@ export async function iniciarCapturaDoAudio(
     contexto = dependencias.criarContexto({ sampleRate: TAXA_DE_AMOSTRAGEM });
     url = dependencias.criarUrl(new Blob([CODIGO_DO_PROCESSADOR], { type: "text/javascript" }));
     await contexto.audioWorklet.addModule(url);
-    if (parada) throw new Error(MENSAGEM_CAPTURA_ENCERRADA);
+    if (parada) throw new Error(mensagens.encerrada);
     origem = contexto.createMediaStreamSource(fluxo);
     // Sem saídas: o nó só consome (nada volta aos alto-falantes) e o navegador o processa mesmo assim.
     no = dependencias.criarNoDoProcessador(contexto, NOME_DO_PROCESSADOR, {
@@ -195,11 +279,11 @@ export async function iniciarCapturaDoAudio(
     origem.connect(no);
     if (contexto.state === "suspended") await contexto.resume();
     if (parada || trilhasDeAudio.every((trilha) => trilha.readyState === "ended")) {
-      throw new Error(MENSAGEM_CAPTURA_ENCERRADA);
+      throw new Error(mensagens.encerrada);
     }
   } catch (erro) {
     parar();
-    throw new Error(mensagemDoErroDeCaptura(erro));
+    throw new Error(mensagens.mensagemDoErro(erro));
   }
 
   montada = true;

@@ -4,9 +4,12 @@ import {
   CODIGO_DO_PROCESSADOR,
   type DependenciasDaCaptura,
   iniciarCapturaDoAudio,
+  iniciarCapturaDoMicrofone,
   MENSAGEM_CAPTURA_ENCERRADA,
+  MENSAGEM_MICROFONE_ENCERRADO,
   MENSAGEM_SEM_AUDIO,
   mensagemDoErroDeCaptura,
+  mensagemDoErroDoMicrofone,
   NOME_DO_PROCESSADOR,
 } from "./capturaDoAudio";
 
@@ -177,5 +180,35 @@ describe("mensagemDoErroDeCaptura", () => {
 
   it("outros erros levam a mensagem original", () => {
     expect(mensagemDoErroDeCaptura(new Error("boom"))).toBe("A captura do áudio do computador falhou: boom");
+  });
+});
+
+describe("iniciarCapturaDoMicrofone", () => {
+  function comMicrofone(t: ReturnType<typeof montar>, falha?: unknown) {
+    const getUserMedia = vi.fn(async () => {
+      if (falha !== undefined) throw falha;
+      return fluxoFalso([t.audio]);
+    });
+    return { getUserMedia, dependencias: { ...t.dependencias, mediaDevices: { getDisplayMedia: t.getDisplayMedia, getUserMedia } } };
+  }
+
+  it("pede só o áudio do microfone, com cancelamento de eco, e usa o mesmo worklet", async () => {
+    const t = montar();
+    const m = comMicrofone(t);
+    await iniciarCapturaDoMicrofone(t.ouvintes, m.dependencias);
+    expect(m.getUserMedia).toHaveBeenCalledWith({ audio: expect.objectContaining({ echoCancellation: true }), video: false });
+    expect(t.getDisplayMedia).not.toHaveBeenCalled();
+    expect(t.origem.connect).toHaveBeenCalledWith(t.no);
+    t.audio.terminar();
+    expect(t.ouvintes.aoEncerrar).toHaveBeenCalledWith(MENSAGEM_MICROFONE_ENCERRADO);
+  });
+
+  it("microfone negado ou ausente vira mensagem clara", async () => {
+    const t = montar();
+    await expect(
+      iniciarCapturaDoMicrofone(t.ouvintes, comMicrofone(t, new DOMException("x", "NotAllowedError")).dependencias),
+    ).rejects.toThrow(/microfone foi negado/);
+    await expect(iniciarCapturaDoMicrofone(t.ouvintes, t.dependencias)).rejects.toThrow(/não oferece acesso ao microfone/);
+    expect(mensagemDoErroDoMicrofone(new DOMException("x", "NotFoundError"))).toMatch(/Nenhum microfone/);
   });
 });
