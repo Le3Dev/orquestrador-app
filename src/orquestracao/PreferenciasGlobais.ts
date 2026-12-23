@@ -1,5 +1,6 @@
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { instrucoesValidas } from "./InstrucoesPersonalizadas";
+import { ModoDoApp, modoDoAppEfetivo, modoDoAppValido } from "./ModoDoApp";
 import { ehMotor, Motor } from "./Motor";
 import { DadosDoPerfilDeInstrucoes, perfisDeInstrucoesValidos } from "./PerfisDeInstrucoes";
 import { DadosDoSubagentePronto, subagentesProntosValidos } from "./SubagentesProntos";
@@ -47,7 +48,17 @@ export interface DadosDasPreferencias {
    * Ausente num arquivo gravado antes de existir: vale `null`.
    */
   motorPadrao?: Motor | null | undefined;
+  /**
+   * O Modo do app escolhido pela pessoa, ou `null` (ainda não escolhido: vale
+   * `modoDoAppEfetivo`). Ausente num arquivo gravado antes de existir: `null`.
+   */
+  modoDoApp?: ModoDoApp | null | undefined;
 }
+
+/** O que vai para o disco: o `modoDoApp` só aparece depois de escolhido. */
+export type DadosGravadosDasPreferencias = Required<Omit<DadosDasPreferencias, "modoDoApp">> & {
+  modoDoApp?: ModoDoApp;
+};
 
 /**
  * Só os campos informados mudam; os ausentes mantêm o valor atual. As listas
@@ -61,6 +72,7 @@ export interface AlteracoesDasPreferencias {
   perfisDeInstrucoes?: readonly unknown[] | undefined;
   autorrecuperacao?: boolean | undefined;
   motorPadrao?: Motor | null | undefined;
+  modoDoApp?: ModoDoApp | null | undefined;
 }
 
 /**
@@ -75,10 +87,17 @@ export class PreferenciasGlobais {
     public readonly autorrecuperacao: boolean,
     /** `null`: Automático (ver `ServicoDoMotorPadrao`). */
     public readonly motorPadrao: Motor | null,
+    /** `null`: ainda não escolhido (ver `modoDoAppEfetivo`). */
+    public readonly modoDoApp: ModoDoApp | null,
   ) {}
 
   static vazias(): PreferenciasGlobais {
-    return new PreferenciasGlobais("", [], [], true, null);
+    return new PreferenciasGlobais("", [], [], true, null, null);
+  }
+
+  /** O modo que vale agora: o escolhido; sem ele, o inicial do ambiente; sem nenhum, o Avançado. */
+  modoDoAppEfetivo(inicial: string | undefined): ModoDoApp {
+    return modoDoAppEfetivo(this.modoDoApp, inicial);
   }
 
   static de(dados: DadosDasPreferencias | AlteracoesDasPreferencias): PreferenciasGlobais {
@@ -89,6 +108,7 @@ export class PreferenciasGlobais {
       // Só `false` desliga: ausente (arquivo antigo) ou qualquer outra coisa liga.
       dados.autorrecuperacao !== false,
       motorPadraoValido(dados.motorPadrao),
+      modoDoAppValido(dados.modoDoApp),
     );
   }
 
@@ -100,16 +120,18 @@ export class PreferenciasGlobais {
       autorrecuperacao: alteracoes.autorrecuperacao ?? this.autorrecuperacao,
       // `null` (Automático) é um valor: só a ausência mantém o atual.
       motorPadrao: alteracoes.motorPadrao === undefined ? this.motorPadrao : alteracoes.motorPadrao,
+      modoDoApp: alteracoes.modoDoApp === undefined ? this.modoDoApp : alteracoes.modoDoApp,
     });
   }
 
-  paraDados(): Required<DadosDasPreferencias> {
+  paraDados(): DadosGravadosDasPreferencias {
     return {
       instrucoesPadrao: this.instrucoesPadrao,
       subagentesProntos: this.subagentesProntos.map((subagente) => ({ ...subagente })),
       perfisDeInstrucoes: this.perfisDeInstrucoes.map((perfil) => ({ ...perfil })),
       autorrecuperacao: this.autorrecuperacao,
       motorPadrao: this.motorPadrao,
+      ...(this.modoDoApp === null ? {} : { modoDoApp: this.modoDoApp }),
     };
   }
 }

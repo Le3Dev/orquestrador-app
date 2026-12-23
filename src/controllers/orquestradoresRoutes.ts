@@ -8,6 +8,8 @@ import { ErroDeCaminho, ExploradorDePastas } from "../infraestrutura/arquivos/Ex
 import { CanalDeEventos } from "../infraestrutura/sse/CanalDeEventos";
 import { ConfiguracaoDoOrquestrador } from "../orquestracao/ConfiguracaoDoOrquestrador";
 import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
+import { modoInicialDoAmbiente } from "../orquestracao/ModoDoApp";
+import { PreferenciasGlobais } from "../orquestracao/PreferenciasGlobais";
 import {
   ESFORCOS_DE_RACIOCINIO,
   serveParaSubagentes,
@@ -78,6 +80,11 @@ interface Dependencias {
    * os nomes recém-desligados: cancela na hora o que estiver rodando deles.
    */
   aoDesligarSubagentesProntos?: (nomes: readonly string[]) => void;
+  /**
+   * O Modo do app inicial, que vale enquanto a pessoa não escolhe um (definido
+   * pelo Electron na primeira abertura). Padrão: `ORQUESTRADOR_MODO_INICIAL`.
+   */
+  modoInicial?: () => string | undefined;
 }
 
 /**
@@ -317,6 +324,11 @@ const esquemaDasPreferencias = z.object({
     .optional(),
   // `null` volta ao Automático. Se o motor existe é conferido depois (`motorExiste`), como na configuração.
   motorPadrao: esquemaDoMotor("padrão").nullable().optional(),
+  // `null` desfaz a escolha: volta a valer o modo inicial (ou o Avançado).
+  modoDoApp: z
+    .enum(["simples", "avancado"], { error: 'O modo do app deve ser "simples" ou "avancado".' })
+    .nullable()
+    .optional(),
 });
 
 /**
@@ -573,8 +585,14 @@ export function criarOrquestradoresRoutes({
   motorExiste = ehMotorEmbutido,
   motorPadrao = async () => MOTOR_PADRAO,
   aoDesligarSubagentesProntos = () => undefined,
+  modoInicial = modoInicialDoAmbiente,
 }: Dependencias): Router {
   const rotas = Router();
+  /** As preferências como a tela as vê: o `modoDoApp` é sempre o efetivo. */
+  const preferenciasParaATela = (atuais: PreferenciasGlobais) => ({
+    ...atuais.paraDados(),
+    modoDoApp: atuais.modoDoAppEfetivo(modoInicial()),
+  });
   const resumo = (orquestrador: Orquestrador) =>
     apresentarResumo(orquestrador, servico.instrucoesPara(orquestrador.configuracao));
   const detalhe = (orquestrador: Orquestrador) =>
@@ -678,12 +696,12 @@ export function criarOrquestradoresRoutes({
   /**
    * Preferências que valem para todos os Orquestradores (instruções gerais,
    * subagentes prontos, perfis de instruções, autorrecuperação dos turnos e o
-   * motor padrão dos novos).
+   * motor padrão dos novos) e o Modo do app (sempre o efetivo).
    */
   rotas.get(
     "/preferencias",
     rota((_requisicao, resposta) => {
-      resposta.json(preferencias.atuais().paraDados());
+      resposta.json(preferenciasParaATela(preferencias.atuais()));
     }),
   );
 
@@ -707,7 +725,7 @@ export function criarOrquestradoresRoutes({
       if (desligados.length > 0) {
         aoDesligarSubagentesProntos(desligados);
       }
-      resposta.json(novas.paraDados());
+      resposta.json(preferenciasParaATela(novas));
     }),
   );
 

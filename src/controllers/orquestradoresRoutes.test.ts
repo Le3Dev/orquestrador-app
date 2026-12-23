@@ -1206,6 +1206,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
         motorPadrao: null,
+        modoDoApp: "avancado",
       });
 
       const resposta = await requisitar("PATCH", "/preferencias", { instrucoesPadrao: " Responda curto. " });
@@ -1216,6 +1217,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
         motorPadrao: null,
+        modoDoApp: "avancado",
       });
       expect(preferencias.atuais().instrucoesPadrao).toBe("Responda curto.");
 
@@ -1235,6 +1237,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
         motorPadrao: null,
+        modoDoApp: "avancado",
       });
 
       const previa = (await (
@@ -1339,6 +1342,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         perfisDeInstrucoes: [{ nome: "Backend", texto: "Use Jest.\n\nRode o lint." }],
         autorrecuperacao: true,
         motorPadrao: null,
+        modoDoApp: "avancado",
       });
       expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({
         perfisDeInstrucoes: [{ nome: "Backend", texto: "Use Jest.\n\nRode o lint." }],
@@ -2560,6 +2564,43 @@ describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
 
     const automatico = await requisitar("PATCH", "/preferencias", { motorPadrao: null });
     expect(await automatico.json()).toMatchObject({ motorPadrao: null, instrucoesPadrao: "Curto." });
+  });
+
+  describe("Modo do app", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("GET /preferencias devolve o modo efetivo: sem escolha e sem modo inicial, o Avançado", async () => {
+      vi.stubEnv("ORQUESTRADOR_MODO_INICIAL", "");
+      expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ modoDoApp: "avancado" });
+    });
+
+    it("sem escolha, vale o modo inicial do ambiente; a escolha gravada vence o ambiente", async () => {
+      vi.stubEnv("ORQUESTRADOR_MODO_INICIAL", "simples");
+      expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ modoDoApp: "simples" });
+
+      const avancado = await requisitar("PATCH", "/preferencias", { modoDoApp: "avancado" });
+      expect(avancado.status).toBe(200);
+      expect(await avancado.json()).toMatchObject({ modoDoApp: "avancado" });
+      expect(preferencias.atuais().modoDoApp).toBe("avancado");
+      expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ modoDoApp: "avancado" });
+
+      // `null` desfaz a escolha: volta o modo inicial.
+      const desfeito = await requisitar("PATCH", "/preferencias", { modoDoApp: null });
+      expect(await desfeito.json()).toMatchObject({ modoDoApp: "simples" });
+      expect(preferencias.atuais().modoDoApp).toBeNull();
+    });
+
+    it("PATCH /preferencias recusa modo desconhecido e não mexe no modo ao mudar outro campo", async () => {
+      await requisitar("PATCH", "/preferencias", { modoDoApp: "simples" });
+      const recusada = await requisitar("PATCH", "/preferencias", { modoDoApp: "expert" });
+      expect(recusada.status).toBe(400);
+      expect(await recusada.json()).toEqual({ erro: 'O modo do app deve ser "simples" ou "avancado".' });
+
+      await requisitar("PATCH", "/preferencias", { instrucoesPadrao: "Curto." });
+      expect(preferencias.atuais().modoDoApp).toBe("simples");
+    });
   });
 
   it("o POST sem motor cria na preferência instalada, com os modelos do Claude trocados pelo padrão do CLI", async () => {
