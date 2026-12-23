@@ -62,6 +62,9 @@ import { NoShell } from "../componentes/canvas/NoShell";
 import { NoTerminal } from "../componentes/canvas/NoTerminal";
 import { ZoomDoMinimapa } from "../componentes/canvas/ZoomDoMinimapa";
 import { type AbaDasConfiguracoes, ConfiguracoesDoApp } from "../componentes/canvas/ConfiguracoesDoApp";
+import { InicioNoCanvasVazio, ModoSimplesNoCanvas } from "../componentes/simples/ModoSimplesNoCanvas";
+import { useNavegacaoDoModoSimples } from "../componentes/simples/navegacao";
+import { useModoDoApp } from "../shared/hooks/useModoDoApp";
 import {
   type AvisoDaLigacao,
   FaixaDeArrasto,
@@ -1086,7 +1089,17 @@ function Canvas() {
     [temVagaPara],
   );
 
+  // Modo Simples: abas no topo, Início no canvas vazio e painéis grandes; o "+ Novo" abre o Início.
+  const { modo: modoDoApp } = useModoDoApp();
+  const simples = modoDoApp === "simples";
+  const navegacaoSimples = useNavegacaoDoModoSimples();
+  const abrirAbaSimples = navegacaoSimples.abrir;
+
   const novoOrquestrador = useCallback(() => {
+    if (simples) {
+      abrirAbaSimples("inicio");
+      return;
+    }
     if (!reservarVaga(null)) {
       return;
     }
@@ -1105,7 +1118,7 @@ function Canvas() {
       };
       return reacomodarBixinhos([...atuais.map((no) => ({ ...no, selected: false })), rascunho]);
     });
-  }, [posicaoNoCentroVisivel, reservarVaga, setNos]);
+  }, [posicaoNoCentroVisivel, reservarVaga, setNos, simples, abrirAbaSimples]);
 
   /** O botão Prévia da barra: uma prévia vazia no centro da tela, com o campo de endereço focado. */
   const novaPreviaVazia = useCallback(() => {
@@ -2003,6 +2016,15 @@ function Canvas() {
   }, []);
   const fecharConfiguracoes = useCallback(() => setConfiguracoes(null), []);
   const verSistema = useCallback(() => abrirConfiguracoes("uso"), [abrirConfiguracoes]);
+  // Modo Simples: o Assistente criado na Nova tarefa entra no canvas já com o pedido enviado.
+  const comecarNoModoSimples = useCallback(
+    async (assistente: ResumoDoOrquestrador) => {
+      await atualizarOrquestradoresDoChat(assistente);
+      abrirTerminal(assistente.id);
+    },
+    [atualizarOrquestradoresDoChat, abrirTerminal],
+  );
+  const abrirConexoesNoModoSimples = useCallback(() => abrirConfiguracoes("conexoes"), [abrirConfiguracoes]);
   // O atalho do aviso de troca de conta do Claude (dentro de um nó) abre as contas, na aba Motores.
   useEffect(() => {
     const abrirContas = () => abrirConfiguracoes("motores");
@@ -2538,13 +2560,30 @@ function Canvas() {
                       tracosIniciais={layoutInicial.desenho}
                     />
                     {/* Abaixo dos painéis (inclusive o chat); some enquanto um painel da barra está aberto. */}
-                    {quantidadeDeJanelas === 0 && painelAberto === null && <CanvasVazio aoCriar={novoOrquestrador} />}
+                    {quantidadeDeJanelas === 0 &&
+                      painelAberto === null &&
+                      (simples ? (
+                        navegacaoSimples.aba === null && (
+                          <InicioNoCanvasVazio temVaga={() => temVagaPara(null)} aoComecar={comecarNoModoSimples} />
+                        )
+                      ) : (
+                        <CanvasVazio aoCriar={novoOrquestrador} />
+                      ))}
                     {minimapa}
                     {ilhas}
                     {barraDoGrupo}
                     {painelDoChat}
                   </ReactFlow>
                   {painelDoVinculo}
+                  {simples && (
+                    <ModoSimplesNoCanvas
+                      navegacao={navegacaoSimples}
+                      temJanelas={quantidadeDeJanelas > 0}
+                      temVaga={() => temVagaPara(null)}
+                      aoComecar={comecarNoModoSimples}
+                      aoAbrirConexoes={abrirConexoesNoModoSimples}
+                    />
+                  )}
                   {/* As Configurações se posicionam sozinhas à direita da área do canvas, abaixo das notificações. */}
                   <div className="camada-das-configuracoes">
                     <ConfiguracoesDoApp

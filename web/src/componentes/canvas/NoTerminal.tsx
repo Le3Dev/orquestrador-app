@@ -107,6 +107,7 @@ import { ConfirmacaoDeIntegracaoDoOrquestrador } from "./ConfirmacaoDeIntegracao
 import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
+import { useEhModoSimples } from "../simples/navegacao";
 import { Rotulo } from "./LinhasDaConfiguracao";
 import { MenuDeModelo } from "./MenuDeModelo";
 import { PerguntaDeLado } from "./PerguntaDeLado";
@@ -1211,6 +1212,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   /** Os ids dos nós ligados a este terminal (`DadosDoTerminal.ligados`). */
   ligados: readonly string[];
 }) {
+  // Modo Simples: sem a cópia isolada (branch), as alterações/commit, o terminal shell e os servidores locais.
+  const simples = useEhModoSimples();
   const orquestradorId = orquestrador.id;
   // Cada pedaço do canvas lido à parte: um evento de outra conversa não re-renderiza esta janela.
   const conversa = useConversaDoCanvas(orquestradorId) ?? ESTADO_INICIAL;
@@ -1820,7 +1823,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
       ),
     },
   ];
-  if (orquestrador.worktree !== null) {
+  if (orquestrador.worktree !== null && !simples) {
     chipsDaEsquerda.push({
       id: "branch",
       elemento: <EtiquetaDeWorktree worktree={orquestrador.worktree} className="max-w-[9rem]" />,
@@ -1944,9 +1947,9 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         {/* Os controles nunca encolhem nem saem da barra: quem cede espaço são os chips. */}
         <div ref={controlesDaBarra} className="controles-da-barra">
           <BotaoDeLimparBixinhos orquestradorId={orquestradorId} />
-          <BotaoDeAlteracoes orquestradorId={orquestradorId} />
+          {!simples && <BotaoDeAlteracoes orquestradorId={orquestradorId} />}
           <BotaoDeArquivos orquestradorId={orquestradorId} nomeDoOrquestrador={nome} />
-          {acoesDosShells !== null && (
+          {acoesDosShells !== null && !simples && (
             <button
               type="button"
               className="botao-icone nodrag"
@@ -2051,12 +2054,14 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             />
           </div>
         )}
-        <FaixaDeServidores
-          orquestradorId={orquestradorId}
-          enderecos={conversa.enderecosLocais}
-          sequencias={conversa.sequenciasDosEnderecos}
-          aoAbrir={aoAbrirPrevia}
-        />
+        {!simples && (
+          <FaixaDeServidores
+            orquestradorId={orquestradorId}
+            enderecos={conversa.enderecosLocais}
+            sequencias={conversa.sequenciasDosEnderecos}
+            aoAbrir={aoAbrirPrevia}
+          />
+        )}
         <ItensLigados ligados={ligados} aoDesligar={aoDesligarItem} />
         <PromptDoTerminal
           pasta={orquestrador.nomeDaPasta}

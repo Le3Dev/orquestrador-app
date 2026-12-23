@@ -28,6 +28,7 @@ import {
   IconeSetaDireita,
   IconeTrabalhando,
 } from "./IconesDasIlhas";
+import { useEhModoSimples } from "../simples/navegacao";
 import { subagenteAtivo } from "../../shared/subagentesProntos";
 import { nomeAmigavel } from "./dadosDoPlugin";
 import { IconeExplorar } from "./IconesDoMarketplace";
@@ -173,6 +174,7 @@ export function MenuNovo({
   aoAbrirSkills,
   aoExplorarMarketplace,
 }: PropsDoMenuNovo) {
+  const simples = useEhModoSimples();
   const [aberto, setAberto] = useState(false);
   const [submenu, setSubmenu] = useState<IdDoSubmenu | null>(null);
   const ancora = useRef<HTMLDivElement>(null);
@@ -295,8 +297,14 @@ export function MenuNovo({
         executar: aoAbrirConfiguracoes,
       },
     ];
+    if (simples) {
+      // Modo Simples: sem terminal shell, subagentes e skills; as Rotinas viram a aba Automações do topo.
+      const avancados = new Set(["terminal", "subagentes", "skills", "rotinas"]);
+      return [criar, listas, outros].map((grupo) => grupo.filter((item) => !avancados.has(item.id)));
+    }
     return [criar, listas, outros];
   }, [
+    simples,
     aoCriar,
     aoCriarNota,
     aoCriarShell,

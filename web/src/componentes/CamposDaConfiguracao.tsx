@@ -31,6 +31,7 @@ import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./canvas/LinhasDaConf
 import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoComputador, LinhaDoNavegador, LinhaDosPapeis } from "./canvas/LinhasDosMotores";
 import { QuantidadeDeSubagentes } from "./canvas/QuantidadeDeSubagentes";
 import { PreviaDoPromptFinal } from "./PreviaDoPromptFinal";
+import { useEhModoSimples } from "./simples/navegacao";
 
 const PERMISSOES: readonly NivelDePermissao[] = ["leitura", "edicao", "edicao_e_comandos"];
 
@@ -87,6 +88,7 @@ export function CamposDaConfiguracao({
   nome,
   tamanhoDaLetra,
 }: Props) {
+  const simples = useEhModoSimples();
   const idDoCampo = useId();
   const idDaPermissao = useId();
   const idDaLetra = useId();
@@ -203,6 +205,9 @@ export function CamposDaConfiguracao({
         </div>
       </div>
 
+      {/* Modo Simples: sem motor, modelo, esforço, reserva, quantidade, subagentes, commit e compactação. */}
+      {!simples && (
+      <>
       <LinhaDosPapeis idDoCampo={idDoCampo} valor={valor} aoMudar={aoMudar} motores={motores} herdados={herdados} />
 
       <LinhaDaReserva valor={valor} aoMudar={aoMudar} motores={motores} />
@@ -337,9 +342,12 @@ export function CamposDaConfiguracao({
         </div>
       </div>
 
+      </>
+      )}
+
       <LinhaDoNavegador valor={valor} aoMudar={aoMudar} />
       <LinhaDoComputador valor={valor} aoMudar={aoMudar} />
-      <LinhaDaCompactacao valor={valor} aoMudar={aoMudar} />
+      {!simples && <LinhaDaCompactacao valor={valor} aoMudar={aoMudar} />}
 
       {tamanhoDaLetra !== undefined && (
         <div className="linha-da-criacao">

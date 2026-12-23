@@ -26,6 +26,7 @@ import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
 import { AbaDosAgentes } from "./AbaDosAgentes";
 import { AbaDeIntegracoes } from "./AbaDeIntegracoes";
 import { AbaDoSistema } from "./AbaDoSistema";
+import { useEhModoSimples } from "../simples/navegacao";
 import { DetalhesDoErro, ErroCompacto } from "./AvisoDeAtualizacao";
 import {
   InterruptorDaConfiguracao,
@@ -48,6 +49,8 @@ const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
   { aba: "aparencia", rotulo: t("canvasConfiguracoes.abas.aparencia") },
   { aba: "conta", rotulo: t("canvasConfiguracoes.abas.conta") },
 ];
+
+const ABAS_DO_MODO_SIMPLES: readonly AbaDasConfiguracoes[] = ["conexoes", "aparencia", "conta"];
 
 const ABA_DO_ID_ANTIGO: Record<IdAntigoDaAba, AbaDasConfiguracoes> = {
   padroes: "orquestradores",
@@ -120,7 +123,13 @@ function PainelAberto({
   aoSalvarInstrucoes,
   topo = TOPO_PADRAO,
 }: Props) {
-  const [aba, setAba] = useState<AbaDasConfiguracoes>(() => resolverAbaDasConfiguracoes(abaInicial));
+  // Modo Simples: só Conexões, Aparência e Conta (os padrões técnicos, as IAs e o uso ficam no Avançado).
+  const simples = useEhModoSimples();
+  const abas = simples ? ABAS.filter((item) => ABAS_DO_MODO_SIMPLES.includes(item.aba)) : ABAS;
+  const [aba, setAba] = useState<AbaDasConfiguracoes>(() => {
+    const resolvida = resolverAbaDasConfiguracoes(abaInicial);
+    return simples && !ABAS_DO_MODO_SIMPLES.includes(resolvida) ? "conexoes" : resolvida;
+  });
   const id = useId();
   const painel = useRef<HTMLElement>(null);
   const corpo = useRef<HTMLDivElement>(null);
@@ -166,22 +175,22 @@ function PainelAberto({
     let destino: number;
     switch (evento.key) {
       case "ArrowRight":
-        destino = (indice + 1) % ABAS.length;
+        destino = (indice + 1) % abas.length;
         break;
       case "ArrowLeft":
-        destino = (indice - 1 + ABAS.length) % ABAS.length;
+        destino = (indice - 1 + abas.length) % abas.length;
         break;
       case "Home":
         destino = 0;
         break;
       case "End":
-        destino = ABAS.length - 1;
+        destino = abas.length - 1;
         break;
       default:
         return;
     }
     evento.preventDefault();
-    const proxima = ABAS[destino]?.aba;
+    const proxima = abas[destino]?.aba;
     if (proxima === undefined) {
       return;
     }
@@ -207,7 +216,7 @@ function PainelAberto({
       </header>
 
       <div className="configuracoes-do-app-abas" role="tablist" aria-label={t("canvasConfiguracoes.app.secoes")}>
-        {ABAS.map((item, indice) => (
+        {abas.map((item, indice) => (
           <button
             key={item.aba}
             ref={(elemento) => {
@@ -233,15 +242,17 @@ function PainelAberto({
 
       <div ref={corpo} className="configuracoes-do-app-corpo custom-scrollbar">
         {/* Orquestradores fica montada mesmo em outra aba: trocar de aba não perde o que está sendo editado. */}
-        <div
-          role="tabpanel"
-          id={idDoPainelDaAba("orquestradores")}
-          aria-labelledby={idDaAba("orquestradores")}
-          hidden={aba !== "orquestradores"}
-          className="configuracoes-do-app-aba"
-        >
-          <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} ajustes={ajustes} />
-        </div>
+        {!simples && (
+          <div
+            role="tabpanel"
+            id={idDoPainelDaAba("orquestradores")}
+            aria-labelledby={idDaAba("orquestradores")}
+            hidden={aba !== "orquestradores"}
+            className="configuracoes-do-app-aba"
+          >
+            <AbaDePadroesDasConfiguracoes aoSalvar={aoSalvarInstrucoes} ajustes={ajustes} />
+          </div>
+        )}
         {aba !== "orquestradores" && (
           <div
             role="tabpanel"
