@@ -76,7 +76,8 @@ describe("CatalogoDeMotores", () => {
     const [, codex, copilot, gemini] = await motores.listar();
 
     expect(codex).toMatchObject({ motor: "codex", instalado: false, versao: null, caminho: null, logado: null });
-    expect(codex?.mensagem).toContain("npm install -g @openai/codex");
+    expect(codex?.mensagem).toContain("irm https://chatgpt.com/codex/install.ps1 | iex");
+    expect(codex?.mensagem).toContain("curl -fsSL https://chatgpt.com/codex/install.sh | sh");
     expect(copilot?.mensagem).toContain("npm install -g @github/copilot");
     expect(gemini?.mensagem).toContain("npm install -g @google/gemini-cli");
     expect(executar).toHaveBeenCalledTimes(2);

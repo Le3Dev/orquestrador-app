@@ -176,6 +176,8 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
       caminhoDoGemini: "",
       historicoImportadoDe: null,
       porta: 51_234,
+      modoDoApp: "simples",
+      motorPadrao: "codex",
     };
     gravarConfiguracaoLocal(pastaDoUsuario, dados);
     expect(lerConfiguracaoLocal(pastaDoUsuario)).toEqual(dados);
@@ -193,6 +195,8 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
       caminhoDoGemini: "",
       historicoImportadoDe: null,
       porta: null,
+      modoDoApp: null,
+      motorPadrao: null,
     });
   });
 
@@ -209,7 +213,16 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
       caminhoDoGemini: "",
       historicoImportadoDe: null,
       porta: null,
+      modoDoApp: null,
+      motorPadrao: null,
     });
+  });
+
+  it("grava o modoDoApp e o motor padrão e descarta valores desconhecidos", () => {
+    gravarConfiguracaoLocal(pastaDoUsuario, { pastaRaizDosProjetos: "x", modoDoApp: "avancado", motorPadrao: "claude-code" });
+    expect(lerConfiguracaoLocal(pastaDoUsuario)).toMatchObject({ modoDoApp: "avancado", motorPadrao: "claude-code" });
+    gravarConfiguracaoLocal(pastaDoUsuario, { pastaRaizDosProjetos: "x", modoDoApp: "outro", motorPadrao: "gpt" });
+    expect(lerConfiguracaoLocal(pastaDoUsuario)).toMatchObject({ modoDoApp: null, motorPadrao: null });
   });
 
   it("explica quando o arquivo está corrompido", () => {

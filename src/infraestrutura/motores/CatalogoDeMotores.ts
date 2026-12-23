@@ -55,7 +55,10 @@ export const VALIDADE_DO_CATALOGO_MS = 60_000;
 
 const COMO_INSTALAR: Readonly<Record<MotorEmbutido, string>> = {
   "claude-code": "Instale o Claude Code (npm install -g @anthropic-ai/claude-code) e rode `claude` uma vez para entrar.",
-  codex: "Instale o Codex (npm install -g @openai/codex) e rode `codex login` para entrar.",
+  // Instalador oficial (https://developers.openai.com/codex/cli): sem administrador, na pasta do usuário.
+  codex:
+    "Instale o Codex pelo instalador oficial (Windows, no PowerShell: `irm https://chatgpt.com/codex/install.ps1 | iex`; " +
+    "Mac e Linux: `curl -fsSL https://chatgpt.com/codex/install.sh | sh`) e rode `codex login` para entrar.",
   copilot: "Instale o GitHub Copilot CLI (npm install -g @github/copilot) e rode `copilot login` para entrar.",
   gemini: "Instale o Gemini CLI (npm install -g @google/gemini-cli) e rode `gemini` uma vez para entrar (login com o Google) ou defina GEMINI_API_KEY.",
 };

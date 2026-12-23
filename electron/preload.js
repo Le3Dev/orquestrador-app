@@ -310,6 +310,30 @@ contextBridge.exposeInMainWorld("electron", {
     escolherGemini: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-gemini", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
+
+  // Instalar e conectar a IA ("claude" ou "codex") sem terminal (electron/instalacaoDosMotores.js).
+  // As operações devolvem { ok: true, ... } ou { ok: false, codigo, mensagem }; nunca lançam.
+  motoresDoComputador: {
+    situacao: (motor) => ipcRenderer.invoke("motores-do-computador:situacao", String(motor)),
+    instalar: (motor) => ipcRenderer.invoke("motores-do-computador:instalar", String(motor)),
+    entrar: (motor) => ipcRenderer.invoke("motores-do-computador:entrar", String(motor)),
+    cancelarEntrada: (motor) => ipcRenderer.invoke("motores-do-computador:cancelar-entrada", String(motor)),
+    abrirEndereco: (endereco) => ipcRenderer.invoke("motores-do-computador:abrir-endereco", String(endereco)),
+    // { motor, etapa, porcentagem?, endereco? } a cada passo da instalação ou da entrada. Devolve o cancelamento.
+    aoProgredir: (callback) => {
+      const ouvinte = (_evento, dados) => {
+        const origem = dados !== null && typeof dados === "object" ? dados : {};
+        callback({
+          motor: String(origem.motor || ""),
+          etapa: String(origem.etapa || ""),
+          ...(typeof origem.porcentagem === "number" ? { porcentagem: origem.porcentagem } : {}),
+          ...(typeof origem.endereco === "string" ? { endereco: origem.endereco } : {}),
+        });
+      };
+      ipcRenderer.on("motores-do-computador:progresso", ouvinte);
+      return () => ipcRenderer.removeListener("motores-do-computador:progresso", ouvinte);
+    },
+  },
 });
 
 // O contextBridge não passa MessagePort: a porta do motor nativo vai à página

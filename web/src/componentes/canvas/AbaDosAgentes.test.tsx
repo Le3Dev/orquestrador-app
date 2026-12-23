@@ -230,6 +230,61 @@ describe("AbaDosAgentes", () => {
     expect(shells.abrirShell).not.toHaveBeenCalled();
   });
 
+  describe("Entrar no Codex pelo app desktop (sem terminal)", () => {
+    function ponteDesktop(entrar: ReturnType<typeof vi.fn>) {
+      const alvo = window as unknown as { electron?: unknown };
+      alvo.electron = { desktop: true, motoresDoComputador: { entrar, situacao: vi.fn(), instalar: vi.fn(), cancelarEntrada: vi.fn(), aoProgredir: vi.fn() } };
+    }
+    afterEach(() => {
+      delete (window as unknown as { electron?: unknown }).electron;
+    });
+
+    it("entra pelo navegador, testa de novo e não abre terminal", async () => {
+      servidor();
+      const entrar = vi.fn().mockResolvedValue({ ok: true });
+      ponteDesktop(entrar);
+      const testarMotor = vi.spyOn(api, "testarMotor").mockResolvedValue({
+        motor: "codex",
+        instalado: true,
+        logado: true,
+        versao: "0.80.0",
+        caminho: "C:\\bin\\codex.exe",
+      } as SituacaoDoMotor);
+      const shells = shellsFalsos();
+      renderizar(shells);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Entrar no Codex" }));
+
+      await waitFor(() => expect(entrar).toHaveBeenCalledWith("codex"));
+      await waitFor(() => expect(testarMotor).toHaveBeenCalledWith("codex"));
+      expect(shells.abrirShell).not.toHaveBeenCalled();
+    });
+
+    it("cancelado: avisa e não abre terminal", async () => {
+      servidor();
+      ponteDesktop(vi.fn().mockResolvedValue({ ok: false, codigo: "cancelado", mensagem: "Entrada cancelada." }));
+      const shells = shellsFalsos();
+      renderizar(shells);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Entrar no Codex" }));
+
+      await waitFor(() => expect(within(cartao("Codex")).getByRole("status")).toHaveTextContent("Entrada cancelada."));
+      expect(shells.abrirShell).not.toHaveBeenCalled();
+    });
+
+    it("falhou: abre o terminal como alternativa", async () => {
+      servidor();
+      vi.spyOn(api, "listarPastas").mockResolvedValue({ raiz: "C:\\projetos", pastas: [] });
+      ponteDesktop(vi.fn().mockResolvedValue({ ok: false, codigo: "falha-no-login", mensagem: "Erro de rede." }));
+      const shells = shellsFalsos();
+      renderizar(shells);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Entrar no Codex" }));
+
+      await waitFor(() => expect(shells.abrirShell).toHaveBeenCalledWith({ pasta: "C:\\projetos" }, { comandoInicial: "codex login" }));
+    });
+  });
+
   describe("cadastro de agente ACP", () => {
     it("um modelo pronto preenche tudo, mostra o site e o aviso de segurança, e o agente aparece ao salvar", async () => {
       const { listarMotores } = servidor();

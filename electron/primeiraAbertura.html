@@ -97,11 +97,137 @@
       .msg { margin-top: 14px; font-size: 13px; line-height: 1.5; min-height: 20px; white-space: pre-line; }
       .msg.erro { color: var(--erro); }
       .msg.ok { color: var(--ok); }
+      /* Modo Simples: passos com cartões grandes e textos sem jargão. */
+      .passos { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 22px; font-size: 12px; color: var(--muted); }
+      .passos li { display: flex; align-items: center; gap: 6px; }
+      .passos li + li::before { content: ""; width: 18px; height: 1px; background: var(--border); margin-right: 2px; }
+      .passos .n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); font-size: 11px; }
+      .passos li[aria-current="step"] { color: var(--texto); }
+      .passos li[aria-current="step"] .n { background: var(--laranja); color: var(--bg); border-color: var(--laranja); }
+      .cartoes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+      .cartao {
+        display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
+        padding: 16px; min-height: 120px; background: var(--surface); color: var(--texto);
+        border: 1px solid var(--border); border-radius: 6px; font-weight: 400;
+      }
+      .cartao:hover:not(:disabled) { border-color: var(--muted); }
+      .cartao[aria-checked="true"], .cartao[aria-pressed="true"] { border-color: var(--laranja); }
+      .cartao .titulo-cartao { font-size: 15px; font-weight: 600; }
+      .cartao .desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
+      .cartao .rotulo { margin-top: auto; font-size: 11px; color: var(--laranja); }
+      .estado { padding: 14px 16px; margin-bottom: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; line-height: 1.5; }
+      .estado h2 { font-size: 14px; margin: 0 0 4px; }
+      .estado.ok h2 { color: var(--ok); }
+      .estado.erro h2 { color: var(--erro); }
+      .estado .acoes { margin-top: 10px; }
+      .progresso { height: 6px; margin-top: 10px; background: var(--surface-2); border-radius: 3px; overflow: hidden; position: relative; }
+      .progresso i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--laranja); transition: width 0.3s; }
+      .progresso.indeterminado i { width: 35%; animation: vaivem 1.2s ease-in-out infinite; }
+      @keyframes vaivem { from { left: -35%; } to { left: 100%; } }
+      @media (prefers-reduced-motion: reduce) { .progresso.indeterminado i { animation: none; width: 100%; opacity: 0.5; } }
+      .aviso-assinatura { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 0 0 16px; }
+      .pasta-escolhida { display: flex; gap: 12px; align-items: center; padding: 14px 16px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+      .pasta-escolhida .caminho { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); word-break: break-all; }
+      .rodape { display: flex; justify-content: space-between; gap: 8px; margin-top: 18px; }
+      button.texto { background: none; color: var(--muted); border: none; font-weight: 500; }
+      .resumo { list-style: none; padding: 0; margin: 0 0 18px; font-size: 13px; line-height: 2; }
+      .resumo li::before { content: "✓ "; color: var(--ok); font-weight: 700; }
     </style>
   </head>
   <body>
     <div class="barra"></div>
     <div class="conteudo">
+      <!-- Passos da primeira abertura. "Programação" leva à tela de sempre (#telaAvancada). -->
+      <div id="telaSimples" class="oculto">
+        <ol class="passos" aria-label="Passos">
+          <li data-passo="uso"><span class="n">1</span>Como vai usar</li>
+          <li data-passo="ia"><span class="n">2</span>Conectar sua IA</li>
+          <li data-passo="pasta"><span class="n">3</span>Seus arquivos</li>
+        </ol>
+
+        <section data-etapa="uso">
+          <h1 tabindex="-1">Olá! Como você vai usar?</h1>
+          <p class="sub">Dá para mudar depois, nos Ajustes.</p>
+          <div class="cartoes" role="radiogroup" aria-label="Como você vai usar">
+            <button type="button" class="cartao" role="radio" aria-checked="true" data-uso="simples">
+              <span class="titulo-cartao">Trabalho do dia a dia</span>
+              <span class="desc">Contas, comprovantes, viagens, documentos e arquivos. Você pede com suas palavras e acompanha tudo.</span>
+              <span class="rotulo">Modo Simples · recomendado</span>
+            </button>
+            <button type="button" class="cartao" role="radio" aria-checked="false" data-uso="avancado">
+              <span class="titulo-cartao">Programação</span>
+              <span class="desc">Para quem cria software e quer ver e controlar cada detalhe.</span>
+              <span class="rotulo">Modo Avançado</span>
+            </button>
+          </div>
+          <div class="rodape"><span></span><button type="button" id="continuarUso">Continuar</button></div>
+        </section>
+
+        <section data-etapa="ia" class="oculto">
+          <h1 tabindex="-1">Conectar sua IA</h1>
+          <p class="sub">Use a assinatura que você já tem. O Assistente usa a inteligência artificial da sua conta para fazer as tarefas.</p>
+          <div class="cartoes" id="cartoesIa">
+            <button type="button" class="cartao" aria-pressed="false" data-ia="codex">
+              <span class="titulo-cartao">Entrar com o ChatGPT</span>
+              <span class="desc">Para quem tem a assinatura Plus (ou superior).</span>
+            </button>
+            <button type="button" class="cartao" aria-pressed="false" data-ia="claude">
+              <span class="titulo-cartao">Entrar com o Claude</span>
+              <span class="desc">Para quem tem a assinatura Pro (ou superior).</span>
+            </button>
+          </div>
+          <div id="estadoIa" class="estado oculto" aria-live="polite">
+            <h2 id="estadoTitulo"></h2>
+            <div id="estadoTexto"></div>
+            <div id="progresso" class="progresso oculto" role="progressbar" aria-label="Progresso da instalação"><i></i></div>
+            <div class="acoes">
+              <button type="button" id="botaoEntrar" class="oculto">Entrar</button>
+              <button type="button" id="botaoTentar" class="oculto">Tentar de novo</button>
+              <button type="button" id="botaoAbrirLink" class="secundario oculto">O navegador não abriu? Clique aqui</button>
+              <button type="button" id="botaoCancelarEntrada" class="secundario oculto">Cancelar</button>
+            </div>
+          </div>
+          <p class="aviso-assinatura">Você precisa de <strong>uma</strong> destas assinaturas: ChatGPT Plus ou Claude Pro. Se ainda não tem, dá para assinar na hora de entrar.</p>
+          <div class="rodape">
+            <button type="button" class="texto" data-ir="uso">Voltar</button>
+            <button type="button" id="continuarIa" disabled>Continuar</button>
+          </div>
+        </section>
+
+        <section data-etapa="pasta" class="oculto">
+          <h1 tabindex="-1">Onde ficam seus arquivos?</h1>
+          <p class="sub">O Assistente vai trabalhar nesta pasta. Ele não mexe em nada fora dela sem perguntar.</p>
+          <div class="pasta-escolhida">
+            <div style="flex: 1; min-width: 0">
+              <div id="pastaNome" style="font-weight: 600"></div>
+              <div id="pastaCaminho" class="caminho"></div>
+            </div>
+            <button type="button" id="trocarPasta" class="secundario">Trocar</button>
+          </div>
+          <p class="dica">Dica: a maioria das pessoas usa Documentos.</p>
+          <div class="rodape">
+            <button type="button" class="texto" data-ir="ia">Voltar</button>
+            <button type="button" data-ir="pronto">Continuar</button>
+          </div>
+        </section>
+
+        <section data-etapa="pronto" class="oculto">
+          <h1 tabindex="-1">Tudo pronto!</h1>
+          <p class="sub">Agora é só dizer o que você quer fazer.</p>
+          <ul class="resumo">
+            <li>Modo Simples ligado</li>
+            <li><span id="resumoIa"></span> conectado à sua conta</li>
+            <li>Seus arquivos ficam em <strong id="resumoPasta"></strong></li>
+          </ul>
+          <div class="rodape">
+            <button type="button" class="texto" data-ir="pasta">Voltar</button>
+            <button type="button" id="comecar">Começar a usar</button>
+          </div>
+          <div id="msgSimples" class="msg" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <div id="telaAvancada">
       <h1 id="titulo" tabindex="-1">Bem-vindo ao Go subagents</h1>
       <p class="sub" id="subtitulo">Antes de começar, diga onde ficam os seus projetos e quais IAs você vai usar. Você pode mudar isso depois em Ajustes.</p>
 
@@ -164,10 +290,12 @@
       </label>
 
       <div class="acoes">
+        <button id="voltarAoInicio" class="secundario oculto" type="button">Voltar</button>
         <button id="cancelar" class="secundario oculto" type="button">Cancelar</button>
         <button id="salvar" class="principal" type="button">Salvar e abrir</button>
       </div>
       <div id="msg" class="msg"></div>
+      </div>
     </div>
 
     <script>
@@ -191,7 +319,8 @@
       function abrirNoTopo() {
         document.querySelector(".conteudo").scrollTop = 0;
         if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-        document.getElementById("titulo").focus({ preventScroll: true });
+        const visivel = [...document.querySelectorAll("h1")].find((h) => h.offsetParent !== null);
+        (visivel || document.getElementById("titulo")).focus({ preventScroll: true });
       }
 
       function mostrar(texto, tipo) {
@@ -206,6 +335,15 @@
       async function carregar() {
         try {
           const dados = await ponte.primeiraAbertura.carregar();
+          dadosCarregados = dados;
+          // Primeira abertura: começa por "Como você vai usar?"; nos Ajustes, a tela de sempre.
+          if (dados.modo !== "ajustes") {
+            telaSimples.classList.remove("oculto");
+            telaAvancada.classList.add("oculto");
+            pastaSimples = dados.pastaDocumentos || dados.pastaRaizDosProjetos || "";
+            mostrarPasta();
+            irPara("uso", false);
+          }
           campoPasta.value = dados.pastaRaizDosProjetos || "";
           campoClaude.value = dados.caminhoDoClaudeCode || "";
           campoCodex.value = dados.caminhoDoCodex || "";
@@ -261,6 +399,8 @@
           caminhoDoCopilot: campoCopilot.value.trim(),
           caminhoDoGemini: campoGemini.value.trim(),
           importarHistorico: Boolean(historicoAntigo) && marcarImportar.checked,
+          // Vindo da escolha "Programação" da primeira abertura; nos Ajustes, o main mantém o gravado.
+          ...(modoEscolhido === "avancado" ? { modoDoApp: "avancado" } : {}),
         };
         botaoSalvar.disabled = true;
         mostrar("Salvando…", "");
@@ -294,6 +434,247 @@
       document.getElementById("escolherGemini").addEventListener("click", () =>
         escolher(ponte.primeiraAbertura.escolherGemini, campoGemini),
       );
+      // ── Primeira abertura em passos (Modo Simples) ─────────────────────────
+      const telaSimples = document.getElementById("telaSimples");
+      const telaAvancada = document.getElementById("telaAvancada");
+      const motores = ponte.motoresDoComputador;
+      const NOME_DA_IA = { codex: "ChatGPT", claude: "Claude" };
+      const MOTOR_DO_SERVIDOR = { codex: "codex", claude: "claude-code" };
+      const CAMPO_DA_IA = { codex: "caminhoDoCodex", claude: "caminhoDoClaudeCode" };
+      let dadosCarregados = {};
+      let modoEscolhido = null;
+      let pastaSimples = "";
+      let iaEscolhida = null;
+      let caminhoDaIa = "";
+      let iaConectada = false;
+      let enderecoDeEntrada = null;
+      let ocupado = false;
+
+      const el = (id) => document.getElementById(id);
+      const estadoIa = el("estadoIa");
+      const progresso = el("progresso");
+
+      function irPara(etapa, focar = true) {
+        for (const secao of telaSimples.querySelectorAll("section[data-etapa]")) {
+          secao.classList.toggle("oculto", secao.dataset.etapa !== etapa);
+        }
+        for (const item of telaSimples.querySelectorAll(".passos li")) {
+          if (item.dataset.passo === etapa) item.setAttribute("aria-current", "step");
+          else item.removeAttribute("aria-current");
+        }
+        if (etapa === "pronto") {
+          el("resumoIa").textContent = NOME_DA_IA[iaEscolhida] || "";
+          el("resumoPasta").textContent = nomeDaPasta(pastaSimples);
+        }
+        if (focar) abrirNoTopo();
+      }
+
+      function nomeDaPasta(caminho) {
+        const partes = String(caminho || "").split(/[\\/]/).filter(Boolean);
+        return partes.length ? partes[partes.length - 1] : caminho;
+      }
+
+      function mostrarPasta() {
+        el("pastaNome").textContent = nomeDaPasta(pastaSimples) || "Nenhuma pasta escolhida";
+        el("pastaCaminho").textContent = pastaSimples;
+      }
+
+      // Estado do cartão da IA: título, texto, progresso e quais botões aparecem.
+      function estado({ titulo, texto = "", tipo = "", porcentagem = null, carregando = false, botoes = [] }) {
+        estadoIa.classList.remove("oculto");
+        estadoIa.className = "estado" + (tipo ? " " + tipo : "");
+        el("estadoTitulo").textContent = titulo;
+        el("estadoTexto").textContent = texto;
+        progresso.classList.toggle("oculto", !carregando);
+        progresso.classList.toggle("indeterminado", carregando && porcentagem === null);
+        progresso.querySelector("i").style.width = porcentagem === null ? "" : porcentagem + "%";
+        if (porcentagem === null) progresso.removeAttribute("aria-valuenow");
+        else progresso.setAttribute("aria-valuenow", String(porcentagem));
+        for (const id of ["botaoEntrar", "botaoTentar", "botaoAbrirLink", "botaoCancelarEntrada"]) {
+          el(id).classList.toggle("oculto", !botoes.includes(id));
+        }
+        el("continuarIa").disabled = !iaConectada;
+      }
+
+      function falhou(resposta, nome) {
+        const mensagem = (resposta && resposta.mensagem) || "Algo deu errado. Tente de novo.";
+        if (resposta && resposta.codigo === "cancelado") {
+          estado({ titulo: "Entrada cancelada.", texto: mensagem, botoes: ["botaoEntrar"] });
+        } else {
+          estado({ titulo: `Não deu para conectar o ${nome}.`, texto: mensagem, tipo: "erro", botoes: ["botaoTentar"] });
+        }
+      }
+
+      async function conectar(ia) {
+        if (ocupado) return;
+        iaEscolhida = ia;
+        iaConectada = false;
+        caminhoDaIa = "";
+        for (const cartao of document.querySelectorAll("[data-ia]")) {
+          cartao.setAttribute("aria-pressed", String(cartao.dataset.ia === ia));
+        }
+        const nome = NOME_DA_IA[ia];
+        if (!motores) {
+          estado({ titulo: "Esta versão do app não consegue conectar sozinha.", texto: "Use a opção Programação.", tipo: "erro" });
+          return;
+        }
+        ocupado = true;
+        try {
+          estado({ titulo: "Vamos preparar tudo para você.", texto: "Conferindo este computador…", carregando: true });
+          let situacao = await motores.situacao(ia);
+          if (!situacao.ok) return falhou(situacao, nome);
+          if (!situacao.instalado) {
+            estado({ titulo: `Preparando o ${nome} neste computador…`, texto: "Isso leva um ou dois minutos.", carregando: true });
+            const instalado = await motores.instalar(ia);
+            if (!instalado.ok) return falhou(instalado, nome);
+            situacao = await motores.situacao(ia);
+            if (!situacao.ok) return falhou(situacao, nome);
+          }
+          caminhoDaIa = situacao.caminho || "";
+          if (situacao.logado === true) return conectado(nome);
+          estado({
+            titulo: `Agora entre na sua conta do ${nome}.`,
+            texto: "Vamos abrir o navegador. Entre com o seu e-mail e senha e depois volte aqui.",
+            botoes: ["botaoEntrar"],
+          });
+        } catch (e) {
+          estado({ titulo: `Não deu para conectar o ${nome}.`, texto: erroEmTexto(e), tipo: "erro", botoes: ["botaoTentar"] });
+        } finally {
+          ocupado = false;
+        }
+      }
+
+      function conectado(nome) {
+        iaConectada = true;
+        estado({ titulo: "Conectado", texto: `O ${nome} está ligado à sua conta. Pode continuar.`, tipo: "ok" });
+        el("continuarIa").focus();
+      }
+
+      async function entrar() {
+        if (ocupado || !iaEscolhida) return;
+        const nome = NOME_DA_IA[iaEscolhida];
+        ocupado = true;
+        enderecoDeEntrada = null;
+        try {
+          estado({
+            titulo: "Abrimos o navegador para você entrar.",
+            texto: `Entre na sua conta do ${nome} e volte aqui. Esta tela atualiza sozinha.`,
+            carregando: true,
+            botoes: ["botaoCancelarEntrada"],
+          });
+          const resposta = await motores.entrar(iaEscolhida);
+          if (!resposta.ok) return falhou(resposta, nome);
+          conectado(nome);
+        } catch (e) {
+          estado({ titulo: `Não deu para conectar o ${nome}.`, texto: erroEmTexto(e), tipo: "erro", botoes: ["botaoTentar"] });
+        } finally {
+          ocupado = false;
+        }
+      }
+
+      if (motores) {
+        motores.aoProgredir((p) => {
+          if (p.motor !== iaEscolhida || iaConectada) return;
+          if (p.endereco) {
+            enderecoDeEntrada = p.endereco;
+            el("botaoAbrirLink").classList.remove("oculto");
+            return;
+          }
+          estado({
+            titulo: `Preparando o ${NOME_DA_IA[iaEscolhida]} neste computador…`,
+            texto: p.etapa,
+            carregando: true,
+            porcentagem: typeof p.porcentagem === "number" ? p.porcentagem : null,
+          });
+        });
+      }
+
+      for (const cartao of document.querySelectorAll("[data-uso]")) {
+        cartao.addEventListener("click", () => {
+          for (const outro of document.querySelectorAll("[data-uso]")) {
+            outro.setAttribute("aria-checked", String(outro === cartao));
+          }
+        });
+      }
+      el("continuarUso").addEventListener("click", () => {
+        const escolhido = document.querySelector('[data-uso][aria-checked="true"]');
+        modoEscolhido = escolhido ? escolhido.dataset.uso : "simples";
+        if (modoEscolhido === "avancado") {
+          telaSimples.classList.add("oculto");
+          telaAvancada.classList.remove("oculto");
+          el("voltarAoInicio").classList.remove("oculto");
+          abrirNoTopo();
+        } else {
+          irPara("ia");
+        }
+      });
+      el("voltarAoInicio").addEventListener("click", () => {
+        telaAvancada.classList.add("oculto");
+        telaSimples.classList.remove("oculto");
+        irPara("uso");
+      });
+      for (const cartao of document.querySelectorAll("[data-ia]")) {
+        cartao.addEventListener("click", () => conectar(cartao.dataset.ia));
+      }
+      el("botaoEntrar").addEventListener("click", entrar);
+      el("botaoTentar").addEventListener("click", () => iaEscolhida && conectar(iaEscolhida));
+      el("botaoCancelarEntrada").addEventListener("click", () => {
+        if (iaEscolhida) motores.cancelarEntrada(iaEscolhida).catch(() => {});
+      });
+      el("botaoAbrirLink").addEventListener("click", () => {
+        if (enderecoDeEntrada) motores.abrirEndereco(enderecoDeEntrada).catch(() => {});
+      });
+      for (const botao of telaSimples.querySelectorAll("[data-ir]")) {
+        botao.addEventListener("click", () => irPara(botao.dataset.ir));
+      }
+      el("continuarIa").addEventListener("click", () => iaConectada && irPara("pasta"));
+      el("trocarPasta").addEventListener("click", async () => {
+        try {
+          const escolhida = await ponte.primeiraAbertura.escolherPasta(pastaSimples);
+          if (escolhida) {
+            pastaSimples = escolhida;
+            mostrarPasta();
+          }
+        } catch (e) {
+          el("pastaCaminho").textContent = "Não deu para abrir a escolha da pasta: " + erroEmTexto(e);
+        }
+      });
+
+      async function comecar() {
+        const msgSimples = el("msgSimples");
+        const botao = el("comecar");
+        const dados = {
+          pastaRaizDosProjetos: pastaSimples,
+          caminhoDoClaudeCode: dadosCarregados.caminhoDoClaudeCode || "",
+          caminhoDoCodex: dadosCarregados.caminhoDoCodex || "",
+          caminhoDoCopilot: dadosCarregados.caminhoDoCopilot || "",
+          caminhoDoGemini: dadosCarregados.caminhoDoGemini || "",
+          importarHistorico: Boolean(historicoAntigo),
+          modoDoApp: "simples",
+          motorPadrao: MOTOR_DO_SERVIDOR[iaEscolhida],
+        };
+        if (caminhoDaIa) dados[CAMPO_DA_IA[iaEscolhida]] = caminhoDaIa;
+        botao.disabled = true;
+        msgSimples.className = "msg";
+        msgSimples.textContent = "Abrindo…";
+        try {
+          const r = await ponte.primeiraAbertura.salvar(dados);
+          if (r && r.ok) {
+            msgSimples.className = "msg ok";
+            msgSimples.textContent = "Pronto. Abrindo o app…";
+          } else {
+            msgSimples.className = "msg erro";
+            msgSimples.textContent = (r && r.erros && r.erros.join("\n")) || "Não deu para salvar. Tente de novo.";
+            botao.disabled = false;
+          }
+        } catch (e) {
+          msgSimples.className = "msg erro";
+          msgSimples.textContent = "Não deu para salvar: " + erroEmTexto(e);
+          botao.disabled = false;
+        }
+      }
+      el("comecar").addEventListener("click", comecar);
+
       botaoSalvar.addEventListener("click", salvar);
       botaoCancelar.addEventListener("click", () => ponte.janela.fechar());
       // Depois de preencher (as dicas e o histórico mudam a altura), e de novo no quadro seguinte.

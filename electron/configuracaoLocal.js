@@ -2,7 +2,7 @@
 
 // Configuração local do app desktop, gravada em <userData>/config.json:
 //   { pastaRaizDosProjetos, caminhoDoClaudeCode, caminhoDoCodex, caminhoDoCopilot,
-//     caminhoDoGemini, historicoImportadoDe, porta }
+//     caminhoDoGemini, historicoImportadoDe, porta, modoDoApp, motorPadrao }
 // (pelo menos um dos quatro caminhos de motor de IA deve estar preenchido)
 //
 // O processo principal repassa estes valores ao servidor (PASTA_RAIZ_PROJETOS,
@@ -40,8 +40,15 @@ function normalizar(dados) {
         ? origem.historicoImportadoDe
         : null,
     porta: portaValida(origem.porta) ? origem.porta : null,
+    // null: config.json de antes da escolha (o app segue como sempre foi, no Avançado).
+    modoDoApp: MODOS_DO_APP.includes(origem.modoDoApp) ? origem.modoDoApp : null,
+    // O motor escolhido na primeira abertura (o servidor o recebe como ORQUESTRADOR_MOTOR_PADRAO_INICIAL).
+    motorPadrao: MOTORES_PADRAO_ACEITOS.includes(origem.motorPadrao) ? origem.motorPadrao : null,
   };
 }
+
+const MODOS_DO_APP = ["simples", "avancado"];
+const MOTORES_PADRAO_ACEITOS = ["claude-code", "codex", "copilot", "gemini"];
 
 // Devolve a configuração ou null quando ainda não existe (primeira abertura).
 // Um arquivo ilegível gera um erro com o caminho, para o main decidir o que

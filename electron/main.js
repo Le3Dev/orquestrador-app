@@ -148,6 +148,7 @@ const {
   validarConfiguracao,
 } = require("./configuracaoLocal");
 const { importarHistorico, localizarHistoricoAntigo } = require("./importacaoDoHistorico");
+const { criarMotoresDoComputador } = require("./instalacaoDosMotores");
 const { criarVistasDaPrevia } = require("./vistaDaPrevia");
 const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
 const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
@@ -511,6 +512,14 @@ function ambienteDoServidor(configuracao) {
     ["GEMINI_BIN", configuracao.caminhoDoGemini],
   ]) {
     if (caminho) ambiente[variavel] = caminho;
+    else delete ambiente[variavel];
+  }
+  // A escolha da primeira abertura (Modo Simples/Avançado e a IA); sem escolha, nada vai.
+  for (const [variavel, valor] of [
+    ["ORQUESTRADOR_MODO_INICIAL", configuracao.modoDoApp],
+    ["ORQUESTRADOR_MOTOR_PADRAO_INICIAL", configuracao.motorPadrao],
+  ]) {
+    if (valor) ambiente[variavel] = valor;
     else delete ambiente[variavel];
   }
   // Integrações em produção: o backend troca/renova tokens pelo servidor de licenças. Ele lê o token
@@ -2008,7 +2017,127 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
     caminhoDoCopilot: caminhoDoMotor(atual, "caminhoDoCopilot", "copilot"),
     caminhoDoGemini: caminhoDoMotor(atual, "caminhoDoGemini", "gemini"),
     historicoAntigo: historicoParaImportar(atual),
+    // Modo Simples: a pasta padrão é Documentos; o modo e a IA já escolhidos (null na primeira vez).
+    pastaDocumentos: pastaDocumentosDoUsuario(),
+    modoDoApp: atual ? atual.modoDoApp : null,
+    motorPadrao: atual ? atual.motorPadrao : null,
   };
+});
+
+function pastaDocumentosDoUsuario() {
+  try {
+    return app.getPath("documents");
+  } catch {
+    return sugerirPastaDosProjetos(process.env, ehPasta) || "";
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// IPC — instalar e conectar a IA (Claude ou ChatGPT) sem terminal. Vale na
+// janela de configuração (primeira abertura) e na principal (botão Entrar).
+// ──────────────────────────────────────────────────────────────────────────
+const CAMPO_DO_MOTOR = { claude: "caminhoDoClaudeCode", codex: "caminhoDoCodex" };
+
+const motoresDoComputador = criarMotoresDoComputador({
+  existe: ehArquivo,
+  procurarNoPath: (nome) => detectarCliDoWindows(nome, process.env, ehArquivo) || mac.executavelDoPath(nome, ehArquivo),
+  caminhoGravado: (motor) => {
+    const atual = lerConfiguracaoSegura();
+    return atual && CAMPO_DO_MOTOR[motor] ? atual[CAMPO_DO_MOTOR[motor]] : null;
+  },
+});
+
+function exigirJanelaDosMotores(evento) {
+  const deConfiguracao = janelaConfiguracao && evento.sender === janelaConfiguracao.webContents;
+  const dePrincipal = janelaPrincipal && !janelaPrincipal.isDestroyed() && evento.sender === janelaPrincipal.webContents;
+  if (!deConfiguracao && !dePrincipal) throw new Error("Operação permitida só nas janelas do app.");
+}
+
+function motorDaTela(valor) {
+  if (!Object.prototype.hasOwnProperty.call(CAMPO_DO_MOTOR, valor)) {
+    throw new Error(`IA desconhecida: ${String(valor)}.`);
+  }
+  return valor;
+}
+
+// Sem lançar pelo IPC (o Electron embrulha a mensagem): { ok, ...dados } ou { ok: false, codigo, mensagem }.
+async function respostaDosMotores(acao) {
+  try {
+    return { ok: true, ...((await acao()) || {}) };
+  } catch (erro) {
+    return { ok: false, codigo: (erro && erro.codigo) || "erro", mensagem: (erro && erro.message) || String(erro) };
+  }
+}
+
+function enviarSeViva(sender, canal, dados) {
+  try {
+    if (!sender.isDestroyed()) sender.send(canal, dados);
+  } catch {
+    /* a janela fechou no meio */
+  }
+}
+
+// Com o config.json já gravado (botão Entrar da tela), guarda o caminho achado se o campo estiver vazio.
+// O servidor só passa a usá-lo na próxima vez que subir.
+function gravarCaminhoInstalado(motor, caminho) {
+  const atual = lerConfiguracaoSegura();
+  const campo = CAMPO_DO_MOTOR[motor];
+  if (!atual || !campo || atual[campo]) return;
+  try {
+    gravarConfiguracaoLocal(pastaDoUsuario(), { ...atual, [campo]: caminho });
+  } catch (erro) {
+    registrarNoLog("app", `Falha ao gravar o caminho de ${motor}: ${erro.message || erro}`);
+  }
+}
+
+ipcMain.handle("motores-do-computador:situacao", (e, motor) => {
+  exigirJanelaDosMotores(e);
+  return respostaDosMotores(() => motoresDoComputador.situacao(motorDaTela(motor)));
+});
+
+ipcMain.handle("motores-do-computador:instalar", (e, motor) => {
+  exigirJanelaDosMotores(e);
+  const sender = e.sender;
+  return respostaDosMotores(async () => {
+    const qual = motorDaTela(motor);
+    registrarNoLog("app", `Instalando ${qual} pelo instalador oficial.`);
+    const { caminho } = await motoresDoComputador.instalar(qual, (progresso) =>
+      enviarSeViva(sender, "motores-do-computador:progresso", { motor: qual, ...progresso }),
+    );
+    registrarNoLog("app", `${qual} instalado em ${caminho}.`);
+    gravarCaminhoInstalado(qual, caminho);
+    return { caminho };
+  });
+});
+
+ipcMain.handle("motores-do-computador:entrar", (e, motor) => {
+  exigirJanelaDosMotores(e);
+  const sender = e.sender;
+  return respostaDosMotores(async () => {
+    const qual = motorDaTela(motor);
+    await motoresDoComputador.entrar(qual, (endereco) =>
+      enviarSeViva(sender, "motores-do-computador:progresso", {
+        motor: qual,
+        etapa: "Abrimos o navegador para você entrar.",
+        endereco,
+      }),
+    );
+  });
+});
+
+ipcMain.handle("motores-do-computador:cancelar-entrada", (e, motor) => {
+  exigirJanelaDosMotores(e);
+  return motoresDoComputador.cancelarEntrada(motorDaTela(motor));
+});
+
+ipcMain.handle("motores-do-computador:abrir-endereco", async (e, endereco) => {
+  exigirJanelaDosMotores(e);
+  // Só os endereços de entrada das duas contas.
+  if (typeof endereco !== "string" || !/^https:\/\/([\w-]+\.)*(claude\.ai|anthropic\.com|openai\.com|chatgpt\.com)\//.test(endereco)) {
+    return false;
+  }
+  await shell.openExternal(endereco);
+  return true;
 });
 
 ipcMain.handle("primeira-abertura:escolher-pasta", async (e, atual) => {
@@ -2099,6 +2228,9 @@ ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
       caminhoDoGemini: entrada.caminhoDoGemini,
       historicoImportadoDe,
       porta: (anterior && anterior.porta) || portaDaInstalacao,
+      // A tela do Avançado não manda esses campos: valem os gravados (o normalizar descarta valores estranhos).
+      modoDoApp: entrada.modoDoApp !== undefined ? entrada.modoDoApp : anterior ? anterior.modoDoApp : null,
+      motorPadrao: entrada.motorPadrao !== undefined ? entrada.motorPadrao : anterior ? anterior.motorPadrao : null,
     });
 
     if (reconfigurando) {

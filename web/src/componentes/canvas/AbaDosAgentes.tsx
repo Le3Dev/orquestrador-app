@@ -30,6 +30,7 @@ import {
   validarAgente,
 } from "../../shared/agentesAcp";
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
+import { entrarNoMotor, ErroDosMotoresDoComputador, motoresDoComputadorDisponiveis } from "../../shared/api/motoresDoComputador";
 import type { AgenteAcp, DadosDoAgenteAcp, ModeloProntoDeAgente, SituacaoDoMotor, TipoDeMotor } from "../../shared/api/tipos";
 import { type AcoesDosShells, useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
 import { motoresDoCatalogo, registrarMotor, registrarMotores } from "../../shared/catalogoDosMotores";
@@ -285,8 +286,34 @@ function CartaoDoMotor({
     }
   };
 
+  /** No app desktop, o Codex entra sem terminal (o app abre o navegador); falhou, o terminal fica de alternativa. */
+  const entrarSemTerminal = async (): Promise<boolean> => {
+    setEntrando(true);
+    setResultado({ nivel: "info", texto: `Abrimos o navegador para você entrar no ${rotulo}. Termine por lá e volte aqui.` });
+    try {
+      await entrarNoMotor("codex");
+      setResultado({ nivel: "ok", texto: `Conectado ao ${rotulo}.` });
+      setEntrando(false);
+      await testar();
+      return true;
+    } catch (falha) {
+      const motivo = falha instanceof Error ? falha.message : String(falha);
+      if (falha instanceof ErroDosMotoresDoComputador && (falha.codigo === "cancelado" || falha.codigo === "sem-assinatura")) {
+        setResultado({ nivel: "aviso", texto: motivo });
+        return true;
+      }
+      setResultado({ nivel: "aviso", texto: `${motivo} Abrindo o terminal como alternativa…` });
+      return false;
+    } finally {
+      setEntrando(false);
+    }
+  };
+
   const entrar = async () => {
     if (entrando || comandoDeLogin === "") {
+      return;
+    }
+    if (motor === "codex" && motoresDoComputadorDisponiveis() && (await entrarSemTerminal())) {
       return;
     }
     if (shells === null) {
@@ -376,7 +403,11 @@ function CartaoDoMotor({
               type="button"
               className={`btn btn-sm ${leitura.nivel === "sem-login" ? "btn-cta" : "btn-outline"}`}
               aria-label={`Entrar no ${rotulo}`}
-              title={`Abre um terminal no canvas e roda ${comandoDeLogin}`}
+              title={
+                motor === "codex" && motoresDoComputadorDisponiveis()
+                  ? "Abre o navegador para você entrar na sua conta"
+                  : `Abre um terminal no canvas e roda ${comandoDeLogin}`
+              }
               aria-busy={entrando}
               disabled={entrando}
               onClick={() => void entrar()}
