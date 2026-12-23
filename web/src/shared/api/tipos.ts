@@ -179,6 +179,11 @@ export interface DadosDaConfiguracao {
    * (servidores e eventos anteriores à opção) vale "todos".
    */
   subagentesProntos?: SelecaoDeSubagentesProntos;
+  /**
+   * Manda ao celular os avisos deste Orquestrador (planos, perguntas, fim e falhas). Ausente
+   * (servidores e orquestradores anteriores à opção) vale ligado.
+   */
+  avisarNoCelular?: boolean;
 }
 
 /**

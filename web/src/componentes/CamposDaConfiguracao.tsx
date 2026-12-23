@@ -109,6 +109,8 @@ export function CamposDaConfiguracao({
   // Ausente (orquestrador antigo): recebe todos, como antes da opção.
   const prontos: SelecaoDeSubagentesProntos = valor.subagentesProntos ?? "todos";
   const modoDosProntos: ModoDosProntos = Array.isArray(prontos) ? "escolher" : prontos;
+  // Ausente (orquestrador antigo): avisa no celular.
+  const avisarNoCelular = valor.avisarNoCelular ?? true;
 
   function mudar<Campo extends keyof DadosDaConfiguracao>(campo: Campo, novo: DadosDaConfiguracao[Campo]): void {
     aoMudar({ ...valor, [campo]: novo });
@@ -340,6 +342,26 @@ export function CamposDaConfiguracao({
       <LinhaDoNavegador valor={valor} aoMudar={aoMudar} />
       <LinhaDoComputador valor={valor} aoMudar={aoMudar} />
       <LinhaDaCompactacao valor={valor} aoMudar={aoMudar} />
+
+      <div className="linha-da-criacao">
+        <Rotulo
+          titulo={t("canvasConfiguracoes.celular.orquestradorTitulo")}
+          dica={t("canvasConfiguracoes.celular.orquestradorDica")}
+          explicacao={t("canvasConfiguracoes.celular.orquestradorExplicacao")}
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <button
+            type="button"
+            role="switch"
+            className="interruptor self-start"
+            aria-checked={avisarNoCelular}
+            onClick={() => mudar("avisarNoCelular", !avisarNoCelular)}
+          >
+            <span className="interruptor-trilho" aria-hidden="true" />
+            {t("canvasConfiguracoes.celular.avisarNoCelular")}
+          </button>
+        </div>
+      </div>
 
       {tamanhoDaLetra !== undefined && (
         <div className="linha-da-criacao">
