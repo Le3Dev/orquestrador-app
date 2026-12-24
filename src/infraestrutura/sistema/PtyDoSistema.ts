@@ -43,7 +43,8 @@ export function comandoDoShell(
   plataforma: NodeJS.Platform = process.platform,
 ): { arquivo: string; argumentos: string[] } {
   if (plataforma === "win32") {
-    return { arquivo: "powershell.exe", argumentos: [] };
+    const comSpec = ambiente.ComSpec !== undefined && ambiente.ComSpec !== "" ? ambiente.ComSpec : undefined;
+    return { arquivo: comSpec ?? "cmd.exe", argumentos: [] };
   }
   const shell = ambiente.SHELL !== undefined && ambiente.SHELL !== "" ? ambiente.SHELL : undefined;
   return { arquivo: shell ?? (plataforma === "darwin" ? "/bin/zsh" : "/bin/bash"), argumentos: ["-l"] };

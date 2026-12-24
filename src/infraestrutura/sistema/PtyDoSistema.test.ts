@@ -58,7 +58,15 @@ describe("comandoDoShell", () => {
     expect(comandoDoShell({ SHELL: "" }, "linux")).toEqual({ arquivo: "/bin/bash", argumentos: ["-l"] });
   });
 
-  it("no Windows, powershell.exe", () => {
-    expect(comandoDoShell({ SHELL: "/bin/zsh" }, "win32")).toEqual({ arquivo: "powershell.exe", argumentos: [] });
+  it("no Windows, usa o ComSpec do ambiente", () => {
+    expect(comandoDoShell({ ComSpec: "C:\\Windows\\System32\\cmd.exe" }, "win32")).toEqual({
+      arquivo: "C:\\Windows\\System32\\cmd.exe",
+      argumentos: [],
+    });
+  });
+
+  it("no Windows sem ComSpec, usa cmd.exe", () => {
+    expect(comandoDoShell({}, "win32")).toEqual({ arquivo: "cmd.exe", argumentos: [] });
+    expect(comandoDoShell({ ComSpec: "" }, "win32")).toEqual({ arquivo: "cmd.exe", argumentos: [] });
   });
 });
