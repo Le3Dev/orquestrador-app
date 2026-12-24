@@ -1,13 +1,19 @@
 @import "tailwindcss";
+@import "./vidro-dos-modais.css";
 
 /* ==========================================================================
    Tema Claude — escuro
    ==========================================================================
    Paleta da identidade visual da Anthropic (o sistema roda sobre o Claude):
    escuro #141413, claro #faf9f5, cinzas #b0aea5 / #e8e6dc e os acentos
-   laranja #d97757, azul #6a9bcc e verde #788c5d. Títulos em Poppins,
-   respostas do Claude em Lora (serifada, como no claude.ai) e dados técnicos
+   laranja (terracota #d97757, em degradê até o champanhe #f3dfa0), azul #6a9bcc e verde #788c5d.
+   Títulos em Poppins, respostas do Claude em Lora (serifada, como no claude.ai) e dados técnicos
    em JetBrains Mono.
+
+   Visual "Aurora fosca, fundo Suave, cor Alvorada": janelas de canto 20 px, controles, botões e
+   fichas em pílula, fundo de uma cor só com a grade de pontos âmbar no canvas, ligações pontilhadas
+   com brilho e botões de ação em degradê. O logotipo e o mascote (assets) seguem na Tangerina
+   #ff7a1a da marca: só a interface usa o terracota.
 
    Diverge de propósito do Design System Vaccinar (ConexaoVaccinarv2): é a
    única tela da empresa que é, ela mesma, um console do Claude. Os nomes dos
@@ -21,19 +27,30 @@
   --claude-claro: #faf9f5;
   --claude-cinza-medio: #b0aea5;
   --claude-cinza-claro: #e8e6dc;
+  /* Destaque da interface: o terracota da cor "Alvorada" (era a Tangerina #ff7a1a, que segue só no
+   * logotipo e no mascote). Vai em degradê até o champanhe (--ambar). Texto sobre ele sempre escuro
+   * (#141413, cerca de 6:1); branco reprova. */
   --claude-laranja: #d97757;
+  --ambar: #f3dfa0;
   --claude-azul: #6a9bcc;
   --claude-verde: #788c5d;
   --claude-vermelho: #bf4d43;
-  --claude-kraft: #d4a27f;
+  --claude-kraft: #e0c4a0;
+  --preto: #000000;
+  /* Véu: a tinta das camadas translúcidas sobre as superfícies (claro no escuro; escuro no modo claro).
+   * Realce: o alvo dos textos clareados. Sombra: a cor das sombras projetadas. */
+  --veu: var(--claude-claro);
+  --realce: var(--claude-claro);
+  --sombra-cor: #000000;
 
-  /* Superfícies (do fundo para cima) */
+  /* Superfícies (do fundo para cima). O fundo da tela segue #141413: é a cor fixa da janela do
+   * Electron (COR_BARRA em electron/main.js). */
   --screen-bg: var(--claude-escuro);
-  --surface: #1c1c1a;
-  --surface-2: #232321;
-  --surface-3: #2c2c29;
-  --border: color-mix(in srgb, var(--claude-claro) 10%, transparent);
-  --border-forte: color-mix(in srgb, var(--claude-claro) 18%, transparent);
+  --surface: #201c18;
+  --surface-2: #2a2520;
+  --surface-3: #362f29;
+  --border: color-mix(in srgb, var(--veu) 10%, transparent);
+  --border-forte: color-mix(in srgb, var(--veu) 20%, transparent);
   /* Barra de título do app desktop: a mesma cor de COR_BARRA em
    * electron/main.js (fundo da janela e overlay das janelas pequenas). */
   --barra-de-titulo: #141413;
@@ -41,7 +58,8 @@
   /* Texto */
   --primary: var(--claude-claro);
   --secondary: var(--claude-cinza-medio);
-  --muted: color-mix(in srgb, var(--claude-cinza-medio) 70%, var(--claude-escuro));
+  /* Clareado para passar em AA sobre as superfícies. */
+  --muted: #9a988f;
   --caption: var(--claude-cinza-claro);
   --placeholder: color-mix(in srgb, var(--claude-cinza-medio) 55%, var(--claude-escuro));
 
@@ -58,8 +76,60 @@
   --radius-card: 10px;
   --radius-input: 8px;
   --radius-button: 8px;
-  --shadow-card: 0 1px 0 color-mix(in srgb, var(--claude-claro) 4%, transparent) inset,
-    0 12px 32px -16px rgba(0, 0, 0, .6);
+  --shadow-card: 0 1px 0 color-mix(in srgb, var(--veu) 4%, transparent) inset,
+    0 12px 32px -16px color-mix(in srgb, var(--sombra-cor) 60%, transparent);
+
+  /* ---- Visual Aurora (fosca), fundo Suave, cor Alvorada ---- */
+  /* Formas: janelas de canto 20 px; ilhas 22 px; barras, controles e fichas em pílula. */
+  --raio-ilha: 22px;
+  --raio-barra: 999px;
+  --raio-no: 20px;
+  --raio-controle: 999px;
+  --raio-ficha: 999px;
+
+  /* Ilhas (os painéis de vidro fosco que flutuam sobre o canvas). */
+  --ilha-fundo: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  --ilha-desfoque: blur(24px) saturate(1.6);
+  --ilha-borda: color-mix(in srgb, var(--ambar) 22%, transparent);
+  --ilha-sombra:
+    0 1px 0 color-mix(in srgb, var(--veu) 12%, transparent) inset,
+    0 20px 48px -16px color-mix(in srgb, var(--preto) 85%, transparent);
+
+  /* Janelas do canvas. Selecionada: borda dourada e o brilho laranja em volta, sem o anel largo
+   * colado na borda. */
+  --no-fundo: color-mix(in srgb, var(--surface) 90%, transparent);
+  /* Barra de título: lisa, um véu claro sobre o fundo da própria janela (sem degradê, em todos os tipos). */
+  --no-barra-altura: 44px;
+  --no-barra-fundo: color-mix(in srgb, var(--veu) 4%, transparent);
+  --no-borda: color-mix(in srgb, var(--veu) 12%, transparent);
+  --no-borda-ativa: color-mix(in srgb, var(--ambar) 80%, transparent);
+  --no-sombra: 0 30px 60px -24px color-mix(in srgb, var(--preto) 90%, transparent);
+  --no-sombra-ativa:
+    0 0 70px -6px color-mix(in srgb, var(--claude-laranja) 55%, transparent),
+    0 34px 64px -24px color-mix(in srgb, var(--preto) 90%, transparent);
+  --no-espaco: 16px;
+
+  /* Papel: o fundo do desenho de artefato no minimapa. */
+  --papel-fundo: var(--claude-claro);
+
+  /* Fundo do canvas: a cor da tela, lisa, e a grade de pontos âmbar. */
+  --grade-cor: color-mix(in srgb, var(--ambar) 18%, transparent);
+
+  /* Ligações: pontilhadas, mais grossas e com brilho. */
+  --lig-a: var(--claude-laranja);
+  --lig-b: var(--ambar);
+  --lig-largura: 2.6;
+  --lig-traco: 1 9;
+  --lig-brilho: drop-shadow(0 0 8px color-mix(in srgb, var(--claude-laranja) 70%, transparent));
+
+  /* Fichas (chips). */
+  --ficha-fundo: color-mix(in srgb, var(--veu) 7%, transparent);
+  --ficha-borda: transparent;
+
+  /* Botões de ação: o degradê terracota → champanhe, com texto escuro. */
+  --botao-fundo: linear-gradient(120deg, var(--claude-laranja), var(--ambar));
+  --botao-texto: var(--claude-escuro);
+  --botao-sombra: 0 8px 22px -6px color-mix(in srgb, var(--claude-laranja) 80%, transparent);
 
   /* Movimento: a entrada do que abre por cima (seção "Surgir") e o brilho da
    * janela selecionada. A mola passa um tiquinho do fim e assenta. */
@@ -162,28 +232,30 @@ h3 { font-size: 12px; font-weight: 600; }
   gap: 7px;
   height: 36px;
   padding: 0 16px;
-  border-radius: var(--radius-button);
+  border-radius: var(--raio-controle);
   border: 1px solid transparent;
   font-family: var(--fonte-titulo);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s;
+  transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, filter .15s;
   white-space: nowrap;
 }
 
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 
+/* Ação principal: o degradê terracota → champanhe, texto escuro e a sombra quente por baixo. */
 .btn-cta {
-  background: var(--active);
-  color: var(--claude-escuro);
-  box-shadow: 0 0 0 0 transparent;
+  background: var(--botao-fundo);
+  /* O degradê cobre também a borda transparente do .btn; senão ele se repete nela e deixa uma lasca nas beiradas. */
+  background-origin: border-box;
+  color: var(--botao-texto);
+  font-weight: 600;
+  box-shadow: var(--botao-sombra);
 }
-.btn-cta:not(:disabled):hover {
-  background: color-mix(in srgb, var(--active) 88%, var(--claude-claro));
-  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--active) 70%, transparent);
-}
+.btn-cta:disabled { box-shadow: none; }
+.btn-cta:not(:disabled):hover { filter: brightness(1.08); }
 
 .btn-outline {
   background: var(--surface-2);
@@ -203,6 +275,8 @@ h3 { font-size: 12px; font-weight: 600; }
 .btn-danger:not(:disabled):hover { background: color-mix(in srgb, var(--error) 16%, transparent); }
 
 .btn-sm { height: 28px; padding: 0 10px; font-size: 11.5px; }
+/* Pausar/continuar do prompt: só o ícone, quadrado na altura do btn-sm vizinho (cancelar). */
+.btn-sm.botao-de-pausa { width: 28px; padding: 0; font-size: 12px; flex-shrink: 0; }
 
 /* --------------------------------------------------------------------------
    Cards e superfícies
@@ -316,20 +390,34 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
    Alertas
    -------------------------------------------------------------------------- */
 
+/* Borda inteira sutil na cor do tom, sem faixa colorida na lateral. Sem tom, a borda comum. */
 .alert {
   padding: 9px 12px;
   border-radius: var(--radius-input);
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--secondary);
   font-size: 12.5px;
   color: var(--caption);
 }
 
-.alert-success { border-left-color: var(--success); }
-.alert-error   { border-left-color: var(--error); background: color-mix(in srgb, var(--error) 8%, var(--surface-2)); }
-.alert-info    { border-left-color: var(--info); }
-.alert-warning { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, var(--surface-2)); }
+.alert-success { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.alert-error   { border-color: color-mix(in srgb, var(--error) 40%, var(--border)); background: color-mix(in srgb, var(--error) 8%, var(--surface-2)); }
+.alert-info    { border-color: color-mix(in srgb, var(--info) 40%, var(--border)); }
+.alert-warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); background: color-mix(in srgb, var(--warning) 7%, var(--surface-2)); }
+
+/* Aviso do canvas na coluna da esquerda (ErroDoCanvas): compacto, largura pelo texto, X no canto. */
+.aviso-do-canvas {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  width: fit-content;
+  max-width: min(480px, 100%);
+  margin-top: 6px;
+  padding: 4px 4px 4px 10px;
+  line-height: 1.4;
+}
+.aviso-do-canvas > span { flex: 1; min-width: 0; padding: 2px 0; }
+.aviso-do-canvas > .botao-icone { width: 22px; height: 22px; }
 
 /* --------------------------------------------------------------------------
    Barras de rolagem
@@ -358,7 +446,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   letter-spacing: .04em;
   text-transform: uppercase;
   white-space: nowrap;
-  color: color-mix(in srgb, var(--cor-da-etiqueta) 85%, var(--claude-claro));
+  color: color-mix(in srgb, var(--cor-da-etiqueta) 85%, var(--realce));
   background: color-mix(in srgb, var(--cor-da-etiqueta) 13%, transparent);
   border: 1px solid color-mix(in srgb, var(--cor-da-etiqueta) 35%, transparent);
 }
@@ -368,16 +456,63 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .etiqueta-success { --cor-da-etiqueta: var(--success); }
 .etiqueta-error   { --cor-da-etiqueta: var(--error); }
 .etiqueta-warning { --cor-da-etiqueta: var(--warning); }
-.etiqueta-pulso::before { animation: pulso-ponto 1.4s ease-out infinite; }
+/* O pulso do ponto: um disco da cor do ponto, a 70%, que cresce até 7 px além
+ * da borda dele e se apaga. Só `transform` e `opacity`, que rodam no
+ * compositor: o anel de `box-shadow` animado de antes recalculava o estilo e
+ * repintava a cada quadro, 60 vezes por segundo, enquanto houvesse alguém
+ * trabalhando. A escala é a do anel no fim: (lado + 14) / lado. Na etiqueta, o
+ * ponto é o `::before`; o disco é o `::after`, posto sobre ele e, com o
+ * `isolation`, pintado logo acima do fundo da etiqueta e abaixo do ponto e do
+ * texto, como a sombra. */
+.etiqueta-pulso { position: relative; isolation: isolate; }
+.etiqueta-pulso::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 8px;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cor-da-etiqueta) 70%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: pulso-ponto-da-etiqueta 1.4s ease-out infinite;
+}
 
+/* 6 px: (6 + 14) / 6. */
+@keyframes pulso-ponto-da-etiqueta {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(3.3333); }
+}
+/* 7 px: (7 + 14) / 7. */
 @keyframes pulso-ponto {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--cor-da-etiqueta, var(--active)) 70%, transparent); }
-  100% { box-shadow: 0 0 0 7px transparent; }
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(3); }
+}
+/* 10 px: (10 + 14) / 10. */
+@keyframes pulso-ponto-de-erro {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(2.4); }
 }
 
 .ponto-de-status { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
-.ponto-de-status-ativo { background: var(--active); animation: pulso-ponto 1.4s ease-out infinite; }
-.ponto-de-status-erro { --cor-da-etiqueta: var(--error); width: 10px; height: 10px; background: var(--error); animation: pulso-ponto 1.2s ease-out infinite; }
+.ponto-de-status-ativo { position: relative; background: var(--active); }
+.ponto-de-status-erro { --cor-da-etiqueta: var(--error); position: relative; width: 10px; height: 10px; background: var(--error); }
+/* O disco fica por cima do próprio ponto: da mesma cor, não muda o miolo. */
+.ponto-de-status-ativo::after,
+.ponto-de-status-erro::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cor-da-etiqueta, var(--active)) 70%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: pulso-ponto 1.4s ease-out infinite;
+}
+.ponto-de-status-erro::after { animation: pulso-ponto-de-erro 1.2s ease-out infinite; }
 .ponto-de-status-ok { width: 10px; height: 10px; background: var(--success); }
 
 /* Faixa de conexão no topo do canvas: grande de propósito. Com o servidor
@@ -392,7 +527,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: var(--radius-card);
   font-size: 12.5px;
   color: var(--primary);
-  box-shadow: 0 18px 50px -12px rgba(0, 0, 0, .85);
+  box-shadow: 0 18px 50px -12px color-mix(in srgb, var(--sombra-cor) 85%, transparent);
   animation: descer .3s ease-out both;
 }
 .aviso-de-conexao .ponto-de-status { margin-top: 4px; }
@@ -419,13 +554,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
-  border-radius: 6px;
+  padding: 1px 9px;
+  border-radius: var(--raio-ficha);
   font-family: var(--fonte-mono);
   font-size: 10.5px;
   color: var(--secondary);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
+  background: var(--ficha-fundo);
+  border: 1px solid var(--ficha-borda);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -439,7 +574,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .medidor > span { display: block; height: 100%; border-radius: 99px; background: var(--active); }
 .medidor-alto > span { background: var(--error); }
 
-/* Ladrilho com o ícone do Orquestrador (logo da barra, tela vazia). */
+/* Ladrilho com o ícone do Orquestrador (logo da barra). */
 .no-orquestrador-icone {
   display: grid;
   place-items: center;
@@ -448,6 +583,46 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: 10px;
   color: var(--active);
   background: color-mix(in srgb, var(--active) 14%, var(--surface-3));
+}
+
+/* Quadro do canvas vazio: o mascote feliz quica como um slime (estica ao subir,
+ * achata ao tocar o chão) e a sombra encolhe enquanto ele está no ar.
+ * 64px de largura: 4px por célula da grade de 16, pixel nítido. */
+.mascote-do-canvas-vazio { display: flex; flex-direction: column; align-items: center; padding-top: 12px; }
+.mascote-quicando {
+  display: block;
+  width: 64px;
+  height: auto;
+  image-rendering: pixelated;
+  user-select: none;
+  transform-origin: 50% 100%;
+  animation: slime-quicando 2.4s ease-in-out infinite;
+  will-change: transform;
+}
+.sombra-do-mascote {
+  width: 48px;
+  height: 6px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--active) 28%, transparent);
+  animation: sombra-do-slime 2.4s ease-in-out infinite;
+}
+@keyframes slime-quicando {
+  0%, 84%, 100% { transform: translateY(0) scale(1, 1); }
+  10% { transform: translateY(0) scale(1.08, .9); }
+  22% { transform: translateY(-4px) scale(.94, 1.08); }
+  40% { transform: translateY(-12px) scale(1, 1); }
+  58% { transform: translateY(-2px) scale(.96, 1.05); }
+  66% { transform: translateY(0) scale(1.1, .88); }
+  76% { transform: translateY(0) scale(.97, 1.03); }
+}
+@keyframes sombra-do-slime {
+  0%, 84%, 100% { transform: scaleX(1); opacity: 1; }
+  10%, 66% { transform: scaleX(1.12); opacity: 1; }
+  40% { transform: scaleX(.6); opacity: .45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascote-quicando, .sombra-do-mascote { animation: none; }
 }
 
 /* Cursor piscando, estilo terminal. */
@@ -465,18 +640,29 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   animation: varrer 1.4s ease-in-out infinite;
 }
 @keyframes varrer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+/* Orquestrador pausado: a faixa para no meio, esmaecida, na cor de aviso. */
+.faixa-de-progresso-pausada::after {
+  animation: none;
+  transform: translateX(95%);
+  opacity: .6;
+  background: linear-gradient(90deg, transparent, var(--warning), transparent);
+}
 
 /* ---------------- Canvas (React Flow com as cores do tema) ---------------- */
 
 .react-flow {
   --xy-background-color: var(--screen-bg);
-  --xy-background-pattern-dots-color-default: color-mix(in srgb, var(--claude-claro) 13%, transparent);
-  --xy-edge-stroke: var(--border-forte);
-  --xy-edge-stroke-width: 1.6;
-  --xy-node-border-radius: 12px;
-  --xy-minimap-background-color: var(--surface);
-  --xy-minimap-mask-background-color: color-mix(in srgb, black 55%, transparent);
-  --xy-minimap-mask-stroke-color: var(--border-forte);
+  --xy-background-pattern-dots-color-default: var(--grade-cor);
+  --xy-edge-stroke: color-mix(in srgb, var(--lig-b) 40%, var(--border-forte));
+  --xy-edge-stroke-width: var(--lig-largura);
+  --xy-node-border-radius: var(--raio-no);
+  --xy-minimap-background-color: var(--ilha-fundo);
+  --xy-minimap-node-background-color: color-mix(in srgb, var(--surface-3) 82%, transparent);
+  --xy-minimap-node-stroke-color: var(--border-forte);
+  --xy-minimap-node-stroke-width: 1px;
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--preto) 22%, transparent);
+  --xy-minimap-mask-stroke-color: var(--active);
+  --xy-minimap-mask-stroke-width: 1.5px;
   --xy-controls-button-background-color: var(--surface-2);
   --xy-controls-button-background-color-hover: var(--surface-3);
   --xy-controls-button-color: var(--secondary);
@@ -487,13 +673,63 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   --xy-attribution-background-color: transparent;
 }
 
+/* Ligações pontilhadas, de ponta redonda, com um brilho quente. O brilho (`filter`) sai enquanto o
+ * canvas se move, quando as linhas são redesenhadas a cada quadro, e das linhas de situação
+ * (concluído, falhou, cancelado), que têm a cor delas. As linhas que se desenham ou se recolhem
+ * (pathLength 1) trocam o pontilhado pelo traço da animação, nas regras delas. */
+.react-flow__edge-path {
+  stroke-dasharray: var(--lig-traco);
+  stroke-linecap: round;
+  filter: var(--lig-brilho);
+}
+.canvas-movendo .react-flow__edge-path,
+.react-flow__edge:is(.aresta-concluido, .aresta-falhou, .aresta-cancelado) .react-flow__edge-path { filter: none; }
+
 .react-flow__attribution a { color: var(--muted); }
-.react-flow__minimap { border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
-.react-flow__minimap-node.minimapa-terminal { fill: var(--surface-3); stroke: var(--border-forte); }
-.react-flow__minimap-node.minimapa-bixinho { fill: var(--active); }
-.react-flow__minimap-node.minimapa-nota { fill: color-mix(in srgb, var(--warning) 60%, var(--surface)); }
-.react-flow__minimap-node.minimapa-artefato { fill: color-mix(in srgb, var(--info) 60%, var(--surface)); }
-.react-flow__minimap-node.minimapa-previa { fill: color-mix(in srgb, var(--info) 55%, var(--surface)); }
+/* Minimapa: um cartão de vidro fosco, como as ilhas (mesmo fundo, desfoque, borda âmbar e sombra).
+ * A área visível é o retângulo de contorno terracota; o resto só escurece de leve. Cada janela é
+ * um bloco de canto redondo (o raio vem do `nodeBorderRadius` do <MiniMap>, em unidades do canvas):
+ * artefato em papel, nota em kraft, a selecionada em terracota e as demais em superfície escura
+ * translúcida. Os contornos ficam em pixels da tela (`non-scaling-stroke`), em qualquer escala. */
+.react-flow__minimap {
+  border: 1px solid var(--ilha-borda);
+  border-radius: var(--raio-ilha);
+  overflow: hidden;
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  box-shadow: var(--ilha-sombra);
+}
+/* O fundo, a máscara e o bloco padrão (superfície escura translúcida, borda fina) vêm das variáveis
+ * `--xy-minimap-*`, em `.react-flow`. */
+.react-flow__minimap-mask { stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.react-flow__minimap-node { vector-effect: non-scaling-stroke; }
+.react-flow__minimap-node.minimapa-bixinho { fill: var(--active); stroke: none; }
+.react-flow__minimap-node.minimapa-nota { fill: color-mix(in srgb, var(--claude-kraft) 55%, var(--surface-3)); }
+.react-flow__minimap-node.minimapa-artefato { fill: color-mix(in srgb, var(--papel-fundo) 75%, transparent); }
+.react-flow__minimap-node.selected {
+  fill: color-mix(in srgb, var(--active) 60%, var(--surface-3));
+  stroke: var(--active);
+}
+/* O zoom do canvas, no canto inferior esquerdo do minimapa (ZoomDoMinimapa.tsx): uma faixa da
+ * largura dele (200 + as duas bordas), ancorada onde ele fica, com o número à esquerda. Não
+ * recebe o mouse: arrastar e dar zoom no minimapa passam por ela. */
+.zoom-do-minimapa {
+  position: absolute;
+  right: 15px;
+  bottom: 51px;
+  z-index: 5;
+  width: 202px;
+  padding: 0 0 6px 10px;
+  color: var(--muted);
+  font: 10.5px/1 var(--fonte-mono);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+.canvas-modo-invisivel .zoom-do-minimapa { display: none !important; }
+@media (width < 1100px) {
+  .zoom-do-minimapa { display: none; }
+}
 /* Terminal de um Orquestrador trabalhando: contorno laranja que pulsa no
  * minimapa. `non-scaling-stroke` deixa o contorno em pixels da tela, qualquer
  * que seja a escala do minimapa. Parado (sem pulso) com o reduzir movimento,
@@ -514,7 +750,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   fill: var(--surface-3);
   stroke: color-mix(in srgb, var(--active) 35%, var(--muted));
 }
-.react-flow__controls { border-radius: var(--radius-input); overflow: hidden; border: 1px solid var(--border); }
+.react-flow__controls { border-radius: var(--raio-ilha); overflow: hidden; border: 1px solid var(--ilha-borda); }
 /* O botão do minimapa, no canto inferior direito (o minimapa vem recolhido):
  * aceso enquanto o minimapa aparece, que fica logo acima dele (botão de 26 +
  * bordas + respiro de 8). */
@@ -539,7 +775,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .react-flow__nodesselection { display: none; }
 
 /* A barra do grupo: no alto do canvas, centralizada, logo abaixo da faixa da barra do canvas. */
-.react-flow__panel.painel-da-barra-do-grupo { margin-top: 66px; }
+.react-flow__panel.painel-da-barra-do-grupo { margin-top: 74px; }
 .barra-do-grupo {
   display: flex;
   align-items: center;
@@ -564,6 +800,21 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .camada-de-desenho-ativa[data-ferramenta="borracha"] .camada-de-desenho-svg {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Ccircle cx='9' cy='9' r='7.5' fill='none' stroke='%23faf9f5' stroke-width='1.5'/%3E%3C/svg%3E") 9 9, cell;
 }
+/* Selecionar com a barra aberta: o <svg> continua sem pegar o ponteiro, e o vazio passa para o canvas.
+ * Só a área de toque de cada traço (a forma dele, invisível e mais larga) o pega, com a mão de mover. */
+.camada-de-desenho-selecionando .camada-de-desenho-svg { touch-action: none; }
+.camada-de-desenho-selecionando .toque-do-traco {
+  fill: none;
+  stroke: transparent;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+  cursor: move;
+}
+/* O texto vale pela caixa inteira, não só pelas letras (mais uma faixa em volta, em pixels da tela). */
+.camada-de-desenho-selecionando .toque-do-texto { fill: transparent; stroke: transparent; pointer-events: all; cursor: move; }
+/* O contorno do traço selecionado (em pixels da tela, fora do grupo do zoom). */
+.contorno-da-selecao { fill: none; stroke: var(--active); stroke-width: 1; stroke-dasharray: 5 4; pointer-events: none; }
 .traco { fill: none; stroke: var(--cor-do-traco); stroke-linecap: round; stroke-linejoin: round; }
 .traco-marca-texto { stroke-opacity: .38; }
 .traco-texto { fill: var(--cor-do-traco); stroke: none; font-family: var(--fonte-titulo); font-weight: 500; white-space: pre; }
@@ -585,7 +836,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   color: var(--cor-do-traco);
   font-family: var(--fonte-titulo);
   font-weight: 500;
-  line-height: 1.1;
+  /* A mesma altura de linha do traço desenhado (PROPORCAO_DA_LETRA.altura, em shared/canvas/desenho.ts). */
+  line-height: 1.25;
+  /* Um textarea que cresce com as linhas e com a mais longa, sem rolagem nem quebra sozinha. */
+  field-sizing: content;
+  white-space: pre;
+  overflow: hidden;
+  resize: none;
 }
 .campo-do-texto-solto::placeholder { color: color-mix(in srgb, var(--cor-do-traco) 50%, transparent); }
 
@@ -631,10 +888,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .ancora-bixinho-direita { top: 74px !important; right: calc(50% - 40px) !important; }
 
 /* Linhas terminal → bixinho, coloridas pela situação do Subagente. */
-.react-flow__edge.aresta-executando .react-flow__edge-path { stroke: var(--active); stroke-width: 2; }
+.react-flow__edge.aresta-executando .react-flow__edge-path { stroke: var(--lig-a); }
 .react-flow__edge.aresta-concluido .react-flow__edge-path { stroke: color-mix(in srgb, var(--success) 75%, transparent); }
 .react-flow__edge.aresta-falhou .react-flow__edge-path { stroke: color-mix(in srgb, var(--error) 80%, transparent); }
-.react-flow__edge.aresta-cancelado .react-flow__edge-path { stroke: var(--muted); stroke-dasharray: 3 6; }
+.react-flow__edge.aresta-cancelado .react-flow__edge-path { stroke: var(--muted); opacity: .7; }
 /* O bixinho saindo sozinho: a linha (pathLength 1) se recolhe do bixinho até o
  * terminal, no tempo da saída dele (`DURACAO_DA_SAIDA_MS`). */
 .react-flow__edge.aresta-bixinho-saindo .react-flow__edge-path {
@@ -646,6 +903,41 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
  * mas parada. A bolinha já mostra a troca, e o tracejado correndo
  * (`dashdraw`) repintava todas as linhas ativas a cada quadro. */
 .react-flow__edge.aresta-executando.animated path { animation: none; }
+/* A linha muda de cor com a situação (verde ao concluir, vermelha ao falhar) em vez de trocar de repente. */
+.react-flow__edge:is(.aresta-executando, .aresta-concluido, .aresta-falhou) .react-flow__edge-path { transition: stroke .25s ease-out; }
+
+/* Tracejado que corre do terminal ao bixinho enquanto ele trabalha: uma cópia da
+ * curva por cima da linha, só com o deslocamento do traço animado. Pausa com o
+ * canvas em movimento e sem servidor; com o reduzir movimento fica parado.
+ * (A regra acima zera a animação de qualquer `path` da linha: esta é mais específica.) */
+.react-flow__edge.aresta-executando .fio-correndo {
+  fill: none;
+  stroke: var(--lig-b);
+  stroke-width: var(--lig-largura);
+  stroke-linecap: round;
+  stroke-dasharray: var(--lig-traco);
+  opacity: .9;
+  pointer-events: none;
+  animation: fio-correndo .9s linear infinite;
+}
+/* Um passo do pontilhado (1 + 9) por ciclo: os pontos claros correm sobre os da linha. */
+@keyframes fio-correndo { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -10; } }
+.canvas-movendo .fio-correndo,
+.canvas-desconectado .fio-correndo { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge.aresta-executando .fio-correndo { animation: none; }
+}
+
+/* Pacote da tarefa (terminal → bixinho, uma vez). É SMIL: some, em vez de pausar,
+ * nos mesmos casos da bolinha e do envelope. */
+.pacote-da-tarefa { pointer-events: none; }
+.pacote-da-tarefa rect {
+  fill: var(--active);
+  stroke: color-mix(in srgb, var(--claude-escuro) 70%, transparent);
+  stroke-width: 1;
+}
+.canvas-desconectado .pacote-da-tarefa,
+.canvas-movendo .pacote-da-tarefa { display: none; }
 
 /* Bolinha que vai e volta na linha enquanto o bixinho trabalha. Núcleo claro
  * para destacar sobre a linha laranja; o halo é o próprio contorno, por baixo
@@ -698,7 +990,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--surface) 96%, transparent);
   border: 1px solid var(--border);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
 }
 
 /* ---------------- Janela de terminal (Orquestrador) ---------------- */
@@ -709,39 +1001,32 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--claude-escuro) 70%, black);
-  border: 1px solid var(--border-forte);
-  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .85), 0 0 0 1px rgba(0, 0, 0, .4);
+  border-radius: var(--raio-no);
+  /* Vidro fosco sem desfoque: 90% opaco. O `backdrop-filter` ficou de fora das janelas porque o
+   * desfoque do que passa por baixo seria refeito a cada quadro de pan, zoom e arraste. */
+  background: linear-gradient(var(--no-fundo), var(--no-fundo)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
+  border: 1px solid var(--no-borda);
+  box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
 }
 /* Plan Mode ligado. Vem antes da ativa: trabalhando, o laranja prevalece. */
 .janela-terminal-planejando { border-color: color-mix(in srgb, var(--info) 55%, transparent); }
+/* Orquestrador pausado: a borda na cor de aviso, sem o brilho de quem trabalha. */
+.janela-terminal-pausada { border-color: color-mix(in srgb, var(--warning) 50%, var(--border-forte)); }
 .janela-terminal-ativa {
   border-color: color-mix(in srgb, var(--active) 55%, var(--border-forte));
-  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .85), 0 0 34px -10px color-mix(in srgb, var(--active) 55%, transparent);
+  box-shadow: var(--no-sombra), 0 0 34px -10px color-mix(in srgb, var(--active) 55%, transparent);
 }
-/* Selecionada, a janela brilha na cor do tipo: um anel de 2 px colado à borda,
- * um halo próximo e outro largo, bem mais fortes que o brilho do chat
- * respondendo e do terminal trabalhando (as outras janelas repetem o desenho
- * na cor delas). Sombra, e não contorno: o pisca da entrega usa o contorno
- * (afastado 2 px, logo fora do anel) e passa por cima. */
+/* Selecionada, qualquer janela ganha a borda dourada e o brilho laranja largo em volta
+ * (`--no-sombra-ativa`), sem o anel colado na borda (as outras janelas repetem a regra). Sombra, e
+ * não contorno: o pisca da entrega usa o contorno e passa por cima. */
 .react-flow__node.selected .janela-terminal {
-  border-color: var(--active);
-  box-shadow:
-    0 24px 60px -24px rgba(0, 0, 0, .85),
-    0 0 0 2px color-mix(in srgb, var(--active) 75%, transparent),
-    0 0 28px 2px color-mix(in srgb, var(--active) 55%, transparent),
-    0 0 70px -6px color-mix(in srgb, var(--active) 35%, transparent);
+  border-color: var(--no-borda-ativa);
+  box-shadow: var(--no-sombra-ativa);
 }
 /* Selecionada e trabalhando: o halo de trabalho fica e o da seleção soma por cima. */
 .react-flow__node.selected .janela-terminal.janela-terminal-ativa {
-  box-shadow:
-    0 24px 60px -24px rgba(0, 0, 0, .85),
-    0 0 0 2px color-mix(in srgb, var(--active) 80%, transparent),
-    0 0 34px -10px color-mix(in srgb, var(--active) 55%, transparent),
-    0 0 28px 2px color-mix(in srgb, var(--active) 55%, transparent),
-    0 0 70px -6px color-mix(in srgb, var(--active) 40%, transparent);
+  box-shadow: var(--no-sombra-ativa), 0 0 34px -10px color-mix(in srgb, var(--active) 55%, transparent);
 }
 /* O relatório de um Subagente chegou (o envelope da linha): a borda pisca uma
  * vez em verde, por DURACAO_DO_PISCAR_MS (entrega.ts). Só o meio da animação
@@ -760,14 +1045,40 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 }
 .canvas-desconectado .janela-terminal-entrega { animation: none; }
 
+/* Barra de título das janelas do canvas: vidro fosco como as ilhas. O contêiner não pinta fundo atrás
+ * dela (o fundo começa abaixo de --no-barra-altura), então o desfoque pega o canvas. Fundo e
+ * `backdrop-filter` ficam no ::before: direto na barra, o filtro viraria bloco de contenção de
+ * `fixed` (menus e dicas). Só esta faixa desfoca; o corpo continua sem `backdrop-filter`. */
+.barra-do-terminal, .barra-da-nota, .barra-do-artefato, .barra-da-previa, .barra-do-shell, .barra-do-navegador {
+  position: relative;
+  isolation: isolate;
+}
+.barra-do-terminal::before, .barra-da-nota::before, .barra-do-artefato::before,
+.barra-da-previa::before, .barra-do-shell::before, .barra-do-navegador::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(var(--barra-tinta, var(--no-barra-fundo)), var(--barra-tinta, var(--no-barra-fundo))), var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+/* Modo invisível: sem canvas atrás, o fundo volta a ser cheio e sem desfoque. */
+html.modo-invisivel :is(.barra-do-terminal, .barra-da-nota, .barra-do-artefato, .barra-da-previa, .barra-do-shell, .barra-do-navegador)::before {
+  background: linear-gradient(var(--barra-tinta, var(--no-barra-fundo)), var(--barra-tinta, var(--no-barra-fundo))), var(--surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .barra-do-terminal {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 38px;
-  padding: 0 8px 0 12px;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--border);
+  min-height: 44px;
+  padding: 0 10px 0 var(--no-espaco);
+  border-bottom: 1px solid var(--no-borda);
   cursor: grab;
 }
 .barra-do-terminal:active { cursor: grabbing; }
@@ -811,13 +1122,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .janela-terminal-minimizada .barra-do-terminal { border-bottom: 0; }
 .conteudo-do-cartao[hidden] { display: none; }
 
-/* Terminal em tela cheia (a bolinha verde): um painel flutuante sobre a área
- * do canvas, fora do zoom, como o artefato ampliado. Acima dos painéis do
- * React Flow (z-index 5); a paleta, fora do canvas, continua por cima. */
+/* Terminal em tela cheia (a bolinha verde): um modal no <body>, fora do zoom,
+ * como a tela cheia do artefato. O fundo cobre a janela inteira, acima das
+ * ilhas e do chat; o painel começa abaixo da faixa de arraste (o padding-top
+ * vem do TSX). 49: a paleta (z-index 50, no #root) continua por cima. */
 .fundo-do-terminal-em-tela-cheia {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 49;
   display: flex;
   padding: 16px;
   background: color-mix(in srgb, var(--screen-bg) 70%, transparent);
@@ -831,7 +1143,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   background: none;
   outline: none;
 }
-.terminal-em-tela-cheia > .janela-terminal { flex: 1; }
+/* Em tela cheia o fundo é opaco: nada do canvas aparece através da janela. */
+.terminal-em-tela-cheia > .janela-terminal { flex: 1; background: var(--surface); }
 .terminal-em-tela-cheia .barra-do-terminal, .terminal-em-tela-cheia .barra-do-terminal:active { cursor: default; }
 
 .botao-icone {
@@ -840,7 +1153,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
   width: 30px;
   height: 30px;
   flex-shrink: 0;
-  border-radius: 7px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   cursor: pointer;
   font-size: 13px;
@@ -920,6 +1233,19 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .linha-erro .linha-simbolo, .linha-erro .linha-texto { color: var(--error); }
 .linha-sistema .linha-texto { color: var(--muted); }
 
+/* O girador do pedido em andamento (TranscricaoDoTerminal): os dez quadros
+ * empilhados numa faixa que sobe uma linha a cada 90 ms, em `steps`. Anima o
+ * `transform` no compositor, sem render do React a cada quadro. `overflow: clip`,
+ * e não `hidden`, recorta a linha sem virar contêiner de rolagem: a linha de base
+ * segue a do quadro visível, alinhada às colunas vizinhas. */
+.girador-do-terminal { height: 1lh; overflow: clip; }
+.girador-do-terminal-quadros { display: block; white-space: pre; animation: girar-o-girador .9s steps(10) infinite; }
+@keyframes girar-o-girador { to { transform: translateY(-100%); } }
+/* Era um timer em JS, fora da regra geral do reduzir movimento: continua girando. */
+@media (prefers-reduced-motion: reduce) {
+  .girador-do-terminal-quadros { animation-duration: .9s !important; animation-iteration-count: infinite !important; }
+}
+
 /* Progresso das tarefas do pedido em andamento (TodoWrite): a barra, "3 de 7
  * tarefas" e a tarefa atual; o clique abre a lista. Sem animação. */
 .progresso-das-tarefas { display: flex; flex-direction: column; gap: 2px; }
@@ -989,20 +1315,31 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 .prompt-do-terminal {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  gap: 6px;
+  margin: 8px 12px 6px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--border-forte);
+  border-radius: 14px;
+  background: var(--surface-2);
   font-family: var(--fonte-mono);
   font-size: 13px;
 }
-.prompt-do-terminal > span { line-height: 28px; }
+/* Foco: anel laranja (a cor de ação do app) no lugar do contorno do campo. */
+.prompt-do-terminal:focus-within {
+  border-color: var(--active);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--active) 24%, transparent);
+}
+.prompt-do-terminal > span { line-height: 34px; }
+/* Botões do prompt: alvo de 34px. */
+.prompt-do-terminal .botao-icone { width: 34px; height: 34px; }
+.prompt-do-terminal .btn { min-height: 34px; }
+.prompt-do-terminal .btn-sm.botao-de-pausa { width: 34px; }
 .prompt-do-terminal textarea {
   flex: 1;
-  min-height: 28px;
+  min-height: 34px;
   max-height: 140px;
   resize: none;
-  padding: 4px 0;
+  padding: 5px 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -1034,7 +1371,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--active); }
 
 /* Prompt com imagens: a borda e o fundo passam para a área inteira. */
 .area-do-prompt { border-top: 1px solid var(--border); background: var(--surface); }
-.area-do-prompt .prompt-do-terminal { border-top: 0; background: transparent; }
 
 .miniaturas-do-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 0; }
 .miniatura {
@@ -1119,7 +1455,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   display: grid;
   place-items: center;
   border: 2px dashed var(--active);
-  border-radius: 12px;
+  border-radius: var(--raio-no);
   font-family: var(--fonte-mono);
   font-size: 13px;
   color: var(--active);
@@ -1127,12 +1463,25 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   pointer-events: none;
 }
 
-/* O coração do sinal de vida pulsa a cada notícia do Claude. */
-.batimento { display: inline-block; animation: bater .6s ease-out 1; }
+/* O coração do sinal de vida pulsa a cada notícia do Claude: cresce e volta
+ * (`transform`) e começa laranja. O laranja é uma cópia do ícone por cima
+ * (`.batimento-cor`, TranscricaoDoTerminal) que se apaga (`opacity`): animar a
+ * `color` tirava a animação inteira do compositor, e o coração, que recomeça a
+ * cada notícia, repintava quase o tempo todo durante a escrita. */
+.batimento { position: relative; display: inline-block; animation: bater .6s ease-out 1; }
 @keyframes bater {
-  0% { transform: scale(1.6); color: var(--active); }
+  0% { transform: scale(1.6); }
   100% { transform: scale(1); }
 }
+.batimento-cor {
+  position: absolute;
+  inset: 0;
+  color: var(--active);
+  opacity: 0;
+  pointer-events: none;
+  animation: bater-cor .6s ease-out 1;
+}
+@keyframes bater-cor { from { opacity: 1; } }
 
 /* Alerta de memória, abaixo do painel de status. */
 .aviso-de-memoria {
@@ -1143,7 +1492,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   color: var(--primary);
   background: color-mix(in srgb, var(--warning) 18%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--warning) 70%, transparent);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
 }
 .aviso-de-memoria-critica {
   background: color-mix(in srgb, var(--error) 20%, var(--surface));
@@ -1177,31 +1526,36 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--cor-da-nota) 10%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--cor-da-nota) 35%, var(--border-forte));
-  box-shadow: 0 18px 44px -22px rgba(0, 0, 0, .85);
+  border-radius: var(--raio-no);
+  background: linear-gradient(color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface)), color-mix(in srgb, var(--cor-da-nota) 9%, var(--surface))) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
+  /* Sem borda externa: transparente (o tamanho não muda); a seleção a pinta de dourado. */
+  border: 1px solid transparent;
+  box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
+  /* O recorte arredondado (overflow + raio) em volta do campo de texto, que
+   * rola: sem um contexto de empilhamento aqui, o Chromium compunha cada campo
+   * como rolável próprio ao abrir a tela (umas 5 camadas por nota), e todo
+   * quadro fora do compositor pagava ~15 ms de Layerize com 30 notas, até o
+   * primeiro pan refazer as camadas. Isolada, ~4 ms. Não muda o desenho. */
+  isolation: isolate;
 }
+/* Isolada, a janela pinta por cima das alças de redimensionar (vêm antes no
+ * nó e não têm z-index): elas sobem para continuar por cima, como antes. */
+.react-flow__node-nota .react-flow__resize-control { z-index: 1; }
 .react-flow__node.selected .janela-nota {
-  border-color: var(--cor-da-nota);
-  box-shadow:
-    0 18px 44px -22px rgba(0, 0, 0, .85),
-    0 0 0 2px color-mix(in srgb, var(--cor-da-nota) 75%, transparent),
-    0 0 28px 2px color-mix(in srgb, var(--cor-da-nota) 55%, transparent),
-    0 0 70px -6px color-mix(in srgb, var(--cor-da-nota) 35%, transparent);
+  border-color: var(--no-borda-ativa);
+  box-shadow: var(--no-sombra-ativa);
 }
 
-/* A barra tem 38px: minimizada, a nota é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+/* A barra tem 44px: minimizada, a nota é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
 .barra-da-nota {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  height: 38px;
-  padding: 0 6px 0 12px;
-  background: color-mix(in srgb, var(--cor-da-nota) 16%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--cor-da-nota) 25%, var(--border));
+  height: 44px;
+  padding: 0 8px 0 var(--no-espaco);
+  border-bottom: 1px solid color-mix(in srgb, var(--cor-da-nota) 20%, var(--no-borda));
   cursor: grab;
 }
 .barra-da-nota:active { cursor: grabbing; }
@@ -1354,19 +1708,15 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--cor-do-artefato) 32%, var(--border-forte));
-  box-shadow: 0 18px 44px -22px rgba(0, 0, 0, .85);
+  border-radius: var(--raio-no);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
+  border: 1px solid color-mix(in srgb, var(--cor-do-artefato) 28%, var(--no-borda));
+  box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
 }
 .react-flow__node.selected .janela-artefato {
-  border-color: var(--cor-do-artefato);
-  box-shadow:
-    0 18px 44px -22px rgba(0, 0, 0, .85),
-    0 0 0 2px color-mix(in srgb, var(--cor-do-artefato) 75%, transparent),
-    0 0 28px 2px color-mix(in srgb, var(--cor-do-artefato) 55%, transparent),
-    0 0 70px -6px color-mix(in srgb, var(--cor-do-artefato) 35%, transparent);
+  border-color: var(--no-borda-ativa);
+  box-shadow: var(--no-sombra-ativa);
 }
 
 .barra-do-artefato {
@@ -1374,13 +1724,14 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  height: 38px;
-  padding: 0 6px 0 10px;
-  background: color-mix(in srgb, var(--cor-do-artefato) 12%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--cor-do-artefato) 22%, var(--border));
+  height: 44px;
+  padding: 0 8px 0 var(--no-espaco);
+  border-bottom: 1px solid color-mix(in srgb, var(--cor-do-artefato) 20%, var(--no-borda));
   cursor: grab;
 }
 .barra-do-artefato:active { cursor: grabbing; }
+/* A barra tem 44px, como a da nota: minimizada, a janela é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+.janela-artefato-minimizada .barra-do-artefato { border-bottom: 0; }
 
 /* "</>" (HTML) ou "M↓" (Markdown), na barra e na paleta. */
 .icone-do-artefato {
@@ -1580,8 +1931,9 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   overflow-wrap: anywhere;
 }
 
-/* Tela cheia do artefato e da prévia (JanelaEmTelaCheia: modal no document.body,
- * fora do zoom do canvas). Cantos retos: com `overflow: hidden` e o raio do
+/* Tela cheia do artefato, da prévia e do navegador do agente (JanelaEmTelaCheia: modal
+ * no document.body, fora do zoom do canvas; o fundo cobre a janela inteira e o painel
+ * começa abaixo da faixa de arraste, pelo padding-top do TSX). Cantos retos: com `overflow: hidden` e o raio do
  * painel, o canto da página (um botão, uma faixa) saía cortado em curva. */
 .janela-em-tela-cheia {
   display: flex;
@@ -1607,6 +1959,17 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   min-height: 0;
 }
 .corpo-da-tela-cheia > .vista-nativa-da-previa { flex: 1; }
+/* A nota em tela cheia: o mesmo editor do canvas (campo ou lista e o rodapé), com a cor da nota. */
+.corpo-da-tela-cheia > .nota-em-tela-cheia {
+  --cor-da-nota: var(--warning);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: color-mix(in srgb, var(--cor-da-nota) 6%, var(--surface));
+}
+.nota-em-tela-cheia .texto-da-nota,
+.nota-em-tela-cheia .lista-da-nota { font-size: 14px; padding-left: 20px; padding-right: 20px; }
 /* O desenho sobre a página do artefato em tela cheia mora dentro da própria página (desenhoNaPagina.ts):
  * aqui fica só a barrinha, no alto, centrada; o wrapper leva o transform, para a animação da barra
  * não o sobrescrever. */
@@ -1629,36 +1992,31 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   width: 100%;
   height: 100%;
   /* Sem `overflow: hidden` aqui: o balão da dica sai da barra. Quem corta os cantos é o corpo. */
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--cor-da-previa) 35%, var(--border-forte));
-  box-shadow: 0 18px 44px -22px rgba(0, 0, 0, .85);
+  border-radius: var(--raio-no);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
+  border: 1px solid color-mix(in srgb, var(--cor-da-previa) 28%, var(--no-borda));
+  box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
 }
 .react-flow__node.selected .janela-previa {
-  border-color: var(--cor-da-previa);
-  box-shadow:
-    0 18px 44px -22px rgba(0, 0, 0, .85),
-    0 0 0 2px color-mix(in srgb, var(--cor-da-previa) 75%, transparent),
-    0 0 28px 2px color-mix(in srgb, var(--cor-da-previa) 55%, transparent),
-    0 0 70px -6px color-mix(in srgb, var(--cor-da-previa) 35%, transparent);
+  border-color: var(--no-borda-ativa);
+  box-shadow: var(--no-sombra-ativa);
 }
 
-/* A barra tem 38px, como a da nota: minimizada, a prévia é só ela e a borda (ALTURA_DA_PREVIA_MINIMIZADA). */
+/* A barra tem 44px, como a da nota: minimizada, a prévia é só ela e a borda (ALTURA_DA_PREVIA_MINIMIZADA). */
 .barra-da-previa {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  height: 38px;
-  padding: 0 6px 0 12px;
-  border-radius: 11px 11px 0 0;
-  background: color-mix(in srgb, var(--cor-da-previa) 12%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--cor-da-previa) 22%, var(--border));
+  height: 44px;
+  padding: 0 8px 0 var(--no-espaco);
+  border-radius: calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px) 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cor-da-previa) 20%, var(--no-borda));
   cursor: grab;
 }
 .barra-da-previa:active { cursor: grabbing; }
-.janela-previa-minimizada .barra-da-previa { border-bottom: 0; border-radius: 11px; }
+.janela-previa-minimizada .barra-da-previa { border-bottom: 0; border-radius: calc(var(--raio-no) - 1px); }
 .barra-da-previa > svg { margin-right: 4px; }
 .barra-da-previa .botao-icone { width: 28px; height: 28px; }
 /* Perto da borda direita: o balão abre para a esquerda. */
@@ -1712,7 +2070,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border-radius: 0 0 11px 11px;
+  border-radius: 0 0 calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px);
   background: var(--surface);
 }
 .corpo-da-previa[hidden] { display: none; }
@@ -1761,7 +2119,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: 8px;
   border: 1px solid var(--border-forte);
   background: var(--surface-3);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, .5);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--sombra-cor) 50%, transparent);
   font-family: var(--fonte-texto);
   font-size: 12px;
   line-height: 1.5;
@@ -1874,8 +2232,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 
 /* Linha do terminal até a prévia que saiu dele: discreta, tracejada. */
 .react-flow__edge.aresta-previa .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--info) 45%, transparent);
-  stroke-dasharray: 5 6;
+  stroke: color-mix(in srgb, var(--brand) 60%, transparent);
 }
 
 /* ---------------- Terminal (shell de verdade no canvas) ----------------
@@ -1888,19 +2245,15 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-direction: column;
   width: 100%;
   height: 100%;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--cor-do-shell) 30%, var(--border-forte));
-  box-shadow: 0 18px 44px -22px rgba(0, 0, 0, .85);
+  border-radius: var(--raio-no);
+  background: linear-gradient(var(--surface), var(--surface)) 0 var(--no-barra-altura) / 100% calc(100% - var(--no-barra-altura)) no-repeat;
+  border: 1px solid color-mix(in srgb, var(--cor-do-shell) 26%, var(--no-borda));
+  box-shadow: var(--no-sombra);
   transition: border-color .2s, box-shadow .25s ease-out;
 }
 .react-flow__node.selected .janela-shell {
-  border-color: var(--cor-do-shell);
-  box-shadow:
-    0 18px 44px -22px rgba(0, 0, 0, .85),
-    0 0 0 2px color-mix(in srgb, var(--cor-do-shell) 70%, transparent),
-    0 0 28px 2px color-mix(in srgb, var(--cor-do-shell) 50%, transparent),
-    0 0 70px -6px color-mix(in srgb, var(--cor-do-shell) 32%, transparent);
+  border-color: var(--no-borda-ativa);
+  box-shadow: var(--no-sombra-ativa);
 }
 
 .barra-do-shell {
@@ -1908,15 +2261,16 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  height: 38px;
-  padding: 0 6px 0 12px;
-  border-radius: 11px 11px 0 0;
-  background: color-mix(in srgb, var(--cor-do-shell) 10%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--cor-do-shell) 20%, var(--border));
+  height: 44px;
+  padding: 0 8px 0 var(--no-espaco);
+  border-radius: calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px) 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cor-do-shell) 18%, var(--no-borda));
   cursor: grab;
 }
 .barra-do-shell:active { cursor: grabbing; }
 .barra-do-shell .botao-icone { width: 28px; height: 28px; }
+/* A barra tem 44px, como a da nota: minimizado, o bloco é só ela e a borda (ALTURA_DA_NOTA_MINIMIZADA). */
+.janela-shell-minimizada .barra-do-shell { border-bottom: 0; border-radius: calc(var(--raio-no) - 1px); }
 
 .corpo-do-shell {
   position: relative;
@@ -1924,9 +2278,11 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   min-height: 0;
   overflow: hidden;
   padding: 6px 4px 4px 8px;
-  border-radius: 0 0 11px 11px;
+  border-radius: 0 0 calc(var(--raio-no) - 1px) calc(var(--raio-no) - 1px);
   background: var(--surface);
 }
+/* Na tela cheia, o corpo ocupa o painel inteiro, de cantos retos como ele. */
+.corpo-da-tela-cheia > .corpo-do-shell { border-radius: 0; }
 /* O xterm ocupa o corpo inteiro; o addon-fit calcula colunas e linhas por este tamanho. */
 .quadro-do-shell { width: 100%; height: 100%; }
 .quadro-do-shell .xterm { height: 100%; }
@@ -1950,12 +2306,11 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 
 .react-flow__node-shell { background: transparent; border: 0; padding: 0; }
-.react-flow__minimap-node.minimapa-shell { fill: color-mix(in srgb, var(--success) 50%, var(--surface)); }
 
 /* Linha do terminal do Orquestrador até o shell aberto a partir dele: como a da prévia. */
 .react-flow__edge.aresta-shell .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--success) 45%, transparent);
-  stroke-dasharray: 5 6;
+  stroke: color-mix(in srgb, var(--success) 60%, transparent);
+  filter: none;
 }
 
 /* Faixa de servidores logo acima do prompt do terminal: uma linha, um chip por
@@ -2051,20 +2406,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
  * terminal liga o item), a chegada que cobre o terminal durante a ligação, a
  * linha (cheia, para não confundir com a tracejada da prévia que saiu do
  * terminal) e os chips logo acima do prompt. */
-.react-flow__handle.alca-de-ligacao {
-  width: 12px;
-  height: 12px;
-  background: var(--surface-2);
-  border: 1.5px solid color-mix(in srgb, var(--info) 80%, transparent);
-  opacity: 0;
-  transition: opacity .12s ease, background-color .12s ease;
-  z-index: 6;
-}
-.react-flow__node:hover .alca-de-ligacao,
-.react-flow__node.selected .alca-de-ligacao,
-.react-flow__handle.alca-de-ligacao.connectingfrom { opacity: 1; }
-.react-flow__handle.alca-de-ligacao:hover,
-.react-flow__handle.alca-de-ligacao.connectingfrom { background: var(--info); }
+/* A bolinha (`.alca-de-ligacao`), sempre à vista, fica em componentes/canvas/bolinhaDeLigacao.css. */
 .react-flow__handle.chegada-da-ligacao {
   inset: 0;
   width: auto;
@@ -2073,40 +2415,159 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   min-height: 0;
   transform: none;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--raio-no);
   background: transparent;
   z-index: 5;
+  /* Durante o arraste, a `LinhaDeConexao` acende por id as janelas que aceitam a linha (de leve) e a de
+   * destino (forte), com estas sombras; as que não aceitam ficam apagadas. */
+  --sombra-da-candidata: 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent);
+  --sombra-do-alvo: 0 0 0 3px color-mix(in srgb, var(--brand) 50%, transparent), inset 0 0 0 1.5px var(--brand);
+  transition: box-shadow .25s ease;
 }
-.react-flow__handle.chegada-da-ligacao.connectionindicator { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 35%, transparent); }
-.react-flow__handle.chegada-da-ligacao.connectingto.valid {
-  box-shadow: inset 0 0 0 2px var(--info);
-  background: color-mix(in srgb, var(--info) 8%, transparent);
+/* A linha que segue o mouse ao arrastar da bolinha: tracejada, correndo no sentido da ligação. */
+.linha-de-conexao-traco {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 7 6;
+  animation: linha-de-conexao-correndo .6s linear infinite;
 }
-.react-flow__connection-path { stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 4 4; }
-.react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 55%, transparent); stroke-width: 1.5; }
-.react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: color-mix(in srgb, var(--info) 80%, transparent); }
-.react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--info); stroke-width: 2.5; }
+@keyframes linha-de-conexao-correndo { to { stroke-dashoffset: -13; } }
+.canvas-movendo .linha-de-conexao-traco { animation-play-state: paused; }
+.react-flow__edge.aresta-ligacao .react-flow__edge-path { stroke: color-mix(in srgb, var(--lig-b) 70%, transparent); }
+.react-flow__edge.aresta-ligacao:hover .react-flow__edge-path { stroke: var(--lig-b); }
+.react-flow__edge.aresta-ligacao.selected .react-flow__edge-path { stroke: var(--lig-b); stroke-width: 3.4; }
 
 /* ---------------- Vínculos entre orquestradores ----------------
  * A linha mais grossa e quente (a cor de destaque), com um elo no meio. */
-.react-flow__edge.aresta-vinculo .react-flow__edge-path { stroke: var(--active); stroke-width: 2.5; stroke-dasharray: 10 5; opacity: .85; }
+.react-flow__edge.aresta-vinculo .react-flow__edge-path { stroke: var(--lig-a); stroke-width: 3.2; stroke-dasharray: 1 10; opacity: .85; }
 .react-flow__edge.aresta-vinculo:hover .react-flow__edge-path,
-.react-flow__edge.aresta-vinculo.selected .react-flow__edge-path { opacity: 1; stroke-width: 3.5; }
+.react-flow__edge.aresta-vinculo.selected .react-flow__edge-path { opacity: 1; stroke-width: 4; }
 .react-flow__edge.aresta-vinculo { cursor: pointer; }
 .elo-do-vinculo { fill: var(--surface-2); stroke: var(--active); stroke-width: 2; pointer-events: none; }
-.item-de-vinculo {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  min-width: 0;
-  padding: 5px 8px;
-  border-radius: 6px;
-  text-align: left;
-  font-size: 12px;
+
+/* Ligou agora: a linha (pathLength 1) se desenha da origem do arraste ao destino; desligou: se recolhe até a
+ * origem antes de sumir (`useAnimacaoDasLinhas`, nos tempos de lá). Uma vez só, então não pausam ao mover. */
+.react-flow__edge.aresta-nascendo .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: desenhar-linha .42s cubic-bezier(.4, 0, .2, 1) both;
 }
-.item-de-vinculo:hover:not(:disabled) { background: color-mix(in srgb, var(--active) 12%, transparent); }
-.item-de-vinculo:disabled { opacity: .6; }
+.react-flow__edge.aresta-nascendo-ao-contrario .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: desenhar-linha-ao-contrario .42s cubic-bezier(.4, 0, .2, 1) both;
+}
+.react-flow__edge.aresta-saindo { pointer-events: none; }
+.react-flow__edge.aresta-saindo .react-flow__edge-path {
+  stroke-dasharray: 1 1;
+  animation: recolher-linha .35s ease-in both;
+}
+@keyframes desenhar-linha { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes desenhar-linha-ao-contrario { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+
+/* A comunicação entre os dois orquestradores (`ArestaDoVinculo`): acesa enquanto o destino trabalha, a linha
+ * esquenta, ganha um brilho laranja por baixo (um traço largo e translúcido, sem `filter`) e um fluxo leve de
+ * traços no sentido da conversa. Ao apagar, tudo esfria aos poucos em 1,4 s (`DURACAO_DO_APAGAR_MS`). */
+.react-flow__edge.aresta-vinculo .react-flow__edge-path {
+  transition: stroke 1.4s cubic-bezier(.4, 0, .2, 1), opacity 1.4s cubic-bezier(.4, 0, .2, 1), stroke-width .2s ease;
+}
+.react-flow__edge.aresta-vinculo.vinculo-aceso .react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--brand) 55%, var(--claude-claro));
+  opacity: 1;
+  transition-duration: .35s, .35s, .2s;
+}
+.brilho-do-vinculo {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 10;
+  stroke-linecap: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
+}
+.brilho-do-vinculo.acesa {
+  opacity: .45;
+  transition-duration: .35s;
+  animation: acender-o-vinculo .35s ease-out;
+}
+/* O fluxo: faíscas HTML (6 × 2 px, como os traços de antes) que andam pela curva só com `transform`, então o
+ * navegador as anima no compositor, a 60 quadros, sem repintar a linha nem ocupar a thread principal. O
+ * `stroke-dashoffset` (antes) repintava a linha a cada passo: contínuo pesava o dobro, e em `steps(8)` ficava
+ * travado. Os pontos da curva vêm em `--x0`...`--a16` (`passosDoFluxo`). Só existe com a linha acesa ou apagando. */
+.fluxo-do-vinculo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.4s cubic-bezier(.4, 0, .2, 1);
+}
+.fluxo-do-vinculo.acesa {
+  opacity: .9;
+  transition-duration: .35s;
+  animation: acender-o-vinculo .35s ease-out;
+}
+.faisca-do-vinculo {
+  position: absolute;
+  top: -1px;
+  left: -3px;
+  width: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  animation: fluxo-do-vinculo 1s linear infinite;
+}
+.fluxo-do-vinculo.volta .faisca-do-vinculo { animation-direction: reverse; }
+@keyframes fluxo-do-vinculo {
+  0% { transform: translate(var(--x0), var(--y0)) rotate(var(--a0)); }
+  6.25% { transform: translate(var(--x1), var(--y1)) rotate(var(--a1)); }
+  12.5% { transform: translate(var(--x2), var(--y2)) rotate(var(--a2)); }
+  18.75% { transform: translate(var(--x3), var(--y3)) rotate(var(--a3)); }
+  25% { transform: translate(var(--x4), var(--y4)) rotate(var(--a4)); }
+  31.25% { transform: translate(var(--x5), var(--y5)) rotate(var(--a5)); }
+  37.5% { transform: translate(var(--x6), var(--y6)) rotate(var(--a6)); }
+  43.75% { transform: translate(var(--x7), var(--y7)) rotate(var(--a7)); }
+  50% { transform: translate(var(--x8), var(--y8)) rotate(var(--a8)); }
+  56.25% { transform: translate(var(--x9), var(--y9)) rotate(var(--a9)); }
+  62.5% { transform: translate(var(--x10), var(--y10)) rotate(var(--a10)); }
+  68.75% { transform: translate(var(--x11), var(--y11)) rotate(var(--a11)); }
+  75% { transform: translate(var(--x12), var(--y12)) rotate(var(--a12)); }
+  81.25% { transform: translate(var(--x13), var(--y13)) rotate(var(--a13)); }
+  87.5% { transform: translate(var(--x14), var(--y14)) rotate(var(--a14)); }
+  93.75% { transform: translate(var(--x15), var(--y15)) rotate(var(--a15)); }
+  100% { transform: translate(var(--x16), var(--y16)) rotate(var(--a16)); }
+}
+@keyframes acender-o-vinculo { from { opacity: 0; } }
+.canvas-movendo .faisca-do-vinculo,
+.canvas-desconectado .faisca-do-vinculo { animation-play-state: paused; }
+
+/* O pulso: um ponto de luz que corre uma vez de quem mandou para quem recebeu. É SMIL: some, em vez de pausar,
+ * com o canvas em movimento e sem servidor. */
+.pulso-do-vinculo { pointer-events: none; }
+.pulso-do-vinculo-cabeca {
+  fill: color-mix(in srgb, var(--brand) 12%, var(--claude-claro));
+  stroke: color-mix(in srgb, var(--brand) 55%, transparent);
+  stroke-width: 6;
+  paint-order: stroke;
+}
+.pulso-do-vinculo-rastro { fill: var(--brand); }
+.canvas-movendo .pulso-do-vinculo,
+.canvas-desconectado .pulso-do-vinculo { display: none; }
+
+/* Reduzir movimento: sem pulso, sem fluxo e sem desenhar a linha; a luz só troca de cor, com transição curta. */
+@media (prefers-reduced-motion: reduce) {
+  .pulso-do-vinculo,
+  .fluxo-do-vinculo { display: none; }
+  .brilho-do-vinculo,
+  .brilho-do-vinculo.acesa,
+  .react-flow__edge.aresta-vinculo .react-flow__edge-path,
+  .react-flow__edge.aresta-vinculo.vinculo-aceso .react-flow__edge-path { transition-duration: .2s; animation: none; }
+  .linha-de-conexao-traco,
+  .react-flow__edge.aresta-nascendo .react-flow__edge-path,
+  .react-flow__edge.aresta-nascendo-ao-contrario .react-flow__edge-path,
+  .react-flow__edge.aresta-saindo .react-flow__edge-path { animation: none; }
+  .react-flow__handle.chegada-da-ligacao { transition: none; }
+}
 /* O painel do vínculo: no canto de cima à direita da área do canvas, por cima das janelas. */
 .painel-do-vinculo {
   position: absolute;
@@ -2164,7 +2625,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   height: 100%;
   padding-top: 34px;
   cursor: pointer;
-  animation: nascer .55s cubic-bezier(.2, 1.5, .4, 1) both;
+  animation: nascer .55s cubic-bezier(.2, 1.5, .4, 1) calc(var(--i, 0) * 110ms) both;
 }
 
 @keyframes nascer {
@@ -2185,7 +2646,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border: 2px solid var(--active);
   opacity: 0;
   pointer-events: none;
-  animation: puf .7s ease-out .1s 1;
+  animation: puf .7s ease-out calc(var(--i, 0) * 110ms + .1s) 1;
 }
 @keyframes puf {
   0% { opacity: .9; transform: scale(.3); }
@@ -2242,7 +2703,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .no-bixinho-cancelado .balao-do-bixinho { color: var(--muted); }
 
 /* Caixa do desenho: a sombra e o bixinho, dois SVGs empilhados (ver `Bixinho.tsx`). */
-.bixinho-sprite { display: grid; flex-shrink: 0; }
+.bixinho-sprite { display: grid; flex-shrink: 0; position: relative; }
 .bixinho-sprite > svg { grid-area: 1 / 1; overflow: visible; }
 
 /* Cores dos bixinhos: tokens da paleta da Anthropic. */
@@ -2257,7 +2718,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .bixinho-brilho { fill: var(--claude-claro); }
 .bixinho-destaque { fill: color-mix(in srgb, var(--cor-do-bixinho) 45%, var(--claude-claro)); }
 .bixinho-bochecha { fill: color-mix(in srgb, var(--claude-laranja) 60%, var(--claude-claro)); }
-.bixinho-sombra { fill: rgba(0, 0, 0, .45); }
+.bixinho-sombra { fill: color-mix(in srgb, var(--sombra-cor) 45%, transparent); }
 
 .bixinho-corpo-animado { transform-box: fill-box; transform-origin: 50% 100%; }
 
@@ -2320,6 +2781,124 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .icone-da-ferramenta-engrenagem { --cor-do-icone: var(--active); }
 .icone-da-ferramenta-globo { --cor-do-icone: var(--success); }
 
+/* Bixinho e balão mais vivos. Tudo curto e só com transform/opacity. */
+/* O balão dá um "pop" a cada fala nova (a fala troca a `key`, e o balão é remontado). */
+.balao-do-bixinho { animation: pop-do-balao .18s ease-out; }
+@keyframes pop-do-balao { from { scale: .92; opacity: .4; } }
+/* A fala é digitada por uma cortina da cor do balão que recolhe letra a letra (transform, não largura). */
+.fala-do-balao { position: relative; }
+.fala-digitada::before {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  background: var(--surface-2);
+  transform-origin: 100% 50%;
+  animation: digitar var(--duracao, 300ms) steps(var(--passos, 12)) both;
+}
+@keyframes digitar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* Pensando: três pontinhos que pulam em onda, no lugar de "pensando…". */
+.pontinhos-do-balao { display: inline-flex; gap: 3px; align-items: center; height: 10px; vertical-align: middle; }
+.pontinhos-do-balao i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--active);
+  animation: pulo-do-ponto .9s ease-in-out infinite;
+}
+.pontinhos-do-balao i:nth-child(3) { animation-delay: .15s; }
+.pontinhos-do-balao i:nth-child(4) { animation-delay: .3s; }
+@keyframes pulo-do-ponto {
+  0%, 60%, 100% { transform: translateY(0); opacity: .5; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+/* Trocou de ferramenta: o selo gira para entrar. */
+.icone-da-ferramenta { animation: troca-de-icone .22s var(--curva-de-mola); }
+@keyframes troca-de-icone { from { opacity: 0; transform: scale(.4) rotate(-40deg); } }
+/* Editando: faíscas sobem do lápis. */
+.faiscas-da-edicao {
+  --cor-do-icone: var(--warning);
+  position: absolute;
+  top: 44px;
+  left: calc(50% + 20px);
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+}
+.faiscas-da-edicao i {
+  position: absolute;
+  bottom: 0;
+  left: 6px;
+  width: 3px;
+  height: 3px;
+  background: var(--cor-do-icone);
+  opacity: 0;
+  animation: faisca-da-edicao 1.1s ease-out infinite;
+}
+.faiscas-da-edicao i:nth-child(2) { left: 14px; animation-delay: .35s; }
+.faiscas-da-edicao i:nth-child(3) { left: 22px; animation-delay: .7s; }
+@keyframes faisca-da-edicao {
+  0% { opacity: 0; transform: translateY(0); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(6px, -22px); }
+}
+/* Lendo: os olhos passeiam de um lado a outro (a piscada fica de fora enquanto lê). */
+.no-bixinho-lendo .bixinho-olhos { animation: olhar-a-leitura 1.8s ease-in-out infinite; }
+@keyframes olhar-a-leitura {
+  0%, 100% { transform: translateX(0); }
+  30% { transform: translateX(-4px); }
+  70% { transform: translateX(4px); }
+}
+/* Pseudo-elementos não entram no `*` de "sem servidor": ficam parados aqui. */
+.canvas-desconectado .fala-digitada::before { animation-play-state: paused !important; }
+
+/* Concluiu: o selo da ferramenta dá lugar a um check que se desenha (só o
+ * `stroke-dashoffset`, curto) e um brilho verde que passa uma vez por trás do
+ * bixinho (opacidade e escala). */
+.selo-de-concluido {
+  position: absolute;
+  top: 40px;
+  left: calc(50% + 30px);
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+}
+.selo-de-concluido svg { display: block; }
+.selo-de-concluido circle {
+  fill: var(--surface-2);
+  stroke: var(--success);
+  stroke-width: 1.6;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: selo-aparece .3s var(--curva-de-mola) backwards;
+}
+.selo-de-concluido path {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: desenhar-check .32s cubic-bezier(.3, 0, .2, 1) .12s backwards;
+}
+@keyframes selo-aparece { from { transform: scale(.3); opacity: 0; } }
+@keyframes desenhar-check { from { stroke-dashoffset: 1; } }
+.no-bixinho-concluido .bixinho-sprite::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--success) 55%, transparent), transparent 65%);
+  opacity: 0;
+  pointer-events: none;
+  animation: brilho-de-conclusao .6s ease-out;
+}
+@keyframes brilho-de-conclusao {
+  0% { opacity: 0; transform: scale(.6); }
+  35% { opacity: .9; }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+
 /* ---------------- Canvas em movimento ----------------
  * `canvas-movendo` fica no contêiner do canvas enquanto o usuário arrasta um
  * nó ou move/aproxima o canvas. */
@@ -2332,10 +2911,44 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .canvas-movendo .react-flow__node.dragging,
 .canvas-movendo .react-flow__node-bixinho { will-change: transform; }
 /* Tudo o que anima dentro dos nós para enquanto o canvas se move: cada
- * quadro animado repintaria a camada que o navegador está só deslocando. */
-.canvas-movendo .react-flow__node *,
-.canvas-movendo .react-flow__node *::before,
-.canvas-movendo .react-flow__node *::after { animation-play-state: paused !important; }
+ * quadro animado repintaria a camada que o navegador está só deslocando.
+ * A lista é explícita, e não `.react-flow__node *`: com o universal, ligar e
+ * desligar a classe recalculava o estilo de todos os elementos de todos os
+ * nós; assim, só o dos que animam. Um seletor por classe, sem `:is()`: cada
+ * regra fica no balde da própria classe e nem é testada nos outros elementos.
+ * Animação nova dentro de um nó entra aqui (os menus que surgem ficam de fora:
+ * eles terminam a entrada, ver `.surgir`). */
+.canvas-movendo .react-flow__node .no-bixinho,
+.canvas-movendo .react-flow__node .no-bixinho::after,
+.canvas-movendo .react-flow__node .bixinho-desenho,
+.canvas-movendo .react-flow__node .bixinho-olhos,
+.canvas-movendo .react-flow__node .bixinho-corpo-animado,
+.canvas-movendo .react-flow__node .balao-do-bixinho,
+.canvas-movendo .react-flow__node .fala-digitada::before,
+.canvas-movendo .react-flow__node .pontinhos-do-balao i,
+.canvas-movendo .react-flow__node .icone-da-ferramenta,
+.canvas-movendo .react-flow__node .faiscas-da-edicao i,
+.canvas-movendo .react-flow__node .selo-de-concluido circle,
+.canvas-movendo .react-flow__node .selo-de-concluido path,
+.canvas-movendo .react-flow__node .bixinho-sprite::after,
+.canvas-movendo .react-flow__node .cursor::after,
+.canvas-movendo .react-flow__node .etiqueta-pulso::after,
+.canvas-movendo .react-flow__node .faixa-de-progresso::after,
+.canvas-movendo .react-flow__node .janela-terminal-entrega,
+.canvas-movendo .react-flow__node .batimento,
+.canvas-movendo .react-flow__node .batimento-cor,
+.canvas-movendo .react-flow__node .girador-do-terminal-quadros,
+.canvas-movendo .react-flow__node .destaque-de-versao-nova,
+.canvas-movendo .react-flow__node .ponto-de-status-ativo::after,
+.canvas-movendo .react-flow__node .ponto-de-status-erro::after,
+.canvas-movendo .react-flow__node .pulso-do-agente,
+.canvas-movendo .react-flow__node .xterm-cursor-blink,
+.canvas-movendo .react-flow__node .botao-ditado-gravando,
+.canvas-movendo .react-flow__node .girador-do-ditado,
+.canvas-movendo .react-flow__node .ponto-do-ditado,
+.canvas-movendo .react-flow__node .painel-do-ditado-inserido,
+.canvas-movendo .react-flow__node .esqueleto-do-ditado > span,
+.canvas-movendo .react-flow__node textarea[data-ditado] { animation-play-state: paused !important; }
 /* A bolinha é SMIL, que não obedece `animation-play-state`: some até o movimento acabar. */
 .canvas-movendo .bolinha-da-troca { display: none; }
 
@@ -2349,7 +2962,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--radius-card);
   background: var(--surface);
   border: 1px solid var(--border-forte);
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .85);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--sombra-cor) 85%, transparent);
   cursor: auto;
   user-select: text;
 }
@@ -2367,7 +2980,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .markdown > :is(h1, h2, h3, h4) + * { margin-top: 5px; }
 /* Começando por um título, a resposta não ganha o respiro de cima dele. */
 .markdown > :first-child { margin-top: 0; }
-.markdown strong { font-weight: 600; color: var(--claude-claro); }
+.markdown strong { font-weight: 600; color: var(--primary); }
 /* Listas: o marcador laranja, um respiro entre os itens e as listas de dentro
  * (e os parágrafos de um item) com o mesmo espaço, sem a margem do bloco. */
 .markdown ul { list-style: disc; padding-left: 22px; }
@@ -2395,7 +3008,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--radius-input);
   border: 1px solid var(--border-forte);
   background: color-mix(in srgb, var(--claude-escuro) 70%, black);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--claude-claro) 4%, transparent) inset;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--veu) 4%, transparent) inset;
 }
 .faixa-do-codigo {
   display: flex;
@@ -2446,7 +3059,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   padding: 6px 12px;
   border-left: 3px solid color-mix(in srgb, var(--active) 55%, var(--border-forte));
   border-radius: 0 6px 6px 0;
-  background: color-mix(in srgb, var(--claude-claro) 3%, transparent);
+  background: color-mix(in srgb, var(--veu) 3%, transparent);
   color: var(--secondary);
 }
 .markdown blockquote > * + * { margin-top: 6px; }
@@ -2475,7 +3088,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   background: var(--surface-2);
   border-bottom-color: var(--border-forte);
 }
-.markdown tbody tr:nth-child(even) { background: color-mix(in srgb, var(--claude-claro) 3%, transparent); }
+.markdown tbody tr:nth-child(even) { background: color-mix(in srgb, var(--veu) 3%, transparent); }
 .markdown .task-list-item { list-style: none; }
 .markdown .task-list-item input { margin-right: 6px; accent-color: var(--active); }
 
@@ -2537,17 +3150,20 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   flex-direction: column;
   max-height: 36vh;
   overflow: hidden;
-  animation: subir .2s ease-out both;
+  /* `backwards`, e não `both`: com o fim da animação retido, a opacidade e o transform continuam
+   * aplicados e a conversa vira raiz do fundo, e o vidro do ::before (ver abaixo) só desfocaria o
+   * que está dentro dela, sem pegar o canvas. */
+  animation: subir .2s ease-out backwards;
 }
 .conversa-do-chat[hidden] { display: none; }
 /* Flutuante, a conversa tem a pele das ilhas do canvas: fundo, borda, raio 14 e a mesma sombra.
  * Só o fundo e a sombra seguem a opacidade da preferência; o texto fica com a sua própria regra
  * (ver .campo-do-chat e .mensagem-do-usuario/.mensagem-do-claude) para continuar legível. */
 .conversa-do-chat.painel-flutuante {
-  border-radius: 14px;
-  border-color: var(--border-forte);
+  border-radius: var(--raio-ilha);
+  border-color: var(--ilha-borda);
   background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
-  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px rgba(0, 0, 0, calc(.7 * var(--opacidade-do-chat, 1)));
+  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px color-mix(in srgb, var(--sombra-cor) calc(70% * var(--opacidade-do-chat, 1)), transparent);
 }
 @keyframes subir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
@@ -2625,7 +3241,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   border-radius: var(--radius-card);
   border: 1px solid var(--border-forte);
   background: var(--surface);
-  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, .9);
+  box-shadow: 0 24px 64px -20px color-mix(in srgb, var(--sombra-cor) 90%, transparent);
   cursor: auto;
 }
 .imagem-ampliada img { min-height: 0; max-height: calc(100vh - 120px); object-fit: contain; background: var(--claude-escuro); }
@@ -2688,6 +3304,18 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 /* O botão (ou a dupla fila/outro) fica no meio da altura, à direita. */
 .cartao-de-acao > :last-child { align-self: center; }
+/* Estreito: os botões descem para baixo do conteúdo, em largura total. */
+@media (max-width: 480px) {
+  .cartao-de-acao { flex-wrap: wrap; }
+  .cartao-de-acao > :nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .cartao-de-acao > :last-child:not(:nth-child(2)) {
+    flex: 1 0 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-self: stretch;
+  }
+  .cartao-de-acao > :last-child:not(:nth-child(2)) > .btn { flex: 1 1 auto; }
+}
 .icone-do-cartao {
   display: grid;
   place-items: center;
@@ -2756,7 +3384,18 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 }
 /* Travado, a escolha feita continua legível; só as outras opções apagam. */
 .opcao-marcada:disabled { opacity: 1; }
-.opcao-marcada .rotulo-da-opcao::before { content: "✓ "; color: var(--active); }
+/* O visto desenhado (o mesmo traço do IconeMarcado), pintado na cor do destaque pela máscara. */
+.opcao-marcada .rotulo-da-opcao::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  background: var(--active);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .rotulo-da-opcao { font-family: var(--fonte-titulo); font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
 .descricao-da-opcao { font-size: 11.5px; line-height: 1.4; color: var(--secondary); overflow-wrap: anywhere; }
 .outro-da-pergunta { display: flex; align-items: center; gap: 6px; }
@@ -2845,10 +3484,10 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   gap: 6px;
   height: 28px;
   padding: 0 12px;
-  border-radius: 14px;
-  border: 1px solid var(--border-forte);
-  background: var(--surface);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  border-radius: var(--raio-ficha);
+  border: 1px solid var(--ilha-borda);
+  background: var(--surface-2);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
   color: var(--secondary);
   font: 500 12px/1 var(--fonte-texto);
   white-space: nowrap;
@@ -2864,15 +3503,62 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   padding: 1px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--border-forte) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
-  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px rgba(0, 0, 0, calc(.7 * var(--opacidade-do-chat, 1)));
+  box-shadow: 0 calc(10px * var(--opacidade-do-chat, 1)) calc(30px * var(--opacidade-do-chat, 1)) -12px color-mix(in srgb, var(--sombra-cor) calc(70% * var(--opacidade-do-chat, 1)), transparent);
 }
 .chat-rapido-respondendo .moldura-do-composer {
   background: color-mix(in srgb, var(--active) 70%, var(--border-forte));
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7), 0 0 24px -10px color-mix(in srgb, var(--active) 60%, transparent);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent), 0 0 24px -10px color-mix(in srgb, var(--active) 60%, transparent);
 }
 /* Foco no campo: o contorno da barra esquenta (o campo em si não tem outline). */
 .moldura-do-composer:has(.campo-do-chat:focus-visible) { background: color-mix(in srgb, var(--active) 55%, var(--border-forte)); }
 @keyframes girar-a-borda { to { --angulo-da-borda: 360deg; } }
+
+/* Visual Aurora: flutuando sobre o canvas (fora da coluna fixa, que tem a moldura dela em
+ * chat-lateral.css), a barra de pedido é uma pílula de vidro fosco. O fundo e o desfoque ficam num
+ * pseudo-elemento atrás do conteúdo e o contorno em outro, por cima: com `backdrop-filter` na
+ * própria moldura, ela viraria o bloco de contenção dos `fixed` e a raiz do fundo do menu do
+ * modelo. O raio é o da pílula de uma linha (24 px): com várias linhas, a barra cresce sem virar
+ * um círculo. O fundo, o contorno e a sombra seguem a opacidade da preferência. */
+.chat-rapido:not(.chat-lateral) .moldura-do-composer {
+  --cor-da-moldura: var(--ilha-borda);
+  isolation: isolate;
+  border-radius: min(var(--raio-barra), 24px);
+  background: none;
+}
+.chat-rapido:not(.chat-lateral) .moldura-do-composer::before,
+.chat-rapido:not(.chat-lateral) .moldura-do-composer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.chat-rapido:not(.chat-lateral) .moldura-do-composer::before {
+  z-index: -1;
+  background: color-mix(in srgb, var(--surface-2) calc(var(--opacidade-do-chat, 1) * 78%), transparent);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+.chat-rapido:not(.chat-lateral) .moldura-do-composer::after {
+  border: 1px solid color-mix(in srgb, var(--cor-da-moldura) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
+  transition: border-color .2s;
+}
+.chat-rapido-respondendo:not(.chat-lateral) .moldura-do-composer { --cor-da-moldura: color-mix(in srgb, var(--active) 70%, var(--border-forte)); }
+.chat-rapido:not(.chat-lateral) .moldura-do-composer:has(.campo-do-chat:focus-visible) {
+  --cor-da-moldura: var(--no-borda-ativa);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent), 0 0 40px -10px color-mix(in srgb, var(--claude-laranja) 45%, transparent);
+}
+.chat-rapido:not(.chat-lateral) .composer-do-chat { border-radius: inherit; background: transparent; }
+.chat-rapido:not(.chat-lateral) .composer-do-chat > .faixa-de-progresso { inset: 0 24px auto; }
+/* Modo invisível: a janela é transparente e não há canvas para desfocar; o fundo volta a ser o da
+ * preferência, inteiro, para o texto continuar legível sobre os apps de trás. */
+html.modo-invisivel .chat-rapido:not(.chat-lateral) .moldura-do-composer::before {
+  background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  /* Borda e sombra suaves: o painel se destaca sobre fundos claros e escuros dos apps de trás. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 28px rgb(0 0 0 / .22);
+}
 
 .composer-do-chat {
   position: relative;
@@ -2893,7 +3579,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .linha-do-composer .botao-icone {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-button);
+  border-radius: var(--raio-controle);
   background: transparent;
   color: var(--secondary);
 }
@@ -2991,7 +3677,7 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
   cursor: pointer;
 }
 .item-do-menu:hover, .item-do-menu:focus-visible, .item-do-menu[aria-expanded="true"] { background: var(--surface-3); outline: none; }
-.marca-do-item { width: 14px; flex-shrink: 0; color: var(--info); text-align: center; }
+.marca-do-item { display: flex; justify-content: center; width: 14px; flex-shrink: 0; color: var(--info); }
 .separador-do-menu { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
 
 /* Servidor fora: o chat congela e a borda perde a cor, como o resto do canvas. */
@@ -3034,16 +3720,46 @@ a.chip-de-anexo:focus-visible { outline: 2px solid var(--active); outline-offset
 .alca-da-altura-da-conversa:focus-visible::before,
 .alca-da-altura-da-conversa.alca-arrastando::before { background: var(--active); transition-delay: 0ms; }
 .conversa-do-chat.painel-flutuante { position: relative; }
+/* Visual Aurora: a conversa flutuante é do mesmo vidro fosco da barra de pedido (ver
+ * .moldura-do-composer acima). O fundo e o desfoque ficam num pseudo-elemento atrás do conteúdo,
+ * pelo mesmo motivo: com `backdrop-filter` na própria conversa, ela viraria o bloco de contenção
+ * dos `fixed` de dentro dela. */
+.chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante {
+  isolation: isolate;
+  background: none;
+}
+.chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--surface-2) calc(var(--opacidade-do-chat, 1) * 78%), transparent);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+}
+html.modo-invisivel .chat-rapido:not(.chat-lateral) .conversa-do-chat.painel-flutuante::before {
+  background: color-mix(in srgb, var(--surface) calc(var(--opacidade-do-chat, 1) * 100%), transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 28px rgb(0 0 0 / .22);
+}
 
 .canvas-desconectado .chat-rapido *,
 .canvas-desconectado .chat-rapido *::before,
 .canvas-desconectado .chat-rapido *::after { animation-play-state: paused !important; }
 .canvas-desconectado .moldura-do-composer { filter: grayscale(.85); }
 
+/* Janela oculta ou sem foco: nenhuma animação roda (ver main.tsx). */
+:root[data-janela-inativa] *,
+:root[data-janela-inativa] *::before,
+:root[data-janela-inativa] *::after { animation-play-state: paused !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; }
   /* A bolinha e o envelope são SMIL, que ignora as regras de animação do CSS acima. */
-  .bolinha-da-troca, .envelope-da-entrega { display: none; }
+  .bolinha-da-troca, .envelope-da-entrega, .pacote-da-tarefa { display: none; }
   /* O terminal trabalhando fica destacado no minimapa, sem pulsar. */
   .react-flow__minimap-node.minimapa-terminal-trabalhando { animation: none; }
   /* A chegada do relatório não pisca a borda do terminal. */
@@ -3210,7 +3926,10 @@ html.modo-invisivel .canvas-modo-invisivel .react-flow__background {
 .canvas-modo-invisivel .canvas-vazio,
 .canvas-modo-invisivel .canvas-vazio *,
 .canvas-modo-invisivel [data-testid="fundo-da-paleta"],
-.canvas-modo-invisivel [data-testid="fundo-da-paleta"] * {
+.canvas-modo-invisivel [data-testid="fundo-da-paleta"] *,
+/* O terminal em tela cheia mora no <body>, fora do canvas: some junto, como quando morava no `.react-flow`. */
+html.modo-invisivel .fundo-do-terminal-em-tela-cheia,
+html.modo-invisivel .fundo-do-terminal-em-tela-cheia * {
   visibility: hidden !important;
   pointer-events: none !important;
 }
@@ -3273,7 +3992,7 @@ html.modo-invisivel .canvas-modo-invisivel .react-flow__panel.painel-do-chat {
   border-radius: 999px;
   border: 1px solid var(--border-forte);
   background: var(--surface);
-  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, .7);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
 }
 .alca-de-mover-o-chat {
   display: grid;
@@ -3390,6 +4109,10 @@ html.modo-invisivel .barra-de-titulo * {
 @keyframes esmaecer-fundo { from { background-color: transparent; } }
 .surgir { animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards; }
 .surgir-do-topo { transform-origin: top center; }
+/* Tela cheia: só opacidade. Com scale a caixa muda de tamanho a cada quadro e a vista nativa
+ * (WebContentsView) seguiria um retângulo em movimento, piscando e saindo mal dimensionada. */
+@keyframes esmaecer-caixa { from { opacity: 0; } }
+.janela-em-tela-cheia.surgir { animation: esmaecer-caixa var(--tempo-de-surgir) ease-out backwards; }
 .fundo-que-esmaece { animation: esmaecer-fundo var(--tempo-de-surgir) ease-out backwards; }
 /* O canvas em movimento e o servidor fora pausam as animações (acima): a
  * entrada ficaria congelada no começo, invisível. O que surge vai até o fim. */
@@ -3398,57 +4121,46 @@ html.modo-invisivel .barra-de-titulo * {
   animation-play-state: running !important;
 }
 
-/* ---------------- Atualização do app (barra de título) ----------------
- * À esquerda do status. Baixando: texto e medidor discretos. Pronta: uma
- * etiqueta clicável (sem caixa alta) que abre um cartão logo abaixo da
- * barra, sobre o canvas. */
+/* ---------------- Atualização do app (notificação da pilha do canvas) ----------------
+ * No padrão das outras notificações: o texto, que quebra a linha em vez de
+ * vazar, e as ações embaixo, à direita, no próprio cartão. */
 .aviso-de-atualizacao {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  color: var(--muted);
-  white-space: nowrap;
-  cursor: default;
-}
-.ancora-da-atualizacao { position: relative; display: flex; flex-shrink: 0; }
-.pilula-da-atualizacao {
-  cursor: pointer;
-  font-size: 10.5px;
-  letter-spacing: 0;
-  text-transform: none;
-  transition: background-color .15s, border-color .15s;
-}
-.pilula-da-atualizacao:hover {
-  background: color-mix(in srgb, var(--cor-da-etiqueta) 22%, transparent);
-  border-color: color-mix(in srgb, var(--cor-da-etiqueta) 60%, transparent);
-}
-.pilula-da-atualizacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.cartao-da-atualizacao {
-  position: absolute;
-  /* Logo abaixo da barra de título (36 px, a pílula centralizada nela). */
-  top: calc(100% + 12px);
-  right: 0;
-  z-index: 40;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 300px;
-  padding: 12px 14px;
-  background: var(--surface-2);
-  border-color: var(--border-forte);
-  font-size: 12.5px;
-  color: var(--caption);
-  white-space: normal;
-  user-select: text;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   cursor: default;
-  /* Desce da pílula, encostado à direita: cresce do canto de cima à direita. */
-  transform-origin: top right;
-  animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
-.cartao-da-atualizacao:focus { outline: none; }
-.texto-do-cartao-da-atualizacao { margin: 0; line-height: 1.45; }
-.botoes-do-cartao-da-atualizacao { display: flex; justify-content: flex-end; gap: 6px; }
+/* Mac sem percentual: o medidor vira uma faixa que varre (a mesma de "trabalhando"). */
+.medidor-indeterminado { position: relative; }
+.medidor-indeterminado > span { width: 35%; animation: varrer 1.4s ease-in-out infinite; }
+/* Erro longo (no Mac, o fim do log): a primeira linha e o resto recolhido. */
+.erro-compacto { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.erro-compacto > p { margin: 0; overflow-wrap: anywhere; }
+.detalhes-do-erro { min-width: 0; font-size: 11.5px; color: var(--muted); }
+.detalhes-do-erro > summary { width: fit-content; cursor: pointer; border-radius: 4px; }
+.detalhes-do-erro > summary:hover { color: var(--primary); }
+.detalhes-do-erro > summary:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
+.detalhes-do-erro > pre {
+  max-height: 140px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--caption);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 
 /* ---------------- Status (situação, cotas, RAM) ---------------- */
 .status-do-canvas { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 16px; min-width: 0; }
@@ -3477,7 +4189,7 @@ html.modo-invisivel .barra-de-titulo * {
   padding: 12px 14px;
   background: var(--surface-2);
   border-color: var(--border-forte);
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--sombra-cor) 90%, transparent);
   font-size: 12.5px;
   color: var(--caption);
   white-space: normal;
@@ -3529,7 +4241,7 @@ html.modo-invisivel .barra-de-titulo * {
   padding: 6px;
   background: var(--surface-2);
   border-color: var(--border-forte);
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+  box-shadow: 0 18px 50px -18px color-mix(in srgb, var(--sombra-cor) 90%, transparent);
   transform-origin: 24px top;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
@@ -3620,7 +4332,7 @@ html.modo-invisivel .barra-de-titulo * {
   border-radius: 8px;
   border: 1px solid var(--border-forte);
   background: var(--surface-3);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, .5);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--sombra-cor) 50%, transparent);
   font-family: var(--fonte-texto);
   font-size: 12px;
   font-weight: 400;
@@ -3642,10 +4354,6 @@ html.modo-invisivel .barra-de-titulo * {
  * Abrem logo abaixo da barra do canvas, um por vez. Mesmo visual da criação:
  * rótulo à esquerda em Poppins, campos escuros e separadores finos. A altura
  * fica presa à tela e só o miolo rola, para o rodapé com Salvar não sumir. */
-.botao-de-painel[aria-expanded="true"] {
-  background: var(--surface-3);
-  border-color: color-mix(in srgb, var(--active) 55%, transparent);
-}
 .painel-da-barra {
   display: flex;
   flex-direction: column;
@@ -3699,6 +4407,19 @@ html.modo-invisivel .barra-de-titulo * {
   min-height: 0;
   border-right: 1px solid var(--border);
 }
+/* Tela estreita: lista em cima (altura limitada) e detalhe/editor embaixo. */
+@media (max-width: 640px) {
+  .subagentes-corpo {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+  }
+  .subagentes-lista {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .subagentes-corpo .subagentes-lista ul { flex: none; max-height: 30vh; }
+}
 .subagentes-lista ul {
   flex: 1;
   min-height: 0;
@@ -3740,6 +4461,38 @@ html.modo-invisivel .barra-de-titulo * {
   line-height: 16px;
 }
 .item-subagente[aria-pressed="true"] .chip-de-modelo { background: var(--surface-2); }
+/* Na lista, o nome tem prioridade: o chip encolhe primeiro (com reticências e o texto todo no title) e o
+ * nome só corta depois de chegar ao mínimo dele. */
+.item-subagente .item-subagente-nome { flex: 0 1 auto; min-width: min(10ch, 100%); }
+.item-subagente .chip-de-modelo {
+  flex: 0 1000 auto;
+  min-width: 4.5em;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* O interruptor tem coluna própria, ao lado do cartão (botão dentro de botão não vale): nada passa
+ * por baixo dele. O fundo de passar o mouse e o de escolhido ficam na linha inteira, interruptor junto. */
+.item-subagente-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: 8px;
+  transition: background-color .12s;
+}
+.item-subagente-linha:hover { background: var(--surface-2); }
+.item-subagente-linha:has(> .item-subagente[aria-pressed="true"]) { background: var(--surface-3); box-shadow: inset 2px 0 0 var(--active); }
+.item-subagente-linha .item-subagente:hover,
+.item-subagente-linha .item-subagente[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.item-subagente-linha .item-subagente { overflow: hidden; padding-right: 6px; }
+/* Nome, selo e descrição nunca passam da largura do cartão: o texto longo corta com reticências. */
+.item-subagente-linha .item-subagente > * { align-self: stretch; min-width: 0; max-width: 100%; }
+.interruptor-do-subagente { margin-right: 4px; }
+/* Desligado: nome e descrição apagados; o selo e o interruptor continuam legíveis. */
+.item-subagente-desativado .item-subagente-apagavel { opacity: .5; }
+.chip-desativado,
+.item-subagente[aria-pressed="true"] .chip-desativado { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
 .ponto-pendente { width: 6px; height: 6px; background: var(--warning); }
 
 .subagentes-editor {
@@ -3792,7 +4545,7 @@ html.modo-invisivel .barra-de-titulo * {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.botao-link:hover { color: color-mix(in srgb, var(--active) 75%, var(--claude-claro)); }
+.botao-link:hover { color: color-mix(in srgb, var(--active) 75%, var(--realce)); }
 
 /* ---------------- Criação do orquestrador (NoRascunho) ----------------
  * Tudo numa tela: rótulo à esquerda (com a Dica) e o controle à direita,
@@ -3911,17 +4664,15 @@ html.modo-invisivel .barra-de-titulo * {
   border-color: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .menu-de-modelo-botao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
-.menu-de-modelo-nome { font-weight: 500; flex: none; }
+.menu-de-modelo-nome { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu-de-modelo-detalhe {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   color: var(--secondary);
   font-family: var(--fonte-texto);
   font-weight: 400;
 }
 /* Fora do padrão: o detalhe fica laranja suave. */
-.menu-de-modelo-detalhe-personalizado { color: color-mix(in srgb, var(--active) 75%, var(--claude-claro)); }
+.menu-de-modelo-detalhe-personalizado { color: color-mix(in srgb, var(--active) 75%, var(--realce)); }
 .menu-de-modelo-seta { flex: none; color: var(--muted); font-size: 10px; }
 
 .menu-de-modelo-lista {
@@ -3937,7 +4688,7 @@ html.modo-invisivel .barra-de-titulo * {
   border: 1px solid var(--border-forte);
   border-radius: 12px;
   background: var(--surface-2);
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--sombra-cor) 70%, transparent);
   color: var(--primary);
   font-family: var(--fonte-texto);
   cursor: default;
@@ -3946,6 +4697,8 @@ html.modo-invisivel .barra-de-titulo * {
 }
 .menu-de-modelo-item {
   display: flex;
+  flex-shrink: 0;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -3963,7 +4716,7 @@ html.modo-invisivel .barra-de-titulo * {
 .menu-de-modelo-texto { display: flex; min-width: 0; flex-direction: column; }
 .menu-de-modelo-titulo { font-family: var(--fonte-titulo); font-size: 12.5px; font-weight: 500; color: var(--primary); }
 .menu-de-modelo-descricao { font-size: 11px; color: var(--secondary); }
-.menu-de-modelo-marca { width: 14px; flex-shrink: 0; color: var(--info); text-align: center; }
+.menu-de-modelo-marca { display: flex; justify-content: center; width: 14px; flex-shrink: 0; color: var(--info); }
 .menu-de-modelo-valor { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--secondary); font-size: 12px; }
 .menu-de-modelo-separador { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
 .menu-de-modelo-cabecalho { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px; }

@@ -115,6 +115,19 @@ describe("ArmazemDeAnexosEmArquivo", () => {
     expect(aviso).toHaveBeenCalledWith(expect.stringContaining('Não deu para extrair o texto de "quebrado.docx"'));
   });
 
+  it("remover apaga só o arquivo do anexo e o texto extraído dele, e tolera o que já não existe", async () => {
+    await armazem.guardar("o1", anexo("d1", "contrato.docx"), docxMinimo("oi"));
+    await armazem.guardar("o1", anexo("a2", "tela.png", "image/png"), Buffer.from([0x89, 0x50]));
+    expect(armazem.caminhoDoTextoDe("o1", "d1.docx")).not.toBeNull();
+
+    await armazem.remover("o1", anexo("d1", "contrato.docx"));
+    await expect(armazem.remover("o1", anexo("d1", "contrato.docx"))).resolves.toBeUndefined();
+    await expect(armazem.remover("sem-pasta", anexo("x9", "a.pdf"))).resolves.toBeUndefined();
+
+    expect((await readdir(path.join(pasta, "o1"))).sort()).toEqual(["a2.png"]);
+    expect(armazem.caminhoDoTextoDe("o1", "d1.docx")).toBeNull();
+  });
+
   it("removerTodos apaga a pasta inteira, inclusive os .txt extraídos", async () => {
     await armazem.guardar("o1", anexo("d1", "contrato.docx"), docxMinimo("oi"));
 

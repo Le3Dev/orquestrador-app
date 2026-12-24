@@ -26,17 +26,38 @@
 //   4. Grava o cookie de acesso, espera /api/saude responder e carrega
 //      http://127.0.0.1:<PORTA> na janela.
 //   5. Atualização automática (só no app empacotado normal; electron/
-//      atualizacao.js): ~10 s depois que a janela principal aparece e a cada
+//      atualizacao.js): ~2 s depois que a janela principal aparece e a cada
 //      4 h, procura versão nova nas Releases públicas do GitHub
 //      (Le3Dev/orquestrador-app), baixa em segundo plano e avisa a tela
 //      (canal "atualizacao:estado"). A tela pergunta se reinicia agora; se
-//      não, a versão baixada é instalada quando o app fecha.
+//      não, a versão baixada é instalada quando o app fecha. Se ela não
+//      chegou a ser instalada (app morto, PC desligado), entra na abertura
+//      seguinte, antes da janela principal, com o aviso "Atualizando para a
+//      versão X…" (electron/atualizacaoAoAbrir.js; só Windows). No Mac (electron/
+//      atualizacaoDoMac.js) há dois modos: o build distribuído baixa o zip da
+//      arquitetura da última release, confere sha512, assinatura e o requisito
+//      designado (DR) do app em execução, e se troca ao reiniciar; o build de
+//      desenvolvimento (com repositorioDoMac) se gera de novo a partir da pasta
+//      do código (git fetch, npm ci, npm run dist:mac) e se troca do mesmo jeito.
+//      Nos dois, reiniciar com orquestradores trabalhando pede confirmação ou
+//      espera eles terminarem (situação "aguardando").
 //   6. Ao fechar o app, derruba a árvore inteira do servidor (os claude.exe
 //      dos agentes morrem junto).
 //   7. Motor nativo de transcrição (electron/transcricaoNativa.js): Whisper no
 //      onnxruntime-node num segundo utilityProcess, sob demanda; a tela recebe
 //      uma porta ("transcricao:conectar") e o principal repassa as mensagens;
 //      modelos baixados com net.fetch.
+//   8. Bandeja do Windows (electron/bandeja.js): ícone com Abrir / Iniciar com o
+//      Windows / Sair. Com Rotinas ativas, fechar a janela a esconde na bandeja
+//      (o servidor segue rodando as rotinas); "Sair" encerra sempre. Aberto pelo
+//      login ("--na-bandeja"), a janela nasce escondida. A tela informa as
+//      rotinas ativas e as execuções aguardando aprovação ("rotinas:informar-
+//      situacao"), que viram notificação do Windows; o clique nela pede à tela o
+//      painel das rotinas ("rotinas:abrir-painel").
+//   9. Notificação do fim do pedido (electron/notificacaoDoPedido.js), Mac e
+//      Windows: a tela avisa ("notificacoes:fim-do-pedido") e o app mostra só
+//      com a janela fora de foco; o clique pede o Orquestrador à tela
+//      ("notificacoes:abrir-orquestrador").
 //
 // Janela principal: titleBarStyle 'hidden' SEM titleBarOverlay — no Windows a
 // barra e os botões nativos somem ("otherwise no window controls will be
@@ -52,8 +73,9 @@
 // macOS (electron/mac.js, tudo atrás de process.platform === "darwin"): menu
 // nativo (Cmd+C/V/Z/Q), PATH do shell de login (aberto pelo Finder ou pelo
 // Dock), as 3 bolinhas nativas no lugar do overlay (na principal, flutuando no
-// canto superior esquerdo, centradas com as ilhas do topo), o `claude` do PATH na primeira abertura e nada de
-// atualização automática (sem assinatura da Apple ela não funciona).
+// canto superior esquerdo, centradas com as ilhas do topo), o `claude` do PATH na primeira abertura e a
+// atualização própria do Mac no lugar do electron-updater (sem assinatura da Apple ele não instala):
+// pela release (build distribuído) ou pela pasta do código (build de desenvolvimento).
 
 const {
   app,
@@ -64,13 +86,15 @@ const {
   ipcMain,
   Menu,
   MessageChannelMain,
-  Notification,
   // `net` do Node já é usado aqui (portas); o do Electron baixa os modelos.
   net: redeDoElectron,
+  nativeImage,
+  Notification,
   safeStorage,
   screen,
   session,
   shell,
+  Tray,
   utilityProcess,
   WebContentsView,
 } = require("electron");
@@ -79,7 +103,7 @@ const { criarRespostaAoPedidoDeMidia, vemDaJanelaPrincipal } = require("./escuta
 const { iniciarRastreioDoMouse } = require("./mouseDoModoInvisivel");
 const { criarAtalhosDoModoInvisivel } = require("./atalhosDoModoInvisivel");
 const { criarMaximizacao } = require("./maximizacao");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFile, execFileSync, spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -88,11 +112,36 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { criarServicoDeAtualizacao, estadoInicial: estadoInicialDaAtualizacao } = require("./atualizacao");
+const {
+  NOME_DO_REGISTRO_DA_VERSAO_BAIXADA,
+  TOKENS_DO_AVISO: TOKENS_DO_AVISO_DE_ATUALIZACAO,
+  criarRegistroDaVersaoBaixada,
+  tentarInstalarAoAbrir,
+  urlDoAvisoDeAtualizacao,
+} = require("./atualizacaoAoAbrir");
+const {
+  completarEstado: completarEstadoDaAtualizacao,
+  contarOrquestradoresTrabalhando,
+  criarEsperaDosOrquestradores,
+  criarExecutorDeComandos,
+  criarServicoDeAtualizacaoDoMac,
+  criarServicoDeAtualizacaoDoMacPorRelease,
+  ehRepositorioGit,
+  iniciarTrocaDoApp,
+  lerProcessosEmExecucao,
+  lerPublicacaoDoMac,
+  modoDaAtualizacaoDoMac,
+  pastaDoAppPeloExecutavel,
+  urlDasAtualizacoesDoMac,
+} = require("./atualizacaoDoMac");
 const config = require("./config");
+const { definirIdioma, idiomaDoLocale, obterIdioma, t } = require("./textos");
 const licenca = require("./licenca");
 const {
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   detectarClaudeCode,
+  detectarCliDoWindows,
   escolherPortaDaInstalacao,
   gravarConfiguracaoLocal,
   lerConfiguracaoLocal,
@@ -101,6 +150,10 @@ const {
 } = require("./configuracaoLocal");
 const { importarHistorico, localizarHistoricoAntigo } = require("./importacaoDoHistorico");
 const { criarVistasDaPrevia } = require("./vistaDaPrevia");
+const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
+const { criarControleDoComputador, criarExecutorDePowerShell } = require("./controleDoComputador");
+const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
+const { CANAL_FIM_DO_PEDIDO, criarNotificacaoDoPedido } = require("./notificacaoDoPedido");
 const { baixarModelo, pastaDosModelos } = require("./modelosDaTranscricao");
 const {
   ARGUMENTO_DA_TRANSCRICAO_NATIVA,
@@ -109,12 +162,16 @@ const {
 } = require("./transcricaoNativa");
 // Ajustes só do macOS; fora dele cada função devolve o comportamento de antes.
 const mac = require("./mac");
+const { criarTelaDeCarregamento } = require("./telaDeCarregamento");
 
 // Cores do tema escuro (web/src/theme/index.css): fundo e texto claro.
 // COR_BARRA é o token --barra-de-titulo. O overlay (só nas janelas de ativação
 // e de configuração) usa essas cores e essa altura.
-const COR_BARRA = "#141413";
-const COR_SIMBOLOS = "#faf9f5";
+// O tema efetivo (claro/escuro) chega da tela ("tema:definir") e fica em tema.txt para a próxima abertura.
+const { coresDoTema, interpretarTema } = require("./tema");
+let temaEfetivo = "escuro";
+const COR_BARRA = () => coresDoTema(temaEfetivo).barra;
+const COR_SIMBOLOS = () => coresDoTema(temaEfetivo).simbolos;
 const ALTURA_DA_BARRA_DE_TITULO = 36;
 
 const NOME_DO_COOKIE = "orquestrador_acesso";
@@ -138,8 +195,8 @@ function lerBuildDeTeste() {
 const BUILD_DE_TESTE = lerBuildDeTeste();
 
 // Licença exigida só no app empacotado normal E quando o config.js manda
-// (`exigirLicenca: true`). Hoje está false (fase de testes com os devs): o app
-// instalado abre sem chave. Mudar para true e publicar uma versão nova religa
+// (`exigirLicenca: true`). Hoje está true (ligado em 30/11/2026): o app
+// instalado pede login. Mudar para false e publicar uma versão nova desliga
 // a licença em todos os apps instalados (chega pela atualização automática).
 // Em desenvolvimento e no build de teste ela é sempre pulada para os testes de
 // ponta a ponta rodarem sem chave nem internet. RISCO: um build de teste abre
@@ -149,9 +206,21 @@ const EXIGE_LICENCA = app.isPackaged && !BUILD_DE_TESTE && config.exigirLicenca 
 
 // Atualização automática só no app instalado normal: em desenvolvimento não há
 // app-update.yml, e o build de teste nunca deve trocar a si mesmo por uma
-// versão publicada. No Mac fica desligada: sem assinatura da Apple o
-// electron-updater não instala a versão nova.
+// versão publicada. No Mac o electron-updater fica desligado: sem assinatura
+// da Apple ele não instala a versão nova.
 const ATUALIZACAO_ATIVA = app.isPackaged && !BUILD_DE_TESTE && !mac.ehMac;
+// No Mac, a atualização própria (electron/atualizacaoDoMac.js), só no app
+// instalado normal, em um de dois modos (modoDaAtualizacaoDoMac):
+//   "release": build distribuído (`npm run dist:mac:release`, sem
+//     repositorioDoMac no package.json empacotado): baixa o zip da última
+//     release do GitHub e confere sha512 e assinatura antes de trocar;
+//   "git": build de desenvolvimento (`npm run dist:mac`, com repositorioDoMac
+//     e a pasta ainda um repositório git): se gera de novo a partir dela.
+// repositorioDoMac gravado com a pasta sumida: "indisponivel" como antes.
+const MODO_DA_ATUALIZACAO_DO_MAC =
+  app.isPackaged && !BUILD_DE_TESTE && mac.ehMac ? modoDaAtualizacaoDoMac(lerPacoteDoApp(), ehRepositorioGit) : null;
+const PASTA_DO_CODIGO_DO_MAC = MODO_DA_ATUALIZACAO_DO_MAC && MODO_DA_ATUALIZACAO_DO_MAC.modo === "git" ? MODO_DA_ATUALIZACAO_DO_MAC.pastaDoCodigo : null;
+const ATUALIZACAO_DO_MAC_ATIVA = Boolean(MODO_DA_ATUALIZACAO_DO_MAC);
 
 // Pasta do usuário trocável só fora do app instalado normal (testes isolados).
 // No instalado, ignorar evita que uma variável de ambiente esquecida desvie os
@@ -172,6 +241,16 @@ if (PASTA_DO_USUARIO_TROCADA) {
 // Desenvolvimento (`npm run desktop:dev`): a tela vem do Vite, que repassa /api
 // ao servidor. Nunca aceito no app empacotado (não carregaria a tela de fora).
 const URL_DA_TELA_DE_DESENVOLVIMENTO = !app.isPackaged ? process.env.ORQUESTRADOR_URL_DA_TELA || null : null;
+
+// Cópia de teste: instância de desenvolvimento identificável. Com
+// ORQUESTRADOR_COPIA_DE_TESTE=<nome> fora do app empacotado, o título das
+// janelas vira "Cópia de teste: <nome>" e o preload expõe o nome
+// (window.electron.copiaDeTeste). No app instalado é sempre null.
+const NOME_DA_COPIA_DE_TESTE = app.isPackaged
+  ? null
+  : String(process.env.ORQUESTRADOR_COPIA_DE_TESTE || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60) || null;
+const TITULO_DA_COPIA_DE_TESTE = NOME_DA_COPIA_DE_TESTE ? `Cópia de teste: ${NOME_DA_COPIA_DE_TESTE}` : null;
+const ARGUMENTOS_DA_COPIA_DE_TESTE = NOME_DA_COPIA_DE_TESTE ? [`--copia-de-teste=${NOME_DA_COPIA_DE_TESTE}`] : [];
 
 // Valores fixos desta abertura do app: a mesma porta e a mesma chave valem até
 // fechar, inclusive quando o servidor é religado.
@@ -231,7 +310,14 @@ function lerConfiguracaoSegura() {
 }
 
 function configuracaoCompleta(configuracao) {
-  return Boolean(configuracao && configuracao.pastaRaizDosProjetos && configuracao.caminhoDoClaudeCode);
+  return Boolean(
+    configuracao &&
+      configuracao.pastaRaizDosProjetos &&
+      (configuracao.caminhoDoClaudeCode ||
+        configuracao.caminhoDoCodex ||
+        configuracao.caminhoDoCopilot ||
+        configuracao.caminhoDoAntigravity),
+  );
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -365,18 +451,82 @@ const servidor = {
 // Processos que o próprio app mandou encerrar: a saída deles não é queda.
 const encerramentosPedidos = new WeakSet();
 
+// Chave (32 bytes, hex) do cofre de tokens das Integrações: gerada na primeira vez e guardada
+// cifrada pelo safeStorage do sistema. Sem safeStorage devolve null e o servidor cai no
+// arquivo de desenvolvimento (dados/integracoes.chave).
+function chaveDoCofreDasIntegracoes() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    const arquivo = path.join(pastaDoUsuario(), "cofre-integracoes.bin");
+    if (fs.existsSync(arquivo)) {
+      const lida = safeStorage.decryptString(fs.readFileSync(arquivo));
+      if (/^[0-9a-f]{64}$/i.test(lida)) return lida;
+    }
+    const nova = require("node:crypto").randomBytes(32).toString("hex");
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    fs.writeFileSync(arquivo, safeStorage.encryptString(nova), { mode: 0o600 });
+    return nova;
+  } catch (erro) {
+    registrarNoLog("integracoes", `Não foi possível preparar a chave do cofre: ${erro.message || erro}`);
+    return null;
+  }
+}
+
+// Credenciais OAuth das Integrações (INTEGRACAO_*): o app não carrega o .env sozinho (só `npm run dev/start`
+// o fazem), então lê só estas variáveis de um `.env` na pasta de dados do usuário ou ao lado do app. O que já
+// está no ambiente do processo tem prioridade.
+function variaveisDasIntegracoesDoDotenv() {
+  const lidas = {};
+  const candidatos = [path.join(app.getAppPath(), ".env"), path.join(pastaDoUsuario(), ".env")];
+  for (const arquivo of candidatos) {
+    try {
+      if (!fs.existsSync(arquivo)) continue;
+      for (const linha of fs.readFileSync(arquivo, "utf8").split(/\r?\n/)) {
+        const m = /^\s*(?:export\s+)?(INTEGRACAO_[A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(linha);
+        if (!m) continue;
+        const valor = m[2].replace(/^(['"])(.*)\1$/, "$2");
+        if (valor) lidas[m[1]] = valor;
+      }
+    } catch (erro) {
+      registrarNoLog("integracoes", `Não foi possível ler ${arquivo}: ${erro.message || erro}`);
+    }
+  }
+  return lidas;
+}
+
 function ambienteDoServidor(configuracao) {
-  const ambiente = { ...process.env };
+  const ambiente = { ...variaveisDasIntegracoesDoDotenv(), ...process.env };
   // O app nunca libera o acesso pelo navegador.
   delete ambiente.ORQUESTRADOR_PERMITIR_NAVEGADOR;
   Object.assign(ambiente, {
     PORTA: String(PORTA),
     PASTA_DADOS: pastaDeDados(),
     PASTA_RAIZ_PROJETOS: configuracao.pastaRaizDosProjetos,
-    CLAUDE_CODE_BIN: configuracao.caminhoDoClaudeCode,
     PASTA_DA_TELA: path.join(app.getAppPath(), "web", "dist"),
     ORQUESTRADOR_CHAVE_DE_ACESSO: CHAVE_DE_ACESSO,
   });
+  const chaveDoCofre = chaveDoCofreDasIntegracoes();
+  if (chaveDoCofre) ambiente.ORQUESTRADOR_CHAVE_DO_COFRE = chaveDoCofre;
+  else delete ambiente.ORQUESTRADOR_CHAVE_DO_COFRE;
+  // Só os motores configurados; um caminho herdado do ambiente não vale sem o campo.
+  for (const [variavel, caminho] of [
+    ["CLAUDE_CODE_BIN", configuracao.caminhoDoClaudeCode],
+    ["CODEX_BIN", configuracao.caminhoDoCodex],
+    ["COPILOT_BIN", configuracao.caminhoDoCopilot],
+    ["ANTIGRAVITY_BIN", configuracao.caminhoDoAntigravity],
+  ]) {
+    if (caminho) ambiente[variavel] = caminho;
+    else delete ambiente[variavel];
+  }
+  // Integrações em produção: o backend troca/renova tokens pelo servidor de licenças. Ele lê o token
+  // atual do licenca.json (que o app regrava a cada renovação) só sob demanda; nada disso vai ao front.
+  // Sem URL no config.js (dev/build de teste) ou sem licença, o backend segue o modo direto do .env.
+  delete ambiente.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS;
+  delete ambiente.ORQUESTRADOR_ARQUIVO_DA_LICENCA;
+  if (config.urlDoServicoDeLicencas && config.chavePublicaDaLicenca) {
+    ambiente.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS = config.urlDoServicoDeLicencas;
+    ambiente.ORQUESTRADOR_ARQUIVO_DA_LICENCA = path.join(pastaDoUsuario(), "licenca.json");
+  }
   // Só a URL do config.js vale; uma herdada do ambiente não é repassada.
   if (config.urlDeDownload) ambiente.ORQUESTRADOR_URL_DE_DOWNLOAD = config.urlDeDownload;
   else delete ambiente.ORQUESTRADOR_URL_DE_DOWNLOAD;
@@ -390,12 +540,12 @@ function subirServidor() {
 
   const configuracao = lerConfiguracaoSegura();
   if (!configuracaoCompleta(configuracao)) {
-    throw new Error("A configuração local está incompleta: abra os Ajustes e informe a pasta dos projetos e o Claude Code.");
+    throw new Error(t("config.incompleta"));
   }
   const modulo = caminhoDoServidor();
   // fs.existsSync enxerga dentro do app.asar.
   if (!fs.existsSync(modulo)) {
-    throw new Error(`O servidor não foi encontrado em "${modulo}". Rode "npm run build" antes de abrir o app.`);
+    throw new Error(t("config.servidor", { modulo }));
   }
 
   fs.mkdirSync(pastaDeDados(), { recursive: true });
@@ -408,6 +558,10 @@ function subirServidor() {
     serviceName: "Servidor do Orquestrador",
   });
   servidor.filho = filho;
+  // Comandos do navegador do agente (MCP): o servidor pede, o app executa e responde por este mesmo `filho`.
+  navegadorDoAgente.ligarAoServidor(filho);
+  // Controle do computador (mouse, teclado, tela): mesmo canal, tipo `computador:comando`.
+  controleDoComputador.ligarAoServidor(filho);
 
   const saida = leitorDeLinhas("servidor");
   const erros = leitorDeLinhas("servidor:erro");
@@ -447,8 +601,8 @@ function aoCairOServidor(codigo) {
     );
     mostrarErro(
       janelaPrincipal,
-      "O servidor local caiu várias vezes seguidas.",
-      `Parei de religar depois de ${QUEDAS_PARA_DESISTIR} quedas em 2 minutos. Feche e abra o app de novo; se continuar, veja os erros no log.`,
+      t("main.servidorCaiu"),
+      t("main.servidorCaiuDetalhe", { quedas: QUEDAS_PARA_DESISTIR }),
     );
     return;
   }
@@ -560,11 +714,11 @@ function encerrarServidorAoFechar() {
 function esperarServidor(tentativas = 120, intervaloMs = 500) {
   return new Promise((resolver, rejeitar) => {
     let restam = tentativas;
-    let ultimoProblema = "sem resposta";
+    let ultimoProblema = t("main.semResposta");
 
     const tentar = () => {
       if (servidor.desistiu) {
-        rejeitar(new Error("O servidor caiu várias vezes seguidas e não foi religado."));
+        rejeitar(new Error(t("main.quedas")));
         return;
       }
       let concluida = false;
@@ -574,7 +728,7 @@ function esperarServidor(tentativas = 120, intervaloMs = 500) {
         ultimoProblema = problema;
         restam -= 1;
         if (restam <= 0) {
-          rejeitar(new Error(`O servidor não respondeu em ${urlDoServidor()} a tempo (último problema: ${ultimoProblema}).`));
+          rejeitar(new Error(t("config.tempo", { url: urlDoServidor(), ultimoProblema })));
           return;
         }
         setTimeout(tentar, intervaloMs);
@@ -598,7 +752,7 @@ function esperarServidor(tentativas = 120, intervaloMs = 500) {
         },
       );
       requisicao.on("error", (erro) => falhou(erro.code || erro.message));
-      requisicao.setTimeout(2_000, () => requisicao.destroy(new Error("tempo esgotado")));
+      requisicao.setTimeout(2_000, () => requisicao.destroy(new Error(t("main.tempoEsgotado"))));
     };
     tentar();
   });
@@ -630,35 +784,208 @@ function escaparHtml(texto) {
 async function mostrarErro(janela, titulo, detalhe) {
   if (!janela || janela.isDestroyed()) return;
   const html =
-    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>` +
-    `<style>:root{--bg:${COR_BARRA};--texto:${COR_SIMBOLOS}}` +
+    `<!doctype html><html lang="${obterIdioma()}"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>` +
+    `<style>:root{--bg:${COR_BARRA()};--texto:${COR_SIMBOLOS()}}` +
     `body{background:var(--bg);color:var(--texto);font-family:system-ui,"Segoe UI",sans-serif;padding:56px 40px;line-height:1.5}` +
     `code{font-family:ui-monospace,"Cascadia Mono",monospace;user-select:all;word-break:break-all}</style></head>` +
     `<body><h2>${escaparHtml(titulo)}</h2><p>${escaparHtml(detalhe)}</p>` +
-    `<p>Log do servidor: <code>${escaparHtml(arquivoDeLog())}</code></p></body></html>`;
+    `<p>${escaparHtml(t("main.logDoServidor"))} <code>${escaparHtml(arquivoDeLog())}</code></p></body></html>`;
   try {
     await janela.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
   } catch {
     /* janela fechada no meio */
   }
   if (!janela.isDestroyed() && !janela.isVisible()) janela.show();
+  telaDeCarregamento.fechar();
 }
 
 // ──────────────────────────────────────────────────────────────────────────
-// Atualização automática (electron/atualizacao.js + electron-updater).
+// Atualização automática (electron/atualizacao.js + electron-updater; no Mac,
+// electron/atualizacaoDoMac.js, no modo release ou no modo git).
 // ──────────────────────────────────────────────────────────────────────────
 // Releases públicas do GitHub (build.publish no package.json → app-update.yml
-// dentro do app instalado). Sem assinatura digital: sem `publisherName` no
-// app-update.yml, o electron-updater pula a verificação de assinatura.
+// dentro do app instalado). Windows: sem `publisherName` no app-update.yml, o
+// electron-updater pula a verificação de assinatura. Mac distribuído: o mesmo
+// app-update.yml dá owner e repo do latest-mac.yml; a versão nova só entra se
+// o sha512 conferir e a assinatura satisfizer o DR do app em execução. Mac de
+// desenvolvimento: a pasta do código (repositorioDoMac), via git.
 function enviarEstadoDaAtualizacao(estado) {
   const janela = janelaPrincipal;
   if (!janela || janela.isDestroyed() || janela.webContents.isDestroyed()) return;
   janela.webContents.send("atualizacao:estado", estado);
 }
 
+// Serviço de dentro (o do electron-updater, ou o do Mac) e a espera pelos
+// orquestradores que o envolve: `servicoDeAtualizacao` é a espera.
+let servicoDeDentroDaAtualizacao = null;
+const arquivoDosProcessosEmExecucao = () => path.join(pastaDeDados(), "processos-em-execucao.json");
+const arquivoDoLogDaAtualizacaoDoMac = () => path.join(pastaDoUsuario(), "logs", "atualizacao-do-mac.log");
+
+function prepararAtualizacao() {
+  const espera = criarEsperaDosOrquestradores({
+    contarTrabalhando: () => contarOrquestradoresTrabalhando(lerProcessosEmExecucao(arquivoDosProcessosEmExecucao())),
+    instalar: instalarAtualizacaoAgora,
+    registrar: (texto) => registrarNoLog("atualizacao", texto),
+    aoMudar: enviarEstadoDaAtualizacao,
+  });
+  servicoDeDentroDaAtualizacao = ATUALIZACAO_DO_MAC_ATIVA
+    ? prepararAtualizacaoDoMac(espera.aoMudarDoServico)
+    : prepararAtualizacaoDoElectronUpdater(espera.aoMudarDoServico);
+  espera.ligar(servicoDeDentroDaAtualizacao);
+  servicoDeAtualizacao = espera;
+}
+
+// Mac: nos dois modos o app novo entra por um script desacoplado
+// (trocarAppDoMac). Release: baixa e confere o zip da última release. Git: se
+// gera de novo a partir da pasta do código (repositorioDoMac).
+function prepararAtualizacaoDoMac(aoMudar) {
+  const pacote = lerPacoteDoApp() || {};
+  const registrar = (texto) => registrarNoLog("atualizacao", texto);
+  if (MODO_DA_ATUALIZACAO_DO_MAC.modo === "release") {
+    let publicacao = null;
+    try {
+      publicacao = lerPublicacaoDoMac(fs.readFileSync(path.join(process.resourcesPath, "app-update.yml"), "utf8"));
+    } catch (erro) {
+      registrar(`Sem app-update.yml legível (${erro.message || erro}); usando a publicação padrão.`);
+    }
+    const urlBase = urlDasAtualizacoesDoMac(publicacao);
+    registrar(`Atualização do Mac pela release: ${urlBase}/latest-mac.yml (${process.arch}).`);
+    return criarServicoDeAtualizacaoDoMacPorRelease({
+      versaoDoApp: app.getVersion(),
+      appAtual: pastaDoAppPeloExecutavel(process.execPath),
+      urlBase,
+      arquitetura: process.arch,
+      nomeDoApp: config.productName,
+      executar: criarExecutorDeComandos({ arquivoDeLog: arquivoDoLogDaAtualizacaoDoMac() }),
+      arquivoDoLog: arquivoDoLogDaAtualizacaoDoMac(),
+      instalarApp: trocarAppDoMac,
+      registrar,
+      aoMudar,
+    });
+  }
+  registrarNoLog("atualizacao", `Atualização pelo botão no Mac a partir de ${PASTA_DO_CODIGO_DO_MAC}.`);
+  return criarServicoDeAtualizacaoDoMac({
+    pastaDoCodigo: PASTA_DO_CODIGO_DO_MAC,
+    commitDoApp: typeof pacote.commitDoMac === "string" ? pacote.commitDoMac : null,
+    versaoDoApp: app.getVersion(),
+    nomeDoApp: config.productName,
+    executar: criarExecutorDeComandos({ arquivoDeLog: arquivoDoLogDaAtualizacaoDoMac() }),
+    arquivoDoLog: arquivoDoLogDaAtualizacaoDoMac(),
+    instalarApp: trocarAppDoMac,
+    registrar,
+    aoMudar,
+  });
+}
+
+// Deixa o script de troca rodando (ele espera este processo sair) e fecha o app.
+// reabrir: false → o app já está fechando (before-quit): só troca, sem abrir.
+function trocarAppDoMac({ appGerado, reabrir = true }) {
+  const appAtual = pastaDoAppPeloExecutavel(process.execPath);
+  if (!appAtual) throw new Error(`não achei o .app em ${process.execPath}`);
+  const { backup, destino } = iniciarTrocaDoApp({
+    pid: process.pid,
+    appAtual,
+    appNovo: appGerado,
+    nomeDoApp: config.productName,
+    arquivoDeLog: arquivoDoLogDaAtualizacaoDoMac(),
+    reabrir,
+  });
+  registrarNoLog(
+    "atualizacao",
+    `Trocando ${appAtual} pela versão nova em ${appGerado}, instalada em ${destino} (backup em ${backup}); ` +
+      `${reabrir ? "o app fecha agora e reabre" : "sem reabrir"}.`,
+  );
+  if (reabrir) setImmediate(() => app.quit());
+}
+
 // O electron-updater só é carregado no app instalado normal; fora dele o
 // serviço fica inativo ("indisponivel").
-function prepararAtualizacao() {
+// O autoUpdater do electron-updater (null fora do app instalado normal e no
+// Mac) e o registro da versão baixada, usados pela instalação ao abrir.
+let atualizadorDoElectronUpdater = null;
+const registroDaVersaoBaixada = criarRegistroDaVersaoBaixada({
+  lerArquivo: () => fs.readFileSync(path.join(pastaDoUsuario(), NOME_DO_REGISTRO_DA_VERSAO_BAIXADA), "utf8"),
+  gravarArquivo: (texto) => fs.writeFileSync(path.join(pastaDoUsuario(), NOME_DO_REGISTRO_DA_VERSAO_BAIXADA), texto, "utf8"),
+  apagarArquivo: () => fs.rmSync(path.join(pastaDoUsuario(), NOME_DO_REGISTRO_DA_VERSAO_BAIXADA), { force: true }),
+});
+
+// Aviso "Atualizando para a versão X…" da instalação ao abrir. Devolve a
+// função que o tira da frente: a janela só é escondida (fechá-la sem outra
+// janela aberta encerraria o app pelo window-all-closed) e é destruída depois
+// da abertura (descartarAvisoDeAtualizacaoAoAbrir).
+let janelaDoAvisoDeAtualizacao = null;
+// Quanto esperar o app fechar depois de disparar a instalação ao abrir, antes
+// de desistir e abrir normalmente.
+const TEMPO_PARA_O_APP_FECHAR_APOS_INSTALAR_MS = 30_000;
+function mostrarAvisoDeAtualizacaoAoAbrir(versao) {
+  const janela = new BrowserWindow({
+    width: 360,
+    height: 150,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    center: true,
+    title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
+    backgroundColor: TOKENS_DO_AVISO_DE_ATUALIZACAO.surface,
+    icon: path.join(__dirname, "icones", "icone.ico"),
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+  });
+  janelaDoAvisoDeAtualizacao = janela;
+  janela.on("closed", () => {
+    if (janelaDoAvisoDeAtualizacao === janela) janelaDoAvisoDeAtualizacao = null;
+  });
+  janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
+  janela
+    .loadURL(urlDoAvisoDeAtualizacao({ versao, nomeDoApp: config.nomeExibido }))
+    .catch((erro) => registrarNoLog("atualizacao", `Falha ao carregar o aviso da instalação ao abrir: ${erro.message || erro}`));
+  // O aviso toma o lugar da tela de carregamento (já há outra janela aberta).
+  telaDeCarregamento.fechar();
+  return () => {
+    telaDeCarregamento.abrir();
+    if (!janela.isDestroyed()) janela.hide();
+  };
+}
+
+function descartarAvisoDeAtualizacaoAoAbrir() {
+  const janela = janelaDoAvisoDeAtualizacao;
+  janelaDoAvisoDeAtualizacao = null;
+  try {
+    if (janela && !janela.isDestroyed()) janela.destroy();
+  } catch {
+    /* já fechada */
+  }
+}
+
+// Versão baixada numa sessão anterior e ainda não instalada: instala antes de
+// abrir a janela principal (electron/atualizacaoAoAbrir.js). Resolve true se a
+// instalação disparou (o app fecha e reabre); false → abertura normal. Só no
+// Windows instalado normal (sem o autoUpdater não faz nada).
+async function instalarAtualizacaoBaixadaAoAbrir() {
+  try {
+    const atualizador = atualizadorDoElectronUpdater;
+    const servico = servicoDeDentroDaAtualizacao;
+    if (!ATUALIZACAO_ATIVA || !atualizador || !servico) return false;
+    return await tentarInstalarAoAbrir({
+      registro: registroDaVersaoBaixada,
+      versaoAtual: app.getVersion(),
+      contarTrabalhando: () => contarOrquestradoresTrabalhando(lerProcessosEmExecucao(arquivoDosProcessosEmExecucao())),
+      atualizador,
+      verificar: () => servico.verificar({ manual: false }),
+      // O servidor ainda não subiu: não há o que encerrar antes.
+      instalar: () => servico.instalarAgora(),
+      mostrarAviso: mostrarAvisoDeAtualizacaoAoAbrir,
+      registrar: (texto) => registrarNoLog("atualizacao", texto),
+    });
+  } catch (erro) {
+    registrarNoLog("atualizacao", `Falha na instalação ao abrir: ${erro.message || erro}`);
+    return false;
+  }
+}
+
+function prepararAtualizacaoDoElectronUpdater(aoMudar) {
   let atualizador = null;
   if (ATUALIZACAO_ATIVA) {
     try {
@@ -679,17 +1006,39 @@ function prepararAtualizacao() {
       atualizador = null;
     }
   }
-  servicoDeAtualizacao = criarServicoDeAtualizacao({
+  atualizadorDoElectronUpdater = atualizador;
+  return criarServicoDeAtualizacao({
     atualizador,
     versaoAtual: app.getVersion(),
     ativo: atualizador !== null,
     registrar: (texto) => registrarNoLog("atualizacao", texto),
-    aoMudar: enviarEstadoDaAtualizacao,
+    aoMudar,
+    // Fica registrada até entrar: se não for instalada nesta sessão, entra na
+    // próxima abertura (instalarAtualizacaoBaixadaAoAbrir).
+    aoBaixar: (versao) => registroDaVersaoBaixada.registrarDownload(versao),
   });
 }
 
 function estadoDaAtualizacao() {
-  return servicoDeAtualizacao ? servicoDeAtualizacao.obter() : estadoInicialDaAtualizacao(app.getVersion(), false);
+  return servicoDeAtualizacao
+    ? servicoDeAtualizacao.obter()
+    : completarEstadoDaAtualizacao(estadoInicialDaAtualizacao(app.getVersion(), false));
+}
+
+// Instala a versão pronta agora (a espera já conferiu os orquestradores):
+// encerra o servidor e dispara a instalação; se ela não começar, religa o
+// servidor. Devolve true se começou.
+async function instalarAtualizacaoAgora() {
+  if (!servicoDeDentroDaAtualizacao) return false;
+  let servidorEncerrado = false;
+  const disparou = servicoDeDentroDaAtualizacao.instalarAgora({
+    antesDeInstalar: () => {
+      servidorEncerrado = true;
+      encerrarServidorAoFechar();
+    },
+  });
+  if (!disparou && servidorEncerrado) await retomarAposFalhaNaInstalacao();
+  return disparou;
 }
 
 // Se a instalação não chegou a disparar depois de o servidor ser encerrado,
@@ -714,17 +1063,17 @@ function abrirNoNavegador(url) {
 // No Mac todas usam as bolinhas nativas (mac.ajustarOpcoesDaJanela).
 function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } = {}) {
   const janela = new BrowserWindow(mac.ajustarOpcoesDaJanela({
-    title: config.productName,
+    title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
     // A principal é transparente desde a criação (o Windows não aceita mudar
     // depois); o fundo opaco do modo normal vem do CSS.
-    ...(transparente ? { transparent: true, backgroundColor: "#00000000" } : { backgroundColor: COR_BARRA }),
+    ...(transparente ? { transparent: true, backgroundColor: "#00000000" } : { backgroundColor: COR_BARRA() }),
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
     ...(botoesNativos
       ? {
           titleBarOverlay: {
-            color: COR_BARRA,
-            symbolColor: COR_SIMBOLOS,
+            color: COR_BARRA(),
+            symbolColor: COR_SIMBOLOS(),
             height: ALTURA_DA_BARRA_DE_TITULO,
           },
         }
@@ -735,12 +1084,16 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
       nodeIntegration: false,
       spellcheck: false,
       sandbox: true,
-      additionalArguments: TRANSCRICAO_NATIVA_DISPONIVEL ? [ARGUMENTO_DA_TRANSCRICAO_NATIVA] : [],
+      additionalArguments: [...(TRANSCRICAO_NATIVA_DISPONIVEL ? [ARGUMENTO_DA_TRANSCRICAO_NATIVA] : []), ...ARGUMENTOS_DA_COPIA_DE_TESTE],
     },
     // Mascote do app (gerado por `npm run icones`); sem ele, aparece o átomo do Electron.
     icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
     ...opcoes,
   }, !botoesNativos));
+  // Cópia de teste: o <title> da página não tira o nome da cópia do título da janela.
+  if (TITULO_DA_COPIA_DE_TESTE) janela.on("page-title-updated", (evento) => evento.preventDefault());
+  // A primeira janela real visível (principal, ativação, configuração) encerra a tela de carregamento.
+  janela.once("show", () => telaDeCarregamento.fechar());
   // Links externos abrem no navegador do sistema, não dentro do app.
   janela.webContents.setWindowOpenHandler(({ url }) => {
     abrirNoNavegador(url);
@@ -749,9 +1102,37 @@ function criarJanela({ botoesNativos = true, transparente = false, ...opcoes } =
   return janela;
 }
 
+// Tela de carregamento (electron/telaDeCarregamento.js): da abertura do app até a primeira janela real aparecer.
+const telaDeCarregamento = criarTelaDeCarregamento({
+  iniciadoNaBandeja: () => bandeja.iniciadoNaBandeja(),
+  criarJanela: () => {
+    const janela = new BrowserWindow({
+      width: 360,
+      height: 240,
+      frame: false,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      center: true,
+      skipTaskbar: false,
+      title: TITULO_DA_COPIA_DE_TESTE || config.nomeExibido,
+      backgroundColor: COR_BARRA(),
+      icon: path.join(__dirname, "icones", process.platform === "win32" ? "icone.ico" : "icone.png"),
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    });
+    janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janela.webContents.on("will-navigate", (evento) => evento.preventDefault());
+    janela.loadFile(path.join(__dirname, "carregando.html"), { query: { idioma: obterIdioma() } });
+    return janela;
+  },
+});
+
 function focar(janela) {
   if (!janela || janela.isDestroyed()) return;
   if (janela.isMinimized()) janela.restore();
+  // Escondida na bandeja (ou aberta no login, ainda sem aparecer): um segundo lançamento a traz de volta.
+  if (!janela.isVisible()) janela.show();
   janela.focus();
 }
 
@@ -761,8 +1142,8 @@ let mensagemDeBloqueioDaLicenca = null;
 function abrirJanelaAtivacao(mensagem = null) {
   mensagemDeBloqueioDaLicenca = mensagem;
   if (janelaAtivacao) return focar(janelaAtivacao);
-  janelaAtivacao = criarJanela({ width: 520, height: 560, resizable: false });
-  janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"));
+  janelaAtivacao = criarJanela({ width: 520, height: 640, resizable: false });
+  janelaAtivacao.loadFile(path.join(__dirname, "ativacao.html"), { query: { idioma: obterIdioma() } });
   janelaAtivacao.on("closed", () => {
     janelaAtivacao = null;
   });
@@ -780,7 +1161,7 @@ function abrirJanelaDeConfiguracao(modo, aviso = null) {
     resizable: false,
     ...(comoAjustes ? { parent: janelaPrincipal, modal: true } : {}),
   });
-  janelaConfiguracao.loadFile(path.join(__dirname, "primeiraAbertura.html"));
+  janelaConfiguracao.loadFile(path.join(__dirname, "primeiraAbertura.html"), { query: { idioma: obterIdioma() } });
   janelaConfiguracao.on("closed", () => {
     janelaConfiguracao = null;
   });
@@ -795,12 +1176,17 @@ async function carregarTela(janela) {
     if (!janela.isDestroyed()) await janela.loadURL(urlDaTela());
   } catch (erro) {
     registrarNoLog("app", `Não foi possível abrir a tela: ${erro.message || erro}`);
-    await mostrarErro(janela, "Não foi possível iniciar o servidor local.", String(erro.message || erro));
+    await mostrarErro(janela, t("main.servidorNaoIniciou"), String(erro.message || erro));
   }
 }
 
+// A primeira janela principal desta abertura do app nasce escondida se o Windows abriu o app no login.
+let janelaPrincipalJaAbriu = false;
+
 async function abrirJanelaPrincipal() {
   if (janelaPrincipal) return focar(janelaPrincipal);
+  const abrirNaBandeja = !janelaPrincipalJaAbriu && bandeja.iniciadoNaBandeja();
+  janelaPrincipalJaAbriu = true;
   const janela = criarJanela({
     width: 1440,
     height: 900,
@@ -811,7 +1197,14 @@ async function abrirJanelaPrincipal() {
     transparente: true,
   });
   janelaPrincipal = janela;
-  janela.on("close", () => sairDoModoInvisivel());
+  janela.on("close", (evento) => {
+    sairDoModoInvisivel();
+    // Com Rotinas ativas a janela só se esconde na bandeja; o app segue rodando (electron/bandeja.js).
+    bandeja.aoFecharJanela(evento, janela);
+  });
+  // Desligar o Windows ou encerrar a sessão não passa pelo before-quit: sem isto o
+  // fechamento escondido seguraria o desligamento.
+  janela.on("session-end", () => bandeja.marcarSaida());
   // Página recarregou/travou: o estado React volta a "normal", então o main
   // também precisa sair do modo invisível (senão o usuário fica preso).
   janela.webContents.on("did-start-navigation", (evento, _url, mesmoDoc, ehFramePrincipal) => {
@@ -830,6 +1223,7 @@ async function abrirJanelaPrincipal() {
     if (janelaPrincipal === janela) janelaPrincipal = null;
   });
   vistasDaPrevia.anexar(janela);
+  navegadorDoAgente.anexar(janela);
   maximizacoes.set(
     janela,
     criarMaximizacao(janela, screen, (maximizada) => {
@@ -837,7 +1231,7 @@ async function abrirJanelaPrincipal() {
       janela.webContents.send("janela:maximizada", maximizada);
     }),
   );
-  // Primeira verificação de atualização ~10 s depois que a janela aparece
+  // Primeira verificação de atualização ~2 s depois que a janela aparece
   // (iniciar() só agenda uma vez por abertura do app).
   janela.once("show", () => {
     if (servicoDeAtualizacao) servicoDeAtualizacao.iniciar();
@@ -859,19 +1253,25 @@ async function abrirJanelaPrincipal() {
   });
 
   await carregarTela(janela);
+  // Aberto no login ("Iniciar com o Windows"): só o ícone da bandeja aparece, e a
+  // janela abre pelo menu dele. A primeira verificação de atualização não espera o "show".
+  if (abrirNaBandeja) {
+    telaDeCarregamento.fechar();
+    if (servicoDeAtualizacao) servicoDeAtualizacao.iniciar();
+    return;
+  }
   if (!janela.isDestroyed()) janela.show();
   avisarDoTesteGratis();
 }
 
-// Teste grátis: uma Notification por dia ("faltam N dias") ao abrir a janela
-// principal; o clique abre a página de planos. A data do último aviso fica num
-// arquivo simples na pasta do usuário.
+// Um aviso por dia local ao abrir a janela principal.
 function avisarDoTesteGratis() {
   if (!EXIGE_LICENCA) return;
   try {
     const st = licenca.status();
-    if (!st.conectado || st.plano !== "teste" || !Notification.isSupported()) return;
-    const hoje = new Date().toISOString().slice(0, 10);
+    const dias = st.diasRestantesDoTeste;
+    if (!st.conectado || !(dias > 0) || !Notification.isSupported()) return;
+    const hoje = new Date().toLocaleDateString("sv-SE");
     const arquivo = path.join(pastaDoUsuario(), "aviso-do-teste.txt");
     let ultimo = "";
     try {
@@ -880,13 +1280,17 @@ function avisarDoTesteGratis() {
       /* nunca avisou */
     }
     if (ultimo === hoje) return;
-    const dias = st.diasRestantesDoTeste ?? 0;
-    const aviso = new Notification({
-      title: config.productName,
-      body: `Teste grátis: faltam ${dias} ${dias === 1 ? "dia" : "dias"}. Clique para assinar.`,
-    });
+    const unidade = t(dias === 1 ? "main.dia" : "main.dias");
+    let body = t("main.testeGratis", { dias, unidade });
+    let url = config.urlParaAssinar;
+    if (st.testeAte) {
+      const fim = new Date(st.testeAte).toLocaleString(obterIdioma() === "en" ? "en-US" : "pt-BR", { dateStyle: "short", timeStyle: "short" });
+      body = t(st.cancelamentoAgendado ? "main.testeGratisFim" : "main.testeGratisCobranca", { dias, unidade, fim });
+      url = config.urlDoPortalDoCliente;
+    }
+    const aviso = new Notification({ title: config.nomeExibido, body });
     aviso.on("click", () => {
-      if (config.urlParaAssinar) abrirNoNavegador(config.urlParaAssinar);
+      if (url) abrirNoNavegador(url);
     });
     aviso.show();
     fs.writeFileSync(arquivo, hoje, "utf8");
@@ -906,7 +1310,7 @@ async function seguirAposLicenca() {
   const erros = validarConfiguracao(configuracao, { ehPasta, ehArquivo });
   if (erros.length > 0) {
     registrarNoLog("app", `Configuração local inválida: ${erros.join(" ")}`);
-    abrirJanelaDeConfiguracao("ajustes", `${erros.join("\n")}\nCorrija e salve para abrir o app.`);
+    abrirJanelaDeConfiguracao("ajustes", t("config.corrija", { erros: erros.join("\n") }));
     return;
   }
   await abrirJanelaPrincipal();
@@ -916,10 +1320,17 @@ async function seguirAposLicenca() {
 // bloquear, fecha a janela principal e volta à tela de ativação.
 function ligarRevalidacaoDaLicenca() {
   licenca.iniciarRevalidacaoPeriodica({
+    aoVerificarPrazo: (verificando) => {
+      for (const janela of [janelaPrincipal, janelaConfiguracao]) {
+        if (janela && !janela.isDestroyed()) janela.setEnabled(!verificando);
+      }
+    },
     aoBloquear: (detalhe) => {
       registrarNoLog("app", `Licença bloqueada com o app aberto (${detalhe?.motivo || "desconhecido"}).`);
       abrirJanelaAtivacao(detalhe?.mensagem || null);
-      if (janelaPrincipal && !janelaPrincipal.isDestroyed()) janelaPrincipal.close();
+      // Fecha de verdade (não esconde na bandeja): sem licença o app não pode seguir rodando as rotinas.
+      if (janelaPrincipal && !janelaPrincipal.isDestroyed()) bandeja.fecharDeVerdade(janelaPrincipal);
+      if (janelaConfiguracao && !janelaConfiguracao.isDestroyed()) janelaConfiguracao.close();
     },
   });
 }
@@ -946,11 +1357,125 @@ async function abrirConformeEstado() {
 }
 
 // ──────────────────────────────────────────────────────────────────────────
+// Bandeja do Windows (electron/bandeja.js): com Rotinas ativas, fechar a janela
+// a esconde na bandeja para elas continuarem rodando; menu Abrir / Iniciar com o
+// Windows / Sair; notificação do Windows quando uma execução aguarda aprovação.
+// A tela conta o que o app precisa saber por "rotinas:informar-situacao".
+// ──────────────────────────────────────────────────────────────────────────
+const bandeja = criarBandeja({
+  app,
+  Tray,
+  Menu,
+  Notification,
+  nativeImage,
+  caminhoDoIcone: path.join(__dirname, "icones", "icone.ico"),
+  nomeDoApp: config.nomeExibido,
+  // O login item abriria o Electron puro (sem o app) fora do app instalado, e o build de teste não pode se autoiniciar.
+  inicioComOWindowsDisponivel: app.isPackaged && !BUILD_DE_TESTE,
+  obterJanela: () => janelaPrincipal,
+  abrirJanela: () => {
+    abrirConformeEstado().catch((erro) => registrarNoLog("app", `Não foi possível abrir a janela: ${erro.message || erro}`));
+  },
+  sair: () => app.quit(),
+  lerEstado: () => criarArquivoDeEstado(path.join(pastaDoUsuario(), "bandeja.json"), fs).ler(),
+  gravarEstado: (estado) => criarArquivoDeEstado(path.join(pastaDoUsuario(), "bandeja.json"), fs).gravar(estado),
+  registrar: (texto) => registrarNoLog("bandeja", texto),
+});
+
+// Só a janela principal conta as rotinas: { ativas, aguardandoAprovacao, pendentes: [{ id, rotina }] }.
+ipcMain.handle("rotinas:informar-situacao", (evento, situacao) => {
+  exigirJanelaPrincipal(evento);
+  bandeja.informarSituacao(situacao);
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// Notificação do fim do pedido (electron/notificacaoDoPedido.js): a tela avisa
+// quando um pedido de Orquestrador termina, pergunta ou falha; o app notifica só
+// com a janela principal fora de foco e fora do modo invisível, uma vez por
+// pedido. O clique traz a janela e pede à tela o Orquestrador.
+// ──────────────────────────────────────────────────────────────────────────
+const notificacaoDoPedido = criarNotificacaoDoPedido({
+  Notification,
+  nomeDoApp: config.nomeExibido,
+  obterJanela: () => janelaPrincipal,
+  abrirJanela: () => {
+    abrirConformeEstado().catch((erro) => registrarNoLog("app", `Não foi possível abrir a janela: ${erro.message || erro}`));
+  },
+  // No modo invisível a notificação apareceria numa tela compartilhada.
+  silenciar: () => modoInvisivel !== null,
+  // No Mac, focar a janela não ativa o app que está atrás de outro.
+  trazerAppParaFrente: () => {
+    if (mac.ehMac) app.focus({ steal: true });
+  },
+  registrar: (texto) => registrarNoLog("app", texto),
+});
+
+// Só a janela principal avisa: { chave, orquestradorId, tipo, nome, trecho } (conferido em normalizarAviso).
+ipcMain.handle(CANAL_FIM_DO_PEDIDO, (evento, dados) => {
+  exigirJanelaPrincipal(evento);
+  return notificacaoDoPedido.avisar(dados);
+});
+
+// ──────────────────────────────────────────────────────────────────────────
 // IPC — controles de janela.
 // ──────────────────────────────────────────────────────────────────────────
 function janelaDoEvento(evento) {
   return BrowserWindow.fromWebContents(evento.sender);
 }
+
+// Login OAuth das Integrações (GitHub, Slack, Notion): janela própria, sem Node, partição só
+// dela. Abre a URL de autorização, fecha sozinha ao capturar o redirect (começa com
+// `prefixoDeRetorno`) e devolve a URL de retorno completa (a tela a entrega ao servidor).
+ipcMain.handle("integracoes:login-popup", (evento, dados) => {
+  const { url, prefixoDeRetorno } = dados || {};
+  const urlOk = typeof url === "string" && url.toLowerCase().startsWith("https://");
+  // Retorno local (dev) ou um endereço https fixo com caminho (INTEGRACAO_REDIRECT_POPUP / servidor de
+  // licenças): a janela o intercepta antes de carregar, então a página nem precisa existir.
+  const retornoOk =
+    typeof prefixoDeRetorno === "string" &&
+    (/^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(prefixoDeRetorno) ||
+      /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s]+$/i.test(prefixoDeRetorno));
+  if (!urlOk || !retornoOk) {
+    return Promise.reject(new Error(t("erros.loginInvalido")));
+  }
+  return new Promise((resolver, rejeitar) => {
+    const pai = janelaDoEvento(evento);
+    const janela = new BrowserWindow({
+      width: 520,
+      height: 720,
+      parent: pai || undefined,
+      modal: Boolean(pai),
+      autoHideMenuBar: true,
+      title: t("main.conectarIntegracao"),
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+        partition: "integracoes-login",
+      },
+    });
+    let terminou = false;
+    const terminar = (valor, erro) => {
+      if (terminou) return;
+      terminou = true;
+      if (!janela.isDestroyed()) janela.close();
+      if (erro) rejeitar(erro);
+      else resolver(valor);
+    };
+    const interceptar = (e, destino) => {
+      if (destino.startsWith(prefixoDeRetorno)) {
+        e.preventDefault();
+        terminar(destino);
+      }
+    };
+    janela.webContents.on("will-redirect", interceptar);
+    janela.webContents.on("will-navigate", interceptar);
+    janela.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    janela.on("closed", () => terminar(null, new Error("Login cancelado.")));
+    janela.loadURL(url).catch((erro) => terminar(null, erro));
+  });
+});
 
 ipcMain.handle("janela:minimizar", (e) => janelaDoEvento(e)?.minimize());
 ipcMain.handle("janela:maximizar", (e) => {
@@ -975,20 +1500,57 @@ const maximizacoes = new WeakMap();
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — licença. Após ativar com sucesso, segue para a configuração/tela.
 // ──────────────────────────────────────────────────────────────────────────
-ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
-ipcMain.handle("licenca:entrar", async (_e, dados) => {
-  const resultado = await licenca.entrar({
-    email: dados?.email,
-    codigo: dados?.codigo,
-    substituirOutraMaquina: dados?.substituirOutraMaquina === true,
-  });
+// Ativação por código inclui o teste Stripe. O teste só por e-mail é legado.
+async function aoEntrarComSucesso(resultado) {
   if (resultado.ok) {
     ligarRevalidacaoDaLicenca();
     await seguirAposLicenca();
     if (janelaAtivacao) janelaAtivacao.close();
   }
   return resultado;
+}
+let revalidacaoDaAtivacao = null;
+ipcMain.handle("licenca:revalidar", (evento) => {
+  const janela = janelaAtivacao;
+  const negado = { ok: false, motivo: "sem-licenca" };
+  if (!janela || janela.isDestroyed() || evento.sender !== janela.webContents
+      || evento.senderFrame !== janela.webContents.mainFrame) return negado;
+  if (revalidacaoDaAtivacao) return revalidacaoDaAtivacao;
+  if (!licenca.status().pagamentoPendente) return negado;
+  revalidacaoDaAtivacao = licenca.validar().then((resultado) => {
+    if (janela !== janelaAtivacao || janela.isDestroyed()) return negado;
+    if (resultado.ok) {
+      if (!licenca.status().conectado) return negado;
+      return aoEntrarComSucesso({ ok: true });
+    }
+    return { ok: false, motivo: resultado.motivo, mensagem: resultado.mensagem };
+  }).finally(() => {
+    revalidacaoDaAtivacao = null;
+  });
+  return revalidacaoDaAtivacao;
 });
+ipcMain.handle("licenca:ativar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.ativar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
+ipcMain.handle("licenca:iniciar-teste", async (_e, email) => aoEntrarComSucesso(await licenca.iniciarTeste(email)));
+// Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em
+// licenca.js); estes canais respondem "entrada-por-email-desligada" até lá.
+ipcMain.handle("licenca:pedir-codigo", (_e, email) => licenca.pedirCodigo(email));
+ipcMain.handle("licenca:entrar", async (_e, dados) =>
+  aoEntrarComSucesso(
+    await licenca.entrar({
+      email: dados?.email,
+      codigo: dados?.codigo,
+      substituirOutraMaquina: dados?.substituirOutraMaquina === true,
+    }),
+  ),
+);
 ipcMain.handle("licenca:sair", async () => {
   licenca.pararRevalidacao();
   return licenca.sair();
@@ -1005,6 +1567,8 @@ ipcMain.handle("licenca:abrir-link", (_e, qual) => {
 ipcMain.handle("licenca:links", () => ({
   assinar: Boolean(config.urlParaAssinar),
   portal: Boolean(config.urlDoPortalDoCliente),
+  // A tela esconde a aba "Teste grátis" quando false (config.testeGratis).
+  testeGratis: config.testeGratis === true,
 }));
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1037,6 +1601,61 @@ ipcMain.handle("previa:fechar", (evento, dados) => vistasDaPrevia.aoFechar(event
 ipcMain.handle("previa:sair-das-contas", (evento) => vistasDaPrevia.aoSairDasContas(evento));
 
 // ──────────────────────────────────────────────────────────────────────────
+// Navegador do agente (electron/navegadorDoAgente.js): um Chromium por
+// Orquestrador, controlado pelos agentes por ferramentas MCP. Os comandos
+// chegam do servidor (utilityProcess) por `navegador:comando`; os IPC abaixo
+// são da tela (posicionar o nó, mostrar, ocultar, pausar/assumir, voltar,
+// avançar, recarregar, fechar) e só valem se vierem do quadro principal da
+// janela principal.
+// ──────────────────────────────────────────────────────────────────────────
+const navegadorDoAgente = criarNavegadorDoAgente({
+  WebContentsView,
+  session,
+  janelaPrincipal: () => janelaPrincipal,
+  eDaJanelaPrincipal: (evento) =>
+    Boolean(janelaPrincipal) &&
+    !janelaPrincipal.isDestroyed() &&
+    evento.sender === janelaPrincipal.webContents &&
+    evento.senderFrame === janelaPrincipal.webContents.mainFrame,
+  bloqueada: () => modoInvisivel !== null,
+  nomeDoApp: app.getName(),
+  registrar: (texto) => registrarNoLog("navegador", texto),
+});
+
+// Controle do computador (electron/controleDoComputador.js): só Windows nesta
+// versão. Ctrl+Alt+Esc (registrado só enquanto há controle) para tudo.
+const controleDoComputador = criarControleDoComputador({
+  plataforma: process.platform,
+  screen,
+  desktopCapturer,
+  globalShortcut,
+  BrowserWindow,
+  carregarNut: () => require("@nut-tree-fork/nut-js"),
+  executarPowerShell: criarExecutorDePowerShell(execFile),
+  fs,
+  path,
+  pastaDeVideos: () => path.join(app.getPath("videos"), "Go subagents"),
+  janelasDoApp: () => BrowserWindow.getAllWindows(),
+  deveFicarProtegida: (janela) => modoInvisivel !== null && modoInvisivel.janela === janela,
+  pidDoApp: process.pid,
+  nomesDoApp: [app.getName(), "go subagents", "electron"],
+  idioma: () => obterIdioma(),
+  registrar: (texto) => registrarNoLog("computador", texto),
+});
+
+ipcMain.on("navegador-do-agente:posicionar",(evento, dados) => navegadorDoAgente.aoPosicionar(evento, dados));
+ipcMain.handle("navegador-do-agente:mostrar", (evento, dados) => navegadorDoAgente.aoMostrar(evento, dados));
+ipcMain.handle("navegador-do-agente:ocultar", (evento, dados) => navegadorDoAgente.aoOcultar(evento, dados));
+ipcMain.handle("navegador-do-agente:pausar", (evento, dados) => navegadorDoAgente.aoPausar(evento, dados));
+ipcMain.handle("navegador-do-agente:retomar", (evento, dados) => navegadorDoAgente.aoRetomar(evento, dados));
+ipcMain.handle("navegador-do-agente:voltar", (evento, dados) => navegadorDoAgente.aoVoltar(evento, dados));
+ipcMain.handle("navegador-do-agente:avancar", (evento, dados) => navegadorDoAgente.aoAvancar(evento, dados));
+ipcMain.handle("navegador-do-agente:recarregar", (evento, dados) => navegadorDoAgente.aoRecarregar(evento, dados));
+ipcMain.handle("navegador-do-agente:fechar", (evento, dados) => navegadorDoAgente.aoFechar(evento, dados));
+ipcMain.handle("navegador-do-agente:estados", (evento) => navegadorDoAgente.aoPedirEstados(evento));
+ipcMain.handle("navegador-do-agente:foto", (evento, dados) => navegadorDoAgente.aoPedirFoto(evento, dados));
+
+// ──────────────────────────────────────────────────────────────────────────
 // IPC — atualização automática (tela principal). Fora do app instalado,
 // obter/verificar devolvem situacao "indisponivel" com a versão atual.
 // ──────────────────────────────────────────────────────────────────────────
@@ -1057,19 +1676,24 @@ ipcMain.handle("atualizacao:verificar", () => {
     return estadoDaAtualizacao();
   }
 });
-// Só na situação "pronta": encerra o servidor e instala em silêncio, reabrindo
-// o app depois. Em qualquer outra situação não faz nada.
-ipcMain.handle("atualizacao:instalar-agora", async (evento) => {
+// Só na situação "pronta" (ou "aguardando"): encerra o servidor e instala,
+// reabrindo o app depois. `{ forcar }`: sem ele e com orquestradores
+// trabalhando, não reinicia. Devolve { iniciou, orquestradoresTrabalhando }.
+ipcMain.handle("atualizacao:instalar-agora", async (evento, opcoes) => {
   exigirJanelaPrincipal(evento);
-  if (!servicoDeAtualizacao) return;
-  let servidorEncerrado = false;
-  const disparou = servicoDeAtualizacao.instalarAgora({
-    antesDeInstalar: () => {
-      servidorEncerrado = true;
-      encerrarServidorAoFechar();
-    },
-  });
-  if (!disparou && servidorEncerrado) await retomarAposFalhaNaInstalacao();
+  if (!servicoDeAtualizacao) return { iniciou: false, orquestradoresTrabalhando: 0 };
+  const forcar = Boolean(opcoes && typeof opcoes === "object" && opcoes.forcar === true);
+  return servicoDeAtualizacao.instalarAgora({ forcar });
+});
+// Espera os orquestradores terminarem ("aguardando") e então instala.
+ipcMain.handle("atualizacao:instalar-quando-livre", (evento) => {
+  exigirJanelaPrincipal(evento);
+  return servicoDeAtualizacao ? servicoDeAtualizacao.instalarQuandoLivre() : estadoDaAtualizacao();
+});
+// Desiste da espera: volta para "pronta".
+ipcMain.handle("atualizacao:cancelar-espera", (evento) => {
+  exigirJanelaPrincipal(evento);
+  return servicoDeAtualizacao ? servicoDeAtualizacao.cancelarEspera() : estadoDaAtualizacao();
 });
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -1196,6 +1820,8 @@ function entrarNoModoInvisivel() {
   modoInvisivel = { janela, anterior };
   // A vista nativa da prévia é uma camada por cima da tela: some no modo invisível.
   vistasDaPrevia.desativarTodas();
+  // O navegador do agente sai da janela (que fica transparente) e segue pintando fora dela.
+  navegadorDoAgente.reaplicarTodas();
   // Maximizada fica como está (cobre o monitor); os bounds só são restaurados se não estava.
   janela.setAlwaysOnTop(true, "screen-saver");
   janela.setContentProtection(true);
@@ -1223,6 +1849,8 @@ function sairDoModoInvisivel() {
   if (rastreio) rastreio.parar();
   atalhosDoModoInvisivel.desregistrarDoModo();
   if (janela.isDestroyed()) return;
+  // O navegador do agente volta para baixo da tela (a janela deixou de ser transparente).
+  navegadorDoAgente.reaplicarTodas();
   janela.setOpacity(1);
   try {
     janela.setFocusable(true);
@@ -1287,7 +1915,7 @@ ipcMain.handle("modo-invisivel:capturar-mouse", (evento, capturar) => {
   modoInvisivel.rastreio.definir(capturar);
 });
 function capturarQuadroAtual() {
-  if (!modoInvisivel) throw new Error("A captura de tela só funciona com o modo invisível ativo.");
+  if (!modoInvisivel) throw new Error(t("erros.capturaSemModoInvisivel"));
   return capturarTela({
     desktopCapturer,
     screen,
@@ -1305,8 +1933,14 @@ ipcMain.handle("modo-invisivel:capturar-agora", (evento) => {
   return capturarQuadroAtual();
 });
 app.on("will-quit", () => {
+  // Segunda instância (sem o lock) sai antes do ready: globalShortcut e o resto ainda não podem ser usados.
+  if (!app.isReady()) return;
   sairDoModoInvisivel();
+  navegadorDoAgente.destruirTodas();
+  controleDoComputador.encerrar();
   globalShortcut.unregisterAll();
+  // Sem isto o ícone fica fantasma na bandeja até o mouse passar por cima.
+  bandeja.encerrar();
 });
 
 // Escuta no modo invisível (electron/escutaDoModoInvisivel.js): responde ao
@@ -1344,7 +1978,7 @@ function prepararTranscricaoNativa() {
   }
 }
 ipcMain.handle("transcricao:conectar", (evento) => {
-  if (!transcricaoNativa) throw new Error("O motor nativo de transcrição ainda não foi preparado.");
+  if (!transcricaoNativa) throw new Error(t("erros.motorNaoPreparado"));
   return transcricaoNativa.conectar(evento, janelaPrincipal);
 });
 app.on("quit", () => {
@@ -1374,11 +2008,81 @@ function registrarEscutaDoModoInvisivel() {
 // ──────────────────────────────────────────────────────────────────────────
 // IPC — configuração (usado pela tela principal).
 // ──────────────────────────────────────────────────────────────────────────
+function idiomaDoSistema() {
+  return idiomaDoLocale(app.getPreferredSystemLanguages?.()[0] ?? app.getLocale());
+}
+
+// A preferência precisa estar disponível antes da primeira janela, mesmo sem servidor.
+function idiomaInicial() {
+  try {
+    const salvo = fs.readFileSync(path.join(pastaDoUsuario(), "idioma.txt"), "utf8").trim();
+    if (salvo === "pt-BR" || salvo === "en") return salvo;
+  } catch (erro) {
+    if (erro.code !== "ENOENT") registrarNoLog("idioma", erro.message);
+  }
+  return idiomaDoSistema();
+}
+
+ipcMain.on("idioma:definir", (evento, idioma) => {
+  if (evento.sender !== janelaPrincipal?.webContents || evento.senderFrame !== evento.sender.mainFrame) return;
+  if (idioma !== "pt-BR" && idioma !== "en" && idioma !== "sistema") return;
+  const escolhido = idioma === "sistema" ? idiomaDoSistema() : idioma;
+  if (escolhido !== obterIdioma()) {
+    definirIdioma(escolhido);
+    Menu.setApplicationMenu(mac.menuDoApp(Menu, config.nomeExibido));
+    bandeja.atualizarIcone();
+  }
+  try {
+    const arquivo = path.join(pastaDoUsuario(), "idioma.txt");
+    if (idioma === "sistema") fs.rmSync(arquivo, { force: true });
+    else fs.writeFileSync(arquivo, idioma, "utf8");
+  } catch (erro) {
+    registrarNoLog("idioma", erro.message);
+  }
+});
+
+// O tema efetivo da tela (já resolvido: Automático vira claro ou escuro; o modo invisível segue o tema).
+function temaInicial() {
+  try {
+    return interpretarTema(fs.readFileSync(path.join(pastaDoUsuario(), "tema.txt"), "utf8").trim()) ?? "escuro";
+  } catch (erro) {
+    if (erro.code !== "ENOENT") registrarNoLog("tema", erro.message);
+    return "escuro";
+  }
+}
+
+ipcMain.on("tema:definir", (evento, tema) => {
+  if (evento.sender !== janelaPrincipal?.webContents || evento.senderFrame !== evento.sender.mainFrame) return;
+  const novo = interpretarTema(tema);
+  if (novo === null || novo === temaEfetivo) return;
+  temaEfetivo = novo;
+  try {
+    fs.writeFileSync(path.join(pastaDoUsuario(), "tema.txt"), novo, "utf8");
+  } catch (erro) {
+    registrarNoLog("tema", erro.message);
+  }
+  for (const janela of BrowserWindow.getAllWindows()) {
+    if (janela.isDestroyed()) continue;
+    // A principal é transparente (o fundo vem do CSS): só as outras têm cor própria.
+    if (janela !== janelaPrincipal) janela.setBackgroundColor(COR_BARRA());
+    if (janela === janelaAtivacao || janela === janelaConfiguracao) {
+      janela.setTitleBarOverlay?.({ color: COR_BARRA(), symbolColor: COR_SIMBOLOS(), height: ALTURA_DA_BARRA_DE_TITULO });
+    }
+  }
+});
+
+ipcMain.on("idioma:sistema", (evento) => {
+  evento.returnValue = app.getPreferredSystemLanguages?.()[0] ?? app.getLocale();
+});
+
 ipcMain.handle("configuracao:obter", () => {
   const atual = lerConfiguracaoSegura();
   return {
     pastaRaizDosProjetos: atual ? atual.pastaRaizDosProjetos : "",
     caminhoDoClaudeCode: atual ? atual.caminhoDoClaudeCode : "",
+    caminhoDoCodex: atual ? atual.caminhoDoCodex : "",
+    caminhoDoCopilot: atual ? atual.caminhoDoCopilot : "",
+    caminhoDoAntigravity: atual ? atual.caminhoDoAntigravity : "",
   };
 });
 ipcMain.handle("configuracao:abrir-ajustes", () => {
@@ -1406,6 +2110,15 @@ function historicoParaImportar(atual) {
   return encontrado || (app.isPackaged ? mac.historicoDoRepositorio(lerPacoteDoApp(), ehPasta) : null);
 }
 
+// Caminho gravado; vazio, o CLI achado no PATH (o servidor também o acha assim).
+function caminhoDoMotor(atual, campo, executavel) {
+  return caminhoDoMotorNaTela(
+    atual,
+    campo,
+    () => detectarCliDoWindows(executavel, process.env, ehArquivo) || mac.executavelDoPath(executavel, ehArquivo),
+  );
+}
+
 ipcMain.handle("primeira-abertura:carregar", (e) => {
   exigirJanelaDeConfiguracao(e);
   const atual = lerConfiguracaoSegura();
@@ -1415,6 +2128,10 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
     pastaRaizDosProjetos:
       (atual && atual.pastaRaizDosProjetos) || sugerirPastaDosProjetos(process.env, ehPasta) || "",
     caminhoDoClaudeCode: (atual && atual.caminhoDoClaudeCode) || detectarClaudeCode(process.env, ehArquivo) || mac.claudeCodeDoPath(ehArquivo) || "",
+    // Campo gravado vazio (config.json de antes do motor) também detecta: o servidor usa o CLI do PATH de qualquer jeito.
+    caminhoDoCodex: caminhoDoMotor(atual, "caminhoDoCodex", "codex"),
+    caminhoDoCopilot: caminhoDoMotor(atual, "caminhoDoCopilot", "copilot"),
+    caminhoDoAntigravity: caminhoDoMotor(atual, "caminhoDoAntigravity", "agy"),
     historicoAntigo: historicoParaImportar(atual),
   };
 });
@@ -1422,34 +2139,55 @@ ipcMain.handle("primeira-abertura:carregar", (e) => {
 ipcMain.handle("primeira-abertura:escolher-pasta", async (e, atual) => {
   exigirJanelaDeConfiguracao(e);
   const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
-    title: "Pasta raiz dos projetos",
+    title: t("main.pastaRaiz"),
     properties: ["openDirectory"],
     defaultPath: typeof atual === "string" && ehPasta(atual) ? atual : undefined,
   });
   return resultado.canceled ? null : resultado.filePaths[0] || null;
 });
 
-ipcMain.handle("primeira-abertura:escolher-claude-code", async (e, atual) => {
-  exigirJanelaDeConfiguracao(e);
-  const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
-    title: "Onde está o Claude Code (claude.exe)",
-    // No Mac o ~/.local/bin, onde o instalador põe o `claude`, é oculto.
-    properties: mac.ehMac ? ["openFile", "showHiddenFiles"] : ["openFile"],
-    defaultPath: typeof atual === "string" && ehArquivo(atual) ? atual : undefined,
-    filters:
-      process.platform === "win32"
-        ? [
-            { name: "Claude Code", extensions: ["exe"] },
-            { name: "Todos os arquivos", extensions: ["*"] },
-          ]
-        : [],
+function registrarEscolhaDeMotor(canal, titulo, nomeDoFiltro, extensoesDoWindows) {
+  ipcMain.handle(canal, async (e, atual) => {
+    exigirJanelaDeConfiguracao(e);
+    const resultado = await dialog.showOpenDialog(janelaConfiguracao, {
+      title: t(titulo),
+      // No Mac o ~/.local/bin, onde ficam os CLIs, é oculto.
+      properties: mac.ehMac ? ["openFile", "showHiddenFiles"] : ["openFile"],
+      defaultPath: typeof atual === "string" && ehArquivo(atual) ? atual : undefined,
+      filters:
+        process.platform === "win32"
+          ? [
+              { name: nomeDoFiltro, extensions: extensoesDoWindows },
+              { name: t("main.todosOsArquivos"), extensions: ["*"] },
+            ]
+          : [],
+    });
+    return resultado.canceled ? null : resultado.filePaths[0] || null;
   });
-  return resultado.canceled ? null : resultado.filePaths[0] || null;
-});
+}
+
+registrarEscolhaDeMotor(
+  "primeira-abertura:escolher-claude-code",
+  "main.ondeEstaClaude",
+  "Claude Code",
+  ["exe"],
+);
+registrarEscolhaDeMotor("primeira-abertura:escolher-codex", "main.ondeEstaCodex", "Codex", ["exe", "cmd", "bat"]);
+registrarEscolhaDeMotor(
+  "primeira-abertura:escolher-copilot",
+  "main.ondeEstaCopilot",
+  "GitHub Copilot CLI",
+  ["exe", "cmd", "bat"],
+);
+registrarEscolhaDeMotor("primeira-abertura:escolher-antigravity", "main.ondeEstaAntigravity", "Antigravity CLI", [
+  "exe",
+  "cmd",
+  "bat",
+]);
 
 ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
   exigirJanelaDeConfiguracao(e);
-  if (salvandoConfiguracao) return { ok: false, erros: ["Já estou salvando, aguarde."] };
+  if (salvandoConfiguracao) return { ok: false, erros: [t("config.aguarde")] };
   const entrada = dados && typeof dados === "object" ? dados : {};
   const erros = validarConfiguracao(entrada, { ehPasta, ehArquivo });
   if (erros.length > 0) return { ok: false, erros };
@@ -1481,6 +2219,9 @@ ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
     gravarConfiguracaoLocal(pastaDoUsuario(), {
       pastaRaizDosProjetos: entrada.pastaRaizDosProjetos,
       caminhoDoClaudeCode: entrada.caminhoDoClaudeCode,
+      caminhoDoCodex: entrada.caminhoDoCodex,
+      caminhoDoCopilot: entrada.caminhoDoCopilot,
+      caminhoDoAntigravity: entrada.caminhoDoAntigravity,
       historicoImportadoDe,
       porta: (anterior && anterior.porta) || portaDaInstalacao,
     });
@@ -1505,7 +2246,7 @@ ipcMain.handle("primeira-abertura:salvar", async (e, dados) => {
         /* a página de erro da tela principal aparece no próximo carregamento */
       }
     }
-    return { ok: false, erros: [`Não foi possível salvar: ${erro.message || erro}`] };
+    return { ok: false, erros: [t("config.salvar", { erro: erro.message || erro })] };
   } finally {
     salvandoConfiguracao = false;
   }
@@ -1537,20 +2278,25 @@ function trazerDadosDaPastaAntiga() {
 
 const conseguiuLock = app.requestSingleInstanceLock();
 if (!conseguiuLock) {
-  app.quit();
+  // Sem passar pelos handlers de saída (will-quit etc.), que só valem com o app pronto.
+  app.exit(0);
 } else {
   trazerDadosDaPastaAntiga();
 
   app.on("second-instance", () => {
-    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao);
+    focar(janelaPrincipal || janelaConfiguracao || janelaAtivacao || telaDeCarregamento.janela());
   });
 
   app.whenReady().then(async () => {
+    definirIdioma(idiomaInicial());
+    temaEfetivo = temaInicial();
     // Mesmo appId do atalho do instalador: a barra de tarefas agrupa e mostra o ícone do app.
     if (process.platform === "win32") app.setAppUserModelId(config.appId);
     // Remove File/Edit/View/Window. No Mac o menu é quem faz Cmd+C/Cmd+V
     // funcionarem: volta só com o essencial (fora dele menuDoApp devolve null).
-    Menu.setApplicationMenu(mac.menuDoApp(Menu, config.productName));
+    Menu.setApplicationMenu(mac.menuDoApp(Menu, config.nomeExibido));
+    // Logo de cara: a licença (rede), o servidor local e a página demoram e o usuário acharia que não abriu.
+    telaDeCarregamento.abrir();
     // Antes de subir o servidor e da primeira abertura (que procura o `claude`).
     mac.carregarPathDoShell();
     // No Mac o ícone da janela não vale: o do Dock vem daqui fora do app empacotado.
@@ -1584,10 +2330,29 @@ if (!conseguiuLock) {
     } catch (erro) {
       registrarNoLog("atualizacao", `Falha ao preparar a atualização automática: ${erro.message || erro}`);
     }
+    // Versão baixada e não instalada na sessão anterior: instala agora, antes
+    // da bandeja, do servidor e da janela principal; o app fecha e reabre já
+    // atualizado. Qualquer falha (ou o tempo limite) segue a abertura normal.
+    if (await instalarAtualizacaoBaixadaAoAbrir()) {
+      // A instalação disparou: o app deve fechar em instantes. Se ele continuar
+      // vivo (instalador que não iniciou e não avisou), não fica preso no aviso
+      // "Atualizando…": passado o limite, segue a abertura normal.
+      await new Promise((resolver) => setTimeout(resolver, TEMPO_PARA_O_APP_FECHAR_APOS_INSTALAR_MS));
+      registrarNoLog(
+        "atualizacao",
+        "A instalação ao abrir foi disparada, mas o app não fechou; abrindo normalmente na versão atual.",
+      );
+      telaDeCarregamento.abrir();
+      const aviso = janelaDoAvisoDeAtualizacao;
+      if (aviso && !aviso.isDestroyed()) aviso.hide();
+    }
+    // Só no Windows; sem o ícone (falha ou outra plataforma) o app se comporta como antes.
+    bandeja.iniciar();
     try {
       PORTA = await escolherPorta();
     } catch (erro) {
-      dialog.showErrorBox(config.productName, `Não foi possível reservar uma porta local: ${erro.message || erro}`);
+      telaDeCarregamento.fechar();
+      dialog.showErrorBox(config.nomeExibido, t("main.portaIndisponivel", { erro: erro.message || erro }));
       app.quit();
       return;
     }
@@ -1595,10 +2360,15 @@ if (!conseguiuLock) {
       await abrirConformeEstado();
     } catch (erro) {
       registrarNoLog("app", `Falha ao abrir o app: ${erro.message || erro}`);
-      dialog.showErrorBox(config.productName, `Não foi possível abrir o app: ${erro.message || erro}`);
+      telaDeCarregamento.fechar();
+      dialog.showErrorBox(config.nomeExibido, t("main.naoAbriu", { erro: erro.message || erro }));
       app.quit();
       return;
     }
+    // Garantia: a tela de carregamento nunca fica presa depois da abertura.
+    telaDeCarregamento.fechar();
+    // O aviso da instalação ao abrir que não deu certo ficou só escondido.
+    descartarAvisoDeAtualizacaoAoAbrir();
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) abrirConformeEstado();
@@ -1615,6 +2385,12 @@ if (!conseguiuLock) {
   // janelas somem na hora. O "quit" fica como garantia.
   let servidorDesligado = false;
   app.on("before-quit", (evento) => {
+    // Daqui em diante fechar a janela encerra de verdade, mesmo com Rotinas ativas (senão o "close" cancelaria a saída).
+    bandeja.marcarSaida();
+    // Mac com a versão em "pronta"/"aguardando": troca o app sem reabrir (a
+    // tela promete "instala quando você fechar o app"). Uma vez só: o serviço
+    // ignora o segundo before-quit e a saída do "Reiniciar agora".
+    if (servicoDeAtualizacao) servicoDeAtualizacao.instalarAoFechar();
     if (servidorDesligado || !servidor.filho) {
       encerrarServidorAoFechar();
       return;
@@ -1628,3 +2404,4 @@ if (!conseguiuLock) {
   });
   app.on("quit", encerrarServidorAoFechar);
 }
+

@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { HISTORICO_VAZIO } from "../../chat/HistoricoDoChat";
 import type { EventoDoMotorDeChat, PerguntaAoMotorDeChat } from "../../chat/MotorDeChat";
 import { ExecucaoDoClaudeCode, FachadaClaudeCodeCli, SaidaDoClaudeCode } from "./FachadaClaudeCodeCli";
 import { MotorDeChatClaudeCodeCli } from "./MotorDeChatClaudeCodeCli";
@@ -46,6 +47,9 @@ function argumentoDe(execucao: ExecucaoDoClaudeCode | null, opcao: string): stri
 
 function pergunta(alteracoes: Partial<PerguntaAoMotorDeChat> = {}): PerguntaAoMotorDeChat {
   return {
+    motor: "claude-code",
+    sessaoDoMotor: null,
+    historico: HISTORICO_VAZIO,
     sessaoId: "sessao-chat",
     sessaoIniciada: false,
     mensagem: "Qual a versão do Node?",
@@ -141,6 +145,24 @@ describe("MotorDeChatClaudeCodeCli", () => {
     const entrada = JSON.parse(fachada.execucao?.entrada ?? "{}") as { message: { content: unknown[] } };
     expect(entrada.message.content).toEqual([{ type: "text", text: "Qual a versão do Node?" }]);
     expect(fachada.execucao?.argumentos).toContain(pastaDoTeste);
+  });
+
+  it("comando personalizado sem as alterações autorizadas vai como texto, com um espaço na frente", async () => {
+    const textoEnviado = async (alteracoesAutorizadas: boolean): Promise<unknown[]> => {
+      const fachada = new FachadaFalsa(async (_execucao, aoReceber) => {
+        aoReceber(RESULTADO);
+        return { codigoDeSaida: 0, erroPadrao: "" };
+      });
+      await new MotorDeChatClaudeCodeCli(fachada, { PATH: "x" }).responder(
+        pergunta({ mensagem: "/deploy homolog", alteracoesAutorizadas }),
+        () => undefined,
+        new AbortController().signal,
+      );
+      return (JSON.parse(fachada.execucao?.entrada ?? "{}") as { message: { content: unknown[] } }).message.content;
+    };
+
+    expect(await textoEnviado(false)).toEqual([{ type: "text", text: " /deploy homolog" }]);
+    expect(await textoEnviado(true)).toEqual([{ type: "text", text: "/deploy homolog" }]);
   });
 
   it("com artefatos online ligados, leva as ferramentas e as variáveis que os habilitam; desligado, não", async () => {
@@ -281,5 +303,47 @@ describe("MotorDeChatClaudeCodeCli", () => {
     const resultado = await new MotorDeChatClaudeCodeCli(fachada).responder(pergunta(), () => undefined, new AbortController().signal);
 
     expect(resultado).toMatchObject({ sucesso: false, motivo: expect.stringContaining("Não foi possível iniciar") });
+  });
+
+  describe("sessão já gravada na pasta da conta", () => {
+    async function argumentosDoTurno(sessaoId: string, gravar: boolean): Promise<readonly string[]> {
+      const configuracao = mkdtempSync(path.join(pastaDoTeste, "conta-"));
+      const alvo = pergunta({ sessaoId });
+      if (gravar) {
+        const projeto = path.join(configuracao, "projects", alvo.pastaDaSessao.replace(/[^a-zA-Z0-9]/g, "-"));
+        mkdirSync(projeto, { recursive: true });
+        writeFileSync(path.join(projeto, `${sessaoId}.jsonl`), "{}\n");
+      }
+      const fachada = new FachadaFalsa(async (_execucao, aoReceber) => {
+        aoReceber(RESULTADO);
+        return { codigoDeSaida: 0, erroPadrao: "" };
+      });
+      await new MotorDeChatClaudeCodeCli(fachada, { CLAUDE_CONFIG_DIR: configuracao }).responder(
+        alvo,
+        () => undefined,
+        new AbortController().signal,
+      );
+      return fachada.execucao?.argumentos ?? [];
+    }
+
+    it("retoma com --resume quando o arquivo da sessão já existe", async () => {
+      const argumentos = await argumentosDoTurno("sessao-gravada", true);
+
+      expect(argumentos).toContain("--resume");
+      expect(argumentos).not.toContain("--session-id");
+    });
+
+    it("cria com --session-id quando o arquivo não existe", async () => {
+      const argumentos = await argumentosDoTurno("sessao-nova", false);
+
+      expect(argumentos).toContain("--session-id");
+      expect(argumentos).not.toContain("--resume");
+    });
+
+    it("cria com --session-id quando o id da sessão é vazio", async () => {
+      const argumentos = await argumentosDoTurno("", true);
+
+      expect(argumentos).not.toContain("--resume");
+    });
   });
 });

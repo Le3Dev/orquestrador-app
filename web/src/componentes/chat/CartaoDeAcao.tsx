@@ -1,12 +1,13 @@
 import { Fragment, useState } from "react";
 
+import { t } from "../../i18n";
 import { api, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import { type AcaoDeAbrirOrquestrador, LIMITE_DA_FILA, type ResumoDoOrquestrador } from "../../shared/api/tipos";
 import { AVISO_DO_LIMITE_DE_ORQUESTRADORES } from "../../shared/canvas/limiteDeTerminais";
 import { formatarDecorrido } from "../../shared/formatacao";
-import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR } from "../../shared/modelos";
+import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR, semMotores } from "../../shared/modelos";
 import { nomeLivre } from "../../shared/nomeLivre";
-import { IconeOrquestrador } from "../Icones";
+import { IconeMarcado, IconeOrquestrador } from "../Icones";
 
 export interface PropsDasAcoesDoChat {
   /** Abre (ou foca) o terminal do Orquestrador no canvas. */
@@ -64,9 +65,9 @@ function maisRecente(daPasta: readonly ResumoDoOrquestrador[]): ResumoDoOrquestr
   return escolhido;
 }
 
-/** Trabalhando ou com um Plano à espera da aprovação: um pedido novo não roda agora. */
+/** Trabalhando, pausado ou com um Plano à espera da aprovação: um pedido novo não roda agora. */
 function estaOcupado(orquestrador: ResumoDoOrquestrador): boolean {
-  return orquestrador.situacao === "trabalhando" || orquestrador.planoPendente === true;
+  return orquestrador.situacao !== "ocioso" || orquestrador.planoPendente === true;
 }
 
 /**
@@ -94,26 +95,28 @@ function descreverEstado(orquestrador: ResumoDoOrquestrador, agora: Date): strin
     const turno = orquestrador.ultimoTurno;
     partes.push(
       turno === null
-        ? "trabalhando"
-        : `trabalhando há ${formatarDecorrido(turno.iniciadoEm, null, agora)} em “${turno.texto}”`,
+        ? t("chatETelas.acao.trabalhando")
+        : t("chatETelas.acao.trabalhandoHa", { tempo: formatarDecorrido(turno.iniciadoEm, null, agora), texto: turno.texto }),
     );
+  } else if (orquestrador.situacao === "pausado") {
+    partes.push(t("chatETelas.pausa.pausado"));
   } else if (orquestrador.planoPendente === true) {
-    partes.push("aguardando aprovação do plano");
+    partes.push(t("chatETelas.acao.aguardandoPlano"));
   } else {
-    partes.push("ocioso");
+    partes.push(t("chatETelas.acao.ocioso"));
   }
   const fila = orquestrador.fila?.length ?? 0;
   if (fila > 0) {
-    partes.push(`${fila} na fila`);
+    partes.push(t("chatETelas.acao.naFila", { n: fila }));
   }
   if (orquestrador.situacao === "ocioso" && orquestrador.worktree !== null) {
-    partes.push("alterações sem commit");
+    partes.push(t("chatETelas.acao.semCommit"));
   }
   return partes;
 }
 
 function avisoDeFilaCheia(nome: string): string {
-  return `A fila de "${nome}" está cheia (máximo ${LIMITE_DA_FILA} pedidos). Crie outro orquestrador ou espere a fila andar.`;
+  return t("chatETelas.acao.filaCheia", { nome, max: LIMITE_DA_FILA });
 }
 
 /**
@@ -123,7 +126,8 @@ function avisoDeFilaCheia(nome: string): string {
  * um ocioso, senão o usado mais recentemente) ou cria um; com `novo`, cria
  * sempre. Quem é criado recebe o nome da função sugerido pelo Claude (ou,
  * sem ele, o do projeto), sem repetir um nome da pasta, e a configuração
- * padrão. Depois abre o terminal dele no canvas.
+ * padrão no motor padrão efetivo (o servidor o escolhe, pela mesma regra da
+ * criação na tela). Depois abre o terminal dele no canvas.
  *
  * Antes do clique, mostra o estado de quem vai receber o pedido. Ocupado
  * (trabalhando ou com Plano pendente), o cartão troca o botão por dois:
@@ -195,10 +199,11 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
         return;
       }
       if (orquestrador === undefined) {
+        // Sem os motores: o servidor põe o motor padrão efetivo nos dois papéis (ADR-55 e ADR-56).
         orquestrador = await api.criarOrquestrador({
           nome: nomeLivre(baseDoNome, daPasta.map((item) => item.nome)),
           pastaDeTrabalho: acao.pasta,
-          ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+          ...semMotores(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR),
         });
         await aoAtualizarOrquestradores(orquestrador);
       }
@@ -229,15 +234,15 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="titulo-do-cartao">
-          {novo ? "Novo orquestrador em" : "Abrir orquestrador em"} {acao.projeto}
+          {novo ? t("chatETelas.acao.novoEm") : t("chatETelas.acao.abrirEm")} {acao.projeto}
         </span>
         <span className="mono truncate text-muted" title={acao.pasta}>
           {acao.pasta}
         </span>
-        {pedido !== null && <span className="texto-longo text-[12px] text-secondary">pedido: {pedido}</span>}
+        {pedido !== null && <span className="texto-longo text-[12px] text-secondary">{t("chatETelas.acao.pedido")} {pedido}</span>}
         {(escolhido === undefined || oferecerFila) && etapa.tipo !== "feito" && (
           <span className="mono truncate text-[11.5px] text-secondary" title={nomeSugerido} data-testid="nome-sugerido">
-            {oferecerFila ? "se criar outro" : "nome"}: {nomeSugerido}
+            {oferecerFila ? t("chatETelas.acao.seCriarOutro") : t("chatETelas.acao.nome")}: {nomeSugerido}
           </span>
         )}
         {/* Quebra de linha em vez de cortar: a fila e as alterações sem commit nunca somem; cada uma cabe inteira numa linha. */}
@@ -269,7 +274,7 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
             disabled={etapa.tipo === "executando"}
             onClick={() => void executar("fila")}
           >
-            {etapa.tipo === "executando" && etapa.modo === "fila" ? "enfileirando…" : "Colocar na fila"}
+            {etapa.tipo === "executando" && etapa.modo === "fila" ? t("chatETelas.acao.enfileirando") : t("chatETelas.acao.colocarNaFila")}
           </button>
           <button
             type="button"
@@ -277,7 +282,7 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
             disabled={etapa.tipo === "executando"}
             onClick={() => void executar("criar")}
           >
-            {etapa.tipo === "executando" && etapa.modo === "criar" ? "criando…" : "Criar outro"}
+            {etapa.tipo === "executando" && etapa.modo === "criar" ? t("chatETelas.cartaoRotina.criando") : t("chatETelas.acao.criarOutro")}
           </button>
         </div>
       ) : (
@@ -289,17 +294,20 @@ export function CartaoDeAcao({ acao, aoAbrirTerminal, temVagaPara, aoAtualizarOr
         >
           {etapa.tipo === "executando"
             ? novo
-              ? "criando…"
-              : "abrindo…"
+              ? t("chatETelas.cartaoRotina.criando")
+              : t("chatETelas.acao.abrindo")
             : etapa.tipo === "feito"
-              ? etapa.enfileirado
-                ? "na fila ✓"
-                : "aberto ✓"
+              ? (
+                  <>
+                    {etapa.enfileirado ? t("chatETelas.acao.naFilaCurto") : t("chatETelas.acao.aberto")}
+                    <IconeMarcado />
+                  </>
+                )
               : etapa.tipo === "erro"
-                ? "tentar de novo"
+                ? t("comum.tentarDeNovo")
                 : novo
-                  ? "criar"
-                  : "abrir"}
+                  ? t("comum.criar")
+                  : t("chatETelas.acao.abrir")}
         </button>
       )}
     </div>

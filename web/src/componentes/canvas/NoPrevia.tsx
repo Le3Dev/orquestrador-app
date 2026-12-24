@@ -24,14 +24,16 @@ import {
   SEM_HISTORICO,
 } from "../../shared/previaNativa";
 import { Dica } from "../Dica";
-import { IconeAbrirFora, IconeNavegador, IconeRecarregar } from "../Icones";
+import { IconeAbrirFora, IconeAlerta, IconeNavegador, IconeRecarregar } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotoesDeNavegacao } from "./BotoesDeNavegacao";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { JanelaEmTelaCheia } from "./JanelaEmTelaCheia";
 import { MenuDaPrevia } from "./MenuDaPrevia";
 import { VistaNativaDaPrevia } from "./VistaNativaDaPrevia";
+import { t } from "../../i18n";
 
-export const ENDERECO_INVALIDO = "Endereço inválido: use http ou https (ex.: localhost:5173).";
+export const ENDERECO_INVALIDO = t("canvasNos.previa.enderecoInvalido");
 
 /** As alças de redimensionar. Memorizadas: o arraste não as re-renderiza a cada quadro. */
 const RedimensionadorDaPrevia = memo(function RedimensionadorDaPrevia({ visivel }: { visivel: boolean }) {
@@ -73,11 +75,12 @@ const AncorasDaPrevia = memo(function AncorasDaPrevia() {
  * Aqui fica só a moldura (o React Flow re-renderiza o nó a cada quadro do
  * arraste); a janela é memorizada e o site não recarrega ao mover.
  */
-export const NoPrevia = memo(function NoPrevia({ data, selected }: NodeProps<TipoDoNo>) {
+export const NoPrevia = memo(function NoPrevia({ id, data, selected }: NodeProps<TipoDoNo>) {
   return (
     <>
       <RedimensionadorDaPrevia visivel={selected && !data.minimizada} />
       <AncorasDaPrevia />
+      <BolinhaDeLigacao noId={id} tipoDoNo="previa" />
       <JanelaDaPrevia
         previaId={data.previaId}
         url={data.url}
@@ -140,9 +143,9 @@ function CampoDoEndereco({ url, focarAoAbrir, aoNavegar, aoDigitar }: PropsDoCam
     <input
       ref={campo}
       className={`campo-do-endereco nodrag ${invalido ? "campo-do-endereco-invalido" : ""}`}
-      aria-label="Endereço da prévia"
+      aria-label={t("canvasNos.previa.enderecoAria")}
       aria-invalid={invalido}
-      title={invalido ? ENDERECO_INVALIDO : "Digite o endereço e pressione Enter"}
+      title={invalido ? ENDERECO_INVALIDO : t("canvasNos.previa.enderecoDica")}
       placeholder="localhost:5173"
       spellCheck={false}
       autoComplete="off"
@@ -236,7 +239,7 @@ export function QuadroAtivavel({
         <button
           type="button"
           className="camada-de-ativar"
-          aria-label="Usar a página"
+          aria-label={t("canvasNos.previa.usarAria")}
           onMouseDown={(evento) => {
             inicioDoClique.current = { x: evento.clientX, y: evento.clientY };
           }}
@@ -250,7 +253,7 @@ export function QuadroAtivavel({
           }}
         >
           <span className="dica-da-camada" aria-hidden="true">
-            clique para usar a página
+            {t("canvasNos.previa.usarDica")}
           </span>
         </button>
       )}
@@ -300,7 +303,7 @@ const QuadroDoSite = memo(function QuadroDoSite({
     <iframe
       key={versao}
       ref={ligar}
-      title={`Prévia de ${url}`}
+      title={t("canvasNos.previa.quadroTitle", { url })}
       className="quadro-da-previa nodrag nowheel"
       style={estilo}
     />
@@ -456,7 +459,7 @@ const VOLTA_DO_ANEL = 2 * Math.PI * RAIO_DO_ANEL;
 function AnelDaContagem({ segundos }: { segundos: number }) {
   const falta = segundos / (TEMPO_ATE_FECHAR_SEM_SERVIDOR_MS / 1000);
   return (
-    <div className="anel-da-contagem" role="timer" aria-label={`A prévia fecha em ${segundos} segundos`}>
+    <div className="anel-da-contagem" role="timer" aria-label={t("canvasNos.previa.fecharEm", { segundos })}>
       <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
         <circle className="trilho-do-anel" cx="24" cy="24" r={RAIO_DO_ANEL} />
         <circle
@@ -526,7 +529,7 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
 
   // Sem endereço, fora do ar ou "abrir em nova aba" não há site para mostrar em tela cheia.
   const controlesDaJanela = {
-    objeto: "a prévia",
+    objeto: t("canvasNos.objeto.previa"),
     aoMinimizar: () => acoes.minimizarOuRestaurarPrevia(previaId),
     minimizada,
     aoFechar: () => acoes.fecharPrevia(previaId),
@@ -545,12 +548,12 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
         role="note"
         title={
           outroDominio
-            ? `A página agora está em ${hostAtual}, outro site em relação ao endereço aberto (${url}). Confira antes de digitar senhas.`
-            : `Página aberta agora: ${hostAtual}`
+            ? t("canvasNos.previa.outroSiteTitle", { host: hostAtual, url })
+            : t("canvasNos.previa.paginaAbertaAgora", { host: hostAtual })
         }
-        aria-label={outroDominio ? `Atenção: a página mudou para outro site, ${hostAtual}` : `Página aberta agora: ${hostAtual}`}
+        aria-label={outroDominio ? t("canvasNos.previa.mudouDeSiteAria", { host: hostAtual }) : t("canvasNos.previa.paginaAbertaAgora", { host: hostAtual })}
       >
-        {outroDominio && <span aria-hidden="true">⚠ </span>}
+        {outroDominio && <IconeAlerta tamanho={11} className="mr-1 inline-block align-[-1.5px]" />}
         {hostAtual}
       </span>
     ) : null;
@@ -568,22 +571,22 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
     <div className="mensagem-da-previa mensagem-fora-do-ar">
       {segundos !== null && <AnelDaContagem segundos={segundos} />}
       {segundos !== null ? (
-        <p>Nada respondendo em {url}. A prévia fecha sozinha se o servidor não subir.</p>
+        <p>{t("canvasNos.previa.nadaRespondendoFecha", { url })}</p>
       ) : (
-        <p>Nada respondendo em {url}.</p>
+        <p>{t("canvasNos.previa.nadaRespondendo", { url })}</p>
       )}
       {segundos !== null ? (
         <button type="button" className="btn btn-outline btn-sm nodrag" onClick={servidor.manterAberta}>
-          manter aberta
+          {t("canvasNos.previa.manterAberta")}
         </button>
       ) : (
         <button type="button" className="btn btn-outline btn-sm nodrag" onClick={fechar}>
-          fechar
+          {t("canvasNos.previa.fechar")}
         </button>
       )}
     </div>
   );
-  const avisoDeTelaCheia = <p className="mensagem-da-previa">Aberta em tela cheia.</p>;
+  const avisoDeTelaCheia = <p className="mensagem-da-previa">{t("canvasNos.previa.telaCheia")}</p>;
 
   return (
     <div className={`janela-previa ${minimizada ? "janela-previa-minimizada" : ""}`}>
@@ -597,8 +600,8 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
           <span
             className="contagem-na-barra"
             role="timer"
-            aria-label={`A prévia fecha em ${segundos} segundos`}
-            title="Nada respondendo: a prévia fecha sozinha se o servidor não subir"
+            aria-label={t("canvasNos.previa.fecharEm", { segundos })}
+            title={t("canvasNos.previa.nadaRespondendoTitle")}
           >
             {segundos}
           </span>
@@ -607,8 +610,8 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
         <button
           type="button"
           className="botao-icone nodrag"
-          title="Recarregar a página"
-          aria-label="Recarregar a página"
+          title={t("canvasNos.previa.recarregar")}
+          aria-label={t("canvasNos.previa.recarregar")}
           disabled={semEndereco}
           onClick={recarregarPeloUsuario}
         >
@@ -618,8 +621,8 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
           <button
             type="button"
             className="botao-icone nodrag"
-            title="Abrir no navegador"
-            aria-label="Abrir no navegador"
+            title={t("canvasNos.previa.abrirNavegador")}
+            aria-label={t("canvasNos.previa.abrirNavegador")}
             disabled
           >
             <IconeAbrirFora />
@@ -630,17 +633,16 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            title="Abrir no navegador"
-            aria-label="Abrir no navegador"
+            title={t("canvasNos.previa.abrirNavegador")}
+            aria-label={t("canvasNos.previa.abrirNavegador")}
           >
             <IconeAbrirFora />
           </a>
         )}
         {modo === "iframe" && (
           <span className="nodrag flex">
-            <Dica sobre="a prévia" titulo="Ficou em branco?">
-              Alguns sites não aceitam abrir dentro de outra página; use abrir no navegador. Login com cookie também
-              pode não manter a sessão aqui.
+            <Dica sobre={t("canvasNos.objeto.previa")} titulo={t("canvasNos.previa.brancoTitulo")}>
+              {t("canvasNos.previa.brancoTexto")}
             </Dica>
           </span>
         )}
@@ -651,7 +653,7 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
       <div className="corpo-da-previa" hidden={minimizada}>
         {semEndereco ? (
           <p className="mensagem-da-previa">
-            Digite acima o endereço do servidor de desenvolvimento (por exemplo, localhost:5173) e pressione Enter.
+            {t("canvasNos.previa.digiteAcima")}
           </p>
         ) : modo === "vista-nativa" && apiNativa !== null ? (
           // Trocar o endereço ou recarregar recria a vista (key): ela é destruída e aberta de novo.
@@ -675,14 +677,14 @@ const JanelaDaPrevia = memo(function JanelaDaPrevia({ previaId, url, minimizada,
           avisoForaDoAr
         ) : modo === "nova-aba" ? (
           <div className="mensagem-da-previa mensagem-fora-do-ar">
-            <p>Sites com login (Google Sheets, Docs, Notion) não abrem dentro de outra página no navegador.</p>
+            <p>{t("canvasNos.previa.sitesComLogin")}</p>
             <a
               className="btn btn-outline btn-sm nodrag"
               href={url}
               target="_blank"
               rel="noopener noreferrer"
             >
-              abrir em nova aba
+              {t("canvasNos.previa.abrirNovaAba")}
             </a>
           </div>
         ) : (

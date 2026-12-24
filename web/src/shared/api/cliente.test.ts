@@ -17,6 +17,137 @@ describe("api", () => {
     vi.unstubAllGlobals();
   });
 
+  it("listarMotores lê GET /api/motores", async () => {
+    const motores = [
+      { motor: "claude-code", rotulo: "Claude Code", instalado: true, versao: "2.1.0", caminho: "C:\\claude.exe", logado: true, mensagem: null },
+      { motor: "codex", rotulo: "Codex", instalado: false, versao: null, caminho: null, logado: null, mensagem: "Codex não encontrado." },
+    ];
+    const buscar = vi.fn<Buscar>(async () => respostaJson(motores));
+    vi.stubGlobal("fetch", buscar);
+
+    await expect(api.listarMotores()).resolves.toEqual(motores);
+
+    expect(buscar).toHaveBeenCalledWith("/api/motores", expect.anything());
+  });
+
+  it("as contas do Claude: lê a lista, abre o login e sai pela rota da conta", async () => {
+    const buscar = vi.fn<Buscar>(async (url) =>
+      url.endsWith("/entrar") ? respostaJson({ conta: "secundaria", iniciado: true }, 202) : respostaJson({ contas: [] }),
+    );
+    vi.stubGlobal("fetch", buscar);
+
+    await api.listarContasDoClaude();
+    expect(buscar).toHaveBeenLastCalledWith("/api/contas-do-claude", expect.anything());
+    await expect(api.entrarNaContaDoClaude("secundaria")).resolves.toEqual({ conta: "secundaria", iniciado: true });
+    expect(buscar).toHaveBeenLastCalledWith("/api/contas-do-claude/secundaria/entrar", expect.objectContaining({ method: "POST" }));
+    await api.sairDaContaDoClaude("principal");
+    expect(buscar).toHaveBeenLastCalledWith("/api/contas-do-claude/principal/sair", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("testarMotor faz POST na rota do motor (com o id codificado) e devolve a situação dele", async () => {
+    const qwen = {
+      motor: "agente qwen",
+      rotulo: "Qwen Code",
+      nomeCurto: "Qwen Code",
+      tipo: "acp",
+      instalado: true,
+      versao: "0.4.0",
+      caminho: null,
+      logado: true,
+      mensagem: null,
+      comandoDeLogin: "qwen",
+      aceitaModelosClaude: false,
+    };
+    const buscar = vi.fn<Buscar>(async () => respostaJson(qwen));
+    vi.stubGlobal("fetch", buscar);
+
+    await expect(api.testarMotor("agente qwen")).resolves.toEqual(qwen);
+
+    expect(buscar).toHaveBeenCalledWith("/api/motores/agente%20qwen/testar", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("os agentes ACP: listar, cadastrar (POST), alterar (PUT) e remover (DELETE, 204)", async () => {
+    const agente = { id: "a 1", nome: "Goose", comando: "goose", argumentos: ["acp"], comoInstalar: null, comoEntrar: null, modeloPronto: null };
+    const buscar = vi.fn<Buscar>(async (_url, opcoes) =>
+      opcoes?.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : respostaJson(opcoes?.method === undefined ? { agentes: [agente], modelosProntos: [] } : agente, opcoes?.method === "POST" ? 201 : 200),
+    );
+    vi.stubGlobal("fetch", buscar);
+    const corpo = { nome: "Goose", comando: "goose", argumentos: ["acp"] };
+
+    await expect(api.listarAgentes()).resolves.toEqual({ agentes: [agente], modelosProntos: [] });
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes", expect.anything());
+
+    await expect(api.cadastrarAgente(corpo)).resolves.toEqual(agente);
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes", expect.objectContaining({ method: "POST" }));
+    expect(corpoEnviado(buscar)).toEqual(corpo);
+
+    await expect(api.alterarAgente("a 1", corpo)).resolves.toEqual(agente);
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes/a%201", expect.objectContaining({ method: "PUT" }));
+
+    await expect(api.removerAgente("a 1")).resolves.toBeNull();
+    expect(buscar).toHaveBeenLastCalledWith("/api/agentes/a%201", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("remover um agente em uso (409) lança a mensagem do servidor", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<Buscar>(async () => respostaJson({ erro: "O agente Goose é usado pelos Orquestradores: Loja." }, 409)),
+    );
+
+    await expect(api.removerAgente("a1")).rejects.toMatchObject({
+      status: 409,
+      message: "O agente Goose é usado pelos Orquestradores: Loja.",
+    });
+  });
+
+  it("pausar e continuar fazem POST nas rotas do orquestrador e devolvem a pausa e o modo", async () => {
+    const pausa = { desde: "2026-11-18T10:00:00.000Z", modo: "congelado" };
+    const buscar = vi.fn<Buscar>(async (url) =>
+      respostaJson(url.endsWith("/pausar") ? { pausa } : { modo: "congelado" }, 202),
+    );
+    vi.stubGlobal("fetch", buscar);
+
+    await expect(api.pausar("o 1")).resolves.toEqual({ pausa });
+    await expect(api.continuar("o 1")).resolves.toEqual({ modo: "congelado" });
+
+    expect(buscar).toHaveBeenNthCalledWith(1, "/api/orquestradores/o%201/pausar", expect.objectContaining({ method: "POST" }));
+    expect(buscar).toHaveBeenNthCalledWith(2, "/api/orquestradores/o%201/continuar", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("pausar recusado (409) lança o erro com a mensagem do servidor", async () => {
+    vi.stubGlobal("fetch", vi.fn<Buscar>(async () => respostaJson({ erro: "O orquestrador já está pausado." }, 409)));
+
+    await expect(api.pausar("o1")).rejects.toMatchObject({ status: 409, message: "O orquestrador já está pausado." });
+  });
+
+  it("listarMotores sem a rota (404) lança o erro da API, que a tela trata como 'não foi possível verificar'", async () => {
+    vi.stubGlobal("fetch", vi.fn<Buscar>(async () => respostaJson({ erro: "Rota não encontrada." }, 404)));
+
+    await expect(api.listarMotores()).rejects.toMatchObject({ status: 404, message: "Rota não encontrada." });
+  });
+
+  it("criar e alterar a configuração mandam o motor, a reserva e o navegador do agente com o nome exato", async () => {
+    const buscar = vi.fn<Buscar>(async () => respostaJson({ id: "o1" }));
+    vi.stubGlobal("fetch", buscar);
+
+    await api.alterarConfiguracao("o1", {
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "padrao",
+      ordemDeReserva: ["claude-code"],
+      navegadorDoAgente: true,
+    });
+
+    expect(buscar).toHaveBeenCalledWith("/api/orquestradores/o1/configuracao", expect.objectContaining({ method: "PATCH" }));
+    expect(corpoEnviado(buscar)).toEqual({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "padrao",
+      ordemDeReserva: ["claude-code"],
+      navegadorDoAgente: true,
+    });
+  });
+
   it("perguntarNoChat sem origem: o corpo não leva o campo origem", async () => {
     const buscar = vi.fn<Buscar>(async () => respostaJson({ mensagemId: "m1" }));
     vi.stubGlobal("fetch", buscar);
@@ -160,12 +291,24 @@ describe("itens ligados no pedido", () => {
   it("o pedido na fila também", async () => {
     const buscar = vi.spyOn(globalThis, "fetch").mockResolvedValue(respostaJson({ pedidoId: "p1" }));
 
-    await api.enfileirarPedido("o1", "depois", "planejamento", itens);
+    await api.enfileirarPedido("o1", "depois", "planejamento", [], itens);
     expect(buscar.mock.calls[0]?.[0]).toBe("/api/orquestradores/o1/fila");
     expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "planejamento", itensLigados: itens });
 
     buscar.mockClear();
     await api.enfileirarPedido("o1", "depois");
+    expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao" });
+  });
+
+  it("o pedido na fila leva `anexos` só quando há algum", async () => {
+    const buscar = vi.spyOn(globalThis, "fetch").mockResolvedValue(respostaJson({ pedidoId: "p1" }));
+    const anexos = [{ nome: "contrato.pdf", tipoDeMidia: "application/pdf", base64: "cGRm" }];
+
+    await api.enfileirarPedido("o1", "depois", "execucao", anexos, itens);
+    expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao", anexos, itensLigados: itens });
+
+    buscar.mockClear();
+    await api.enfileirarPedido("o1", "depois", "execucao", []);
     expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao" });
   });
 
@@ -181,7 +324,7 @@ describe("itens ligados no pedido", () => {
     expect(corpoEnviado(buscar)).toEqual({ texto: "olá", anexos: [], modo: "execucao", itensLigados: itens });
 
     buscar.mockClear();
-    await api.enfileirarPedido("o1", "depois", "execucao", itens, previas);
+    await api.enfileirarPedido("o1", "depois", "execucao", [], itens, previas);
     expect(corpoEnviado(buscar)).toEqual({ texto: "depois", modo: "execucao", itensLigados: itens, previasAbertas: previas });
   });
 

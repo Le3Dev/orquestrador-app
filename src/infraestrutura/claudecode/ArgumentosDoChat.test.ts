@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { HISTORICO_VAZIO } from "../../chat/HistoricoDoChat";
 import type { AnexoDaPergunta, PerguntaAoMotorDeChat } from "../../chat/MotorDeChat";
 import {
   caminhoParaRegraDePermissao,
@@ -35,6 +36,9 @@ function anexoDoPedido(caminho: string, categoria: AnexoDaPergunta["categoria"],
 
 function pergunta(alteracoes: Partial<PerguntaAoMotorDeChat> = {}): PerguntaAoMotorDeChat {
   return {
+    motor: "claude-code",
+    sessaoDoMotor: null,
+    historico: HISTORICO_VAZIO,
     sessaoId: "sessao-1",
     sessaoIniciada: false,
     mensagem: "oi",
@@ -314,6 +318,14 @@ describe("caminhoParaRegraDePermissao", () => {
 });
 
 describe("montarAmbienteDoChat", () => {
+  it("limita a saída do Bash a 15 mil e não mexe na janela de contexto", () => {
+    const ambiente = montarAmbienteDoChat({ PATH: "x" }, "padrao");
+
+    expect(ambiente.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+    expect(ambiente.BASH_MAX_OUTPUT_LENGTH).toBe("15000");
+    expect(montarAmbienteDoChat({ BASH_MAX_OUTPUT_LENGTH: "40000" }, "padrao").BASH_MAX_OUTPUT_LENGTH).toBe("40000");
+  });
+
   const base = {
     PATH: "x",
     CLAUDECODE: "1",

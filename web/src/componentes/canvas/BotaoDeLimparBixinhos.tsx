@@ -1,5 +1,6 @@
-import { useCanvas } from "../../shared/canvas/contexto";
+import { useAcoesDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
 import { bixinhosParaLimpar } from "../../shared/canvas/nos";
+import { t } from "../../i18n";
 
 /**
  * "Limpar bixinhos", na barra do terminal: tira do canvas os bixinhos que já
@@ -9,8 +10,11 @@ import { bixinhosParaLimpar } from "../../shared/canvas/nos";
  * nenhum, não renderiza nada.
  */
 export function BotaoDeLimparBixinhos({ orquestradorId }: { orquestradorId: string }) {
-  const { conversas, bixinhosLimpos, acoes } = useCanvas();
-  const quantidade = bixinhosParaLimpar(conversas.get(orquestradorId), bixinhosLimpos.get(orquestradorId)).length;
+  // Só a quantidade (um número): re-renderiza quando ela muda, não a cada evento.
+  const quantidade = useSeletorDoCanvas(
+    (canvas) => bixinhosParaLimpar(canvas.conversas.get(orquestradorId), canvas.bixinhosLimpos.get(orquestradorId)).length,
+  );
+  const acoes = useAcoesDoCanvas();
 
   if (quantidade === 0) {
     return null;
@@ -20,11 +24,11 @@ export function BotaoDeLimparBixinhos({ orquestradorId }: { orquestradorId: stri
     <button
       type="button"
       className="btn btn-sm btn-ghost nodrag"
-      aria-label="Limpar bixinhos"
-      title={`Limpar bixinhos: tira do canvas os ${quantidade} que não estão executando (o histórico continua no terminal)`}
+      aria-label={t("canvasNos.limparBixinhos.aria")}
+      title={t("canvasNos.limparBixinhos.title", { n: quantidade })}
       onClick={() => acoes.limparBixinhos(orquestradorId)}
     >
-      {`limpar (${quantidade})`}
+      {t("canvasNos.bixinho.limparContagem", { n: quantidade })}
     </button>
   );
 }

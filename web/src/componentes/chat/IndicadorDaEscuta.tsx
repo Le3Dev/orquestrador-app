@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import type { IdiomaDaEscuta, PrioridadeDoMotor } from "../../shared/escuta/preferenciasDaEscuta";
@@ -11,7 +12,10 @@ import {
   tipoDoDispositivo,
 } from "./motorDaEscuta";
 
-type Props = Pick<
+/** `nomeDoMotorDaEscuta`: o nome curto do motor que confirma as perguntas (o do chat, ver ADR-56). */
+type Props = {
+  nomeDoMotorDaEscuta?: string;
+} & Pick<
   EscutaNaTela,
   | "situacao"
   | "progressoDoDownload"
@@ -29,19 +33,19 @@ type Props = Pick<
 
 /** O modelo "base" erra bastante em português: o indicador avisa, de leve. */
 const AVISO_DE_PRECISAO_BAIXA =
-  "Precisão baixa: o modelo base erra mais em português. Em Precisão, no menu da escuta, o motor tenta um modelo maior";
+  t("chatETelas.indicadorDaEscuta.lowAccuracyInPortugueseWith");
 
 /** Situações em que não há escuta para indicar (fora do modo, recusada ou com o aviso na tela). */
 const SEM_INDICADOR: ReadonlySet<SituacaoDaEscuta> = new Set(["indisponivel", "desligada", "aguardando-aviso"]);
 
 const IDIOMAS: readonly { readonly valor: IdiomaDaEscuta; readonly rotulo: string; readonly explicacao: string }[] = [
-  { valor: "portuguese", rotulo: "Português", explicacao: "Transcreve sempre em português (acerta mais nas falas em português)" },
-  { valor: "automatico", rotulo: "Automático", explicacao: "Detecta o idioma de cada fala" },
+  { valor: "portuguese", rotulo: t("chatETelas.indicadorDaEscuta.portuguese"), explicacao: t("chatETelas.indicadorDaEscuta.alwaysTranscribeInPortugueseFor") },
+  { valor: "automatico", rotulo: t("chatETelas.indicadorDaEscuta.automatic"), explicacao: t("chatETelas.indicadorDaEscuta.detectTheLanguageOfEach") },
 ];
 
 const PRIORIDADES: readonly { readonly valor: PrioridadeDoMotor; readonly rotulo: string; readonly explicacao: string }[] = [
-  { valor: "velocidade", rotulo: "Velocidade", explicacao: "Modelo mais leve: a transcrição chega mais rápido" },
-  { valor: "precisao", rotulo: "Precisão", explicacao: "Modelo maior: acerta mais, com um pouco mais de atraso" },
+  { valor: "velocidade", rotulo: t("chatETelas.indicadorDaEscuta.speed"), explicacao: t("chatETelas.indicadorDaEscuta.smallerModelForFasterTranscription") },
+  { valor: "precisao", rotulo: t("chatETelas.indicadorDaEscuta.accuracy"), explicacao: t("chatETelas.indicadorDaEscuta.largerModelForBetterAccuracy") },
 ];
 
 /** O download com o total, quando a sessão o informa; sem ele, só a porcentagem. */
@@ -82,36 +86,43 @@ function IconeDoIndicador({ tipo }: { tipo: "pausar" | "retomar" | "repetir" }) 
 function rotuloDa(situacao: SituacaoDaEscuta, download: DownloadDoModelo | null): string {
   switch (situacao) {
     case "escutando":
-      return "escutando";
+      return t("chatETelas.estado.escutando");
     case "pausada":
-      return "pausada";
+      return t("chatETelas.estado.pausada");
     case "baixando-modelo":
-      return download === null ? "baixando o modelo…" : textoDoDownload(download);
+      return download === null ? t("chatETelas.indicadorDaEscuta.downloadingModel") : textoDoDownload(download);
     case "iniciando":
-      return "iniciando…";
+      return t("chatETelas.estado.iniciando");
     case "erro":
-      return "escuta com erro";
+      return t("chatETelas.indicadorDaEscuta.listeningError");
     default:
       return "";
   }
 }
 
 /** A explicação no balão (title) do indicador. */
-function explicacaoDa(situacao: SituacaoDaEscuta, erro: string | null, download: DownloadDoModelo | null): string {
+function explicacaoDa(
+  situacao: SituacaoDaEscuta,
+  erro: string | null,
+  download: DownloadDoModelo | null,
+  nomeDoMotor: string | undefined,
+): string {
   switch (situacao) {
     case "escutando":
-      return "Escutando o áudio do computador: a transcrição fica só neste computador";
+      return nomeDoMotor === undefined
+        ? t("chatETelas.indicadorDaEscuta.listeningToComputerAudioTheTexto")
+        : t("chatETelas.indicadorDaEscuta.listeningToComputerAudioThe", { 0: nomeDoMotor });
     case "pausada":
-      return "Escuta pausada: nada do áudio é transcrito até retomar";
+      return t("chatETelas.indicadorDaEscuta.listeningPausedTranscriptionWillResume");
     case "baixando-modelo": {
       const totalMb = download?.totalMb ?? null;
       const total = totalMb !== null && Number.isFinite(totalMb) && totalMb > 0 ? `, ${Math.round(totalMb)} MB` : "";
-      return `Baixando o modelo de transcrição (só na primeira vez${total})`;
+      return t("chatETelas.indicadorDaEscuta.downloadingTranscriptionModelFirstTime", { 0: total });
     }
     case "iniciando":
-      return "Começando a escutar o áudio do computador";
+      return t("chatETelas.indicadorDaEscuta.startingToListenToComputer");
     case "erro":
-      return erro === null ? "A escuta parou com erro" : `A escuta parou: ${erro}`;
+      return erro === null ? t("chatETelas.indicadorDaEscuta.listeningStoppedDueToAn") : t("chatETelas.indicadorDaEscuta.listeningStopped", { 0: erro });
     default:
       return "";
   }
@@ -130,7 +141,7 @@ function MenuDaEscuta({
 }) {
   const nomeDoGrupo = useId();
   return (
-    <div id={id} className="menu-da-escuta" role="group" aria-label="Controles da escuta">
+    <div id={id} className="menu-da-escuta" role="group" aria-label={t("chatETelas.indicadorDaEscuta.listeningControls")}>
       <button
         type="button"
         role="switch"
@@ -138,16 +149,16 @@ function MenuDaEscuta({
         aria-checked={automatico}
         title={
           automatico
-            ? "Automático: a pergunta detectada vai sozinha ao chat"
-            : "Automático desligado: a escuta só transcreve, nada é enviado"
+            ? t("chatETelas.indicadorDaEscuta.automaticSendingIsOnDetected")
+            : t("chatETelas.indicadorDaEscuta.automaticSendingIsOffAudio")
         }
         onClick={alternarAutomatico}
       >
         <span className="interruptor-trilho" aria-hidden="true" />
-        Automático
+        {t("chatETelas.indicadorDaEscuta.automatic")}
       </button>
       <fieldset className="grupo-do-menu-da-escuta">
-        <legend className="rotulo-tecnico">idioma</legend>
+        <legend className="rotulo-tecnico">{t("chatETelas.indicadorDaEscuta.language")}</legend>
         {IDIOMAS.map(({ valor, rotulo, explicacao }) => (
           <label key={valor} className="opcao-do-menu-da-escuta" title={explicacao}>
             <input
@@ -162,7 +173,7 @@ function MenuDaEscuta({
         ))}
       </fieldset>
       <fieldset className="grupo-do-menu-da-escuta">
-        <legend className="rotulo-tecnico">prioridade do motor</legend>
+        <legend className="rotulo-tecnico">{t("chatETelas.indicadorDaEscuta.enginePriority")}</legend>
         {PRIORIDADES.map(({ valor, rotulo, explicacao }) => (
           <label key={valor} className="opcao-do-menu-da-escuta" title={explicacao}>
             <input
@@ -203,6 +214,7 @@ export function IndicadorDaEscuta({
   preferenciasDaTela,
   mudarIdioma,
   mudarPrioridadeDoMotor,
+  nomeDoMotorDaEscuta,
 }: Props) {
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLSpanElement>(null);
@@ -250,8 +262,8 @@ export function IndicadorDaEscuta({
         ref={botao}
         type="button"
         className="abrir-menu-da-escuta"
-        title={explicacaoDa(situacao, erro, baixando)}
-        aria-label="Controles da escuta"
+        title={explicacaoDa(situacao, erro, baixando, nomeDoMotorDaEscuta)}
+        aria-label={t("chatETelas.indicadorDaEscuta.listeningControls")}
         aria-haspopup="true"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
@@ -287,9 +299,9 @@ export function IndicadorDaEscuta({
         <button
           type="button"
           className="botao-da-escuta"
-          aria-label="Pausar a escuta"
+          aria-label={t("chatETelas.indicadorDaEscuta.pauseListening")}
           aria-pressed={pausada}
-          title={pausada ? "Retomar a escuta" : "Pausar a escuta"}
+          title={pausada ? t("chatETelas.indicadorDaEscuta.resumeListening") : t("chatETelas.indicadorDaEscuta.pauseListening")}
           onClick={pausada ? retomar : pausar}
         >
           <IconeDoIndicador tipo={pausada ? "retomar" : "pausar"} />
@@ -299,8 +311,8 @@ export function IndicadorDaEscuta({
         <button
           type="button"
           className="botao-da-escuta"
-          aria-label="Tentar escutar de novo"
-          title="Tentar escutar de novo"
+          aria-label={t("chatETelas.indicadorDaEscuta.tryListeningAgain")}
+          title={t("chatETelas.indicadorDaEscuta.tryListeningAgain")}
           onClick={retomar}
         >
           <IconeDoIndicador tipo="repetir" />

@@ -50,6 +50,7 @@ describe("rotas de vínculos", () => {
             }
             entregas.push({ destinoId, texto, origem });
           },
+          avisarComunicacao: () => undefined,
           gerarId: () => `v${++ids}`,
           agora: () => new Date("2026-11-14T10:00:00Z"),
         }),

@@ -1,67 +1,181 @@
-import type { JanelaDaCota } from "../../shared/api/tipos";
-import { descreverRenovacao } from "../../shared/formatacao";
-import { COTA_ALTA } from "./PopoverDoUso";
-import { nomeLegivelDaCota } from "./usoDoSistema";
+import { useEffect, useMemo, useState } from "react";
 
-function LinhaDaCota({ janela, agora }: { janela: JanelaDaCota; agora: Date }) {
-  const percentual = Math.min(100, Math.max(0, Math.round(janela.utilizacao * 100)));
-  const nome = nomeLegivelDaCota(janela.nome);
-  const renovacao = janela.renovaEm === null ? "sem horário de renovação" : descreverRenovacao(janela.renovaEm, agora);
-  const alta = janela.utilizacao >= COTA_ALTA;
+import { formatarData, t } from "../../i18n";
+import {
+  mascararCodigoDeAtivacao,
+  obterPonteDaLicenca,
+  type PonteDaLicenca,
+  type StatusDaLicencaParaOApp,
+} from "../../shared/ponteDaLicenca";
+import { AvisoDoMembroDaEquipe } from "../equipe/AvisoDoMembroDaEquipe";
+
+function PrazoDoTeste({ status, ponte }: { status: StatusDaLicencaParaOApp; ponte: PonteDaLicenca }) {
+  const [falha, setFalha] = useState(false);
+  const { testeAte, diasRestantesDoTeste: dias, cancelamentoAgendado } = status;
+  if (!testeAte) return null;
+  const prazo = new Date(testeAte);
+  const gerenciar = async () => {
+    try {
+      setFalha(!(await ponte.abrirLink?.("portal")));
+    } catch {
+      setFalha(true);
+    }
+  };
+
   return (
-    <div className="cfgapp-linha">
-      <div className="cfgapp-linha-texto" title={janela.nome}>
-        <b>{nome}</b>
-        <span
-          className={`cfgapp-barra ${alta ? "cfgapp-barra-alta" : ""}`}
-          role="meter"
-          aria-label={nome}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percentual}
-          aria-valuetext={`${percentual}% usada`}
-        >
-          <i style={{ width: `${percentual}%` }} />
-        </span>
+    <div className="cfgapp-linha cfgapp-linha-segmentada">
+      <div className="cfgapp-linha-texto">
+        <b>
+          {t("canvasConfiguracoes.conta.teste")}
+          {dias !== undefined && ` · ${t(dias === 1 ? "canvasConfiguracoes.conta.testeUmDia" : "canvasConfiguracoes.conta.testeDias", { dias })}`}
+        </b>
         <span>
-          {percentual}% usada · {janela.situacao === "rejected" && <em className="cfgapp-no-limite">no limite · </em>}
-          {renovacao}
+          {t(cancelamentoAgendado ? "canvasConfiguracoes.conta.testeCancelamento" : "canvasConfiguracoes.conta.testeCobranca")}{" "}
+          <time dateTime={prazo.toISOString()}>{formatarData(prazo, { dateStyle: "long", timeStyle: "short" })}</time> {t("canvasConfiguracoes.conta.testeHorarioLocal")}
         </span>
+        {!cancelamentoAgendado && (
+          <span>{t("canvasConfiguracoes.conta.testeEvitar")}</span>
+        )}
+        {falha && <span className="cfgapp-erro" role="alert">{t("canvasConfiguracoes.conta.testePortalErro")}</span>}
       </div>
+      <button type="button" className="btn btn-outline" style={{ minHeight: 44 }} onClick={() => void gerenciar()}>
+        {t("canvasConfiguracoes.conta.testeGerenciar")}
+      </button>
     </div>
   );
 }
 
+function CartaoDaLicenca({ ponte }: { ponte: PonteDaLicenca }) {
+  const [status, setStatus] = useState<StatusDaLicencaParaOApp | null>(null);
+  const [revelado, setRevelado] = useState(false);
+  const [copiado, setCopiado] = useState(false);
+  const [falhaAoCopiar, setFalhaAoCopiar] = useState(false);
+
+  useEffect(() => {
+    let ativo = true;
+    ponte
+      .status()
+      .then((dados) => {
+        if (ativo) setStatus(dados);
+      })
+      .catch(() => {
+        // Sem status legível, o cartão simplesmente não aparece.
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [ponte]);
+
+  useEffect(() => {
+    if (!copiado) return undefined;
+    const tempo = window.setTimeout(() => setCopiado(false), 2000);
+    return () => window.clearTimeout(tempo);
+  }, [copiado]);
+
+  if (status === null || status.email === null) return null;
+  const codigo = status.codigoDeAtivacao;
+  const validade = status.testeAte ? null : status.pagaAte ?? status.expiraEm;
+
+  const copiar = async () => {
+    if (codigo === null) return;
+    try {
+      await navigator.clipboard.writeText(codigo);
+      setFalhaAoCopiar(false);
+      setCopiado(true);
+    } catch {
+      setFalhaAoCopiar(true);
+    }
+  };
+
+  return (
+    <>
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.conta.licenca")}</h3>
+      <div className="cfgapp-cartao" data-testid="cartao-da-licenca">
+        <div className="cfgapp-linha">
+          <div className="cfgapp-linha-texto">
+            <b>{status.email}</b>
+            {(status.plano !== null || validade !== null) && (
+              <span>
+                {status.plano !== null && (
+                  <>
+                    {t("canvasConfiguracoes.conta.plano")} <span className="cfgapp-plano">{status.plano}</span>
+                  </>
+                )}
+                {validade !== null && `${status.plano !== null ? " · " : ""}${t("canvasConfiguracoes.conta.validaAte", { data: formatarData(new Date(validade), { day: "2-digit", month: "long", year: "numeric" }) })}`}
+              </span>
+            )}
+          </div>
+        </div>
+        <PrazoDoTeste status={status} ponte={ponte} />
+        <div className="cfgapp-linha cfgapp-linha-segmentada">
+          <div className="cfgapp-linha-texto">
+            <b>{t("canvasConfiguracoes.conta.codigo")}</b>
+            {codigo === null ? (
+              <span>{t("canvasConfiguracoes.conta.reative")}</span>
+            ) : (
+              <span className="cfgapp-codigo" data-testid="codigo-de-ativacao">
+                {revelado ? codigo : mascararCodigoDeAtivacao(codigo)}
+              </span>
+            )}
+            {falhaAoCopiar && (
+              <span className="cfgapp-erro" role="alert">
+                {t("canvasConfiguracoes.conta.naoCopiou")}
+              </span>
+            )}
+          </div>
+          {codigo !== null && (
+            <div className="cfgapp-acoes-da-licenca">
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                aria-pressed={revelado}
+                onClick={() => setRevelado((v) => !v)}
+              >
+                {revelado ? t("canvasConfiguracoes.conta.ocultar") : t("canvasConfiguracoes.conta.revelar")}
+              </button>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => void copiar()}>
+                {copiado ? t("canvasConfiguracoes.conta.copiado") : t("canvasConfiguracoes.conta.copiar")}
+              </button>
+              <span className="sr-only" role="status">
+                {copiado ? t("canvasConfiguracoes.conta.codigoCopiado") : ""}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 interface Props {
-  /** As janelas da cota do Claude; nulo até o primeiro pedido. */
-  cota: JanelaDaCota[] | null;
-  /** Hora de referência da renovação (os testes fixam). */
-  agora?: Date;
+  /** A ponte da licença; por padrão a do Electron (nula no navegador). Os testes injetam. */
+  ponteDaLicenca?: PonteDaLicenca | null;
 }
 
 /**
- * A aba Conta: o uso de cada janela da cota do Claude (sessão, semana e as por
- * modelo), com barra, percentual e quando renova. O app não tem e-mail, plano
- * nem troca de conta: só o que o servidor lê do Claude.
+ * A aba Conta: a Licença (e-mail, plano e validade, código de ativação
+ * mascarado). Só o app instalado tem a ponte; no navegador, uma linha diz
+ * onde ela aparece. A seção Versão vem logo depois, em ConfiguracoesDoApp.
+ * A cota do Claude fica na aba Uso. Não há troca de conta aqui: sair ou
+ * trocar de computador é na tela Entrar.
  */
-export function AbaDaConta({ cota, agora = new Date() }: Props) {
-  if (cota === null || cota.length === 0) {
+export function AbaDaConta({ ponteDaLicenca }: Props) {
+  const ponte = useMemo(() => (ponteDaLicenca === undefined ? obterPonteDaLicenca() : ponteDaLicenca), [ponteDaLicenca]);
+  if (ponte !== null) {
     return (
-      <div className="cfgapp-cartao">
-        <div className="cfgapp-linha">
-          <div className="cfgapp-linha-texto">
-            <b>Cota do Claude</b>
-            <span>O uso aparece depois do primeiro pedido.</span>
-          </div>
-        </div>
-      </div>
+      <>
+        <AvisoDoMembroDaEquipe />
+        <CartaoDaLicenca ponte={ponte} />
+      </>
     );
   }
   return (
-    <div className="cfgapp-cartao" data-testid="cotas-da-conta">
-      {cota.map((janela) => (
-        <LinhaDaCota key={janela.nome} janela={janela} agora={agora} />
-      ))}
-    </div>
+    <>
+      <AvisoDoMembroDaEquipe />
+      <h3 className="cfgapp-titulo">{t("canvasConfiguracoes.conta.licenca")}</h3>
+      <div className="cfgapp-cartao">
+        <p className="cfgapp-vazio">{t("canvasConfiguracoes.conta.soNoApp")}</p>
+      </div>
+    </>
   );
 }

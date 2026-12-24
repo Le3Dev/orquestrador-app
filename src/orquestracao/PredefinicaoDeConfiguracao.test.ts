@@ -27,7 +27,7 @@ function economico() {
 
 describe("PredefinicaoDeConfiguracao", () => {
   it("o catálogo tem o modo econômico e nome desconhecido devolve null", () => {
-    expect(PREDEFINICOES.map((predefinicao) => predefinicao.nome)).toEqual(["economico"]);
+    expect(PREDEFINICOES.map((predefinicao) => predefinicao.nome)).toEqual(["automatico", "economico"]);
     expect(economico().rotulo).toBe("Modo econômico");
     expect(predefinicaoPorNome("turbo")).toBeNull();
     expect(predefinicaoPorNome("")).toBeNull();
@@ -50,9 +50,75 @@ describe("PredefinicaoDeConfiguracao", () => {
       instrucoesPersonalizadas: "",
       // Nem a escolha dos subagentes prontos.
       subagentesProntos: "todos",
+      // Num orquestrador que já era do Claude Code, o motor e a reserva seguem como estavam.
+      motorDoOrquestrador: "claude-code",
+      motorDosSubagentes: "claude-code",
+      ordemDeReserva: [],
+      // Nem o navegador do agente.
+      navegadorDoAgente: false,
+      controleDoComputador: false,
+      // Nem a compactação de conversas longas: a predefinição não a liga.
+      compactarConversasLongas: false,
+      modelosAutomaticos: false,
     });
     // A configuração de origem não muda (objeto de valor).
     expect(configuracao.modeloDoOrquestrador).toBe("fable");
+  });
+
+  it("aplicada sobre outros motores, mantém o motor de cada papel e o modelo vira o padrão do CLI", () => {
+    const noCodex = configuracao.com({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "gpt-5.1-codex",
+      motorDosSubagentes: "copilot",
+      modeloDosSubagentes: "gpt-5",
+      ordemDeReserva: ["claude-code", "copilot"],
+    });
+
+    const aplicada = economico().aplicarEm(noCodex);
+
+    expect(aplicada.paraDados()).toMatchObject({
+      motorDoOrquestrador: "codex",
+      motorDosSubagentes: "copilot",
+      // Os modelos do Claude não servem lá: o padrão do próprio CLI.
+      modeloDoOrquestrador: "padrao",
+      modeloDosSubagentes: "padrao",
+      // O resto da predefinição vale em qualquer motor.
+      esforcoDoOrquestrador: "medio",
+      esforcoDosSubagentes: "medio",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+      // A reserva fica como estava.
+      ordemDeReserva: ["claude-code", "copilot"],
+    });
+  });
+
+  it("com um papel só fora do Claude Code, só ele vai para o padrão do CLI", () => {
+    const misto = configuracao.com({ motorDosSubagentes: "antigravity" });
+
+    expect(economico().aplicarEm(misto).paraDados()).toMatchObject({
+      motorDoOrquestrador: "claude-code",
+      modeloDoOrquestrador: "opus",
+      motorDosSubagentes: "antigravity",
+      modeloDosSubagentes: "padrao",
+    });
+  });
+
+  it("é reconhecida também nos outros motores, inclusive num agente cadastrado", () => {
+    for (const motor of ["codex", "copilot", "antigravity", "qwen-code"]) {
+      const noMotor = configuracao.com({ motorDoOrquestrador: motor, motorDosSubagentes: motor });
+      const aplicada = economico().aplicarEm(noMotor);
+
+      expect(economico().correspondeA(aplicada)).toBe(true);
+      expect(predefinicaoCorrespondente(aplicada)).toBe("economico");
+      // Um id de modelo escolhido depois deixa de corresponder.
+      expect(economico().correspondeA(aplicada.com({ modeloDoOrquestrador: "gpt-5" }))).toBe(false);
+    }
+  });
+
+  it("um modelo do Claude guardado num papel fora do Claude Code não corresponde a ela", () => {
+    const aplicada = economico().aplicarEm(configuracao);
+
+    expect(economico().correspondeA(aplicada.com({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "opus" }))).toBe(false);
+    expect(economico().correspondeA(aplicada.com({ motorDosSubagentes: "copilot", modeloDosSubagentes: "sonnet" }))).toBe(false);
   });
 
   it("não mexe no trivial nem no plano em pedidos grandes, que valem sempre (ADR-28)", () => {
@@ -66,6 +132,7 @@ describe("PredefinicaoDeConfiguracao", () => {
         "modeloDoOrquestrador",
         "modeloDosSubagentes",
         "quantidadeDeSubagentes",
+        "modelosAutomaticos",
       ].sort(),
     );
     expect(predefinicao.descricao).not.toMatch(/plano|trivial/i);

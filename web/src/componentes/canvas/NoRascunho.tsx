@@ -8,7 +8,8 @@ import {
   type PastaDeProjeto,
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
 } from "../../shared/api/tipos";
-import { useCanvas } from "../../shared/canvas/contexto";
+import { useAcoesDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
+import { nomeLivre } from "../../shared/nomeLivre";
 import {
   ESCALA_DA_LETRA_PADRAO,
   OPCOES_DA_ESCALA_DA_LETRA,
@@ -17,34 +18,47 @@ import {
 import { ALCA_DO_TERMINAL, type NoRascunho as TipoDoNo } from "../../shared/canvas/nos";
 import {
   AJUDA_DOS_ARTEFATOS_ONLINE,
-  AVISO_DO_ULTRACODE,
   ROTULO_DOS_ARTEFATOS_ONLINE,
   ROTULOS_DAS_PERMISSOES,
 } from "../../shared/formatacao";
 import {
   ajudaDaPredefinicao,
   useEsforcosHerdados,
+  useMotores,
   usePredefinicoes,
   usePreferencias,
 } from "../../shared/hooks/useDadosDaConfiguracao";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../../shared/instrucoes";
-import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR } from "../../shared/modelos";
+import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import {
+  comoModeloClaude,
+  comPredefinicao,
+  CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+  problemaDoModeloDoMotor,
+} from "../../shared/modelos";
+import { comMotorInicial, configuracaoInicialNoMotor, mesmosMotores, motorPadraoEfetivo } from "../../shared/motorPadrao";
 import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
-import { IconeAlerta, IconeFechar } from "../Icones";
+import { IconeAlerta, IconeEnter, IconeFalha, IconeFechar } from "../Icones";
 import { PreviaDoPromptFinal } from "../PreviaDoPromptFinal";
-import { AvisoDoEsforcoHerdado, IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
-import { MenuDeModelo } from "./MenuDeModelo";
+import { IconeDaPermissao, Rotulo, SeletorDePerfil } from "./LinhasDaConfiguracao";
+import { LinhaDaCompactacao, LinhaDaReserva, LinhaDoNavegador, LinhaDosPapeis } from "./LinhasDosMotores";
 import { NavegadorDePastas } from "./NavegadorDePastas";
 import { QuantidadeDeSubagentes } from "./QuantidadeDeSubagentes";
+import { formatarNumero, t } from "../../i18n";
 
 const TAMANHO_MAXIMO_DO_NOME = 60;
 const PERMISSOES: readonly NivelDePermissao[] = ["leitura", "edicao", "edicao_e_comandos"];
-export const CONFIRMACAO_PARA_DESCARTAR_O_RASCUNHO = "Descartar este rascunho? O que você preencheu será perdido.";
+export const CONFIRMACAO_PARA_DESCARTAR_O_RASCUNHO = t("canvasNos.rascunho.confirmarDescartar");
 
 /** Nome exibido para um caminho: a última parte da pasta. */
 function nomeDaPasta(caminho: string): string {
   const partes = caminho.split(/[\\/]/).filter((parte) => parte !== "");
   return partes[partes.length - 1] ?? caminho;
+}
+
+/** Se dois caminhos são a mesma pasta: ignora maiúsculas, `\` vs `/` e barra final. */
+function mesmaPasta(a: string, b: string): boolean {
+  const normalizar = (pasta: string) => pasta.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return normalizar(a) === normalizar(b);
 }
 
 /**
@@ -53,7 +67,9 @@ function nomeDaPasta(caminho: string): string {
  * vira o terminal do Orquestrador no mesmo lugar.
  */
 export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
-  const { acoes, servidor } = useCanvas();
+  const acoes = useAcoesDoCanvas();
+  const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
+  const orquestradores = useSeletorDoCanvas((canvas) => canvas.orquestradores);
   const idDoCampo = useId();
   const idDaPermissao = useId();
   const idDaLetra = useId();
@@ -69,15 +85,35 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   const [erro, setErro] = useState<string | null>(null);
   const [criando, setCriando] = useState(false);
   const predefinicoes = usePredefinicoes();
-  const economico = predefinicoes.find((predefinicao) => predefinicao.nome === "economico");
+  const preferencias = usePreferencias();
   // Os perfis de instruções, para o "Aplicar perfil…"; sem eles (ou sem resposta), o select não aparece.
-  const perfis = usePreferencias()?.perfisDeInstrucoes ?? [];
+  const perfis = preferencias?.perfisDeInstrucoes ?? [];
+  // Quais motores estão instalados; sem a resposta, nenhum é desabilitado.
+  const motores = useMotores();
+
+  // O orquestrador nasce no motor padrão (ADR-55), conhecido quando chegam as preferências e a verificação dos
+  // motores; até lá, e se o usuário já tiver mexido nos motores, vale o que está na tela.
+  const [inicial, setInicial] = useState<DadosDaConfiguracao>(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR);
+  const motoresVerificados = motores.motores !== null || motores.naoVerificou;
+  const motorPadrao =
+    preferencias === null || !motoresVerificados ? null : motorPadraoEfetivo(preferencias.motorPadrao ?? null, motores.motores);
+  useEffect(() => {
+    if (motorPadrao === null) {
+      return;
+    }
+    const nova = configuracaoInicialNoMotor(motorPadrao);
+    if (mesmosMotores(nova, inicial)) {
+      return;
+    }
+    setConfiguracao((atual) => comMotorInicial(atual, inicial, nova));
+    setInicial(nova);
+  }, [motorPadrao, inicial]);
 
   // Tenta de novo quando o servidor volta: aberto com ele fora, o terminal
   // ficaria preso em "carregando pastas…".
   const carregou = opcoes !== null;
   useEffect(() => {
-    if (carregou || !servidor.conectado) {
+    if (carregou || !conectado) {
       return;
     }
     api
@@ -87,12 +123,18 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
         setErro(null);
       })
       .catch((falha: unknown) => setErro(mensagemDeErro(falha)));
-  }, [carregou, servidor.conectado]);
+  }, [carregou, conectado]);
 
   // O aviso de esforço depende dos modelos e da pasta escolhidos: a busca muda junto com eles.
+  // O aviso só vale para o Claude Code: um modelo de outro motor não vai para a consulta.
   const { modeloDoOrquestrador, modeloDosSubagentes } = configuracao;
   const buscarEsforcoHerdado = useCallback(
-    () => api.lerEsforcoHerdado(modeloDoOrquestrador, modeloDosSubagentes, pasta),
+    () =>
+      api.lerEsforcoHerdado(
+        comoModeloClaude(modeloDoOrquestrador, "opus"),
+        comoModeloClaude(modeloDosSubagentes, "sonnet"),
+        pasta,
+      ),
     [modeloDoOrquestrador, modeloDosSubagentes, pasta],
   );
   const herdados = useEsforcosHerdados(buscarEsforcoHerdado);
@@ -112,16 +154,21 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
     return opcoes?.pastas.find((opcao) => opcao.caminho === caminho)?.nome ?? "";
   }
 
-  /** Sugere o nome da pasta como nome do orquestrador, sem apagar um nome digitado. */
-  function sugerirNome(escolhida: string): void {
+  /**
+   * Sugere o nome da pasta como nome do orquestrador, sem apagar um nome digitado, e sem repetir o de um
+   * orquestrador já existente na mesma pasta (ex.: "projeto 2", como no fluxo das ações sugeridas pelo chat).
+   */
+  function sugerirNome(escolhida: string, caminho: string): void {
     const anterior = nomeDoCaminho(pasta).slice(0, TAMANHO_MAXIMO_DO_NOME);
     if (nome.trim() === "" || nome === anterior) {
-      setNome(escolhida.slice(0, TAMANHO_MAXIMO_DO_NOME));
+      const daPasta = [...orquestradores.values()].filter((item) => mesmaPasta(item.pastaDeTrabalho, caminho));
+      const sugestao = nomeLivre(escolhida, daPasta.map((item) => item.nome));
+      setNome(sugestao.slice(0, TAMANHO_MAXIMO_DO_NOME));
     }
   }
 
   function escolherPasta(caminho: string): void {
-    sugerirNome(nomeDoCaminho(caminho));
+    sugerirNome(nomeDoCaminho(caminho), caminho);
     setPasta(caminho);
     setErro(null);
   }
@@ -129,7 +176,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   /** Confirma a pasta vinda do navegador do computador e a deixa selecionada. */
   function escolherPastaExterna(caminho: string): void {
     const externa = { nome: nomeDaPasta(caminho), caminho };
-    sugerirNome(externa.nome);
+    sugerirNome(externa.nome, caminho);
     setPastaExterna(externa);
     setPasta(caminho);
     setErro(null);
@@ -142,16 +189,19 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
   const tamanho = tamanhoDasInstrucoes(configuracao.instrucoesPersonalizadas);
   const passouDoLimite = tamanho > TAMANHO_MAXIMO_DAS_INSTRUCOES;
 
+  const problemaDoModelo = problemaDoModeloDoMotor(configuracao);
   const motivoParaNaoComecar =
     pasta === ""
-      ? "Escolha uma pasta para começar."
+      ? t("canvasNos.rascunho.escolhaPasta")
       : nome.trim() === ""
-        ? "Dê um nome ao orquestrador para começar."
+        ? t("canvasNos.rascunho.daUmNome")
         : passouDoLimite
-          ? "Encurte as instruções para começar."
-          : !servidor.conectado
-            ? "Servidor desconectado."
-            : null;
+          ? t("canvasNos.rascunho.encurtar")
+          : problemaDoModelo !== null
+            ? problemaDoModelo
+            : !conectado
+              ? t("canvasNos.rascunho.desconectado")
+              : null;
 
   /**
    * O usuário preencheu algo que daria trabalho refazer: um nome digitado, uma
@@ -159,8 +209,9 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
    * um projeto da lista, e o nome que vem dele, se refaz num clique e não conta.
    */
   const nomeDigitado = nome.trim() !== "" && nome !== nomeDoCaminho(pasta).slice(0, TAMANHO_MAXIMO_DO_NOME);
-  const configuracaoAlterada = (Object.keys(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR) as (keyof DadosDaConfiguracao)[]).some(
-    (campo) => JSON.stringify(configuracao[campo]) !== JSON.stringify(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR[campo]),
+  // Comparada com a inicial (já no motor padrão): o motor que veio sozinho não conta como preenchido.
+  const configuracaoAlterada = (Object.keys(inicial) as (keyof DadosDaConfiguracao)[]).some(
+    (campo) => JSON.stringify(configuracao[campo]) !== JSON.stringify(inicial[campo]),
   );
   const preenchido = nomeDigitado || configuracaoAlterada || pastaExterna !== null;
 
@@ -207,14 +258,14 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             <i />
           </span>
           <strong className="font-titulo min-w-0 truncate text-[12.5px] font-semibold">
-            {nome.trim() === "" ? "novo orquestrador" : `novo orquestrador · ${nome.trim()}`}
+            {nome.trim() === "" ? t("canvasNos.rascunho.novoTitulo") : `novo orquestrador · ${nome.trim()}`}
           </strong>
           <span className="flex-1" />
           <button
             type="button"
             className="botao-icone nodrag"
-            title="Descartar"
-            aria-label="Descartar rascunho"
+            title={t("canvasNos.rascunho.descartarTitle")}
+            aria-label={t("canvasNos.rascunho.descartarAria")}
             onClick={descartar}
           >
             <IconeFechar tamanho={16} />
@@ -223,14 +274,14 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
 
         <div className="conteudo-do-cartao" style={{ zoom: escalaDaLetra }}>
           <div className="corpo-do-terminal corpo-da-criacao custom-scrollbar nodrag nowheel">
-            <section className="pasta-da-criacao" aria-label="Pasta e nome">
+            <section className="pasta-da-criacao" aria-label={t("canvasNos.rascunho.pastaENomeAria")}>
               <div className="flex min-w-0 flex-col gap-1.5">
                 <Rotulo
                   htmlFor={`${idDoCampo}-pasta`}
-                  titulo="Pasta de trabalho"
+                  titulo={t("canvasNos.rascunho.pastaTitulo")}
                   discreto
-                  dica="Onde ele trabalha."
-                  explicacao='A pasta do projeto que o orquestrador vai ler e mudar; os agentes só trabalham dentro dela. Use "procurar…" para uma pasta fora dos projetos.'
+                  dica={t("canvasNos.rascunho.pastaDica")}
+                  explicacao={t("canvasNos.rascunho.pastaExplicacao")}
                 />
                 <div className="flex min-w-0 items-stretch gap-2">
                   <select
@@ -241,35 +292,35 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     onChange={(evento) => escolherPasta(evento.target.value)}
                   >
                     <option value="" disabled>
-                      {opcoes === null ? "carregando pastas…" : "escolha um projeto"}
+                      {opcoes === null ? t("canvasNos.rascunho.carregandoPastas") : t("canvasNos.rascunho.escolhaProjeto")}
                     </option>
                     {opcoes?.pastas.map((opcao) => (
                       <option key={opcao.caminho} value={opcao.caminho}>
                         {opcao.nome}
                       </option>
                     ))}
-                    {opcoes !== null && <option value={opcoes.raiz}>todos os projetos (pasta raiz)</option>}
+                    {opcoes !== null && <option value={opcoes.raiz}>{t("canvasNos.rascunho.todosProjetos")}</option>}
                     {pastaExterna !== null && (
-                      <option value={pastaExterna.caminho}>{pastaExterna.nome} (pasta do computador)</option>
+                      <option value={pastaExterna.caminho}>{t("canvasNos.rascunho.pastaDoComputador", { nome: pastaExterna.nome })}</option>
                     )}
                   </select>
                   <button
                     type="button"
                     className="btn btn-outline botao-de-procurar shrink-0"
-                    title="Escolher uma pasta qualquer do computador"
+                    title={t("canvasNos.rascunho.procurarTitle")}
                     onClick={() => setNavegando(true)}
                   >
-                    procurar…
+                    {t("canvasNos.rascunho.procurar")}
                   </button>
                 </div>
               </div>
               <div className="flex min-w-0 flex-col gap-1.5">
                 <Rotulo
                   htmlFor={`${idDoCampo}-nome`}
-                  titulo="Nome"
+                  titulo={t("canvasNos.terminal.nome")}
                   discreto
-                  dica="Como ele aparece no canvas."
-                  explicacao="Vem da pasta escolhida; um nome digitado aqui não é trocado ao mudar de pasta."
+                  dica={t("canvasNos.terminal.nomeDica")}
+                  explicacao={t("canvasNos.rascunho.nomeExplicacao")}
                 />
                 <input
                   id={`${idDoCampo}-nome`}
@@ -277,7 +328,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                   value={nome}
                   maxLength={TAMANHO_MAXIMO_DO_NOME}
                   onChange={(evento) => setNome(evento.target.value)}
-                  placeholder="Ex.: Painel de salas"
+                  placeholder={t("canvasNos.terminal.nomeExemplo")}
                   spellCheck={false}
                 />
               </div>
@@ -286,9 +337,9 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             <div className="linha-da-criacao mt-3.5">
               <Rotulo
                 id={idDaPermissao}
-                titulo="Permissão"
-                dica="O que ele pode fazer na pasta."
-                explicacao={`Vale para o orquestrador e para os subagentes. Comece em ${ROTULOS_DAS_PERMISSOES.leitura.nome} e libere mais quando precisar: dá para mudar depois, na engrenagem do terminal.`}
+                titulo={t("canvasNos.rascunho.permissao")}
+                dica={t("canvasNos.rascunho.permissaoDica")}
+                explicacao={t("canvasNos.rascunho.permissaoExplicacao", { leitura: ROTULOS_DAS_PERMISSOES.leitura.nome })}
                 alinharAoTopo
               />
               <div className="flex min-w-0 flex-col gap-1.5">
@@ -314,63 +365,31 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     );
                   })}
                 </div>
-                <span className={`text-[12px] ${comandos ? "text-warning" : "text-secondary"}`}>
-                  {comandos
-                    ? "Edita, instala, testa e compila. Use só em pastas que você confia."
-                    : ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].descricao}
-                </span>
-              </div>
-            </div>
-
-            <div className="linha-da-criacao">
-              <Rotulo
-                htmlFor={`${idDoCampo}-orquestrador`}
-                titulo="Orquestrador"
-                dica="Quem conversa com você."
-                explicacao="Ele entende o pedido, divide em tarefas e passa para os subagentes. Fable é para os desafios mais difíceis, Opus é o mais capaz no dia a dia, Sonnet equilibra e Haiku é rápido e gasta menos cota. O esforço é quanto ele pensa antes de responder; no automático, vale o padrão do Claude Code."
-                alinharAoTopo
-              />
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <MenuDeModelo
-                  id={`${idDoCampo}-orquestrador`}
-                  rotulo="Modelo do orquestrador"
-                  modelo={configuracao.modeloDoOrquestrador}
-                  esforco={configuracao.esforcoDoOrquestrador}
-                  comUltracode
-                  aoEscolherModelo={(modelo) => mudar("modeloDoOrquestrador", modelo)}
-                  aoEscolherEsforco={(esforco) => mudar("esforcoDoOrquestrador", esforco)}
-                />
-                <AvisoDoEsforcoHerdado esforco={configuracao.esforcoDoOrquestrador} herdado={herdados?.orquestrador ?? null} />
-                {configuracao.esforcoDoOrquestrador === "ultracode" && (
-                  <span className="hint-warning">{AVISO_DO_ULTRACODE}</span>
+                {(comandos || ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].descricao !== "") && (
+                  <span className={`text-[12px] ${comandos ? "text-warning" : "text-secondary"}`}>
+                    {comandos
+                      ? t("canvasNos.rascunho.comandosAviso")
+                      : ROTULOS_DAS_PERMISSOES[configuracao.nivelDePermissao].descricao}
+                  </span>
                 )}
               </div>
-
-              <Rotulo
-                htmlFor={`${idDoCampo}-subagentes`}
-                titulo="Subagentes"
-                dica="Ajudantes que trabalham em paralelo."
-                explicacao="O orquestrador lança um para cada tarefa, e eles aparecem como bixinhos ligados ao terminal. No padrão, ele decide quantos usar, até 3 ao mesmo tempo. Cada subagente consome a cota da sua assinatura do Claude."
-                alinharAoTopo
-              />
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <MenuDeModelo
-                  id={`${idDoCampo}-subagentes`}
-                  rotulo="Modelo dos subagentes"
-                  modelo={configuracao.modeloDosSubagentes}
-                  esforco={configuracao.esforcoDosSubagentes}
-                  aoEscolherModelo={(modelo) => mudar("modeloDosSubagentes", modelo)}
-                  aoEscolherEsforco={(esforco) => mudar("esforcoDosSubagentes", esforco)}
-                />
-                <AvisoDoEsforcoHerdado esforco={configuracao.esforcoDosSubagentes} herdado={herdados?.subagentes ?? null} />
-              </div>
             </div>
+
+            <LinhaDosPapeis
+              idDoCampo={idDoCampo}
+              valor={configuracao}
+              aoMudar={setConfiguracao}
+              motores={motores}
+              herdados={herdados}
+            />
+
+            <LinhaDaReserva valor={configuracao} aoMudar={setConfiguracao} motores={motores} />
 
             <div className="linha-da-criacao">
               <Rotulo
-                titulo="Quantidade"
-                dica="Quantos ao mesmo tempo."
-                explicacao="Automática: o orquestrador decide quantos subagentes usar, até o máximo escolhido (no padrão, até 3 ao mesmo tempo). Fixa: ele usa sempre essa quantidade. Cada subagente consome a cota da sua assinatura do Claude."
+                titulo={t("canvasNos.rascunho.quantidade")}
+                dica={t("canvasNos.rascunho.quantidadeDica")}
+                explicacao={t("canvasNos.rascunho.quantidadeExplicacao")}
                 alinharAoTopo
               />
               <QuantidadeDeSubagentes
@@ -379,11 +398,12 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
               />
             </div>
 
+
             <div className="linha-da-criacao">
               <Rotulo
-                titulo="Opções"
-                dica="Commit e push por feature; publicar artefatos online."
-                explicacao={`Commit e push por feature: ligado, cada feature ou correção pronta (testada, com lint e build ok) vira um commit próprio com push da branch em seguida, numa branch feature/, fix/, hotfix/ ou refactor/. PR e merge só quando você pedir. Precisa da permissão de rodar comandos. ${ROTULO_DOS_ARTEFATOS_ONLINE}: ${AJUDA_DOS_ARTEFATOS_ONLINE} O Modo econômico troca modelos e esforço por outros que gastam menos cota; os campos continuam editáveis.`}
+                titulo={t("canvasNos.rascunho.opcoes")}
+                dica={t("canvasNos.rascunho.opcoesDica")}
+                explicacao={t("canvasNos.rascunho.opcoesExplicacao", { rotulo: ROTULO_DOS_ARTEFATOS_ONLINE, ajuda: AJUDA_DOS_ARTEFATOS_ONLINE })}
                 alinharAoTopo
               />
               <div className="flex min-w-0 flex-col gap-1">
@@ -396,7 +416,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     onClick={() => mudar("permitirCommitEPush", !configuracao.permitirCommitEPush)}
                   >
                     <span className={`interruptor-trilho ${commitSemComandos ? "interruptor-sem-efeito" : ""}`} aria-hidden="true" />
-                    Commit e push por feature
+                    {t("canvasNos.rascunho.commitPush")}
                   </button>
                   <button
                     type="button"
@@ -409,32 +429,43 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     <span className="interruptor-trilho" aria-hidden="true" />
                     {ROTULO_DOS_ARTEFATOS_ONLINE}
                   </button>
-                  {economico !== undefined && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost ml-auto shrink-0"
-                      title={ajudaDaPredefinicao(economico)}
-                      onClick={() => setConfiguracao((atual) => ({ ...atual, ...economico.configuracao }))}
-                    >
-                      Modo econômico
-                    </button>
+                  {predefinicoes.length > 0 && (
+                    <span className="ml-auto flex shrink-0 gap-1">
+                      {predefinicoes.map((predefinicao) => (
+                        <button
+                          key={predefinicao.nome}
+                          type="button"
+                          className="btn btn-sm btn-ghost shrink-0"
+                          title={ajudaDaPredefinicao(predefinicao)}
+                          aria-pressed={
+                            configuracao.modelosAutomaticos === true ? predefinicao.nome === "automatico" : undefined
+                          }
+                          onClick={() => setConfiguracao((atual) => comPredefinicao(atual, predefinicao.configuracao))}
+                        >
+                          {predefinicao.rotulo}
+                        </button>
+                      ))}
+                    </span>
                   )}
                 </div>
                 {/* O aviso fica embaixo: o Modo econômico não muda de lugar quando ele aparece. */}
                 {commitSemComandos && (
                   <span className="text-[11.5px] text-warning">
-                    Só vale com {ROTULOS_DAS_PERMISSOES.edicao_e_comandos.nome}.
+                    {t("canvasNos.rascunho.soValeCom", { permissao: ROTULOS_DAS_PERMISSOES.edicao_e_comandos.nome })}
                   </span>
                 )}
               </div>
             </div>
 
+            <LinhaDoNavegador valor={configuracao} aoMudar={setConfiguracao} />
+            <LinhaDaCompactacao valor={configuracao} aoMudar={setConfiguracao} />
+
             <div className="linha-da-criacao">
               <Rotulo
                 id={idDaLetra}
-                titulo="Tamanho da letra"
-                dica="Só deste orquestrador, no canvas."
-                explicacao="Aumenta a letra do cartão inteiro, na configuração e na conversa, e o cartão cresce junto. Fica guardado neste navegador; dá para mudar depois, na engrenagem do terminal."
+                titulo={t("canvasNos.rascunho.tamanhoLetra")}
+                dica={t("canvasNos.rascunho.letraDica")}
+                explicacao={t("canvasNos.rascunho.letraExplicacao")}
               />
               <div className="permissoes-da-criacao w-fit" role="radiogroup" aria-labelledby={idDaLetra}>
                 {OPCOES_DA_ESCALA_DA_LETRA.map((opcao) => (
@@ -455,9 +486,9 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             <div className="linha-da-criacao">
               <Rotulo
                 htmlFor={`${idDoCampo}-instrucoes`}
-                titulo="Instruções"
-                dica="Regras só deste orquestrador."
-                explicacao="Entram no prompt dele, por exemplo o jeito de responder ou o que rodar antes de concluir. Vazio, valem as Instruções gerais (botão na barra). Aplicar perfil copia um texto pronto, criado no mesmo botão. Não ampliam a permissão acima."
+                titulo={t("canvasNos.rascunho.instrucoes")}
+                dica={t("canvasNos.rascunho.instrucoesDica")}
+                explicacao={t("canvasNos.rascunho.instrucoesExplicacao")}
                 alinharAoTopo
               />
               <div className="flex min-w-0 flex-col gap-1.5">
@@ -471,12 +502,11 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                   className="textarea instrucoes-da-criacao custom-scrollbar"
                   rows={7}
                   value={configuracao.instrucoesPersonalizadas}
-                  placeholder="Opcional. Ex.: Responda em tópicos curtos. Rode os testes antes de concluir."
+                  placeholder={t("canvasNos.rascunho.instrucoesPlaceholder")}
                   aria-invalid={passouDoLimite}
                   spellCheck
                   onChange={(evento) => mudar("instrucoesPersonalizadas", evento.target.value)}
                 />
-                <span className="hint">{DICA_DAS_VARIAVEIS}</span>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <PreviaDoPromptFinal
@@ -487,13 +517,12 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
                     />
                   </div>
                   <span className={`mono shrink-0 text-[11px] ${passouDoLimite ? "text-error" : "text-muted"}`} aria-live="polite">
-                    {tamanho.toLocaleString("pt-BR")} / {TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")}
+                    {formatarNumero(tamanho)} / {formatarNumero(TAMANHO_MAXIMO_DAS_INSTRUCOES)}
                   </span>
                 </div>
                 {passouDoLimite && (
                   <span className="text-[11px] text-error" role="alert">
-                    Passou do limite de {TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")} caracteres: encurte o texto
-                    para conseguir começar.
+                    {t("canvasNos.rascunho.passouLimite", { max: formatarNumero(TAMANHO_MAXIMO_DAS_INSTRUCOES) })}
                   </span>
                 )}
               </div>
@@ -504,7 +533,8 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               {erro !== null ? (
                 <p className="mono texto-longo line-clamp-3 text-[11.5px] text-error" role="alert">
-                  ✗ {erro}
+                  <IconeFalha className="mr-1.5" />
+                  {erro}
                 </p>
               ) : motivoParaNaoComecar !== null ? (
                 <span className="flex items-center gap-2 text-[12.5px] text-warning">
@@ -521,7 +551,7 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
               )}
             </div>
             <button type="button" className="btn btn-ghost shrink-0" onClick={descartar}>
-              Descartar
+              {t("canvasNos.rascunho.descartar")}
             </button>
             <button
               type="submit"
@@ -529,9 +559,13 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
               disabled={criando || motivoParaNaoComecar !== null}
             >
               <span className="truncate">
-                {criando ? "Começando…" : motivoParaNaoComecar === null ? `Começar em ${nome.trim()}` : "Começar"}
+                {criando
+            ? t("canvasNos.rascunho.comecando")
+            : motivoParaNaoComecar === null
+              ? t("canvasNos.rascunho.comecarEm", { nome: nome.trim() })
+              : t("canvasNos.rascunho.comecar")}
               </span>
-              <span aria-hidden="true">⏎</span>
+              <IconeEnter tamanho={13} />
             </button>
           </div>
         </div>
@@ -552,8 +586,8 @@ export function NoRascunho({ id, data, selected }: NodeProps<TipoDoNo>) {
 function detalhes(configuracao: DadosDaConfiguracao, pasta: string): string {
   return [
     pasta,
-    ...(configuracao.permitirCommitEPush && configuracao.nivelDePermissao === "edicao_e_comandos" ? ["commit e push"] : []),
-    ...(configuracao.permitirArtefatosOnline ? ["artefatos online"] : []),
-    configuracao.instrucoesPersonalizadas.trim() === "" ? "instruções gerais" : "instruções próprias",
+    ...(configuracao.permitirCommitEPush && configuracao.nivelDePermissao === "edicao_e_comandos" ? [t("canvasNos.rascunho.resumoGit")] : []),
+    ...(configuracao.permitirArtefatosOnline ? [t("canvasNos.rascunho.resumoOnline")] : []),
+    configuracao.instrucoesPersonalizadas.trim() === "" ? t("chatETelas.noRascunho.generalInstructions") : t("chatETelas.noRascunho.customInstructions"),
   ].join(" · ");
 }

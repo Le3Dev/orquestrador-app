@@ -6,7 +6,8 @@ import type { DadosDoShell } from "../../shared/api/tipos";
 import { type AcoesDoCanvas, ProvedorDoCanvas, type ValorDoCanvas } from "../../shared/canvas/contexto";
 import type { DadosDoNoDoShell, NoShell as TipoDoNo } from "../../shared/canvas/nos";
 import { limparPromptsDosTerminais, registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
-import { type AcoesDosShells, ProvedorDosShells } from "../../shared/canvas/shells";
+import { type AcoesDosShells, guardarComandoInicial, ProvedorDosShells } from "../../shared/canvas/shells";
+import { SAIDA_DA_BOLINHA } from "./BolinhaDeLigacao";
 import { NoShell } from "./NoShell";
 
 // O xterm desenha com medidas de fonte e canvas que o jsdom não tem: aqui ele
@@ -20,6 +21,7 @@ const falsos = vi.hoisted(() => {
     escrito = "";
     selecao = "";
     reinicios = 0;
+    focos = 0;
     aoDigitar: ((dados: string) => void) | null = null;
     aoRedimensionar: ((tamanho: { cols: number; rows: number }) => void) | null = null;
 
@@ -66,6 +68,9 @@ const falsos = vi.hoisted(() => {
         },
       };
     }
+    focus(): void {
+      this.focos++;
+    }
     dispose(): void {}
   }
 
@@ -102,17 +107,20 @@ const falsos = vi.hoisted(() => {
     }
   }
 
-  return { TerminalFalso, WebSocketFalso };
+  class AjusteFalso {
+    static ajustes = 0;
+    fit(): void {
+      AjusteFalso.ajustes++;
+    }
+  }
+
+  return { AjusteFalso, TerminalFalso, WebSocketFalso };
 });
 
 vi.mock("@xterm/xterm", () => ({ Terminal: falsos.TerminalFalso }));
-vi.mock("@xterm/addon-fit", () => ({
-  FitAddon: class {
-    fit(): void {}
-  },
-}));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: falsos.AjusteFalso }));
 
-const { TerminalFalso, WebSocketFalso } = falsos;
+const { AjusteFalso, TerminalFalso, WebSocketFalso } = falsos;
 
 function acoesDoCanvas(): AcoesDoCanvas {
   return {
@@ -145,7 +153,7 @@ function valorDoCanvas(acoes: AcoesDoCanvas): ValorDoCanvas {
 }
 
 function acoesDosShells(): AcoesDosShells {
-  return { abrirShell: vi.fn(), fecharShell: vi.fn(), reabrirShell: vi.fn() };
+  return { abrirShell: vi.fn(), fecharShell: vi.fn(), minimizarOuRestaurarShell: vi.fn(), reabrirShell: vi.fn() };
 }
 
 /** As props que o React Flow passa ao nó. */
@@ -168,19 +176,31 @@ function propsDoNo(dados: Partial<DadosDoNoDoShell> = {}): NodeProps<TipoDoNo> {
   };
 }
 
-function renderizar(dados: Partial<DadosDoNoDoShell> = {}) {
+/** Monta o bloco sem esperar o xterm, que chega por import dinâmico. */
+function renderizarSemEsperar(dados: Partial<DadosDoNoDoShell> = {}) {
   const canvas = acoesDoCanvas();
   const shells = acoesDosShells();
-  const tela = render(
+  const valor = valorDoCanvas(canvas);
+  const arvore = (novos: Partial<DadosDoNoDoShell>) => (
     <ReactFlowProvider>
-      <ProvedorDoCanvas valor={valorDoCanvas(canvas)}>
+      <ProvedorDoCanvas valor={valor}>
         <ProvedorDosShells valor={shells}>
-          <NoShell {...propsDoNo(dados)} />
+          <NoShell {...propsDoNo(novos)} />
         </ProvedorDosShells>
       </ProvedorDoCanvas>
-    </ReactFlowProvider>,
+    </ReactFlowProvider>
   );
-  return { canvas, shells, tela };
+  const tela = render(arvore(dados));
+  /** O canvas mudou o nó (ex.: minimizou): o mesmo bloco, com os dados novos. */
+  const atualizar = (novos: Partial<DadosDoNoDoShell>) => tela.rerender(arvore({ ...dados, ...novos }));
+  return { canvas, shells, tela, atualizar };
+}
+
+/** Monta o bloco e espera o xterm carregar e abrir no quadro. */
+async function renderizar(dados: Partial<DadosDoNoDoShell> = {}) {
+  const resultado = renderizarSemEsperar(dados);
+  await waitFor(() => expect(TerminalFalso.instancias).toHaveLength(1));
+  return resultado;
 }
 
 function ultimoSocket(): InstanceType<typeof WebSocketFalso> {
@@ -204,6 +224,7 @@ const VIVO: DadosDoShell = { id: "t1", pasta: "/projetos/meu-app", orquestradorI
 beforeEach(() => {
   TerminalFalso.instancias = [];
   WebSocketFalso.instancias = [];
+  AjusteFalso.ajustes = 0;
   vi.stubGlobal("WebSocket", WebSocketFalso);
 });
 
@@ -214,8 +235,16 @@ afterEach(() => {
 });
 
 describe("NoShell", () => {
-  it("a barra mostra Terminal, a pasta curta e o caminho inteiro na dica", () => {
-    renderizar();
+  it("tem a bolinha de ligação, sempre à vista, de onde se puxa a linha até um orquestrador", async () => {
+    await renderizar();
+
+    const bolinha = screen.getByRole("button", { name: "Ligar a um orquestrador" });
+    expect(bolinha).toHaveClass("bolinha-de-ligacao", "source", "react-flow__handle-right");
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_BOLINHA);
+  });
+
+  it("a barra mostra Terminal, a pasta curta e o caminho inteiro na dica", async () => {
+    await renderizar();
 
     expect(screen.getByText("Terminal")).toBeInTheDocument();
     expect(screen.getByText("meu-app")).toBeInTheDocument();
@@ -223,8 +252,8 @@ describe("NoShell", () => {
     expect(screen.getByText("conectando…")).toBeInTheDocument();
   });
 
-  it("conecta na mesma origem, manda o tamanho ao abrir, mostra a saída e manda a entrada", () => {
-    renderizar();
+  it("conecta na mesma origem, manda o tamanho ao abrir, mostra a saída e manda a entrada", async () => {
+    await renderizar();
     const socket = ultimoSocket();
     expect(socket.url).toBe(`ws://${window.location.host}/api/terminais/t1/conexao`);
 
@@ -241,16 +270,32 @@ describe("NoShell", () => {
     expect(socket.enviadas).toContainEqual({ tipo: "tamanho", colunas: 100, linhas: 30 });
   });
 
-  it("a roda do mouse e o arraste dentro do terminal não mexem no canvas", () => {
-    renderizar();
+  it("aberto para um comando (o Entrar dos Agentes de IA), digita e dá Enter só na primeira conexão", async () => {
+    const listar = vi.spyOn(api, "listarShells").mockResolvedValue([VIVO]);
+    guardarComandoInicial("t1", "codex login");
+    await renderizar();
+
+    act(() => ultimoSocket().abrir());
+    expect(ultimoSocket().enviadas).toContainEqual({ tipo: "entrada", dados: "codex login\r" });
+
+    // Religar não digita de novo.
+    act(() => ultimoSocket().cair());
+    await waitFor(() => expect(WebSocketFalso.instancias).toHaveLength(2));
+    expect(listar).toHaveBeenCalled();
+    act(() => ultimoSocket().abrir());
+    expect(ultimoSocket().enviadas.filter((mensagem) => (mensagem as { tipo: string }).tipo === "entrada")).toEqual([]);
+  });
+
+  it("a roda do mouse e o arraste dentro do terminal não mexem no canvas", async () => {
+    await renderizar();
 
     const quadro = ultimoTerminal().elemento;
     expect(quadro).toHaveClass("nowheel");
     expect(quadro).toHaveClass("nodrag");
   });
 
-  it("depois do fim, mostra encerrado e abre de novo na mesma pasta", () => {
-    const { shells } = renderizar();
+  it("depois do fim, mostra encerrado e abre de novo na mesma pasta", async () => {
+    const { shells } = await renderizar();
     const socket = ultimoSocket();
     act(() => socket.abrir());
 
@@ -264,7 +309,7 @@ describe("NoShell", () => {
 
   it("a conexão cai com o terminal vivo: religa e limpa a tela antes do histórico reenviado", async () => {
     const listar = vi.spyOn(api, "listarShells").mockResolvedValue([VIVO]);
-    renderizar();
+    await renderizar();
     act(() => ultimoSocket().abrir());
     act(() => ultimoSocket().receber({ tipo: "saida", dados: "antes" }));
 
@@ -280,7 +325,7 @@ describe("NoShell", () => {
 
   it("a conexão cai e o terminal não está mais no servidor (recarregou a página depois): encerrado", async () => {
     vi.spyOn(api, "listarShells").mockResolvedValue([{ ...VIVO, id: "outro" }]);
-    renderizar();
+    await renderizar();
 
     act(() => ultimoSocket().cair());
 
@@ -288,26 +333,206 @@ describe("NoShell", () => {
     expect(WebSocketFalso.instancias).toHaveLength(1);
   });
 
-  it("fechar pede ao canvas para encerrar o shell e tirar o bloco", () => {
-    const { shells } = renderizar();
+  it("fechar (o controle padrão da janela) pede ao canvas para encerrar o shell e tirar o bloco", async () => {
+    const { shells } = await renderizar();
 
-    fireEvent.click(screen.getByRole("button", { name: "Fechar este terminal" }));
+    const fechar = screen.getByRole("button", { name: "Fechar o terminal" });
+    expect(fechar).toHaveAttribute("title", "Fechar o terminal (encerra o shell)");
+    fireEvent.click(fechar);
 
     expect(shells.fecharShell).toHaveBeenCalledWith("s1");
   });
 
-  it("solto (aberto pela barra), não oferece enviar ao orquestrador", () => {
-    renderizar({ orquestradorId: null });
+  it("tem os três controles das outras janelas: fechar, minimizar e tela cheia", async () => {
+    await renderizar();
+
+    const controles = screen.getByRole("group", { name: "Controles da janela" });
+    expect(controles.querySelectorAll("button")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: "Minimizar o terminal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ampliar o terminal" })).toBeInTheDocument();
+  });
+
+  it("solto (aberto pela barra), não oferece enviar ao orquestrador", async () => {
+    await renderizar({ orquestradorId: null });
 
     expect(screen.queryByRole("button", { name: "Enviar ao orquestrador" })).not.toBeInTheDocument();
   });
 });
 
+describe("minimizar", () => {
+  it("pede ao canvas; minimizado, o corpo some sem desmontar o xterm nem a conexão, e restaurar mostra a mesma tela", async () => {
+    vi.stubGlobal("requestAnimationFrame", (chamar: FrameRequestCallback) => {
+      chamar(0);
+      return 1;
+    });
+    const { shells, tela, atualizar } = await renderizar();
+    const socket = ultimoSocket();
+    act(() => socket.abrir());
+    act(() => socket.receber({ tipo: "saida", dados: "saída de antes" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar o terminal" }));
+    expect(shells.minimizarOuRestaurarShell).toHaveBeenCalledWith("s1");
+
+    atualizar({ minimizada: true });
+    const corpo = tela.container.querySelector(".corpo-do-shell");
+    expect(corpo).not.toBeVisible();
+    expect(tela.container.querySelector(".janela-shell")).toHaveClass("janela-shell-minimizada");
+    expect(screen.getByRole("button", { name: "Restaurar o terminal" })).toBeInTheDocument();
+    expect(socket.readyState).toBe(WebSocketFalso.OPEN);
+
+    const ajustesAntes = AjusteFalso.ajustes;
+    atualizar({ minimizada: false });
+    expect(tela.container.querySelector(".corpo-do-shell")).toBeVisible();
+    expect(screen.getByText("saída de antes")).toBeInTheDocument();
+    expect(TerminalFalso.instancias).toHaveLength(1);
+    expect(WebSocketFalso.instancias).toHaveLength(1);
+    expect(AjusteFalso.ajustes).toBeGreaterThan(ajustesAntes);
+  });
+});
+
+describe("tela cheia", () => {
+  beforeEach(() => {
+    vi.stubGlobal("requestAnimationFrame", (chamar: FrameRequestCallback) => {
+      chamar(0);
+      return 1;
+    });
+  });
+
+  it("o mesmo xterm vai para o modal, reajusta e recebe o foco; fechar a tela cheia o devolve ao bloco", async () => {
+    await renderizar();
+    const socket = ultimoSocket();
+    act(() => socket.abrir());
+    act(() => socket.receber({ tipo: "saida", dados: "olá" }));
+    const quadro = ultimoTerminal().elemento;
+    const ajustesAntes = AjusteFalso.ajustes;
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    const modal = screen.getByRole("dialog", { name: "Terminal · meu-app" });
+    expect(modal).toContainElement(quadro);
+    expect(screen.getByText("Aberto em tela cheia.")).toBeInTheDocument();
+    expect(AjusteFalso.ajustes).toBeGreaterThan(ajustesAntes);
+    expect(ultimoTerminal().focos).toBe(1);
+    expect(screen.getByRole("button", { name: "Sair da tela cheia" })).toBeInTheDocument();
+
+    const ajustesNaTelaCheia = AjusteFalso.ajustes;
+    fireEvent.click(screen.getByRole("button", { name: "Fechar a tela cheia" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(quadro?.parentElement).toHaveClass("corpo-do-shell");
+    expect(screen.getByText("olá")).toBeInTheDocument();
+    expect(AjusteFalso.ajustes).toBeGreaterThan(ajustesNaTelaCheia);
+    // Nada reconectou nem recriou o terminal.
+    expect(TerminalFalso.instancias).toHaveLength(1);
+    expect(WebSocketFalso.instancias).toHaveLength(1);
+  });
+
+  it("o Esc dentro do xterm fica com o shell; fora dele, fecha a tela cheia", async () => {
+    await renderizar();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+    const quadro = ultimoTerminal().elemento;
+    if (quadro === null) {
+      throw new Error("o xterm não abriu");
+    }
+
+    fireEvent.keyDown(quadro, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("minimizar em tela cheia sai dela antes", async () => {
+    const { shells } = await renderizar();
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Minimizar o terminal" })[0] as HTMLElement);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(shells.minimizarOuRestaurarShell).toHaveBeenCalledWith("s1");
+  });
+});
+
+describe("xterm sob demanda", () => {
+  it("a saída que chega antes do xterm carregar espera e é escrita quando ele monta, e o tamanho vai depois", async () => {
+    renderizarSemEsperar();
+    const socket = ultimoSocket();
+    expect(TerminalFalso.instancias).toHaveLength(0);
+
+    act(() => socket.abrir());
+    act(() => socket.receber({ tipo: "saida", dados: "cedo " }));
+    act(() => socket.receber({ tipo: "saida", dados: "e mais" }));
+    expect(socket.enviadas).toEqual([]);
+
+    await waitFor(() => expect(TerminalFalso.instancias).toHaveLength(1));
+    expect(ultimoTerminal().escrito).toBe("cedo e mais");
+    expect(screen.getByText("cedo e mais")).toBeInTheDocument();
+    expect(socket.enviadas).toContainEqual({ tipo: "tamanho", colunas: 80, linhas: 24 });
+
+    act(() => socket.receber({ tipo: "saida", dados: "!" }));
+    expect(ultimoTerminal().escrito).toBe("cedo e mais!");
+  });
+
+  it("enquanto carrega, o quadro fica no lugar, vazio", () => {
+    const { tela } = renderizarSemEsperar();
+
+    const quadro = tela.container.querySelector(".corpo-do-shell > .quadro-do-shell");
+    expect(quadro).toBeInTheDocument();
+    expect(quadro).toBeEmptyDOMElement();
+  });
+
+  it("desmontar antes do xterm carregar fecha a conexão e não cria terminal", async () => {
+    const { tela } = renderizarSemEsperar();
+    const socket = ultimoSocket();
+
+    tela.unmount();
+    await act(async () => {
+      await new Promise((resolver) => setTimeout(resolver, 0));
+    });
+
+    expect(socket.readyState).toBe(WebSocketFalso.CLOSED);
+    expect(TerminalFalso.instancias).toHaveLength(0);
+  });
+});
+
+describe("zoom do canvas", () => {
+  it("o observador só reajusta quando a medida em pixels CSS muda, não no zoom (só a escala muda)", async () => {
+    let avisar: ((entradas: { contentRect: { width: number; height: number } }[]) => void) | null = null;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(ouvinte: typeof avisar) {
+          avisar = ouvinte;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    vi.stubGlobal("requestAnimationFrame", (chamar: FrameRequestCallback) => {
+      chamar(0);
+      return 1;
+    });
+    await renderizar();
+    const tamanho = (width: number, height: number) => [{ contentRect: { width, height } }];
+
+    act(() => avisar?.(tamanho(624, 370)));
+    const depoisDoPrimeiro = AjusteFalso.ajustes;
+    // Zoom: o transform do React Flow muda, a caixa do quadro continua com a mesma medida.
+    act(() => avisar?.(tamanho(624, 370)));
+    act(() => avisar?.(tamanho(624, 370)));
+    expect(AjusteFalso.ajustes).toBe(depoisDoPrimeiro);
+
+    // Redimensionar o bloco: aí sim reajusta.
+    act(() => avisar?.(tamanho(700, 400)));
+    expect(AjusteFalso.ajustes).toBe(depoisDoPrimeiro + 1);
+  });
+});
+
 describe("enviar ao orquestrador", () => {
-  it("sem seleção, leva as últimas linhas num bloco de código ao prompt, sem enviar", () => {
+  it("sem seleção, leva as últimas linhas num bloco de código ao prompt, sem enviar", async () => {
     const prompt = { acrescentarTexto: vi.fn() };
     registrarPromptDoTerminal("o1", prompt);
-    const { canvas } = renderizar();
+    const { canvas } = await renderizar();
     act(() => ultimoSocket().abrir());
     act(() => ultimoSocket().receber({ tipo: "saida", dados: "$ npm test\r\n1 falhou\r\n$ " }));
 
@@ -317,10 +542,10 @@ describe("enviar ao orquestrador", () => {
     expect(canvas.abrirTerminal).not.toHaveBeenCalled();
   });
 
-  it("com seleção, leva só a seleção", () => {
+  it("com seleção, leva só a seleção", async () => {
     const prompt = { acrescentarTexto: vi.fn() };
     registrarPromptDoTerminal("o1", prompt);
-    renderizar();
+    await renderizar();
     act(() => ultimoSocket().receber({ tipo: "saida", dados: "linha 1\r\nErro: falhou\r\n" }));
     ultimoTerminal().selecao = "Erro: falhou";
 
@@ -329,8 +554,8 @@ describe("enviar ao orquestrador", () => {
     expect(prompt.acrescentarTexto).toHaveBeenCalledWith("```\nErro: falhou\n```");
   });
 
-  it("com o terminal do orquestrador fechado, abre ele e o texto entra no prompt quando ele aparecer", () => {
-    const { canvas } = renderizar();
+  it("com o terminal do orquestrador fechado, abre ele e o texto entra no prompt quando ele aparecer", async () => {
+    const { canvas } = await renderizar();
     act(() => ultimoSocket().receber({ tipo: "saida", dados: "pronto" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao orquestrador" }));

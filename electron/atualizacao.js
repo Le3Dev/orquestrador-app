@@ -1,5 +1,7 @@
 "use strict";
 
+const { t } = require("./textos");
+
 // Atualização automática do app instalado (Releases públicas do GitHub, via
 // electron-updater).
 //
@@ -8,12 +10,15 @@
 // atualizador falso. O main.js cria o serviço e liga os eventos à tela.
 //
 // Fluxo:
-//   1. ~10 s depois que a janela principal aparece, a primeira verificação;
-//      depois, a cada 4 h.
+//   1. ~2 s depois que a janela principal aparece, a primeira verificação
+//      (cedo, para o download começar logo ao abrir); depois, a cada 4 h.
 //   2. Versão nova encontrada → baixa sozinha em segundo plano ("baixando",
 //      com progresso de 0 a 100).
 //   3. Baixada → "pronta". A tela pergunta se quer reiniciar agora
 //      (instalarAgora); se não, ela é instalada quando o app for fechado.
+//      A versão baixada também é avisada por `aoBaixar` (o main a registra):
+//      se ela não chegar a ser instalada, entra na próxima abertura do app
+//      (electron/atualizacaoAoAbrir.js).
 //   4. Erro numa verificação automática: só vai para o log e a situação volta
 //      a ser a de antes (sem incomodar). Erro numa verificação pedida pelo
 //      usuário (ou na instalação): situação "erro" com a mensagem.
@@ -29,7 +34,7 @@
 // Fora do app instalado o serviço fica inativo: "indisponivel" para sempre.
 // Ativo e ainda sem nenhuma verificação concluída, a situação é "em-dia".
 
-const ATRASO_DA_PRIMEIRA_VERIFICACAO_MS = 10_000;
+const ATRASO_DA_PRIMEIRA_VERIFICACAO_MS = 2_000;
 const INTERVALO_ENTRE_VERIFICACOES_MS = 4 * 60 * 60_000;
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -99,7 +104,7 @@ function proximoEstado(estado, evento) {
         return {
           ...limpo,
           situacao: "erro",
-          mensagemDeErro: evento.mensagem || "Não foi possível verificar a atualização.",
+          mensagemDeErro: evento.mensagem || t("atualizacao.falhaVerificar"),
         };
       }
       if (evento.anterior && evento.anterior.situacao && evento.anterior.situacao !== "indisponivel") {
@@ -140,7 +145,7 @@ function mensagemDoErro(erro) {
   const detalhe = detalheDoErro(erro);
 
   if (SEM_CONEXAO.test(codigo) || SEM_CONEXAO.test(detalhe)) {
-    return "Sem conexão com o GitHub para procurar atualizações. Verifique a internet e tente de novo.";
+    return t("atualizacao.semConexao");
   }
   if (
     codigo === "ERR_UPDATER_NO_PUBLISHED_VERSIONS" ||
@@ -148,18 +153,18 @@ function mensagemDoErro(erro) {
     codigo === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" ||
     status === 404
   ) {
-    return "Nenhuma versão publicada foi encontrada nas Releases do GitHub. Tente de novo mais tarde.";
+    return t("atualizacao.semVersao");
   }
   if (status === 403 || status === 429) {
-    return "O GitHub recusou a consulta agora (limite de acessos). Tente de novo daqui a alguns minutos.";
+    return t("atualizacao.limiteGitHub");
   }
   if (codigo === "ERR_UPDATER_INVALID_SIGNATURE") {
-    return "A versão baixada não passou na verificação de assinatura e foi descartada.";
+    return t("atualizacao.assinaturaInvalida");
   }
   if (codigo === "ERR_CHECKSUM_MISMATCH") {
-    return "O arquivo da atualização chegou corrompido e foi descartado. Tente de novo.";
+    return t("atualizacao.corrompido");
   }
-  return `Não foi possível verificar a atualização: ${detalhe}`;
+  return t("atualizacao.falhaVerificarDetalhe", { detalhe });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -175,6 +180,8 @@ function agendarComTimeout(funcao, atrasoMs) {
 // ativo: true só no app instalado normal.
 // registrar(texto): grava no log.
 // aoMudar(estado): chamado a cada mudança do estado público.
+// aoBaixar(versao): chamado quando uma versão termina de baixar (inclusive
+//   quando o instalador em cache é reaproveitado).
 // agendar(funcao, atrasoMs): agenda e devolve a função que cancela.
 function criarServicoDeAtualizacao({
   atualizador = null,
@@ -182,6 +189,7 @@ function criarServicoDeAtualizacao({
   ativo = false,
   registrar = () => {},
   aoMudar = () => {},
+  aoBaixar = () => {},
   agendar = agendarComTimeout,
 } = {}) {
   const ligado = Boolean(ativo && atualizador);
@@ -218,8 +226,7 @@ function criarServicoDeAtualizacao({
     const manual = instalando || Boolean(ciclo && ciclo.manual);
     const anterior = ciclo ? ciclo.anterior : obter();
     const mensagem = instalando
-      ? `Não foi possível iniciar a instalação da versão ${estado.versaoNova || "nova"} (${detalheDoErro(erro)}). ` +
-        "Procure a atualização de novo para tentar outra vez."
+      ? t("atualizacao.falhaInstalar", { versao: estado.versaoNova || t("atualizacao.nova"), detalhe: detalheDoErro(erro) })
       : mensagemDoErro(erro);
     registrarSeguro(
       manual
@@ -248,6 +255,11 @@ function criarServicoDeAtualizacao({
       const versao = info && info.version;
       registrarSeguro(`Versão ${versao || "nova"} baixada: instala ao reiniciar ou ao fechar o app.`);
       ciclo = null;
+      try {
+        aoBaixar(versaoOu(versao, null));
+      } catch (erro) {
+        registrarSeguro(`Falha ao registrar a versão baixada: ${detalheDoErro(erro)}`);
+      }
       aplicar({ tipo: "baixada", versao });
     });
     atualizador.on("error", (erro) => aoFalhar(erro));

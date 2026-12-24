@@ -19,6 +19,7 @@ import {
   MAXIMO_DE_ITENS_LIGADOS,
   mensagemParaOOrquestrador,
   Plataforma,
+  precisaDeDelegacaoPeloApp,
   TAMANHO_MAXIMO_DO_CONTEUDO_LIGADO,
   TAMANHO_MAXIMO_DO_ENDERECO_LIGADO,
   TAMANHO_MAXIMO_DO_TITULO_LIGADO,
@@ -29,8 +30,9 @@ import {
   InstrucoesAplicadas,
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
 } from "../orquestracao/InstrucoesPersonalizadas";
-import { MODELOS_CLAUDE } from "../orquestracao/ModeloClaude";
+import { ehModeloDoMotor } from "../orquestracao/ModeloDoMotor";
 import { MODOS_DO_TURNO } from "../orquestracao/ModoDoTurno";
+import { ehMotorEmbutido, FORMATO_DO_ID_DO_MOTOR, Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
 import { NIVEIS_DE_PERMISSAO } from "../orquestracao/NivelDePermissao";
 import {
   ErroDeFilaCheia,
@@ -43,7 +45,10 @@ import { PREDEFINICOES } from "../orquestracao/PredefinicaoDeConfiguracao";
 import { LIMITE_DE_SUBAGENTES } from "../orquestracao/QuantidadeDeSubagentes";
 import { RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
+import { ServicoDeComandos } from "../orquestracao/ServicoDeComandos";
 import { EsforcoHerdadoDosPapeis, ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
+import { comMotorPadrao, ComMotores } from "../orquestracao/ServicoDoMotorPadrao";
+import { subagentesProntosRecemDesligados } from "../orquestracao/SubagentesProntos";
 import { UsoDeTokens } from "../orquestracao/UsoDeTokens";
 import { esquemaDasPreviasAbertas } from "../previas/PreviaDoApp";
 import { enviarAnexo, esquemaDosAnexosDaMensagem } from "./anexosHttp";
@@ -59,6 +64,23 @@ interface Dependencias {
   pastaRaiz: string;
   /** Plataforma do computador, para a prévia do prompt mostrar a regra dos servidores que vale nele. */
   plataforma?: Plataforma;
+  /**
+   * Se o motor existe: um embutido ou um agente ACP cadastrado (`ServicoDeAgentes.existe`).
+   * Padrão: só os embutidos.
+   */
+  motorExiste?: (motor: Motor) => boolean;
+  /**
+   * O motor de um papel sem motor num Orquestrador que está nascendo
+   * (`ServicoDoMotorPadrao.efetivo`, ver ADR-55). Padrão: o Claude Code.
+   */
+  motorPadrao?: () => Promise<Motor>;
+  /**
+   * Chamado depois de salvar preferências que desligam subagentes prontos, com
+   * os nomes recém-desligados: cancela na hora o que estiver rodando deles.
+   */
+  aoDesligarSubagentesProntos?: (nomes: readonly string[]) => void;
+  /** Os comandos de barra do prompt (`GET /orquestradores/:id/comandos`). Sem ele, a lista vem vazia. */
+  comandos?: Pick<ServicoDeComandos, "listar"> | undefined;
 }
 
 /**
@@ -74,9 +96,118 @@ function esquemaDeInstrucoes(rotulo: string) {
     });
 }
 
-const esquemaDaConfiguracao = z.object({
-  modeloDoOrquestrador: z.enum(MODELOS_CLAUDE, { error: "Modelo do orquestrador inválido." }),
-  modeloDosSubagentes: z.enum(MODELOS_CLAUDE, { error: "Modelo dos subagentes inválido." }),
+/**
+ * O modelo de cada papel: só a forma aqui (um texto de id de modelo). Se serve
+ * ao motor do papel (`conferirModelosDosMotores`) e o que cada motor aceita
+ * além disso é conferido depois, junto com o motor.
+ */
+function esquemaDoModelo(papel: string) {
+  return z
+    .string({ error: `Modelo ${papel} inválido.` })
+    .regex(/^[A-Za-z0-9._:-]{1,64}$/, { error: `Modelo ${papel} inválido.` });
+}
+
+/**
+ * O motor de um papel: só a forma de um id aqui (um embutido ou um agente
+ * cadastrado). Se ele existe é conferido depois (`conferirMotoresExistentes`).
+ */
+function esquemaDoMotor(papel: string) {
+  return z
+    .string({ error: `Motor ${papel} inválido.` })
+    .regex(FORMATO_DO_ID_DO_MOTOR, { error: `Motor ${papel} inválido.` });
+}
+
+/** Quantos motores a ordem de reserva aceita, no máximo (os embutidos e os agentes cadastrados). */
+export const MAXIMO_DA_ORDEM_DE_RESERVA = 20;
+
+/** `dados_invalidos` ("Motor desconhecido: X.") se algum motor informado não é embutido nem agente cadastrado. */
+function conferirMotoresExistentes(
+  dados: { motorDoOrquestrador?: Motor | undefined; motorDosSubagentes?: Motor | undefined; ordemDeReserva?: readonly Motor[] | undefined },
+  motorExiste: (motor: Motor) => boolean,
+): void {
+  const motores = [dados.motorDoOrquestrador, dados.motorDosSubagentes, ...(dados.ordemDeReserva ?? [])];
+  const desconhecido = motores.find((motor) => motor !== undefined && !motorExiste(motor));
+  if (desconhecido !== undefined) {
+    throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${desconhecido}.`);
+  }
+}
+
+interface DadosDeMotorEModelo {
+  motorDoOrquestrador?: Motor | undefined;
+  motorDosSubagentes?: Motor | undefined;
+  modeloDoOrquestrador?: string | undefined;
+  modeloDosSubagentes?: string | undefined;
+}
+
+/** Os papéis cujo modelo não serve ao motor (o informado ou, na ausência, `motorPadrao`). */
+function papeisComModeloInvalido(
+  dados: DadosDeMotorEModelo,
+  motorPadrao: Motor | undefined,
+): { campo: string; mensagem: string }[] {
+  const papeis = [
+    { motor: dados.motorDoOrquestrador, modelo: dados.modeloDoOrquestrador, campo: "modeloDoOrquestrador", nome: "do orquestrador" },
+    { motor: dados.motorDosSubagentes, modelo: dados.modeloDosSubagentes, campo: "modeloDosSubagentes", nome: "dos subagentes" },
+  ];
+  return papeis
+    .filter(({ motor, modelo }) => {
+      const motorDoPapel = motor ?? motorPadrao;
+      return motorDoPapel !== undefined && modelo !== undefined && !ehModeloDoMotor(motorDoPapel, modelo);
+    })
+    .map(({ campo, nome }) => ({ campo, mensagem: `Modelo ${nome} inválido.` }));
+}
+
+/**
+ * Cada modelo tem de servir ao motor do papel dele: um apelido do Claude no
+ * Claude Code; `padrao` ou um id nos outros. Aqui só os papéis com motor
+ * informado: os sem motor são conferidos com o motor padrão efetivo
+ * (`comMotoresPreenchidos`), ao criar; ao alterar, quem decide é o domínio, com
+ * o motor que o Orquestrador já tem. As mensagens são as de sempre ("Modelo do
+ * orquestrador inválido.").
+ */
+function conferirModelosDosMotoresInformados(
+  dados: DadosDeMotorEModelo,
+  contexto: { addIssue(problema: { code: "custom"; message: string; path: string[] }): void },
+): void {
+  for (const { campo, mensagem } of papeisComModeloInvalido(dados, undefined)) {
+    contexto.addIssue({ code: "custom", message: mensagem, path: [campo] });
+  }
+}
+
+/**
+ * Os papéis sem motor de um Orquestrador que está nascendo (criação, prévia e
+ * esforço herdado do formulário) ficam no motor padrão efetivo (ver ADR-55),
+ * consultado só quando falta algum. O modelo é conferido com ele, com a
+ * mensagem de sempre; um modelo do Claude num motor que não é o Claude Code vira
+ * o padrão do CLI (`comMotorPadrao`).
+ */
+async function comMotoresPreenchidos<Dados extends DadosDeMotorEModelo>(
+  dados: Dados,
+  motorPadrao: () => Promise<Motor>,
+): Promise<ComMotores<Dados>> {
+  const { motorDoOrquestrador, motorDosSubagentes } = dados;
+  if (motorDoOrquestrador !== undefined && motorDosSubagentes !== undefined) {
+    return { ...dados, motorDoOrquestrador, motorDosSubagentes };
+  }
+  const motor = await motorPadrao();
+  const invalido = papeisComModeloInvalido(dados, motor)[0];
+  if (invalido !== undefined) {
+    throw new ErroDeOrquestracao("dados_invalidos", invalido.mensagem);
+  }
+  return comMotorPadrao(dados, motor);
+}
+
+const objetoDaConfiguracao = z.object({
+  // Opcionais também na criação: ausentes valem o motor padrão efetivo (ver ADR-55).
+  motorDoOrquestrador: esquemaDoMotor("do orquestrador").optional(),
+  motorDosSubagentes: esquemaDoMotor("dos subagentes").optional(),
+  modeloDoOrquestrador: esquemaDoModelo("do orquestrador"),
+  modeloDosSubagentes: esquemaDoModelo("dos subagentes"),
+  // Opcional também na criação: ausente vale [] (sem reserva). Repetidos e o motor do
+  // orquestrador são recusados pelo domínio, com a mensagem para o usuário.
+  ordemDeReserva: z
+    .array(esquemaDoMotor("de reserva"), { error: "A ordem de reserva deve ser uma lista de motores." })
+    .max(MAXIMO_DA_ORDEM_DE_RESERVA, { error: "A ordem de reserva tem motores demais." })
+    .optional(),
   quantidadeDeSubagentes: z.object({
     modo: z.enum(["fixa", "automatica"], { error: "Modo da quantidade inválido." }),
     limite: z
@@ -93,6 +224,23 @@ const esquemaDaConfiguracao = z.object({
   // Opcional também na criação: ausente vale `false` (desligada).
   permitirArtefatosOnline: z
     .boolean({ error: 'A opção "Publicar artefatos no claude.ai" deve ser verdadeira ou falsa.' })
+    .optional(),
+  // Opcional também na criação: ausente vale `false` (desligado). Só liga as ferramentas no
+  // nível "Editar e rodar comandos" e fora do planejamento (`permiteNavegador`).
+  navegadorDoAgente: z
+    .boolean({ error: 'A opção "Navegador do agente" deve ser verdadeira ou falsa.' })
+    .optional(),
+  // Opcional também na criação: ausente vale `false` (sem controle do computador).
+  controleDoComputador: z
+    .boolean({ error: 'A opção "Controle do computador" deve ser verdadeira ou falsa.' })
+    .optional(),
+  // Opcional também na criação: ausente vale `false` (janela de 1 milhão, sem compactar antes).
+  compactarConversasLongas: z
+    .boolean({ error: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' })
+    .optional(),
+  // Opcional também na criação: ausente vale `false` (modelo e esforço fixos, como antes).
+  modelosAutomaticos: z
+    .boolean({ error: 'A opção "Modelos automáticos" deve ser verdadeira ou falsa.' })
     .optional(),
   // Opcionais também na criação: ausentes valem "padrao".
   esforcoDoOrquestrador: z
@@ -118,18 +266,26 @@ const esquemaDaConfiguracao = z.object({
     .optional(),
 });
 
+/** A configuração inteira, como na criação: sem motor, vale o motor padrão efetivo (`comMotoresPreenchidos`). */
+const esquemaDaConfiguracao = objetoDaConfiguracao.superRefine(conferirModelosDosMotoresInformados);
+
+/** Só os campos que mudam: sem motor, o domínio confere o modelo com o motor atual do Orquestrador. */
+const esquemaDaAlteracaoDaConfiguracao = objetoDaConfiguracao.partial().superRefine(conferirModelosDosMotoresInformados);
+
 const esquemaDoNome = z
   .string({ error: "Dê um nome ao orquestrador." })
   .trim()
   .min(1, { error: "Dê um nome ao orquestrador." })
   .max(TAMANHO_MAXIMO_DO_NOME, { error: `O nome deve ter até ${TAMANHO_MAXIMO_DO_NOME} caracteres.` });
 
-const esquemaDeCriacao = esquemaDaConfiguracao.extend({
-  nome: esquemaDoNome,
-  pastaDeTrabalho: z.string({ error: "Escolha a pasta de trabalho." }).min(1, {
-    error: "Escolha a pasta de trabalho.",
-  }),
-});
+const esquemaDeCriacao = objetoDaConfiguracao
+  .extend({
+    nome: esquemaDoNome,
+    pastaDeTrabalho: z.string({ error: "Escolha a pasta de trabalho." }).min(1, {
+      error: "Escolha a pasta de trabalho.",
+    }),
+  })
+  .superRefine(conferirModelosDosMotoresInformados);
 
 /**
  * Forma de cada subagente pronto. Nome, tamanhos, nomes repetidos e modelo
@@ -141,6 +297,10 @@ const esquemaDoSubagentePronto = z.object({
   descricao: z.string({ error: "A descrição do subagente pronto deve ser um texto." }),
   prompt: z.string({ error: "O prompt do subagente pronto deve ser um texto." }),
   modelo: z.string({ error: "Modelo do subagente pronto inválido." }).optional(),
+  // Ausente herda o motor dos subagentes do Orquestrador. Se o motor existe é conferido depois (`motorExiste`).
+  motor: esquemaDoMotor("do subagente pronto").optional(),
+  // Ausente vale ligado (`subagentesProntosValidos`).
+  ativo: z.boolean({ error: 'O campo "ativo" do subagente pronto deve ser verdadeiro ou falso.' }).optional(),
 });
 
 /**
@@ -168,6 +328,8 @@ const esquemaDasPreferencias = z.object({
   autorrecuperacao: z
     .boolean({ error: 'A opção "Autorrecuperação" deve ser verdadeira ou falsa.' })
     .optional(),
+  // `null` volta ao Automático. Se o motor existe é conferido depois (`motorExiste`), como na configuração.
+  motorPadrao: esquemaDoMotor("padrão").nullable().optional(),
 });
 
 /**
@@ -187,8 +349,10 @@ export const PEDIDO_DE_EXEMPLO = "(aqui entra a sua mensagem)";
 
 /**
  * Um item que o usuário ligou ao Orquestrador no canvas: a nota com o texto
- * (a tela o corta antes do limite), a prévia com o endereço e o artefato com o
- * caminho do arquivo, relativo à pasta de entrada dos artefatos.
+ * (a tela o corta antes do limite), a prévia e o navegador do agente com o
+ * endereço, o artefato com o caminho do arquivo, relativo à pasta de entrada
+ * dos artefatos, e o shell com a pasta em `caminho` e as últimas linhas da
+ * saída em `conteudo` (a tela as corta antes do limite).
  */
 const esquemaDoItemLigado = z.object({
   tipo: z.enum(TIPOS_DE_ITEM_LIGADO, { error: "Tipo de item ligado inválido." }),
@@ -234,10 +398,10 @@ const esquemaDeMensagem = z.object({
   previasAbertas: esquemaDasPreviasAbertas,
 });
 
-const MENSAGEM_DA_FILA_SEM_ANEXOS =
-  "A fila aceita só texto: envie os anexos quando o orquestrador estiver livre.";
+const MENSAGEM_DA_FILA_SEM_IMAGENS =
+  "O campo `imagens` não é mais aceito: envie as imagens e os arquivos em `anexos`.";
 
-/** Pedido para a fila: só texto, modo e os itens ligados (anexos não entram na fila). */
+/** Pedido para a fila: texto, modo, anexos (mesmos limites de uma mensagem) e os itens ligados. */
 const esquemaDoPedidoNaFila = z.object({
   texto: z
     .string({ error: "Escreva o pedido." })
@@ -247,12 +411,16 @@ const esquemaDoPedidoNaFila = z.object({
       error: `O pedido deve ter até ${TAMANHO_MAXIMO_DA_MENSAGEM} caracteres.`,
     }),
   modo: z.enum(MODOS_DO_TURNO, { error: "Modo do pedido inválido." }).default("execucao"),
-  // Recusados em vez de descartados em silêncio (`imagens` é o nome que clientes antigos usavam).
-  anexos: z.array(z.unknown()).max(0, { error: MENSAGEM_DA_FILA_SEM_ANEXOS }).optional(),
-  imagens: z.array(z.unknown()).max(0, { error: MENSAGEM_DA_FILA_SEM_ANEXOS }).optional(),
+  anexos: esquemaDosAnexosDaMensagem,
+  // Recusado em vez de descartado em silêncio (`imagens` é o nome que clientes antigos usavam).
+  imagens: z.array(z.unknown()).max(0, { error: MENSAGEM_DA_FILA_SEM_IMAGENS }).optional(),
   // Congelados no pedido: ele sai mais tarde com o contexto ligado na hora de enfileirar.
   itensLigados: esquemaDosItensLigados,
   previasAbertas: esquemaDasPreviasAbertas,
+});
+
+const esquemaDaResolucaoDePermissao = z.object({
+  resolucao: z.enum(["permitida", "recusada"]),
 });
 
 const esquemaDeAprovacaoDoPlano = z.object({
@@ -276,11 +444,15 @@ const esquemaDaPredefinicao = z.object({
   predefinicao: z.string({ error: "Predefinição desconhecida." }),
 });
 
-const esquemaDaConsultaDeEsforco = z.object({
-  modeloDoOrquestrador: z.enum(MODELOS_CLAUDE, { error: "Modelo do orquestrador inválido." }),
-  modeloDosSubagentes: z.enum(MODELOS_CLAUDE, { error: "Modelo dos subagentes inválido." }),
-  pasta: z.string({ error: "Escolha a pasta de trabalho." }).min(1, { error: "Escolha a pasta de trabalho." }),
-});
+const esquemaDaConsultaDeEsforco = z
+  .object({
+    motorDoOrquestrador: esquemaDoMotor("do orquestrador").optional(),
+    motorDosSubagentes: esquemaDoMotor("dos subagentes").optional(),
+    modeloDoOrquestrador: esquemaDoModelo("do orquestrador"),
+    modeloDosSubagentes: esquemaDoModelo("dos subagentes"),
+    pasta: z.string({ error: "Escolha a pasta de trabalho." }).min(1, { error: "Escolha a pasta de trabalho." }),
+  })
+  .superRefine(conferirModelosDosMotoresInformados);
 
 function responderErro(resposta: Response, erro: unknown): void {
   if (erro instanceof ErroDeOrquestracao) {
@@ -347,6 +519,7 @@ function apresentarResumo(orquestrador: Orquestrador, instrucoes: InstrucoesApli
     pastaDeTrabalho: orquestrador.pastaDeTrabalho.caminho,
     nomeDaPasta: orquestrador.pastaDeTrabalho.nome,
     situacao: orquestrador.situacao,
+    pausa: orquestrador.pausa,
     configuracao: orquestrador.configuracao.paraDados(),
     predefinicaoCorrespondente: orquestrador.predefinicaoCorrespondente,
     instrucoesAtivas: instrucoes?.origem ?? null,
@@ -414,6 +587,10 @@ export function criarOrquestradoresRoutes({
   preferencias,
   pastaRaiz,
   plataforma = "unix",
+  motorExiste = ehMotorEmbutido,
+  motorPadrao = async () => MOTOR_PADRAO,
+  aoDesligarSubagentesProntos = () => undefined,
+  comandos,
 }: Dependencias): Router {
   const rotas = Router();
   const resumo = (orquestrador: Orquestrador) =>
@@ -465,7 +642,10 @@ export function criarOrquestradoresRoutes({
   rotas.post(
     "/orquestradores",
     rota(async (requisicao, resposta) => {
-      const { nome, pastaDeTrabalho, ...configuracao } = esquemaDeCriacao.parse(requisicao.body);
+      const { nome, pastaDeTrabalho, ...informada } = esquemaDeCriacao.parse(requisicao.body);
+      conferirMotoresExistentes(informada, motorExiste);
+      // Sem motor, o Orquestrador nasce no motor padrão efetivo, não mais sempre no Claude Code (ADR-55).
+      const configuracao = await comMotoresPreenchidos(informada, motorPadrao);
 
       // Caminho absoluto = pasta escolhida à mão pelo navegador de pastas, que
       // pode ficar fora da raiz. Relativo = veio do seletor de projetos, preso
@@ -506,7 +686,8 @@ export function criarOrquestradoresRoutes({
   rotas.patch(
     "/orquestradores/:id/configuracao",
     rota(async (requisicao, resposta) => {
-      const alteracoes = esquemaDaConfiguracao.partial().parse(requisicao.body);
+      const alteracoes = esquemaDaAlteracaoDaConfiguracao.parse(requisicao.body);
+      conferirMotoresExistentes(alteracoes, motorExiste);
       const orquestrador = await servico.alterarConfiguracao(requisicao.params.id, alteracoes);
       resposta.json(resumo(orquestrador));
     }),
@@ -514,7 +695,8 @@ export function criarOrquestradoresRoutes({
 
   /**
    * Preferências que valem para todos os Orquestradores (instruções gerais,
-   * subagentes prontos, perfis de instruções e autorrecuperação dos turnos).
+   * subagentes prontos, perfis de instruções, autorrecuperação dos turnos e o
+   * motor padrão dos novos).
    */
   rotas.get(
     "/preferencias",
@@ -523,13 +705,35 @@ export function criarOrquestradoresRoutes({
     }),
   );
 
-  /** Só os campos enviados mudam. Vale a partir do próximo pedido de cada Orquestrador. */
+  /**
+   * Só os campos enviados mudam. Vale a partir do próximo pedido de cada
+   * Orquestrador; o `motorPadrao`, a partir do próximo Orquestrador criado.
+   * Desligar um subagente pronto vale na hora: o que estiver rodando dele é
+   * cancelado (`aoDesligarSubagentesProntos`).
+   */
   rotas.patch(
     "/preferencias",
     rota(async (requisicao, resposta) => {
       const alteracoes = esquemaDasPreferencias.parse(requisicao.body ?? {});
-      const novas = preferencias.atuais().com(alteracoes);
+      if (typeof alteracoes.motorPadrao === "string" && !motorExiste(alteracoes.motorPadrao)) {
+        throw new ErroDeOrquestracao("dados_invalidos", `Motor desconhecido: ${alteracoes.motorPadrao}.`);
+      }
+      const semMotor = alteracoes.subagentesProntos?.find(
+        (subagente) => subagente.motor !== undefined && !motorExiste(subagente.motor),
+      );
+      if (semMotor !== undefined) {
+        throw new ErroDeOrquestracao(
+          "dados_invalidos",
+          `Motor desconhecido no subagente pronto "${semMotor.nome}": ${semMotor.motor}.`,
+        );
+      }
+      const antes = preferencias.atuais();
+      const novas = antes.com(alteracoes);
       await preferencias.salvar(novas);
+      const desligados = subagentesProntosRecemDesligados(antes.subagentesProntos, novas.subagentesProntos);
+      if (desligados.length > 0) {
+        aoDesligarSubagentesProntos(desligados);
+      }
       resposta.json(novas.paraDados());
     }),
   );
@@ -543,9 +747,10 @@ export function criarOrquestradoresRoutes({
    */
   rotas.post(
     "/previa-do-prompt",
-    rota((requisicao, resposta) => {
+    rota(async (requisicao, resposta) => {
       const { configuracao: dados, pastaDeTrabalho, nome, modo } = esquemaDaPrevia.parse(requisicao.body ?? {});
-      const configuracao = ConfiguracaoDoOrquestrador.de(dados);
+      conferirMotoresExistentes(dados, motorExiste);
+      const configuracao = ConfiguracaoDoOrquestrador.de(await comMotoresPreenchidos(dados, motorPadrao));
       const informada = pastaDeTrabalho?.trim() ?? "";
       const pasta =
         informada === ""
@@ -559,8 +764,12 @@ export function criarOrquestradoresRoutes({
         pasta: pasta.caminho,
         nome: nomeInformado === "" ? "<nome do orquestrador>" : nomeInformado,
       });
+      // Com subagentes no Codex ou no Copilot (ou o Orquestrador num deles), o Orquestrador delega pela
+      // ferramenta do app: a prévia mostra o texto que ele receberia.
+      const subagentesProntos = servico.subagentesProntosPara(configuracao);
+      const delegacaoPeloApp = precisaDeDelegacaoPeloApp(configuracao, subagentesProntos);
       resposta.json({
-        instrucoesIniciais: instrucoesDoOrquestrador(pasta),
+        instrucoesIniciais: instrucoesDoOrquestrador(pasta, delegacaoPeloApp),
         mensagem: mensagemParaOOrquestrador(
           PEDIDO_DE_EXEMPLO,
           configuracao,
@@ -570,8 +779,12 @@ export function criarOrquestradoresRoutes({
           "<pasta de artefatos>",
           instrucoes,
           false,
-          servico.subagentesProntosPara(configuracao),
+          subagentesProntos,
           plataforma,
+          [],
+          [],
+          null,
+          delegacaoPeloApp,
         ),
         origemDasInstrucoes: instrucoes?.origem ?? null,
       });
@@ -608,12 +821,16 @@ export function criarOrquestradoresRoutes({
   rotas.get(
     "/esforco-herdado",
     rota(async (requisicao, resposta) => {
-      const consulta = esquemaDaConsultaDeEsforco.parse(requisicao.query);
+      const informada = esquemaDaConsultaDeEsforco.parse(requisicao.query);
+      conferirMotoresExistentes(informada, motorExiste);
+      const consulta = await comMotoresPreenchidos(informada, motorPadrao);
       const pasta = PastaDeTrabalho.dentroDe(pastaRaiz, consulta.pasta);
       if (!(await explorador.existe(pasta.caminho))) {
         throw new ErroDeOrquestracao("dados_invalidos", `A pasta "${pasta.caminho}" não existe.`);
       }
       const herdado = await servico.esforcoHerdadoPara({
+        motorDoOrquestrador: consulta.motorDoOrquestrador,
+        motorDosSubagentes: consulta.motorDosSubagentes,
         modeloDoOrquestrador: consulta.modeloDoOrquestrador,
         modeloDosSubagentes: consulta.modeloDosSubagentes,
         pastaDoProjeto: pasta.caminho,
@@ -628,7 +845,7 @@ export function criarOrquestradoresRoutes({
       const { texto, anexos: anexosRecebidos, modo, itensLigados, previasAbertas } = esquemaDeMensagem.parse(
         requisicao.body,
       );
-      const { turnoId } = await servico.enviarMensagem(
+      const { turnoId, pedidoId } = await servico.enviarMensagem(
         requisicao.params.id,
         texto,
         anexosRecebidos.map((anexo) => ({
@@ -640,7 +857,8 @@ export function criarOrquestradoresRoutes({
         itensLigados,
         previasAbertas,
       );
-      resposta.status(202).json({ turnoId });
+      // Com o Orquestrador congelado (ADR-51), a mensagem entra na frente da fila: vem o `pedidoId` dela.
+      resposta.status(202).json({ turnoId, ...(pedidoId === undefined ? {} : { pedidoId }) });
     }),
   );
 
@@ -651,13 +869,21 @@ export function criarOrquestradoresRoutes({
   rotas.post(
     "/orquestradores/:id/fila",
     rota(async (requisicao, resposta) => {
-      const { texto, modo, itensLigados, previasAbertas } = esquemaDoPedidoNaFila.parse(requisicao.body ?? {});
+      const { texto, modo, anexos: anexosRecebidos, itensLigados, previasAbertas } = esquemaDoPedidoNaFila.parse(
+        requisicao.body ?? {},
+      );
       const { pedidoId } = await servico.enfileirarPedido(
         requisicao.params.id,
         texto,
         modo,
         itensLigados,
         previasAbertas,
+        null,
+        anexosRecebidos.map((anexo) => ({
+          nome: anexo.nome,
+          tipoDeMidia: anexo.tipoDeMidia,
+          conteudo: Buffer.from(anexo.base64, "base64"),
+        })),
       );
       resposta.status(201).json({ pedidoId });
     }),
@@ -675,8 +901,8 @@ export function criarOrquestradoresRoutes({
   rotas.post(
     "/orquestradores/:id/fila/:pedidoId/enviar",
     rota<{ id: string; pedidoId: string }>(async (requisicao, resposta) => {
-      const { turnoId } = await servico.enviarDaFila(requisicao.params.id, requisicao.params.pedidoId);
-      resposta.status(202).json({ turnoId });
+      const { turnoId, pedidoId } = await servico.enviarDaFila(requisicao.params.id, requisicao.params.pedidoId);
+      resposta.status(202).json({ turnoId, ...(pedidoId === undefined ? {} : { pedidoId }) });
     }),
   );
 
@@ -687,6 +913,19 @@ export function criarOrquestradoresRoutes({
       const { observacoes, commitarAoFinal } = esquemaDeAprovacaoDoPlano.parse(requisicao.body ?? {});
       const { turnoId } = await servico.aprovarPlano(requisicao.params.id, observacoes, commitarAoFinal);
       resposta.status(202).json({ turnoId });
+    }),
+  );
+
+  /** O usuário permite ou recusa o pedido de acesso a uma integração feito pelo Orquestrador. */
+  rotas.post(
+    "/orquestradores/:id/permissoes/:pedidoId",
+    rota<{ id: string; pedidoId: string }>(async (requisicao, resposta) => {
+      const lido = esquemaDaResolucaoDePermissao.safeParse(requisicao.body ?? {});
+      if (!lido.success) {
+        throw new ErroDeOrquestracao("dados_invalidos", 'Informe a resolução: "permitida" ou "recusada".');
+      }
+      const pedido = await servico.resolverPermissao(requisicao.params.id, requisicao.params.pedidoId, lido.data.resolucao);
+      resposta.status(200).json({ pedido });
     }),
   );
 
@@ -702,6 +941,28 @@ export function criarOrquestradoresRoutes({
    * Conversa nova no mesmo orquestrador ("/clear"): arquiva o histórico e o
    * próximo pedido abre outra sessão do Claude Code. Sem corpo.
    */
+  /**
+   * Os comandos de barra do motor principal do Orquestrador: `{ motor,
+   * comandos, motivo? }`. `?modo=planejamento` marca as skills como
+   * indisponíveis (elas não rodam no planejamento). Motor sem comandos: lista
+   * vazia com o motivo.
+   */
+  rotas.get(
+    "/orquestradores/:id/comandos",
+    rota(async (requisicao, resposta) => {
+      const modo = requisicao.query.modo === "planejamento" ? "planejamento" : "execucao";
+      if (comandos === undefined) {
+        const orquestrador = repositorio.buscarPorId(requisicao.params.id);
+        if (orquestrador === null) {
+          throw new ErroDeOrquestracao("nao_encontrado", "Orquestrador não encontrado.");
+        }
+        resposta.json({ motor: orquestrador.configuracao.motorDoOrquestrador, comandos: [] });
+        return;
+      }
+      resposta.json(await comandos.listar(requisicao.params.id, modo));
+    }),
+  );
+
   rotas.post(
     "/orquestradores/:id/conversa/limpar",
     rota(async (requisicao, resposta) => {
@@ -715,6 +976,28 @@ export function criarOrquestradoresRoutes({
     rota(async (requisicao, resposta) => {
       await servico.cancelar(requisicao.params.id);
       resposta.status(202).json({ cancelando: true });
+    }),
+  );
+
+  /**
+   * Pausa o pedido em andamento (ADR-51): congela os processos no Mac e no
+   * Linux; no Windows, encerra e continua depois numa retomada. 409 sem pedido
+   * em andamento ou já pausado.
+   */
+  rotas.post(
+    "/orquestradores/:id/pausar",
+    rota(async (requisicao, resposta) => {
+      const pausa = await servico.pausar(requisicao.params.id);
+      resposta.status(202).json({ pausa });
+    }),
+  );
+
+  /** Tira da pausa: segue o mesmo processo (congelado) ou abre o turno de continuação (retomada). 409 se não está pausado. */
+  rotas.post(
+    "/orquestradores/:id/continuar",
+    rota(async (requisicao, resposta) => {
+      const { modo } = await servico.continuar(requisicao.params.id);
+      resposta.status(202).json({ modo });
     }),
   );
 
@@ -796,6 +1079,9 @@ export function criarOrquestradoresRoutes({
           canal.assinar(orquestradorId, {
             aoEvento: enviar,
             aoSinal: (sinal) => resposta.write(`event: sinal\ndata: ${JSON.stringify({ orquestradorId, sinal })}\n\n`),
+            // Avisos passageiros (confirmação de escrita das integrações): `data` = { orquestradorId, ...dados }.
+            aoAviso: (nome, dados) =>
+              resposta.write(`event: ${nome}\ndata: ${JSON.stringify({ orquestradorId, ...(dados as object) })}\n\n`),
           }),
         );
       }

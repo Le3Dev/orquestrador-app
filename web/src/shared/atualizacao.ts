@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { EstadoDaAtualizacao } from "./ponteDoDesktop";
 
 /**
@@ -17,26 +18,91 @@ function primeiraMaiuscula(texto: string): string {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
+function primeiraMinuscula(texto: string): string {
+  return texto.charAt(0).toLowerCase() + texto.slice(1);
+}
+
+/** Até onde vai o resumo de uma mensagem de erro (o resto fica em "Ver detalhes"). */
+const TAMANHO_DO_RESUMO = 140;
+
+export interface MensagemResumida {
+  /** A primeira linha com texto, cortada com reticências se for longa. */
+  resumo: string;
+  /** A mensagem inteira quando o resumo não a mostra toda; null quando cabe nele. */
+  detalhes: string | null;
+}
+
+/**
+ * Resume uma mensagem de erro que pode ser longa (no Mac, o fim do log): a
+ * primeira linha com texto, cortada; o texto inteiro fica para os detalhes.
+ */
+export function resumirMensagem(mensagem: string): MensagemResumida {
+  const texto = mensagem.trim();
+  const primeira = texto.split(/\r?\n/).find((linha) => linha.trim() !== "")?.trim() ?? "";
+  const resumo =
+    primeira.length > TAMANHO_DO_RESUMO ? `${primeira.slice(0, TAMANHO_DO_RESUMO - 1).trimEnd()}…` : primeira;
+  return { resumo, detalhes: resumo === texto ? null : texto };
+}
+
+/** A etapa do Mac com reticências ("Gerando o app…"), ou null sem etapa. */
+export function textoDaEtapa(etapa: string | null): string | null {
+  const texto = etapa?.trim().replace(/[.…]+$/, "") ?? "";
+  return texto === "" ? null : `${texto}…`;
+}
+
+function orquestradores(quantidade: number): string {
+  return quantidade === 1
+    ? t("chatETelas.atualizacao.umOrquestrador")
+    : t("chatETelas.atualizacao.nOrquestradores", { n: quantidade });
+}
+
+/** "2 orquestradores trabalhando. Reiniciar agora interrompe o trabalho deles." (no singular, "dele"). */
+export function avisoDosOrquestradoresTrabalhando(quantidade: number): string {
+  return t(
+    quantidade === 1 ? "chatETelas.atualizacao.trabalhandoUm" : "chatETelas.atualizacao.trabalhandoVarios",
+    { orquestradores: orquestradores(quantidade) },
+  );
+}
+
+/** "Reinicia quando 2 orquestradores terminarem" (sem a quantidade, "quando os orquestradores terminarem"). */
+export function textoDaEspera(quantidade: number | null): string {
+  if (quantidade === null || quantidade <= 0) {
+    return t("chatETelas.atualizacao.esperaGenerica");
+  }
+  return quantidade === 1
+    ? t("chatETelas.atualizacao.esperaUm")
+    : t("chatETelas.atualizacao.esperaVarios", { orquestradores: orquestradores(quantidade) });
+}
+
 /** O resultado da última verificação, em minúsculas (vai depois da versão). */
 function resultado(estado: EstadoDaAtualizacao): string {
-  const versaoNova = estado.versaoNova ?? "a nova versão";
+  const versaoNova = estado.versaoNova ?? t("chatETelas.atualizacao.novaVersao");
+  const etapa = textoDaEtapa(estado.etapa);
   switch (estado.situacao) {
     case "indisponivel":
-      return "atualizações só no app instalado";
+      return t("chatETelas.atualizacao.soNoInstalado");
     case "verificando":
-      return "procurando atualizações…";
+      return etapa === null ? t("chatETelas.atualizacao.procurando") : primeiraMinuscula(etapa);
     case "em-dia":
-      return "você está na versão mais recente";
+      return t("chatETelas.atualizacao.emDia");
     case "baixando": {
       const percentual = percentualDoDownload(estado.progresso);
-      return `baixando ${versaoNova}…${percentual === null ? "" : ` ${percentual}%`}`;
+      const texto = etapa === null ? t("chatETelas.atualizacao.baixando", { versao: versaoNova }) : primeiraMinuscula(etapa);
+      return `${texto}${percentual === null ? "" : ` ${percentual}%`}`;
     }
     case "pronta":
-      return `${versaoNova} pronta: será instalada ao fechar o app`;
-    case "erro":
-      return estado.mensagemDeErro === null || estado.mensagemDeErro.trim() === ""
-        ? "não foi possível verificar"
-        : `não foi possível verificar: ${estado.mensagemDeErro.trim()}`;
+      return t("chatETelas.atualizacao.pronta", { versao: versaoNova });
+    case "aguardando":
+      return t("chatETelas.atualizacao.prontaEspera", {
+        versao: versaoNova,
+        espera: primeiraMinuscula(textoDaEspera(estado.orquestradoresTrabalhando)),
+      });
+    case "erro": {
+      const resumo = estado.mensagemDeErro === null ? "" : resumirMensagem(estado.mensagemDeErro).resumo;
+      return resumo === ""
+        ? t("chatETelas.atualizacao.erro")
+        : t("chatETelas.atualizacao.erroComResumo", { resumo });
+    }
   }
 }
 
@@ -49,12 +115,12 @@ export function descreverAtualizacao(estado: EstadoDaAtualizacao): string {
   if (estado.situacao === "indisponivel" || estado.versaoAtual.trim() === "") {
     return primeiraMaiuscula(resultado(estado));
   }
-  return `Versão ${estado.versaoAtual.trim()} — ${resultado(estado)}`;
+  return t("chatETelas.atualizacao.versao", { versao: estado.versaoAtual.trim(), resultado: resultado(estado) });
 }
 
 /** "Há 1 pedido em andamento; reiniciar agora vai cancelá-lo." (ou "N pedidos … cancelá-los"). */
 export function avisoDosPedidosEmAndamento(quantidade: number): string {
   return quantidade === 1
-    ? "Há 1 pedido em andamento; reiniciar agora vai cancelá-lo."
-    : `Há ${quantidade} pedidos em andamento; reiniciar agora vai cancelá-los.`;
+    ? t("chatETelas.atualizacao.pedidoUm")
+    : t("chatETelas.atualizacao.pedidosVarios", { n: quantidade });
 }

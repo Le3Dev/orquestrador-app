@@ -1,22 +1,38 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { EsforcoDeRaciocinio, ModeloClaude } from "../../shared/api/tipos";
-import { ESFORCOS_DO_CHAT, MODELOS_DO_CHAT, nomeComVersao, rotuloDoEsforco } from "../../shared/modelos";
+import { t } from "../../i18n";
+import type { EsforcoDeRaciocinio, Motor } from "../../shared/api/tipos";
+import { aceitaEsforco, esforcoQueValeNoMotor, esforcosDoMotor } from "../../shared/esforcoDosMotores";
+import {
+  aceitaModelosClaude, comoModeloClaude, MODELO_PADRAO_DO_CLI, MODELOS_DO_CHAT, modelosDoCli, nomeDoModeloDoMotor,
+  PADRAO_DO_ID_DE_MODELO, ROTULO_DO_MODELO_PADRAO_DO_CLI, rotuloDoEsforco,
+} from "../../shared/modelos";
+import { IconeMarcado } from "../Icones";
 
 interface Props {
   id?: string;
   /** Nome acessível do botão, que diz de quem é o ajuste. Ex.: "Modelo do orquestrador". */
   rotulo: string;
-  modelo: ModeloClaude;
+  motor: Motor;
+  modelo: string;
   esforco: EsforcoDeRaciocinio;
   /** Oferece "ultracode" no esforço (só o orquestrador: o servidor recusa nos subagentes). */
   comUltracode?: boolean;
-  aoEscolherModelo: (modelo: ModeloClaude) => void;
+  aoEscolherModelo: (modelo: string) => void;
   aoEscolherEsforco: (esforco: EsforcoDeRaciocinio) => void;
+  /**
+   * Aberto por fora, sem o botão-resumo (o /model e o /effort do prompt): a vista em que abre, ou `null` fechado.
+   * Ausente, o menu é o de sempre, com o botão.
+   */
+  abertoPorFora?: Exclude<Vista, "id"> | null;
+  /** Aberto por fora: onde o menu se posiciona e para onde o foco volta. */
+  ancora?: RefObject<HTMLElement | null>;
+  /** Aberto por fora: o menu fechou (Esc, clique fora ou uma escolha). */
+  aoFecharPorFora?: () => void;
 }
 
-type Vista = "raiz" | "esforco";
+type Vista = "raiz" | "esforco" | "id";
 
 const MARGEM = 8;
 const LARGURA_DA_FOLHA = 520;
@@ -33,7 +49,15 @@ function ehFolha(): boolean {
  * menu como o do Chat rápido. É controlado: só chama os callbacks. O menu vive
  * num portal no body (o canvas tem transformações e corta o que vaza).
  */
-export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false, aoEscolherModelo, aoEscolherEsforco }: Props) {
+export function MenuDeModelo(props: Props) {
+  const { id, rotulo, motor, comUltracode = false, aoEscolherModelo, aoEscolherEsforco, abertoPorFora, ancora, aoFecharPorFora } = props;
+  const porFora = abertoPorFora !== undefined;
+  const claude = aceitaModelosClaude(motor);
+  const modelo = claude ? comoModeloClaude(props.modelo, comUltracode ? "opus" : "sonnet") : props.modelo;
+  const esforco = esforcoQueValeNoMotor(motor, props.esforco);
+  const comEsforco = aceitaEsforco(motor);
+  const opcoes = [{ modelo: MODELO_PADRAO_DO_CLI, nome: ROTULO_DO_MODELO_PADRAO_DO_CLI }, ...modelosDoCli(motor)];
+  const personalizado = !opcoes.some((item) => item.modelo === modelo);
   const [aberto, setAberto] = useState(false);
   const [vista, setVista] = useState<Vista>("raiz");
   const [folha, setFolha] = useState(false);
@@ -42,9 +66,10 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
   const botao = useRef<HTMLButtonElement>(null);
   const lista = useRef<HTMLDivElement>(null);
   const idDoMenu = useId();
-  const nome = nomeComVersao(modelo, null);
+  const nome = nomeDoModeloDoMotor(motor, modelo) || t("canvasConfiguracoes.menuDeModelo.outroModelo");
   const nomeDoEsforco = rotuloDoEsforco(esforco);
-  const esforcos = ESFORCOS_DO_CHAT.filter((item) => comUltracode || item.esforco !== "ultracode");
+  const esforcos = esforcosDoMotor(motor, comUltracode ? "orquestrador" : "subagentes");
+  const invalido = !claude && !PADRAO_DO_ID_DE_MODELO.test(modelo);
 
   function abrir(): void {
     setFolha(ehFolha());
@@ -53,18 +78,34 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
     setAberto(true);
   }
 
+  // Aberto por fora: a âncora e o aviso de fechar vão por ref, para o `fechar` só usar refs e setters estáveis.
+  const deFora = useRef({ ancora, aoFecharPorFora });
+  deFora.current = { ancora, aoFecharPorFora };
+
   function fechar(devolverFoco = true): void {
     setAberto(false);
     setVista("raiz");
     if (devolverFoco) {
-      botao.current?.focus();
+      (botao.current ?? deFora.current.ancora?.current)?.focus();
     }
+    deFora.current.aoFecharPorFora?.();
   }
+
+  // Aberto por fora: abre na vista pedida (o fechar avisa quem abriu, que volta a `null`).
+  useEffect(() => {
+    if (abertoPorFora === undefined || abertoPorFora === null) {
+      return;
+    }
+    setFolha(ehFolha());
+    setVista(abertoPorFora);
+    setPosicao(null);
+    setAberto(true);
+  }, [abertoPorFora]);
 
   // Abre para baixo; se não couber, para cima; limita à largura da janela.
   useLayoutEffect(() => {
     const elemento = lista.current;
-    const referencia = botao.current;
+    const referencia = botao.current ?? ancora?.current ?? null;
     if (!aberto || folha || elemento === null || referencia === null) {
       return;
     }
@@ -76,11 +117,17 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
     const top = cabeEmbaixo ? embaixo : Math.max(MARGEM, alvo.top - 4 - altura);
     const left = Math.max(MARGEM, Math.min(alvo.left, window.innerWidth - largura - MARGEM));
     setPosicao((atual) => (atual?.top === top && atual.left === left ? atual : { top, left }));
-  }, [aberto, folha, vista]);
+  }, [aberto, folha, vista, ancora]);
 
   // Foco no item escolhido (ou no primeiro) ao abrir e ao trocar de vista.
   useEffect(() => {
     if (!aberto) {
+      return;
+    }
+    if (vista === "id") {
+      const campo = lista.current?.querySelector("input");
+      campo?.focus();
+      campo?.select();
       return;
     }
     const itens = lista.current?.querySelectorAll<HTMLButtonElement>("button") ?? [];
@@ -126,7 +173,7 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
   }, [aberto]);
 
   function aoTeclarNaLista(evento: KeyboardEvent<HTMLDivElement>): void {
-    if (evento.key !== "ArrowDown" && evento.key !== "ArrowUp") {
+    if (vista === "id" || (evento.key !== "ArrowDown" && evento.key !== "ArrowUp")) {
       return;
     }
     evento.preventDefault();
@@ -142,7 +189,7 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
 
   return (
     <div ref={raiz} className="menu-de-modelo">
-      <button
+      {!porFora && <button
         ref={botao}
         id={id}
         type="button"
@@ -150,13 +197,15 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        aria-label={`${rotulo}: ${nome}, esforço ${nomeDoEsforco.toLowerCase()}`}
+        aria-invalid={invalido || undefined}
+        title={nome}
+        aria-label={rotulo + ": " + nome + (comEsforco ? ", " + t("canvasConfiguracoes.menuDeModelo.esforcoMin") + " " + nomeDoEsforco.toLowerCase() : "")}
         onClick={() => (aberto ? fechar() : abrir())}
       >
         <span className="menu-de-modelo-nome">{nome}</span>
-        <span className={`menu-de-modelo-detalhe ${esforco !== "padrao" ? "menu-de-modelo-detalhe-personalizado" : ""}`}>
-          · esforço {nomeDoEsforco.toLowerCase()}
-        </span>
+        {comEsforco && <span className={`menu-de-modelo-detalhe ${esforco !== "padrao" ? "menu-de-modelo-detalhe-personalizado" : ""}`}>
+          · {t("canvasConfiguracoes.menuDeModelo.esforcoMin")} {nomeDoEsforco.toLowerCase()}
+        </span>}
         <svg
           className="menu-de-modelo-seta"
           aria-hidden="true"
@@ -171,22 +220,47 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
-      </button>
+      </button>}
 
       {aberto &&
         createPortal(
           <div
             ref={lista}
             id={idDoMenu}
-            role="menu"
-            aria-label={vista === "raiz" ? rotulo : "Esforço"}
+            role={vista === "id" ? "dialog" : "menu"}
+            aria-label={vista === "esforco" ? t("canvasConfiguracoes.menuDeModelo.esforco") : rotulo}
             className={`menu-de-modelo-lista nodrag nowheel ${folha ? "menu-de-modelo-folha" : ""}`}
             style={estiloFinal}
             onKeyDown={aoTeclarNaLista}
           >
-            {vista === "raiz" ? (
+            {vista === "id" ? (
+              <div className="flex flex-col gap-2 p-2">
+                <label htmlFor={idDoMenu + "-id"} className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.idDo", { rotulo: rotulo.toLowerCase() })}</label>
+                <input
+                  id={idDoMenu + "-id"}
+                  className="input campo-escuro campo-do-id-do-modelo mono"
+                  aria-invalid={invalido}
+                  aria-describedby={idDoMenu + "-ajuda"}
+                  value={modelo}
+                  maxLength={64}
+                  placeholder={t("canvasConfiguracoes.menuDeModelo.exemplo")}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(evento) => aoEscolherModelo(evento.target.value.trim())}
+                  onKeyDown={(evento) => {
+                    if (evento.key === "Enter") {
+                      evento.preventDefault();
+                      evento.stopPropagation();
+                      if (!invalido) fechar();
+                    }
+                  }}
+                />
+                <span className="hint" id={idDoMenu + "-ajuda"}>{t("canvasConfiguracoes.menuDeModelo.ajudaId")}</span>
+                <button type="button" className="menu-de-modelo-item" onClick={() => setVista("raiz")}>{t("canvasConfiguracoes.menuDeModelo.voltar")}</button>
+              </div>
+            ) : vista === "raiz" ? (
               <>
-                {MODELOS_DO_CHAT.map((item) => {
+                {claude ? MODELOS_DO_CHAT.map((item) => {
                   const escolhido = item.modelo === modelo;
                   return (
                     <button
@@ -207,50 +281,80 @@ export function MenuDeModelo({ id, rotulo, modelo, esforco, comUltracode = false
                         <span className="menu-de-modelo-descricao">{item.descricao}</span>
                       </span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
-                        {escolhido ? "✓" : ""}
+                        {escolhido && <IconeMarcado tamanho={13} />}
                       </span>
                     </button>
                   );
-                })}
-                <hr className="menu-de-modelo-separador" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-haspopup="menu"
-                  className="menu-de-modelo-item"
-                  onClick={() => setVista("esforco")}
-                >
-                  <span className="menu-de-modelo-titulo">Esforço</span>
-                  <span className="menu-de-modelo-valor">
-                    {nomeDoEsforco} <span aria-hidden="true">›</span>
-                  </span>
-                </button>
+                }) : (
+                  <>
+                    {opcoes.map((item) => (
+                      <button key={item.modelo} type="button" role="menuitemradio" aria-checked={modelo === item.modelo}
+                        className="menu-de-modelo-item" onClick={() => {
+                          aoEscolherModelo(item.modelo);
+                          fechar();
+                        }}>
+                        <span className="menu-de-modelo-titulo">{item.nome}</span>
+                        <span aria-hidden="true" className="menu-de-modelo-marca">{modelo === item.modelo && <IconeMarcado tamanho={13} />}</span>
+                      </button>
+                    ))}
+                    <button type="button" role="menuitemradio" aria-checked={personalizado} aria-haspopup="dialog"
+                      className="menu-de-modelo-item" onClick={() => {
+                        if (!personalizado) aoEscolherModelo("");
+                        setVista("id");
+                      }}>
+                      <span className="menu-de-modelo-texto">
+                        <span className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.outroModelo")}</span>
+                        {personalizado && <span className="menu-de-modelo-descricao mono break-all">{modelo}</span>}
+                      </span>
+                      <span aria-hidden="true" className="menu-de-modelo-marca">{personalizado && <IconeMarcado tamanho={13} />}</span>
+                    </button>
+                  </>
+                )}
+                {comEsforco && (
+                  <>
+                    <hr className="menu-de-modelo-separador" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      className="menu-de-modelo-item"
+                      onClick={() => setVista("esforco")}
+                    >
+                      <span className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.esforco")}</span>
+                      <span className="menu-de-modelo-valor">
+                        {nomeDoEsforco} <span aria-hidden="true">›</span>
+                      </span>
+                    </button>
+                  </>
+                )}
               </>
             ) : (
               <>
                 <div className="menu-de-modelo-cabecalho">
-                  <button type="button" className="menu-de-modelo-voltar" aria-label="Voltar" onClick={() => setVista("raiz")}>
+                  <button type="button" className="menu-de-modelo-voltar" aria-label={t("canvasConfiguracoes.menuDeModelo.voltar")} onClick={() => setVista("raiz")}>
                     <span aria-hidden="true">‹</span>
                   </button>
-                  <span className="menu-de-modelo-titulo">Esforço</span>
+                  <span className="menu-de-modelo-titulo">{t("canvasConfiguracoes.menuDeModelo.esforco")}</span>
                 </div>
-                {esforcos.map((item) => {
-                  const escolhido = item.esforco === esforco;
+                {esforcos.map((nivel) => {
+                  const escolhido = nivel === esforco;
                   return (
                     <button
-                      key={item.esforco}
+                      key={nivel}
                       type="button"
                       role="menuitemradio"
                       aria-checked={escolhido}
                       className="menu-de-modelo-item"
                       onClick={() => {
-                        aoEscolherEsforco(item.esforco);
-                        setVista("raiz");
+                        aoEscolherEsforco(nivel);
+                        // Aberto pelo /effort, a escolha encerra; no botão, volta à raiz.
+                        if (porFora) fechar();
+                        else setVista("raiz");
                       }}
                     >
-                      <span className="menu-de-modelo-titulo">{item.rotulo}</span>
+                      <span className="menu-de-modelo-titulo">{!claude && nivel === "padrao" ? t("canvasConfiguracoes.menuDeModelo.padraoDoCli") : rotuloDoEsforco(nivel)}</span>
                       <span aria-hidden="true" className="menu-de-modelo-marca">
-                        {escolhido ? "✓" : ""}
+                        {escolhido && <IconeMarcado tamanho={13} />}
                       </span>
                     </button>
                   );

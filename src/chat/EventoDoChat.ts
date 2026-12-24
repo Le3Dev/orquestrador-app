@@ -1,8 +1,8 @@
 import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
 import type { PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import type { AcaoDoApp } from "./AcaoDoApp";
-import type { AutorizacaoPendente, DadosDaMensagemDoChat } from "./MensagemDoChat";
-import type { UsoDaResposta } from "./MotorDeChat";
+import type { AutorizacaoPendente, DadosDaMensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
+import type { CausaDaFalhaDaResposta, UsoDaResposta } from "./MotorDeChat";
 import type { DadosDasPreferenciasDoChat } from "./PreferenciasDoChat";
 
 /**
@@ -38,14 +38,21 @@ export type EventoDoChat =
       /** A primeira edição ou comando negado por falta de autorização; nulo se não houve. */
       autorizacaoPendente: AutorizacaoPendente | null;
     }
-  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null }
+  /** `causa`: só a que muda a tela ("login_expirado": entrar de novo e repetir a pergunta). */
+  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null; causa?: CausaDaFalhaDaResposta }
   | { tipo: "resposta_cancelada"; mensagemId: string }
+  /** A resposta em andamento foi pausada: o processo do Claude Code está congelado desde `desde` (ISO). */
+  | { tipo: "resposta_pausada"; mensagemId: string; desde: string }
+  /** A resposta pausada voltou a andar de onde parou. */
+  | { tipo: "resposta_continuada"; mensagemId: string }
   /** Primeiro evento da conversa nova (que começa sem autorização); a sequência continua a da anterior. */
   | { tipo: "conversa_limpa" }
   /** O usuário autorizou o chat a editar arquivos e rodar comandos; vale a partir da próxima pergunta. */
   | { tipo: "alteracoes_autorizadas" }
   /** O usuário tirou a autorização; vale a partir da próxima pergunta. */
   | { tipo: "autorizacao_revogada" }
+  /** O usuário resolveu o cartão da ação `indice` da resposta: executou-o (`feita`) ou o descartou. */
+  | { tipo: "acao_resolvida"; mensagemId: string; indice: number; resolucao: ResolucaoDaAcao }
   | { tipo: "preferencias_alteradas"; preferencias: DadosDasPreferenciasDoChat }
   | { tipo: "uso_da_cota"; janelas: JanelaDaCota[] };
 

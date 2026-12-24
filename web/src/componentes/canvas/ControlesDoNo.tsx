@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
 import { rodandoNoMac } from "../../shared/ponteDoDesktop";
 import "../../theme/controles-de-janela.css";
@@ -120,7 +121,7 @@ export function ControlesDoNo({
   // como na janela do sistema: minimizar, maximizar, fechar.
   const botoes: { controle: Controle; rotulo: string; dica: string; alternado: boolean; desabilitado: boolean; aoClicar: () => void }[] = [];
   if (aoFechar !== undefined) {
-    const rotulo = `Fechar ${objeto}`;
+    const rotulo = t("canvasConfiguracoes.controles.fecharObjeto", { objeto });
     botoes.push({
       controle: "fechar",
       rotulo,
@@ -131,14 +132,14 @@ export function ControlesDoNo({
     });
   }
   if (aoMinimizar !== undefined) {
-    const rotulo = `${minimizada ? "Restaurar" : "Minimizar"} ${objeto}`;
+    const rotulo = t(minimizada ? "canvasConfiguracoes.controles.restaurarObjeto" : "canvasConfiguracoes.controles.minimizarObjeto", { objeto });
     botoes.push({ controle: "minimizar", rotulo, dica: rotulo, alternado: minimizada, desabilitado: false, aoClicar: aoMinimizar });
   }
   if (aoAmpliar !== undefined) {
     botoes.push({
       controle: "ampliar",
-      rotulo: ampliada ? "Sair da tela cheia" : `Ampliar ${objeto}`,
-      dica: ampliada ? "Sair da tela cheia (Esc)" : "Ampliar (tela cheia)",
+      rotulo: ampliada ? t("canvasConfiguracoes.controles.sairTelaCheia") : t("canvasConfiguracoes.controles.ampliarObjeto", { objeto }),
+      dica: ampliada ? t("canvasConfiguracoes.controles.sairTelaCheiaEsc") : t("canvasConfiguracoes.controles.ampliarTelaCheia"),
       alternado: ampliada,
       desabilitado: ampliarDesabilitado,
       aoClicar: aoAmpliar,
@@ -150,7 +151,7 @@ export function ControlesDoNo({
 
   if (noMac) {
     return (
-      <span className="controles-do-no controles-do-no-mac nodrag" role="group" aria-label="Controles da janela">
+      <span className="controles-do-no controles-do-no-mac nodrag" role="group" aria-label={t("canvasConfiguracoes.controles.controlesDaJanela")}>
         {botoes.map((botao) => (
           <button
             key={botao.controle}
@@ -170,7 +171,7 @@ export function ControlesDoNo({
 
   const ordemDoWindows: Readonly<Record<Controle, number>> = { minimizar: 0, ampliar: 1, fechar: 2 };
   return (
-    <span className="controles-do-no controles-do-no-windows nodrag" role="group" aria-label="Controles da janela">
+    <span className="controles-do-no controles-do-no-windows nodrag" role="group" aria-label={t("canvasConfiguracoes.controles.controlesDaJanela")}>
       <span className="separador-dos-controles-do-no" aria-hidden="true" />
       {[...botoes]
         .sort((a, b) => ordemDoWindows[a.controle] - ordemDoWindows[b.controle])

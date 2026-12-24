@@ -1,7 +1,9 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 
+import { t } from "../../i18n";
 import { mensagemDeErro } from "../../shared/api/cliente";
 import type { PerguntaDoApp } from "../../shared/api/tipos";
+import "../../theme/animacao-pergunta.css";
 
 interface Props {
   perguntas: readonly PerguntaDoApp[];
@@ -142,20 +144,20 @@ export function CartaoDePergunta({ perguntas, respondida, desabilitado, aoRespon
   }
 
   const situacao =
-    etapa.tipo === "enviando" ? " · enviando…" : travado ? " · respondida" : "";
+    etapa.tipo === "enviando" ? t("chatETelas.pergunta.situacaoEnviando") : travado ? t("chatETelas.pergunta.situacaoRespondida") : "";
 
   return (
     <div
-      className={`cartao-de-pergunta ${travado ? "cartao-de-pergunta-respondida" : ""}`}
+      className={`cartao-de-pergunta ${travado ? "cartao-de-pergunta-respondida" : "cartao-de-pergunta-pendente"}`}
       role="group"
-      aria-label={perguntas.length === 1 ? "Pergunta do Claude" : "Perguntas do Claude"}
+      aria-label={perguntas.length === 1 ? t("chatETelas.pergunta.ariaUma") : t("chatETelas.pergunta.ariaVarias")}
     >
       <div className="cabecalho-do-cartao">
         <span className="icone-do-cartao" aria-hidden="true">
           <IconePergunta />
         </span>
         <span className="rotulo-tecnico">
-          {perguntas.length === 1 ? "pergunta do claude" : `${perguntas.length} perguntas do claude`}
+          {perguntas.length === 1 ? t("chatETelas.pergunta.rotuloUma") : t("chatETelas.pergunta.rotuloVarias", { n: perguntas.length })}
           {situacao}
         </span>
       </div>
@@ -173,7 +175,7 @@ export function CartaoDePergunta({ perguntas, respondida, desabilitado, aoRespon
             <p id={idDaPergunta} className="texto-da-pergunta texto-longo">
               {pergunta.pergunta}
             </p>
-            {pergunta.multipla && <p className="hint">escolha uma ou mais</p>}
+            {pergunta.multipla && <p className="hint">{t("chatETelas.pergunta.umaOuMais")}</p>}
             <div className="opcoes-da-pergunta">
               {pergunta.opcoes.map((opcao, posicao) => {
                 const marcada = escolha.opcoes.includes(opcao.rotulo);
@@ -202,14 +204,14 @@ export function CartaoDePergunta({ perguntas, respondida, desabilitado, aoRespon
                 <button
                   type="button"
                   className="opcao-da-pergunta opcao-marcada"
-                  aria-label={`Outro: ${escolha.outro}`}
+                  aria-label={t("chatETelas.pergunta.outroAria", { texto: escolha.outro })}
                   aria-pressed
-                  title="Clique para desmarcar"
+                  title={t("chatETelas.pergunta.desmarcar")}
                   disabled={bloqueado}
                   onClick={() => trocarEscolha(indice, { ...escolha, outro: null })}
                 >
                   <span className="rotulo-da-opcao">{escolha.outro}</span>
-                  <span className="descricao-da-opcao">outra resposta</span>
+                  <span className="descricao-da-opcao">{t("chatETelas.pergunta.outraResposta")}</span>
                 </button>
               )}
             </div>
@@ -218,8 +220,8 @@ export function CartaoDePergunta({ perguntas, respondida, desabilitado, aoRespon
                 <input
                   type="text"
                   className="input campo-do-outro"
-                  placeholder="Outro…"
-                  aria-label={`Outra resposta para: ${pergunta.pergunta}`}
+                  placeholder={t("chatETelas.pergunta.outro")}
+                  aria-label={t("chatETelas.pergunta.outraRespostaPara", { pergunta: pergunta.pergunta })}
                   value={rascunho}
                   disabled={bloqueado}
                   onChange={(evento) => {
@@ -234,7 +236,7 @@ export function CartaoDePergunta({ perguntas, respondida, desabilitado, aoRespon
                   disabled={bloqueado || rascunho.trim() === ""}
                   onClick={() => usarOutro(indice)}
                 >
-                  {imediata ? "enviar" : "usar"}
+                  {imediata ? t("chatETelas.pergunta.enviar") : t("chatETelas.pergunta.usar")}
                 </button>
               </div>
             )}
@@ -247,16 +249,16 @@ export function CartaoDePergunta({ perguntas, respondida, desabilitado, aoRespon
             type="button"
             className="btn btn-sm btn-cta"
             disabled={bloqueado || !completa}
-            title={completa ? undefined : "Escolha uma resposta para cada pergunta"}
+            title={completa ? undefined : t("chatETelas.pergunta.escolhaCada")}
             onClick={() => void enviar(escolhas)}
           >
-            Responder
+            {t("chatETelas.pergunta.responder")}
           </button>
         </div>
       )}
       {etapa.tipo === "erro" && (
         <span className="hint-error texto-longo" role="alert">
-          Não foi possível enviar a resposta: {etapa.mensagem}
+          {t("chatETelas.pergunta.erroEnvio", { mensagem: etapa.mensagem })}
         </span>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { t } from "../../i18n";
 import { apiDaJanela } from "../../shared/ponteDoDesktop";
 
 /*
@@ -49,7 +50,7 @@ export function ControlesDaJanela() {
 
   if (!api) return null;
 
-  const rotuloDoMeio = maximizada ? "Restaurar" : "Maximizar";
+  const rotuloDoMeio = maximizada ? t("canvasConfiguracoes.controles.restaurar") : t("canvasConfiguracoes.controles.maximizar");
   const executar = (acao: () => Promise<void>) => () => {
     acao().catch(() => {
       /* a janela pode ter fechado no meio; não há o que avisar */
@@ -57,12 +58,12 @@ export function ControlesDaJanela() {
   };
 
   return (
-    <div className="controles-da-janela no-drag" role="group" aria-label="Controles da janela">
+    <div className="controles-da-janela no-drag" role="group" aria-label={t("canvasConfiguracoes.controles.controlesDaJanela")}>
       <button
         type="button"
         className="botao-da-janela"
-        title="Minimizar"
-        aria-label="Minimizar"
+        title={t("canvasConfiguracoes.controles.minimizar")}
+        aria-label={t("canvasConfiguracoes.controles.minimizar")}
         onClick={executar(api.minimizar)}
       >
         <svg {...PROPS_DO_ICONE}>
@@ -91,8 +92,8 @@ export function ControlesDaJanela() {
       <button
         type="button"
         className="botao-da-janela botao-da-janela-fechar"
-        title="Fechar"
-        aria-label="Fechar"
+        title={t("canvasConfiguracoes.controles.fechar")}
+        aria-label={t("canvasConfiguracoes.controles.fechar")}
         onClick={executar(api.fechar)}
       >
         <svg {...PROPS_DO_ICONE}>

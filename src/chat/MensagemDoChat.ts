@@ -1,7 +1,7 @@
 import type { CategoriaDoAnexo } from "../orquestracao/Anexo";
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import type { AcaoDoApp } from "./AcaoDoApp";
-import type { UsoDaResposta } from "./MotorDeChat";
+import type { CausaDaFalhaDaResposta, UsoDaResposta } from "./MotorDeChat";
 import { ehOrigemDaPergunta, OrigemDaPergunta } from "./OrigemDaPergunta";
 
 export type PapelNaConversa = "usuario" | "claude";
@@ -59,6 +59,26 @@ export interface DadosDaMensagemDoChat {
    * nas digitadas, nas respostas e nas mensagens gravadas antes do campo.
    */
   origem?: OrigemDaPergunta;
+  /**
+   * Desde quando a resposta em andamento está pausada (processo congelado),
+   * em ISO. Só existe enquanto a pausa dura: ausente nas demais mensagens.
+   */
+  pausadaDesde?: string;
+  /** Só numa resposta que falhou por uma causa que muda a tela (ex.: "login_expirado"); ausente nas demais. */
+  causaDaFalha?: CausaDaFalhaDaResposta;
+  /**
+   * Como o usuário resolveu cada cartão de ação da resposta, pela posição em
+   * `acoes` (texto). Só existe depois da primeira resolução: ausente nas
+   * mensagens gravadas antes do campo.
+   */
+  acoesResolvidas?: Record<string, ResolucaoDaAcao>;
+}
+
+/** `feita`: o cartão foi executado (criada, aplicada...); `descartada`: o usuário o dispensou. */
+export type ResolucaoDaAcao = "feita" | "descartada";
+
+export function ehResolucaoDaAcao(valor: unknown): valor is ResolucaoDaAcao {
+  return valor === "feita" || valor === "descartada";
 }
 
 /**
@@ -83,6 +103,10 @@ export class MensagemDoChat {
     private autorizacaoPendenteAtual: AutorizacaoPendente | null,
     /** De onde veio a pergunta, quando não foi digitada; ausente nas demais mensagens. */
     public readonly origem?: OrigemDaPergunta,
+    /** Desde quando a resposta está pausada (ms); nulo fora da pausa. */
+    private pausadaDesdeMs: number | null = null,
+    private acoesResolvidasAtuais: Readonly<Record<string, ResolucaoDaAcao>> = {},
+    private causaDaFalhaAtual: CausaDaFalhaDaResposta | null = null,
   ) {}
 
   static pergunta(
@@ -128,6 +152,12 @@ export class MensagemDoChat {
       copiarAutorizacaoPendente(dados.autorizacaoPendente ?? null),
       // O arquivo pode trazer qualquer coisa: só uma origem conhecida sobrevive.
       ehOrigemDaPergunta(dados.origem) ? dados.origem : undefined,
+      dados.situacao === "respondendo" && typeof dados.pausadaDesde === "string"
+        ? Date.parse(dados.pausadaDesde)
+        : null,
+      copiarResolucoes(dados.acoesResolvidas),
+      // Só uma causa conhecida sobrevive, e só numa resposta que falhou.
+      dados.situacao === "falhou" && dados.causaDaFalha === "login_expirado" ? "login_expirado" : null,
     );
   }
 
@@ -143,6 +173,11 @@ export class MensagemDoChat {
     return this.situacaoAtual === "respondendo";
   }
 
+  /** Se a resposta em andamento está pausada (o processo do Claude Code congelado). */
+  get pausada(): boolean {
+    return this.respondendo && this.pausadaDesdeMs !== null;
+  }
+
   get autorizacaoPendente(): AutorizacaoPendente | null {
     return this.autorizacaoPendenteAtual;
   }
@@ -151,8 +186,29 @@ export class MensagemDoChat {
     return this.perguntasAtuais;
   }
 
+  get quantidadeDeAcoes(): number {
+    return this.acoesAtuais.length;
+  }
+
+  resolucaoDaAcao(indice: number): ResolucaoDaAcao | undefined {
+    return this.acoesResolvidasAtuais[String(indice)];
+  }
+
+  /** Guarda como o usuário resolveu o cartão da ação `indice`. */
+  resolverAcao(indice: number, resolucao: ResolucaoDaAcao): void {
+    this.acoesResolvidasAtuais = { ...this.acoesResolvidasAtuais, [String(indice)]: resolucao };
+  }
+
   acrescentar(trecho: string): void {
     this.textoAtual += trecho;
+  }
+
+  pausar(agora: Date): void {
+    this.pausadaDesdeMs = agora.getTime();
+  }
+
+  continuar(): void {
+    this.pausadaDesdeMs = null;
   }
 
   concluir(
@@ -170,17 +226,21 @@ export class MensagemDoChat {
     this.usoAtual = uso;
     this.autorizacaoPendenteAtual = copiarAutorizacaoPendente(autorizacaoPendente);
     this.situacaoAtual = "concluida";
+    this.pausadaDesdeMs = null;
   }
 
   /** Guarda o texto que chegou até a falha; o motivo vira aviso, para a tela mostrar. */
-  falhar(motivo: string, uso: UsoDaResposta | null): void {
+  falhar(motivo: string, uso: UsoDaResposta | null, causa?: CausaDaFalhaDaResposta): void {
     this.avisosAtuais = [...this.avisosAtuais, motivo];
+    this.causaDaFalhaAtual = causa ?? null;
     this.usoAtual = uso;
     this.situacaoAtual = "falhou";
+    this.pausadaDesdeMs = null;
   }
 
   cancelar(): void {
     this.situacaoAtual = "cancelada";
+    this.pausadaDesdeMs = null;
   }
 
   paraDados(): DadosDaMensagemDoChat {
@@ -198,8 +258,27 @@ export class MensagemDoChat {
       autorizacaoPendente: this.autorizacaoPendenteAtual === null ? null : { ...this.autorizacaoPendenteAtual },
       // Só quando existe: as mensagens sem origem continuam com o mesmo formato de antes.
       ...(this.origem === undefined ? {} : { origem: this.origem }),
+      // Idem: só durante a pausa, as demais mensagens ficam como antes.
+      ...(this.pausadaDesdeMs === null ? {} : { pausadaDesde: new Date(this.pausadaDesdeMs).toISOString() }),
+      // Idem: só depois da primeira resolução de um cartão.
+      ...(Object.keys(this.acoesResolvidasAtuais).length === 0 ? {} : { acoesResolvidas: { ...this.acoesResolvidasAtuais } }),
+      // Idem: só na resposta que falhou por uma causa que muda a tela.
+      ...(this.causaDaFalhaAtual === null ? {} : { causaDaFalha: this.causaDaFalhaAtual }),
     };
   }
+}
+
+/** O arquivo pode trazer qualquer coisa: só índices numéricos com resolução conhecida sobrevivem. */
+function copiarResolucoes(dados: unknown): Record<string, ResolucaoDaAcao> {
+  const copia: Record<string, ResolucaoDaAcao> = {};
+  if (typeof dados === "object" && dados !== null) {
+    for (const [chave, valor] of Object.entries(dados)) {
+      if (/^\d+$/.test(chave) && ehResolucaoDaAcao(valor)) {
+        copia[chave] = valor;
+      }
+    }
+  }
+  return copia;
 }
 
 /** Cópia congelada, só com os dois campos: o objeto de valor não muda depois de criado. */

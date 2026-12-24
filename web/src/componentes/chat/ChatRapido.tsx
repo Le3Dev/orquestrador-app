@@ -8,6 +8,9 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -29,6 +32,8 @@ import {
   TEXTO_PADRAO_DOS_ANEXOS,
   TIPOS_ACEITOS_NO_SELETOR,
 } from "../../shared/anexos";
+import { t } from "../../i18n";
+import { ehAcaoDePausaDoOrquestrador } from "../../shared/api/acaoDePausa";
 import { type AnexoParaEnvio, api, mensagemDeErro } from "../../shared/api/cliente";
 import type {
   AnexoDaMensagemDoChat,
@@ -37,7 +42,25 @@ import type {
   PreferenciasDoChat,
   ResumoDoOrquestrador,
 } from "../../shared/api/tipos";
-import { comandoDoPrompt, completarComando, dicaDeComando } from "../../shared/comandosDoPrompt";
+import { useRotuloDoMotor } from "../../shared/catalogoDosMotores";
+import type { ComandoDoPrompt } from "../../shared/api/tipos";
+import {
+  acharComando,
+  aceitaArgumento,
+  ATALHO_DE_TEXTO,
+  dicaDoComando,
+  filtrarComandos,
+  idDoItemDeComando,
+  lerComandoDigitado,
+  nomeSendoDigitado,
+  pedeArgumento,
+  textoCompletado,
+  type ComandoDigitado,
+} from "../../shared/comandosDoPrompt";
+import { useComandosDoChatRapido } from "../../shared/hooks/useComandosDoPrompt";
+import { LinhaDeDica } from "../canvas/LinhaDeDica";
+import { MenuDeComandos } from "../canvas/MenuDeComandos";
+import "../../theme/comandos-de-barra.css";
 import { juntarDitado } from "../../shared/ditado/texto";
 import { perguntaDaMensagemDaEscuta } from "../../shared/escuta/mensagemDaEscuta";
 import { montarPedidoDeResposta } from "../../shared/escuta/pedidoDeResposta";
@@ -46,6 +69,7 @@ import {
   type EstadoDoChatNaTela,
   type MensagemDoChatNaTela,
   pedidoDeAutorizacaoAtual,
+  respostaPausada,
   textoParaMostrar,
   ultimoModeloUsado,
 } from "../../shared/estado/aplicarEventoDoChat";
@@ -58,8 +82,11 @@ import {
   moverGeometriaDoChat,
   PASSO_DE_MOVER_O_CHAT,
 } from "../../shared/geometriaDoChat";
+import { useHistoricoDoPrompt } from "../../shared/hooks/useHistoricoDoPrompt";
 import { useMelhorarPrompt } from "../../shared/hooks/useMelhorarPrompt";
 import { useModoInvisivel } from "../../shared/hooks/useModoInvisivel";
+import { useMotoresDoChat } from "../../shared/hooks/useMotoresDoChat";
+import { usePausaLonga } from "../../shared/hooks/usePausaLonga";
 import {
   ALTURA_DA_CONVERSA_DO_CHAT,
   LARGURA_DO_CHAT_FIXO,
@@ -73,22 +100,33 @@ import {
 import type { CapturaDeTela } from "../../shared/ponteDoDesktop";
 import { BotaoDeDitado } from "../BotaoDeDitado";
 import { ChipDeAnexo } from "../ChipDeAnexo";
+import { IconeContinuar, IconeEnter, IconeFechar, IconePausar } from "../Icones";
 import { AvisoDaMelhoria, BotaoDeMelhorar } from "../MelhoriaDoPrompt";
 import { TextoFormatado } from "../TextoFormatado";
-import { AvisoDaEscuta } from "./AvisoDaEscuta";
+import { AvisoDeLoginExpirado } from "../AvisoDeLoginExpirado";
+// Escuta/transcrição desativada temporariamente: AvisoDaEscuta, IndicadorDaEscuta e PainelDaTranscricao
+// deixaram de ser importados (os componentes continuam existindo, só não são mais usados aqui).
 import { CartaoDeAcao, type PropsDasAcoesDoChat } from "./CartaoDeAcao";
-import { CartaoDeAutorizacao } from "./CartaoDeAutorizacao";
+import { CartaoDeAutorizacao, PERGUNTA_APOS_AUTORIZAR } from "./CartaoDeAutorizacao";
+import { CartaoDePausaDoOrquestrador } from "./CartaoDePausaDoOrquestrador";
 import { CartaoDePergunta } from "./CartaoDePergunta";
+import { CartaoDeRotina } from "./CartaoDeRotina";
 import { CartaoDeSubagente } from "./CartaoDeSubagente";
 import { HoraDaMensagem } from "./HoraDaMensagem";
-import { IndicadorDaEscuta } from "./IndicadorDaEscuta";
 import { MenuDeMaisAcoes, type ItemDoMenuDeMaisAcoes } from "./MenuDeMaisAcoes";
-import { PainelDaTranscricao } from "./PainelDaTranscricao";
 import { SeletorDeModelo } from "./SeletorDeModelo";
 import "../../theme/chat-lateral.css";
 import "../../theme/controles-de-janela.css";
 
+/** Um blur até este tempo depois de pedir o foco é da troca de foco da janela, não de o usuário sair do chat. */
+const TOLERANCIA_DO_BLUR_APOS_FOCAR_MS = 400;
+/** Altura máxima do campo (px). */
 const ALTURA_MAXIMA_DO_CAMPO = 140;
+
+/** Antes da lista do servidor (ou se ela falhar), o chat ainda conhece o /clear. */
+const COMANDOS_LOCAIS_DO_CHAT: readonly ComandoDoPrompt[] = [
+  { nome: "clear", descricao: t("chatETelas.comandosDeBarra.chatDescClear"), grupo: "app", acao: "app", disponivel: true },
+];
 /** A altura (px) que o chat móvel assume ao ser movido pela primeira vez, sem conversa à vista. */
 const ALTURA_PADRAO_DO_CHAT_MOVEL = 420;
 /** Quanto a seta do teclado muda a altura da conversa (px). */
@@ -257,12 +295,12 @@ function AlcaDaLargura({ largura, aoMudar, lado }: PropsDaAlca) {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Largura do chat"
+      aria-label={t("chatETelas.chat.largura")}
       aria-valuenow={aoVivo ?? largura}
       aria-valuemin={LARGURA_DO_CHAT_FIXO.minima}
       aria-valuemax={LARGURA_DO_CHAT_FIXO.maxima}
       tabIndex={0}
-      title="Arraste para mudar a largura do chat · dois cliques voltam ao padrão"
+      title={t("chatETelas.chat.larguraTitulo")}
       className={`alca-do-chat-lateral alca-do-chat-lateral-${lado} nodrag nopan nowheel ${aoVivo === null ? "" : "alca-arrastando"}`}
       onPointerDown={aoApertar}
       onPointerMove={aoMover}
@@ -340,26 +378,8 @@ function IconeOlho({ cortado }: { cortado: boolean }) {
   );
 }
 
-/** Escuta do áudio (sem o modo invisível): fones de ouvido. */
-function IconeFones() {
-  return (
-    <IconeDaBarra>
-      <path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3" />
-      <rect x="3.5" y="14" width="4" height="6" rx="1.6" />
-      <rect x="16.5" y="14" width="4" height="6" rx="1.6" />
-    </IconeDaBarra>
-  );
-}
-
-/** Painel da transcrição: um balão de fala com linhas de texto. */
-function IconeTranscricao() {
-  return (
-    <IconeDaBarra>
-      <path d="M4.5 5.5h15a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4.5 3.5v-3.5h-1a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" />
-      <path d="M7.5 9.5h9M7.5 12.5h5.5" />
-    </IconeDaBarra>
-  );
-}
+// Escuta/transcrição desativada temporariamente: IconeFones e IconeTranscricao (usados só nos
+// botões removidos "Escuta do áudio" e "Transcrição") deixaram de ser definidos aqui.
 
 /** Alterações autorizadas: um escudo com o visto. */
 function IconeEscudo() {
@@ -437,12 +457,12 @@ function IconeOpacidade() {
 /** O controle deslizante da opacidade do chat inteiro (de 20% a 100%, de 10 em 10). */
 function ControleDeOpacidade({ valor, aoMudar }: { valor: number; aoMudar: (opacidade: number) => void }) {
   return (
-    <label className="controle-de-opacidade" title="Opacidade (Ctrl+Alt+ + / −)">
+    <label className="controle-de-opacidade" title={t("chatETelas.chat.opacidadeTitulo")}>
       <IconeOpacidade />
       <input
         type="range"
         className="controle-de-opacidade-faixa"
-        aria-label="Opacidade do chat"
+        aria-label={t("chatETelas.chat.opacidade")}
         aria-valuetext={`${Math.round(valor * 100)}%`}
         min={OPACIDADE_DO_CHAT.minima}
         max={OPACIDADE_DO_CHAT.maxima}
@@ -456,15 +476,15 @@ function ControleDeOpacidade({ valor, aoMudar }: { valor: number; aoMudar: (opac
 
 /** Verbos seguidos direto do alvo, sem dois-pontos ("lendo README.md…", "chamando o subagente coach…"). */
 const VERBOS_DE_ARQUIVO: ReadonlySet<string> = new Set([
-  "lendo",
-  "editando",
-  "escrevendo",
-  "chamando o subagente",
+  t("chatETelas.chat.verboLendo"),
+  t("chatETelas.chat.verboEditando"),
+  t("chatETelas.chat.verboEscrevendo"),
+  t("chatETelas.chat.verboSubagente"),
 ]);
 
 /** O que aparece quando a ferramenta chega sem detalhe e o verbo sozinho não faz sentido. */
 const ATIVIDADES_SEM_DETALHE: Readonly<Record<string, string>> = {
-  Agent: "chamando um subagente",
+  Agent: t("chatETelas.chat.verboUmSubagente"),
 };
 
 /**
@@ -473,17 +493,17 @@ const ATIVIDADES_SEM_DETALHE: Readonly<Record<string, string>> = {
  */
 function descreverAtividade({ ferramenta, detalhe }: AtividadeDaResposta): string {
   const verbos: Readonly<Record<string, string>> = {
-    WebSearch: "pesquisando na web",
-    WebFetch: "abrindo página",
-    Read: "lendo",
-    Grep: "procurando",
-    Glob: "listando arquivos",
-    Edit: "editando",
-    NotebookEdit: "editando",
-    Write: "escrevendo",
-    PowerShell: "rodando",
-    Bash: "rodando",
-    Agent: "chamando o subagente",
+    WebSearch: t("chatETelas.chat.verboPesquisando"),
+    WebFetch: t("chatETelas.chat.verboAbrindo"),
+    Read: t("chatETelas.chat.verboLendo"),
+    Grep: t("chatETelas.chat.verboProcurando"),
+    Glob: t("chatETelas.chat.verboListando"),
+    Edit: t("chatETelas.chat.verboEditando"),
+    NotebookEdit: t("chatETelas.chat.verboEditando"),
+    Write: t("chatETelas.chat.verboEscrevendo"),
+    PowerShell: t("chatETelas.chat.verboRodando"),
+    Bash: t("chatETelas.chat.verboRodando"),
+    Agent: t("chatETelas.chat.verboSubagente"),
   };
   const verbo = verbos[ferramenta];
   if (verbo === undefined) {
@@ -548,14 +568,47 @@ function ImagemAmpliada({ imagem, aoFechar }: { imagem: AnexoDaMensagemDoChat; a
         <img src={api.enderecoDoAnexoDoChat(imagem.arquivo)} alt={imagem.nome} />
         <figcaption>
           <span className="truncate">{imagem.nome}</span>
-          <button ref={fechar} type="button" className="botao-icone" title="Fechar (Esc)" aria-label="Fechar" onClick={aoFechar}>
-            ✕
+          <button ref={fechar} type="button" className="botao-icone" title={t("chatETelas.chat.fecharEsc")} aria-label={t("comum.fechar")} onClick={aoFechar}>
+            <IconeFechar tamanho={14} />
           </button>
         </figcaption>
       </figure>
     </div>,
     document.body,
   );
+}
+
+/**
+ * Se a pergunta cuja resposta falhou por login expirado pode ser repetida daqui, e por que não. Só a última
+ * resposta da conversa, de uma pergunta sem anexos (a nova tentativa vai só com o texto), e que falhou antes de
+ * produzir qualquer coisa: com texto ou ações, ela já pode ter usado ferramentas, e repetir poderia refazê-las.
+ */
+function repeticaoDaPergunta(
+  mensagens: readonly MensagemDoChatNaTela[],
+  indice: number,
+  enviar: (pergunta: string, anexos?: readonly AnexoParaEnvio[], opcoes?: { origem?: OrigemDaPergunta }) => Promise<void>,
+): { aoTentarDeNovo: (() => Promise<void>) | null; semRepetirPorque: string | null } {
+  const resposta = mensagens[indice];
+  const pergunta = mensagens[indice - 1];
+  if (resposta === undefined || pergunta === undefined || pergunta.papel !== "usuario") {
+    return { aoTentarDeNovo: null, semRepetirPorque: null };
+  }
+  const semRepetirPorque =
+    indice !== mensagens.length - 1
+      ? t("canvasNos.loginExpirado.semRepetirDepois")
+      : pergunta.anexos.length > 0
+        ? t("canvasNos.loginExpirado.semRepetirAnexos")
+        : resposta.texto.trim() !== "" || resposta.acoes.length > 0
+          ? t("canvasNos.loginExpirado.semRepetirParcial")
+          : null;
+  if (semRepetirPorque !== null) {
+    return { aoTentarDeNovo: null, semRepetirPorque };
+  }
+  const origem = pergunta.origem;
+  return {
+    aoTentarDeNovo: () => (origem === undefined ? enviar(pergunta.texto) : enviar(pergunta.texto, [], { origem })),
+    semRepetirPorque: null,
+  };
 }
 
 interface PropsDaMensagem extends PropsDasAcoesDoChat {
@@ -591,8 +644,8 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
                   key={anexo.arquivo}
                   type="button"
                   className="miniatura-do-anexo"
-                  title={`${anexo.nome} · clique para ampliar`}
-                  aria-label={`Ampliar ${anexo.nome}`}
+                  title={t("chatETelas.chat.ampliarTitulo", { nome: anexo.nome })}
+                  aria-label={t("chatETelas.chat.ampliar", { nome: anexo.nome })}
                   onClick={() => setAmpliada(anexo)}
                 >
                   <img src={api.enderecoDoAnexoDoChat(anexo.arquivo)} alt={anexo.nome} />
@@ -611,8 +664,8 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
         )}
         {textoVisivel !== "" && <p className="texto-longo">{textoVisivel}</p>}
         {mensagem.origem === "escuta" && (
-          <span className="selo-da-escuta" title="Pergunta detectada pela escuta do áudio, no modo invisível">
-            escuta
+          <span className="selo-da-escuta" title={t("chatETelas.chat.escutaTitulo")}>
+            {t("chatETelas.chat.escuta")}
           </span>
         )}
         <HoraDaMensagem criadaEm={mensagem.criadaEm} />
@@ -622,20 +675,20 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
   }
 
   const respondendo = mensagem.situacao === "respondendo";
+  const pausada = respondendo && (mensagem.pausadaDesde ?? null) !== null;
   const texto = textoParaMostrar(mensagem.texto, respondendo);
   // Só a resposta pronta, com texto, vai para o canvas.
   const arrastavel = mensagem.situacao === "concluida" && texto !== "";
   return (
     <article className="mensagem-do-claude" aria-busy={respondendo}>
       {texto !== "" && (
-        <div className={respondendo ? "texto-respondendo" : undefined}>
+        // Pausada, o cursor de digitação some: nada está chegando.
+        <div className={respondendo && !pausada ? "texto-respondendo" : undefined}>
           <TextoFormatado texto={texto} className="markdown-compacto" />
         </div>
       )}
       {respondendo && texto === "" && (
-        <p className="mono text-muted">
-          pensando<span className="cursor" />
-        </p>
+        <p className="mono text-muted">{pausada ? t("chatETelas.pausa.pausado") : <>{t("chatETelas.chat.pensando")}<span className="cursor" /></>}</p>
       )}
       {respondendo && atividade !== null && atividade.mensagemId === mensagem.id && (
         <p className="mono truncate text-secondary" title={atividade.detalhe}>
@@ -647,12 +700,15 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
           {aviso}
         </div>
       ))}
-      {mensagem.situacao === "falhou" && (
+      {/* No login expirado, o aviso com a ação de entrar fica fora da mensagem memorizada (depende do chat todo). */}
+      {mensagem.situacao === "falhou" && mensagem.causaDaFalha !== "login_expirado" && (
         <div className="alert alert-error" role="alert">
-          A resposta falhou{mensagem.motivoDaFalha === null ? "." : `: ${mensagem.motivoDaFalha}`}
+          {mensagem.motivoDaFalha === null
+            ? t("chatETelas.chat.respostaFalhou")
+            : t("chatETelas.chat.respostaFalhouMotivo", { motivo: mensagem.motivoDaFalha })}
         </div>
       )}
-      {mensagem.situacao === "cancelada" && <p className="mono text-muted">resposta cancelada</p>}
+      {mensagem.situacao === "cancelada" && <p className="mono text-muted">{t("chatETelas.chat.respostaCancelada")}</p>}
       {/* Um cartão por ação, pelo tipo; a posição na resposta é a chave (as de subagente não têm pasta). */}
       {mensagem.acoes.map((acao, indice) =>
         acao.tipo === "abrir_orquestrador" ? (
@@ -664,8 +720,25 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
             aoAtualizarOrquestradores={aoAtualizarOrquestradores}
             orquestradores={orquestradores}
           />
+        ) : ehAcaoDePausaDoOrquestrador(acao) ? (
+          <CartaoDePausaDoOrquestrador key={`${acao.tipo}:${indice}`} acao={acao} orquestradores={orquestradores} aoAtualizarOrquestradores={aoAtualizarOrquestradores} />
+        ) : acao.tipo === "criar_rotina" ? (
+          <CartaoDeRotina
+            key={`${acao.tipo}:${indice}`}
+            acao={acao}
+            orquestradores={orquestradores}
+            mensagemId={mensagem.id}
+            indice={indice}
+            resolvida={mensagem.acoesResolvidas?.[String(indice)]}
+          />
         ) : (
-          <CartaoDeSubagente key={`${acao.tipo}:${indice}`} acao={acao} />
+          <CartaoDeSubagente
+            key={`${acao.tipo}:${indice}`}
+            acao={acao}
+            mensagemId={mensagem.id}
+            indice={indice}
+            resolvida={mensagem.acoesResolvidas?.[String(indice)]}
+          />
         ),
       )}
       <footer className="rodape-da-mensagem mono text-muted">
@@ -680,7 +753,7 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
           <span
             className="alca-da-resposta"
             draggable
-            title="Arraste para o canvas: a resposta vira uma nota onde for solta"
+            title={t("chatETelas.chat.arrastarTitulo")}
             onDragStart={(evento) => {
               evento.dataTransfer.setData(TIPO_DA_RESPOSTA_DO_CHAT, texto);
               evento.dataTransfer.setData("text/plain", texto);
@@ -688,7 +761,7 @@ const MensagemNaConversa = memo(function MensagemNaConversa({
             }}
           >
             <IconeArrastar />
-            arrastar
+            {t("chatETelas.chat.arrastar")}
           </span>
         )}
       </footer>
@@ -702,11 +775,34 @@ function assinaturaDaUltima(chat: EstadoDoChatNaTela): string {
   return ultima === undefined ? "" : `${ultima.id}:${ultima.situacao}`;
 }
 
+/** Desde quando a resposta em andamento está pausada; nulo se não está. */
+function inicioDaPausa(chat: EstadoDoChatNaTela): string | null {
+  const pausada = chat.mensagens.find((mensagem) => mensagem.situacao === "respondendo" && (mensagem.pausadaDesde ?? null) !== null);
+  return pausada?.pausadaDesde ?? null;
+}
+
 /**
- * O chat rápido com o Claude, no centro de baixo do canvas: um composer
+ * Pausada há mais de 2 min, avisa que continuar pode recomeçar a resposta do
+ * zero (a conexão do processo congelado com a API cai). Antes disso, nada.
+ */
+function AvisoDePausaLonga({ desde }: { desde: string }) {
+  const longa = usePausaLonga(desde);
+  if (!longa) {
+    return null;
+  }
+  return (
+    <p className="hint-warning px-3" role="status" data-testid="aviso-de-pausa-longa">
+      {t("chatETelas.chat.pausaLonga")}
+    </p>
+  );
+}
+
+/**
+ * O chat rápido com o motor escolhido (o Claude Code, o Codex, o Copilot, o Antigravity ou um agente cadastrado; no
+ * Automático, o motor padrão dos novos orquestradores), no centro de baixo do canvas: um composer
  * (Enter envia, Shift+Enter quebra linha, Esc cancela ou oculta, "/clear"
- * limpa) e, acima dele, a conversa. Respostas em Markdown, com o cursor
- * enquanto chegam, cartões para as ações que o Claude sugere no app e
+ * limpa; ↑ e ↓ percorrem as perguntas já enviadas, como no terminal) e, acima dele, a conversa. Respostas em Markdown, com o cursor
+ * enquanto chegam, cartões para as ações que o motor sugere no app e
  * cartões de pergunta com opções clicáveis (a escolha vai como a próxima pergunta).
  * O microfone dita a pergunta por voz (Esc, com ele focado, descarta a gravação).
  *
@@ -757,6 +853,8 @@ export function ChatRapido({
   const [enviando, setEnviando] = useState(false);
   const [quantasMensagens, setQuantasMensagens] = useState(MENSAGENS_POR_PAGINA);
   const [pedidoDeCancelar, setPedidoDeCancelar] = useState(false);
+  // Pausar ou continuar a resposta à espera do servidor: o botão fica desabilitado até o evento chegar.
+  const [alternandoPausa, setAlternandoPausa] = useState(false);
   const [arrastando, setArrastando] = useState(false);
   // Assinatura da última mensagem quando a conversa foi ocultada; nula = visível.
   const [ocultaEm, setOcultaEm] = useState<string | null>(() =>
@@ -773,7 +871,6 @@ export function ChatRapido({
     ativo: modoAtivo,
     escutaDisponivel,
     escutaManualLigada,
-    alternarEscutaManual,
     entrar: entrarNoModo,
     capturarTela,
     aoCapturarQuadro,
@@ -795,16 +892,61 @@ export function ChatRapido({
   const rolagem = useRef<HTMLDivElement>(null);
   const acompanhando = useRef(true);
 
+  // Quem responde (o escolhido ou o do Automático) e quem melhora o pedido e confirma as perguntas da escuta.
+  const motoresDoChat = useMotoresDoChat(chat.preferencias.motor ?? null, !desconectado);
+  const nomeDoMotor = useRotuloDoMotor(motoresDoChat.chat, true);
+  const nomeDasChamadasCurtas = useRotuloDoMotor(motoresDoChat.chamadasCurtas, true);
   const respondendo = chat.situacao === "respondendo";
   const cancelando = pedidoDeCancelar && respondendo;
+  // A resposta segue "em andamento" pausada: enviar continua bloqueado e o Esc ainda cancela.
+  const pausada = respondendo && respostaPausada(chat);
+  const pausadaDesde = pausada ? inicioDaPausa(chat) : null;
   const temMensagens = chat.mensagens.length > 0;
   // Fixo, a conversa nunca se oculta.
   const oculta = !fixo && ocultaEm !== null;
   const novidadeOculta = oculta && ocultaEm !== assinaturaDaUltima(chat);
-  // A captura do modo invisível segue para o Claude, mas nunca aparece entre os pendentes (só visual).
+  // A captura do modo invisível segue para o motor, mas nunca aparece entre os pendentes (só visual).
   const anexosVisiveis = anexos.filter((anexo) => !ehCapturaDeTela(anexo.nome));
   const temConteudo = texto.trim() !== "" || anexos.length > 0;
-  const dica = dicaDeComando(texto, respondendo);
+  // Aviso de um texto com cara de comando que o chat não conhece: vale enquanto o texto for o mesmo.
+  const [avisoDeComando, setAvisoDeComando] = useState<{ texto: string; para: string } | null>(null);
+  // O menu de "/": só os comandos que rodam no chat agora (o servidor filtra pela autorização e pelo motor).
+  // Cada /clear (conta nova, autorização desfeita) busca a lista de novo.
+  const [limpezas, setLimpezas] = useState(0);
+  const servidorDeComandos = useComandosDoChatRapido(
+    `${limpezas}|${chat.alteracoesAutorizadas === true}|${motoresDoChat.chat}`,
+    texto.trimStart().startsWith("/"),
+  );
+  const comandos = servidorDeComandos.comandos ?? COMANDOS_LOCAIS_DO_CHAT;
+  // O texto em que o Esc fechou o menu: digitar de novo o reabre.
+  const [menuDispensadoEm, setMenuDispensadoEm] = useState<string | null>(null);
+  // O item em destaque, valendo para o pedaço do nome em que as setas o escolheram.
+  const [destaque, setDestaque] = useState<{ parcial: string; indice: number } | null>(null);
+  const idDoMenu = useId();
+  const parcial = nomeSendoDigitado(texto);
+  const filtrados = useMemo(() => (parcial === null ? [] : filtrarComandos(comandos, parcial)), [comandos, parcial]);
+  const menuAberto =
+    parcial !== null && menuDispensadoEm !== texto && (filtrados.length > 0 || servidorDeComandos.carregando);
+  const exato = parcial === null ? -1 : filtrados.findIndex((comando) => comando.nome.toLowerCase() === parcial.toLowerCase());
+  const ativo = Math.min(
+    destaque !== null && destaque.parcial === parcial ? destaque.indice : Math.max(exato, 0),
+    Math.max(filtrados.length - 1, 0),
+  );
+  const destacado = menuAberto ? filtrados[ativo] : undefined;
+  // O nome no campo é o do item em destaque: só aí o Enter roda; senão, ele só completa (como o Tab).
+  const destacadoExato = destacado !== undefined && parcial !== null && destacado.nome.toLowerCase() === parcial.toLowerCase();
+  const digitado = lerComandoDigitado(texto);
+  const comandoDigitado = digitado === null ? undefined : acharComando(comandos, digitado.nome);
+  const comandoEmFoco = destacado ?? comandoDigitado;
+  const dica =
+    (avisoDeComando?.para === texto ? avisoDeComando.texto : null) ??
+    (comandoEmFoco !== undefined && respondendo
+      ? t("chatETelas.comandosDeBarra.chatIndisponivelNaResposta", { nome: comandoEmFoco.nome })
+      : destacado !== undefined
+        ? dicaDoComando(destacado, false, destacadoExato)
+        : comandoDigitado !== undefined && digitado !== null
+          ? dicaDoComando(comandoDigitado, digitado.argumento !== "")
+          : null);
   const ultima = chat.mensagens.at(-1);
   const pedidoDeAutorizacao = pedidoDeAutorizacaoAtual(chat);
   function ajustarAltura(): void {
@@ -815,10 +957,19 @@ export function ChatRapido({
     }
   }
 
+  // A altura acompanha o texto já aplicado no campo: depois de um envio (que limpa o campo após um
+  // `await`), um requestAnimationFrame podia medir o texto antigo e deixar o campo alto.
+  useLayoutEffect(() => {
+    const elemento = campo.current;
+    if (elemento !== null) {
+      elemento.style.height = "auto";
+      elemento.style.height = `${Math.min(elemento.scrollHeight, ALTURA_MAXIMA_DO_CAMPO)}px`;
+    }
+  }, [texto]);
+
   function limparCampo(): void {
     setTexto("");
     setOrigemDoComposer(null);
-    requestAnimationFrame(ajustarAltura);
   }
 
   /** O ✨ troca o texto do campo (e o "desfazer" o devolve); não envia nada. */
@@ -829,6 +980,29 @@ export function ChatRapido({
       requestAnimationFrame(ajustarAltura);
     },
     onde: "chat",
+  });
+  // As perguntas digitadas (sem as que o app manda sozinho) voltam pelo ↑, como no terminal.
+  const enviados = useMemo(
+    () =>
+      chat.mensagens
+        .filter(
+          (mensagem) =>
+            mensagem.papel === "usuario" &&
+            mensagem.texto !== TEXTO_PADRAO_DOS_ANEXOS &&
+            mensagem.texto !== PERGUNTA_APOS_AUTORIZAR,
+        )
+        .map((mensagem) => mensagem.texto),
+    [chat.mensagens],
+  );
+  const historico = useHistoricoDoPrompt({
+    enviados,
+    texto,
+    campo,
+    aoTrocarTexto: (novo) => {
+      // Um envio antigo com "/" volta com o menu fechado: as setas seguem no histórico.
+      setMenuDispensadoEm(novo);
+      setTexto(novo);
+    },
   });
 
   const anexar = useCallback(
@@ -860,7 +1034,7 @@ export function ChatRapido({
     try {
       quadro = imagemDaCaptura(captura);
     } catch (falha) {
-      setErro(`Não foi possível guardar o quadro: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroGuardarQuadro", { mensagem: mensagemDeErro(falha) }));
       return;
     }
     const problema = problemaDoAnexo(
@@ -869,7 +1043,7 @@ export function ChatRapido({
     );
     if (problema !== null) {
       liberarAnexos([quadro]);
-      setErro(`${problema} O quadro não foi guardado.`);
+      setErro(t("chatETelas.chat.quadroNaoGuardado", { problema }));
       return;
     }
     anexosAtuais.current = [...anexosAtuais.current, quadro];
@@ -893,11 +1067,13 @@ export function ChatRapido({
     setEnviando(true);
     try {
       await api.limparChat();
+      setLimpezas((total) => total + 1);
       escuta.limparTrechos();
+      historico.registrar(texto);
       limparCampo();
       setOcultaEm(null);
     } catch (falha) {
-      setErro(`Não foi possível limpar a conversa: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroLimpar", { mensagem: mensagemDeErro(falha) }));
     } finally {
       setEnviando(false);
     }
@@ -927,19 +1103,19 @@ export function ChatRapido({
           ).length;
           if (imagensAnexadas >= MAXIMO_DE_IMAGENS) {
             throw new Error(
-              `No modo invisível a tela ocupa uma das ${MAXIMO_DE_IMAGENS} imagens: remova uma imagem anexada.`,
+              t("chatETelas.chat.invisivelMaxImagens", { max: MAXIMO_DE_IMAGENS }),
             );
           }
           if (anexos.length >= MAXIMO_DE_ANEXOS) {
             throw new Error(
-              `No modo invisível a tela ocupa um dos ${MAXIMO_DE_ANEXOS} anexos: remova um arquivo anexado.`,
+              t("chatETelas.chat.invisivelMaxAnexos", { max: MAXIMO_DE_ANEXOS }),
             );
           }
           let captura: CapturaDeTela;
           try {
             captura = await capturarTela();
           } catch (falha) {
-            throw new Error(`Não foi possível capturar a tela: ${mensagemDeErro(falha)}. A pergunta não foi enviada.`);
+            throw new Error(t("chatETelas.chat.erroCapturar", { mensagem: mensagemDeErro(falha) }));
           }
           todosOsAnexos = [
             ...anexos,
@@ -990,11 +1166,14 @@ export function ChatRapido({
     });
   }, []);
 
-  // A escuta do áudio liga sozinha no modo invisível (depois do aviso da primeira vez) e para ao sair.
+  // Escuta/transcrição desativada temporariamente: o hook continua sendo chamado (preserva a
+  // lógica interna e as dependências de hooks), mas `escutaDisponivel` é forçado para `false`
+  // para que a captura de áudio e as chamadas ao backend de escuta não rodem, independente do
+  // suporte do ambiente ou de preferências do usuário. Para religar, volte a passar `escutaDisponivel`.
   const escuta = useEscuta({
     modoInvisivelAtivo: modoAtivo,
     escutaManualLigada,
-    escutaDisponivel,
+    escutaDisponivel: false,
     chatLivre: !respondendo && !enviando && !desconectado && !melhoria.melhorando,
     autorizacaoAtiva: chat.alteracoesAutorizadas,
     enviar: enviarDaEscuta,
@@ -1002,10 +1181,8 @@ export function ChatRapido({
   });
   const comEscuta = escutaDisponivel && (modoAtivo || escutaManualLigada);
 
-  // A transcrição não entra na conversa: tem painel próprio (PainelDaTranscricao), com "Responder agora".
-  // Abre sozinho ao ligar a escuta ou o modo fantasma (mesmo que tenha sido fechado antes); o × do painel fecha.
-  // O ref nasce false: ao entrar no modo o chat sai do painel fixo para o flutuante e é remontado já com o modo ligado.
-  const transcricaoAberta = escutaDisponivel && preferencias.transcricaoAberta;
+  // Escuta/transcrição desativada temporariamente: o painel próprio (PainelDaTranscricao) não é mais
+  // montado, mas a preferência "transcricaoAberta" continua sendo guardada (útil ao religar a feature).
   const escutaLigadaAntes = useRef(false);
   useEffect(() => {
     if (comEscuta && !escutaLigadaAntes.current && !preferencias.transcricaoAberta) {
@@ -1029,11 +1206,11 @@ export function ChatRapido({
   /** "Responder agora": o pedido (as falas recentes) vai como uma mensagem sua, pelo fluxo normal (no modo, com o print). */
   async function responderAgora(pedido: string): Promise<void> {
     if (respondendo || enviando) {
-      setAviso("Já há uma resposta em andamento.");
+      setAviso(t("chatETelas.chat.respostaEmAndamento"));
       return;
     }
     if (desconectado) {
-      setErro("Servidor desconectado: o pedido não foi enviado.");
+      setErro(t("chatETelas.chat.desconectadoPedido"));
       return;
     }
     setErro(null);
@@ -1048,7 +1225,7 @@ export function ChatRapido({
   function responderAgoraPeloAtalho(): void {
     const pedido = montarPedidoDeResposta(escuta.legenda.frases, escuta.legenda.emAndamento, Date.now());
     if (pedido === null) {
-      setAviso("Nada transcrito ainda.");
+      setAviso(t("chatETelas.chat.nadaTranscrito"));
       return;
     }
     void responderAgora(pedido);
@@ -1178,9 +1355,13 @@ export function ChatRapido({
     mudarPreferencias({ chatNoModoInvisivel: null });
   }
 
+  /** Quando o foco do campo foi pedido pela última vez (ms), para tolerar o blur da troca de foco da janela. */
+  const pedidoDeFocoEm = useRef(0);
+
   /** Deixa a janela focável (a pedido do clique no campo) e leva o teclado ao campo. */
   async function focarCampo(): Promise<void> {
     if (modoAtivo) {
+      pedidoDeFocoEm.current = Date.now();
       await definirFocavel(true);
     }
     campo.current?.focus();
@@ -1190,7 +1371,7 @@ export function ChatRapido({
     }
   }
 
-  /** Enviou, apertou Esc ou saiu do chat: o teclado volta ao app de trás. */
+  /** Apertou Esc, clicou fora do chat ou saiu dele: o teclado volta ao app de trás. */
   function liberarFoco(): void {
     if (modoAtivo) {
       campo.current?.blur();
@@ -1294,19 +1475,22 @@ export function ChatRapido({
     oculta,
   ]);
 
-  async function enviar(): Promise<void> {
-    // "/clear" é um comando, não uma pergunta.
-    if (comandoDoPrompt(texto) === "limpar") {
-      await limparConversa();
+  /** Enter envia; `comoTexto` (Alt+Enter) manda até um texto com cara de comando como pergunta comum. */
+  async function enviar(comoTexto = false, comandoEscolhido?: string): Promise<void> {
+    // O comando escolhido no menu (clique) vai no lugar do que está no campo.
+    const atual = comandoEscolhido ?? texto;
+    // "/nome": só roda o que está na lista do chat; o resto não vai ao motor sem o gesto explícito (Alt+Enter).
+    const comando = comoTexto ? null : lerComandoDigitado(atual);
+    if (comando !== null && !rodarComandoDigitado(comando)) {
       return;
     }
-    if (!temConteudo || respondendo || enviando || desconectado || melhoria.melhorando) {
+    if (!(temConteudo || comandoEscolhido !== undefined) || respondendo || enviando || desconectado || melhoria.melhorando) {
       return;
     }
     setErro(null);
     try {
       // Só anexos, sem texto: o servidor exige uma pergunta, então vai uma padrão.
-      const pergunta = texto.trim() === "" ? TEXTO_PADRAO_DOS_ANEXOS : texto;
+      const pergunta = atual.trim() === "" ? TEXTO_PADRAO_DOS_ANEXOS : atual;
       // O base64 só nasce aqui; o "enviando" já vale enquanto ele é gerado.
       let paraEnvio: AnexoParaEnvio[] = [];
       if (anexos.length > 0) {
@@ -1324,8 +1508,13 @@ export function ChatRapido({
         // A pergunta que a escuta pôs no campo leva o selo, mesmo que o usuário a tenha retocado.
         origemDoComposer === null ? {} : { origem: origemDoComposer },
       );
+      historico.registrar(atual);
       limparCampo();
-      liberarFoco();
+      // No modo invisível o teclado fica no campo: o botão "enviar" (que tinha o foco e agora está
+      // desabilitado) e a janela não focável não podem deixar o usuário sem conseguir digitar.
+      if (modoAtivo) {
+        void focarCampo();
+      }
       // Os enviados (e os que chegaram durante o envio, que também saem) liberam a miniatura.
       liberarAnexos(anexosAtuais.current);
       setAnexos([]);
@@ -1344,7 +1533,7 @@ export function ChatRapido({
     try {
       await api.autorizarAlteracoesDoChat(false);
     } catch (falha) {
-      setErro(`Não foi possível revogar a autorização: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroRevogar", { mensagem: mensagemDeErro(falha) }));
     } finally {
       setRevogando(false);
     }
@@ -1359,8 +1548,28 @@ export function ChatRapido({
     try {
       await api.cancelarRespostaDoChat();
     } catch (falha) {
-      setErro(`Não foi possível cancelar: ${mensagemDeErro(falha)}`);
+      setErro(t("chatETelas.chat.erroCancelar", { mensagem: mensagemDeErro(falha) }));
       setPedidoDeCancelar(false);
+    }
+  }
+
+  /** Pausa (congela o processo) ou continua a resposta; quem confirma é o evento do servidor. */
+  async function alternarPausa(): Promise<void> {
+    if (!respondendo || alternandoPausa || cancelando || desconectado) {
+      return;
+    }
+    setErro(null);
+    setAlternandoPausa(true);
+    try {
+      await (pausada ? api.continuarRespostaDoChat() : api.pausarRespostaDoChat());
+    } catch (falha) {
+      setErro(
+        t(pausada ? "chatETelas.chat.erroContinuarResposta" : "chatETelas.chat.erroPausarResposta", {
+          mensagem: mensagemDeErro(falha),
+        }),
+      );
+    } finally {
+      setAlternandoPausa(false);
     }
   }
 
@@ -1368,17 +1577,103 @@ export function ChatRapido({
     setOcultaEm(assinaturaDaUltima(chat));
   }
 
-  function aoTeclar(evento: KeyboardEvent<HTMLTextAreaElement>): void {
-    // Tab completa o comando começado ("/cl" → "/clear"); fora disso, segue o padrão.
-    const completo = evento.key === "Tab" && !evento.shiftKey ? completarComando(texto) : null;
-    if (completo !== null) {
+  /**
+   * Enter num "/nome": o /clear limpa; um comando do motor segue como pergunta (o servidor o manda cru ao CLI);
+   * devolve se o texto deve seguir para o envio. Fora da lista, ou durante a resposta, só avisa.
+   */
+  function rodarComandoDigitado({ nome, argumento }: ComandoDigitado): boolean {
+    const comando = acharComando(comandos, nome);
+    if (comando === undefined) {
+      // A lista ainda está chegando: o Enter espera por ela.
+      if (!servidorDeComandos.carregando) {
+        setAvisoDeComando({ texto: t("chatETelas.comandosDeBarra.naoEComandoDoChat", { nome, atalho: ATALHO_DE_TEXTO }), para: texto });
+      }
+      return false;
+    }
+    if (respondendo) {
+      return false;
+    }
+    if (pedeArgumento(comando) && argumento === "") {
+      setTexto(textoCompletado(comando));
+      return false;
+    }
+    if (comando.acao === "app") {
+      if (!aceitaArgumento(comando) && argumento !== "") {
+        setAvisoDeComando({ texto: t("chatETelas.comandosDeBarra.naoRecebeTexto", { nome: comando.nome, atalho: ATALHO_DE_TEXTO }), para: texto });
+      } else if (comando.nome === "clear") {
+        void limparConversa();
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /** O item do menu: o clique e o Tab só completam o comando no campo; o Enter (sem Tab) roda o que é exato. */
+  function escolherComando(comando: ComandoDoPrompt, soCompletar = false): void {
+    if (pedeArgumento(comando) || soCompletar) {
+      setTexto(textoCompletado(comando));
+      campo.current?.focus();
+      return;
+    }
+    if (comando.acao === "app") {
+      rodarComandoDigitado({ nome: comando.nome, argumento: "" });
+      return;
+    }
+    // Um comando do motor vai como pergunta, pelo caminho de sempre (o servidor o manda cru ao CLI).
+    void enviar(false, `/${comando.nome}`);
+  }
+
+  function aoTeclarNoMenu(evento: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (!menuAberto || parcial === null) {
+      return false;
+    }
+    if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
       evento.preventDefault();
-      setTexto(completo);
+      const total = filtrados.length;
+      if (total > 0) {
+        const passo = evento.key === "ArrowDown" ? 1 : -1;
+        setDestaque({ parcial, indice: (ativo + passo + total) % total });
+      }
+      return true;
+    }
+    if (evento.key === "Escape") {
+      // Fecha só o menu; o próximo Esc volta a cancelar ou ocultar.
+      evento.preventDefault();
+      setMenuDispensadoEm(texto);
+      return true;
+    }
+    const escolhido = filtrados[ativo];
+    if (
+      escolhido !== undefined &&
+      ((evento.key === "Enter" && !evento.shiftKey && !evento.altKey && !evento.nativeEvent.isComposing) || evento.key === "Tab")
+    ) {
+      evento.preventDefault();
+      // "/context" com o "/context7" em destaque: o Enter completa, não roda a skill de outro nome.
+      escolherComando(escolhido, evento.key === "Tab" || !destacadoExato);
+      return true;
+    }
+    return false;
+  }
+
+  function aoTeclar(evento: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (aoTeclarNoMenu(evento) || historico.aoTeclar(evento)) {
+      return;
+    }
+    // Tab completa o comando já escrito por inteiro que recebe texto ("/compact" vira "/compact ").
+    if (
+      evento.key === "Tab" &&
+      !evento.shiftKey &&
+      comandoDigitado !== undefined &&
+      digitado?.argumento === "" &&
+      aceitaArgumento(comandoDigitado)
+    ) {
+      evento.preventDefault();
+      setTexto(textoCompletado(comandoDigitado));
       return;
     }
     if (evento.key === "Enter" && !evento.shiftKey && !evento.nativeEvent.isComposing) {
       evento.preventDefault();
-      void enviar();
+      void enviar(evento.altKey);
       return;
     }
     if (evento.key === "Escape") {
@@ -1432,41 +1727,29 @@ export function ChatRapido({
 
   // Textos curtos: o campo da barra é estreito e o placeholder fica numa linha só.
   const placeholder = desconectado
-    ? "Servidor desconectado"
-    : respondendo
-      ? "Respondendo… esc cancela"
-      : "Pergunte ao Claude";
+    ? t("chatETelas.chat.phDesconectado")
+    : pausada
+      ? t("chatETelas.chat.phPausado")
+      : respondendo
+        ? t("chatETelas.chat.phRespondendo")
+        : t("chatETelas.chat.phPergunte", { motor: nomeDoMotor });
   // O que o placeholder curto não diz: a dica no balão do campo.
   const dicaDoCampo = desconectado
-    ? "Servidor desconectado: dá para escrever, o envio volta quando ele voltar"
-    : respondendo
-      ? "Respondendo: esc cancela, e já dá para escrever a próxima pergunta"
-      : "Enter envia, Shift+Enter quebra a linha, / para comandos";
+    ? t("chatETelas.chat.dicaDesconectado")
+    : pausada
+      ? t("chatETelas.chat.dicaPausado")
+      : respondendo
+        ? t("chatETelas.chat.dicaRespondendo")
+        : t("chatETelas.chat.dicaPadrao");
 
-  // O indicador da escuta (estado, motor, pausar e o menu de idioma): na barra, ou no cabeçalho do painel da transcrição.
-  const indicadorDaEscuta = (
-    <IndicadorDaEscuta
-      situacao={escuta.situacao}
-      progressoDoDownload={escuta.progressoDoDownload}
-      download={escuta.download}
-      motor={escuta.motor}
-      erro={escuta.erro}
-      pausar={escuta.pausar}
-      retomar={escuta.retomar}
-      automatico={escuta.automatico}
-      alternarAutomatico={escuta.alternarAutomatico}
-      preferenciasDaTela={escuta.preferenciasDaTela}
-      mudarIdioma={escuta.mudarIdioma}
-      mudarPrioridadeDoMotor={escuta.mudarPrioridadeDoMotor}
-    />
-  );
+  // Escuta/transcrição desativada temporariamente: o indicador (IndicadorDaEscuta) deixou de ser montado.
 
   // O menu ⋯ da barra: melhorar o pedido e, no flutuante, fixar ao lado.
   const itensDoMenu: ItemDoMenuDeMaisAcoes[] = [
     {
       id: "melhorar",
-      rotulo: "Melhorar o pedido",
-      titulo: "Reescreve o texto do campo num pedido mais claro (dá para desfazer)",
+      rotulo: t("chatETelas.chat.melhorar"),
+      titulo: t("chatETelas.chat.melhorarTitulo", { motor: nomeDasChamadasCurtas }),
       desabilitado: texto.trim() === "" || desconectado || respondendo || enviando,
       aoEscolher: melhoria.melhorar,
     },
@@ -1474,8 +1757,8 @@ export function ChatRapido({
   if (!fixo && !movel && aoAlternarFixo !== undefined) {
     itensDoMenu.push({
       id: "fixar",
-      rotulo: `Fixar o chat à ${lado}`,
-      titulo: `Fixar o chat à ${lado}: uma coluna ao lado do canvas, sempre aberta`,
+      rotulo: t(lado === "esquerda" ? "chatETelas.chat.fixarEsquerda" : "chatETelas.chat.fixarDireita"),
+      titulo: t(lado === "esquerda" ? "chatETelas.chat.fixarEsquerdaTitulo" : "chatETelas.chat.fixarDireitaTitulo"),
       aoEscolher: () => aoAlternarFixo(true),
     });
   }
@@ -1508,13 +1791,19 @@ export function ChatRapido({
         raiz.current = elemento;
       }}
       className={`chat-rapido nodrag nowheel nopan ${fixo ? `chat-lateral chat-lateral-${lado}` : ""} ${classeDoMovel} ${respondendo ? "chat-rapido-respondendo" : ""}`}
-      aria-label={fixo ? "Chat rápido" : undefined}
+      aria-label={fixo ? t("chatETelas.chat.chatRapidoAria") : undefined}
       style={fixo ? { width: `${largura}px` } : estiloDoChat}
       data-testid="chat-rapido"
       {...mouseDaArea}
       onBlur={(evento) => {
         // O foco saiu do chat (clicou fora, trocou de app): o teclado volta ao app de trás.
-        if (modoAtivo && !evento.currentTarget.contains(evento.relatedTarget as Node | null)) {
+        // Blur espúrio logo após pedir o foco (a janela ainda trocando de estado no Windows) é ignorado:
+        // senão a janela voltava a ficar não focável e o campo parava de receber o teclado.
+        if (
+          modoAtivo &&
+          Date.now() - pedidoDeFocoEm.current > TOLERANCIA_DO_BLUR_APOS_FOCAR_MS &&
+          !evento.currentTarget.contains(evento.relatedTarget as Node | null)
+        ) {
           void definirFocavel(false);
         }
       }}
@@ -1551,8 +1840,8 @@ export function ChatRapido({
           <button
             type="button"
             className="alca-de-mover-o-chat"
-            aria-label="Mover o chat"
-            title="Arraste para mover o chat (Ctrl+Alt+setas movem 40 px)"
+            aria-label={t("chatETelas.chat.moverChat")}
+            title={t("chatETelas.chat.moverChatTitulo")}
             onPointerDown={(evento) => comecarGesto("mover", evento)}
             onPointerMove={andarNoGesto}
             onPointerUp={() => terminarGesto(true)}
@@ -1579,32 +1868,20 @@ export function ChatRapido({
             <button
               type="button"
               className="btn btn-sm btn-ghost"
-              aria-label="Voltar ao lugar padrão"
-              title="Voltar ao lugar padrão: centralizado no rodapé, com o tamanho de sempre"
+              aria-label={t("chatETelas.chat.voltarLugar")}
+              title={t("chatETelas.chat.voltarLugarTitulo")}
               onClick={voltarAoLugarPadrao}
             >
-              lugar padrão
+              {t("chatETelas.chat.lugarPadrao")}
             </button>
           )}
         </div>
       )}
       {gestoDoChat !== null && <div className="camada-de-gesto-do-chat" data-area-clicavel />}
-      {arrastando && <div className="soltar-imagens" data-area-clicavel>solte para anexar os arquivos à pergunta</div>}
+      {arrastando && <div className="soltar-imagens" data-area-clicavel>{t("chatETelas.chat.solteParaAnexar")}</div>}
       {fixo && aoMudarLargura !== undefined && <AlcaDaLargura largura={largura} aoMudar={aoMudarLargura} lado={lado} />}
 
-      {/* Oculta, a conversa continua montada: os cartões de ação lembram o que já fizeram. */}
-      {transcricaoAberta && (
-        <div className="painel-da-transcricao-no-chat">
-          <PainelDaTranscricao
-            legenda={escuta.legenda}
-            escutando={comEscuta}
-            respondendo={respondendo || enviando}
-            aoResponderAgora={(pedido) => void responderAgora(pedido)}
-            aoFechar={() => mudarPreferencias({ transcricaoAberta: false })}
-            indicador={comEscuta ? indicadorDaEscuta : undefined}
-          />
-        </div>
-      )}
+      {/* Escuta/transcrição desativada temporariamente: o painel (PainelDaTranscricao) deixou de ser montado. */}
 
       {(temMensagens || fixo) && (
         <section
@@ -1617,18 +1894,18 @@ export function ChatRapido({
               : undefined
           }
           hidden={oculta}
-          aria-label="Conversa com o Claude"
+          aria-label={t("chatETelas.chat.conversaCom", { motor: nomeDoMotor })}
         >
           {!fixo && !movel && (
             <div
               role="separator"
               aria-orientation="horizontal"
-              aria-label="Altura da conversa"
+              aria-label={t("chatETelas.chat.alturaConversa")}
               aria-valuenow={alturaDaConversaAgora()}
               aria-valuemin={ALTURA_DA_CONVERSA_DO_CHAT.minima}
               aria-valuemax={Math.round(window.innerHeight * FRACAO_MAXIMA_DA_CONVERSA)}
               tabIndex={0}
-              title="Arraste para mudar a altura da conversa · dois cliques voltam ao padrão"
+              title={t("chatETelas.chat.alturaConversaTitulo")}
               className={`alca-da-altura-da-conversa nodrag nopan nowheel ${alturaAoVivo === null ? "" : "alca-arrastando"}`}
               onPointerDown={(evento) => {
                 if (evento.button !== 0) {
@@ -1673,24 +1950,28 @@ export function ChatRapido({
             />
           )}
           <header className="cabecalho-do-chat">
-            <span className="rotulo-tecnico">chat rápido</span>
-            {respondendo && <span className="etiqueta etiqueta-ativa etiqueta-pulso">respondendo…</span>}
+            <span className="rotulo-tecnico">{t("chatETelas.chat.chatRapido")}</span>
+            {pausada ? (
+              <span className="etiqueta etiqueta-warning">{t("chatETelas.pausa.pausado")}</span>
+            ) : (
+              respondendo && <span className="etiqueta etiqueta-ativa etiqueta-pulso">{t("chatETelas.chat.respondendo")}</span>
+            )}
             <span className="flex-1" />
             {!fixo && !movel && (
               <ControleDeOpacidade valor={opacidade} aoMudar={(valor) => mudarPreferencias({ opacidadeDoChat: valor })} />
             )}
             {fixo ? (
-              <span className="controles-do-chat" role="group" aria-label="Controles do chat">
+              <span className="controles-do-chat" role="group" aria-label={t("chatETelas.chat.controles")}>
                 <button
                   type="button"
                   className="botao-do-no"
-                  aria-label="Limpar conversa"
+                  aria-label={t("chatETelas.chat.limparConversa")}
                   title={
                     respondendo
-                      ? "Cancele a resposta antes de limpar."
+                      ? t("chatETelas.chat.cancelarAntesDeLimpar")
                       : chat.alteracoesAutorizadas
-                        ? "Limpar conversa: começa uma nova (/clear) e desfaz a autorização de alterações"
-                        : "Limpar conversa: começa uma nova (/clear)"
+                        ? t("chatETelas.chat.limparTituloAutorizado")
+                        : t("chatETelas.chat.limparTitulo")
                   }
                   disabled={respondendo || enviando || desconectado}
                   onClick={() => void limparConversa()}
@@ -1700,8 +1981,8 @@ export function ChatRapido({
                 <button
                   type="button"
                   className="botao-do-no"
-                  aria-label={`Mover o chat para a ${outroLado}`}
-                  title={`Mover o chat para a ${outroLado}`}
+                  aria-label={t(outroLado === "esquerda" ? "chatETelas.chat.moverEsquerda" : "chatETelas.chat.moverDireita")}
+                  title={t(outroLado === "esquerda" ? "chatETelas.chat.moverEsquerda" : "chatETelas.chat.moverDireita")}
                   onClick={() => mudarPreferencias({ ladoDoChatFixo: outroLado })}
                 >
                   <IconeMover />
@@ -1711,8 +1992,8 @@ export function ChatRapido({
                     <button
                       type="button"
                       className="botao-do-no"
-                      aria-label="Soltar embaixo"
-                      title="Soltar embaixo: o chat sai da coluna e passa a flutuar no centro de baixo do canvas, ainda aberto"
+                      aria-label={t("chatETelas.chat.soltarEmbaixo")}
+                      title={t("chatETelas.chat.soltarEmbaixoTitulo")}
                       onClick={() => aoAlternarFixo(false)}
                     >
                       <IconeSoltar />
@@ -1721,8 +2002,8 @@ export function ChatRapido({
                     <button
                       type="button"
                       className="botao-do-no"
-                      aria-label="Ocultar o chat"
-                      title="Ocultar o chat: ele sai da coluna e, ao mostrar de novo, volta embaixo"
+                      aria-label={t("chatETelas.chat.ocultarChat")}
+                      title={t("chatETelas.chat.ocultarChatTitulo")}
                       onClick={() => aoAlternarFixo(false, true)}
                     >
                       <IconeOcultar />
@@ -1739,16 +2020,16 @@ export function ChatRapido({
                   disabled={respondendo || enviando || desconectado}
                   title={
                     respondendo
-                      ? "Cancele a resposta antes de limpar."
+                      ? t("chatETelas.chat.cancelarAntesDeLimpar")
                       : chat.alteracoesAutorizadas
-                        ? "Começa uma conversa nova (/clear) e desfaz a autorização de alterações"
-                        : "Começa uma conversa nova (/clear)"
+                        ? t("chatETelas.chat.novaConversaAutorizado")
+                        : t("chatETelas.chat.novaConversa")
                   }
                 >
-                  limpar
+                  {t("chatETelas.chat.limpar")}
                 </button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={ocultar} title="Ocultar a conversa (esc)">
-                  ocultar
+                <button type="button" className="btn btn-sm btn-ghost" onClick={ocultar} title={t("chatETelas.chat.ocultarConversaTitulo")}>
+                  {t("chatETelas.chat.ocultar")}
                 </button>
               </>
             )}
@@ -1766,7 +2047,7 @@ export function ChatRapido({
           >
             {!temMensagens && (
               <p className="vazio-do-chat-lateral text-support">
-                Pergunte qualquer coisa ao Claude: a conversa aparece aqui, ao lado do canvas.
+                {t("chatETelas.chat.vazioLateral", { motor: nomeDoMotor })}
               </p>
             )}
             {primeiraVisivel > 0 && (
@@ -1775,7 +2056,7 @@ export function ChatRapido({
                 className="btn btn-sm btn-outline"
                 onClick={() => setQuantasMensagens((atual) => atual + MENSAGENS_POR_PAGINA)}
               >
-                {`Mostrar ${Math.min(primeiraVisivel, MENSAGENS_POR_PAGINA)} anteriores`}
+                {t("chatETelas.chat.mostrarAnteriores", { n: Math.min(primeiraVisivel, MENSAGENS_POR_PAGINA) })}
               </button>
             )}
             {chat.mensagens.slice(primeiraVisivel).map((mensagem, posicao) => {
@@ -1790,9 +2071,21 @@ export function ChatRapido({
                   aoAtualizarOrquestradores={aoAtualizarOrquestradores}
                   // Só quem tem cartões de abrir orquestrador acompanha a lista: as outras não re-renderizam a cada consulta.
                   orquestradores={
-                    mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador") ? orquestradores : SEM_ORQUESTRADORES
+                    mensagem.acoes.some((acao) => acao.tipo === "abrir_orquestrador" || acao.tipo === "criar_rotina" || ehAcaoDePausaDoOrquestrador(acao)) ? orquestradores : SEM_ORQUESTRADORES
                   }
                 />
+                {mensagem.papel === "claude" && mensagem.situacao === "falhou" && mensagem.causaDaFalha === "login_expirado" && (
+                  <AvisoDeLoginExpirado
+                    variante="chat"
+                    // O chat roda no login padrão do Claude Code: o aviso aponta onde entrar.
+                    conta={null}
+                    ehClaude
+                    rotuloDoMotor="Claude Code"
+                    detalhe={mensagem.motivoDaFalha}
+                    {...repeticaoDaPergunta(chat.mensagens, indice, enviarPergunta)}
+                    desabilitado={respondendo || desconectado}
+                  />
+                )}
                 {/* Fora da mensagem memorizada: o cartão depende do estado do chat, não só da mensagem. */}
                 {pedidoDeAutorizacao?.mensagemId === mensagem.id && (
                   <CartaoDeAutorizacao
@@ -1829,7 +2122,7 @@ export function ChatRapido({
           }}
         >
           {novidadeOculta && <span className="ponto-de-status ponto-de-status-ativo" aria-hidden="true" />}
-          {novidadeOculta ? "resposta nova · mostrar conversa" : "mostrar conversa"} ({chat.mensagens.length})
+          {novidadeOculta ? t("chatETelas.chat.respostaNovaMostrar") : t("chatETelas.chat.mostrarConversa")} ({chat.mensagens.length})
         </button>
       )}
 
@@ -1837,21 +2130,18 @@ export function ChatRapido({
         <p className="hint-error texto-longo" role="alert" data-area-clicavel>
           {erroDoModo}{" "}
           <button type="button" className="btn btn-sm btn-ghost" onClick={descartarErroDoModo}>
-            fechar
+            {t("chatETelas.chat.fechar")}
           </button>
         </p>
       )}
 
-      {/* Escuta do áudio: dentro do .chat-rapido, a única área que recebe cliques no modo invisível. */}
-      {comEscuta && escuta.precisaDoAviso && (
-        <AvisoDaEscuta aoConfirmar={escuta.confirmarAviso} aoRecusar={escuta.recusarAviso} />
-      )}
+      {/* Escuta/transcrição desativada temporariamente: o aviso (AvisoDaEscuta) deixou de ser montado. */}
       {/* A escuta não tem caixa à parte: só o erro, numa linha com "fechar", acima do campo. */}
       {comEscuta && escuta.erro !== null && (
         <p className="hint-error texto-longo erro-da-escuta" role="alert" data-testid="erro-da-escuta" data-area-clicavel>
           {escuta.erro}{" "}
           <button type="button" className="btn btn-sm btn-ghost" onClick={escuta.descartarErro}>
-            fechar
+            {t("chatETelas.chat.fechar")}
           </button>
         </p>
       )}
@@ -1874,7 +2164,10 @@ export function ChatRapido({
             void focarCampo();
           }}
         >
-          {respondendo && !desconectado && <div className="faixa-de-progresso" />}
+          {respondendo && !desconectado && (
+            // Pausada, a faixa para no meio, esmaecida (como a do orquestrador pausado).
+            <div className={pausada ? "faixa-de-progresso faixa-de-progresso-pausada" : "faixa-de-progresso"} />
+          )}
           {anexosVisiveis.length > 0 && (
             <div className="miniaturas-do-prompt">
               {anexosVisiveis.map((anexo) => {
@@ -1889,8 +2182,8 @@ export function ChatRapido({
                     title={`${anexo.nome} · ${formatarBytes(anexo.tamanhoEmBytes)}`}
                   >
                     <img src={anexo.previa} alt={anexo.nome} />
-                    <button type="button" className="miniatura-remover" aria-label={`Remover ${anexo.nome}`} onClick={remover}>
-                      ✕
+                    <button type="button" className="miniatura-remover" aria-label={t("chatETelas.chat.remover", { nome: anexo.nome })} onClick={remover}>
+                      <IconeFechar tamanho={10} />
                     </button>
                   </figure>
                 ) : (
@@ -1907,6 +2200,16 @@ export function ChatRapido({
             </div>
           )}
           {/* A barra: + · campo · ✦ · microfone · indicadores · olho · modelo · enviar · fixar. Na coluna, o campo vai para a linha de cima (CSS). */}
+          {menuAberto && (
+            <MenuDeComandos
+              id={idDoMenu}
+              comandos={filtrados}
+              ativo={ativo}
+              carregando={servidorDeComandos.carregando}
+              aoEscolher={(comando) => escolherComando(comando, true)}
+              aoApontar={(indice) => parcial !== null && setDestaque({ parcial, indice })}
+            />
+          )}
           <div className="linha-do-composer">
             <input
               ref={seletorDeArquivos}
@@ -1922,8 +2225,8 @@ export function ChatRapido({
             <button
               type="button"
               className="botao-icone botao-de-anexar"
-              aria-label="Anexar arquivos"
-              title="Anexar arquivos (também dá para colar com Ctrl+V ou arrastar para o chat)"
+              aria-label={t("chatETelas.chat.anexar")}
+              title={t("chatETelas.chat.anexarTitulo")}
               onClick={() => seletorDeArquivos.current?.click()}
             >
               <IconeAnexar />
@@ -1944,6 +2247,8 @@ export function ChatRapido({
                 ajustarAltura();
               }}
               onKeyDown={aoTeclar}
+              aria-controls={menuAberto ? idDoMenu : undefined}
+              aria-activedescendant={destacado !== undefined ? idDoItemDeComando(idDoMenu, ativo) : undefined}
               onPointerDown={() => {
                 // Janela não focável: ela precisa virar focável antes de o campo receber o teclado.
                 if (modoAtivo) {
@@ -1953,28 +2258,28 @@ export function ChatRapido({
               onPaste={aoColar}
               placeholder={placeholder}
               title={dicaDoCampo}
-              aria-label="Pergunta para o Claude"
+              aria-label={t("chatETelas.chat.perguntaPara", { motor: nomeDoMotor })}
             />
             {/* Melhorando, o "cancelar" fica à vista; o "melhorar" mora no menu ⋯. */}
-            {melhoria.melhorando && <BotaoDeMelhorar melhoria={melhoria} desabilitado={false} />}
-            <BotaoDeDitado destino="a mensagem" className="ditado-a-direita" aoTranscrever={receberDitado} />
+            {melhoria.melhorando && <BotaoDeMelhorar melhoria={melhoria} desabilitado={false} nomeDoMotor={nomeDasChamadasCurtas} />}
+            <BotaoDeDitado destino={t("chatETelas.chat.destinoMensagem")} className="ditado-a-direita" aoTranscrever={receberDitado} />
             {chat.alteracoesAutorizadas && (
               <span
                 className="selo-de-autorizacao"
                 role="group"
-                aria-label="Alterações autorizadas"
-                title="Alterações autorizadas até o /clear: o chat edita arquivos e roda comandos sem perguntar"
+                aria-label={t("chatETelas.chat.autorizadas")}
+                title={t("chatETelas.chat.autorizadasTitulo")}
               >
                 <IconeEscudo />
                 <button
                   type="button"
                   className="revogar-autorizacao"
-                  aria-label="Revogar a autorização de alterações"
-                  title="Revogar: o chat volta a pedir autorização antes de editar ou rodar comandos"
+                  aria-label={t("chatETelas.chat.revogar")}
+                  title={t("chatETelas.chat.revogarTitulo")}
                   disabled={revogando || desconectado}
                   onClick={() => void revogarAutorizacao()}
                 >
-                  ✕
+                  <IconeFechar tamanho={9} />
                 </button>
               </span>
             )}
@@ -1983,12 +2288,12 @@ export function ChatRapido({
               <button
                 type="button"
                 className="botao-entrar-modo-invisivel"
-                aria-label="Modo invisível"
+                aria-label={t("chatETelas.chat.modoInvisivel")}
                 aria-pressed={modoAtivo}
                 title={
                   modoAtivo
-                    ? "Tela sendo vista: clique para voltar ao modo normal (Ctrl+\\ oculta ou mostra o chat; Ctrl+Shift+I sai)"
-                    : "Modo invisível (fantasma): janela transparente, só o chat rápido; o Claude vê a tela a cada pergunta (Ctrl+\\ entra e alterna; Ctrl+Shift+I sai)"
+                    ? t("chatETelas.chat.modoInvisivelAtivo")
+                    : t("chatETelas.chat.modoInvisivelInativo", { motor: nomeDoMotor })
                 }
                 onClick={() => void (modoAtivo ? sairDoModo() : entrarNoModo())}
               >
@@ -1996,48 +2301,31 @@ export function ChatRapido({
                 {modoAtivo && <span className="ponto-tela-vista" aria-hidden="true" />}
               </button>
             )}
-            {escutaDisponivel && !modoAtivo && (
-              <button
-                type="button"
-                className="botao-icone botao-de-escuta-manual"
-                aria-label="Escuta do áudio"
-                aria-pressed={escutaManualLigada}
-                title={
-                  escutaManualLigada
-                    ? "Escutando o áudio do sistema: clique para parar"
-                    : "Escutar o áudio do sistema: transcreve o que toca no computador e mostra na conversa (nada é gravado)"
-                }
-                onClick={() => void alternarEscutaManual()}
-              >
-                <IconeFones />
-              </button>
-            )}
-            {/* Com o painel da transcrição aberto, o indicador mora no cabeçalho dele. */}
-            {comEscuta && !transcricaoAberta && indicadorDaEscuta}
-            {escutaDisponivel && (
-              <button
-                type="button"
-                className="botao-icone botao-da-transcricao"
-                aria-label="Transcrição"
-                aria-pressed={transcricaoAberta}
-                title={
-                  transcricaoAberta
-                    ? "Fechar o painel da transcrição"
-                    : "Abrir o painel da transcrição: o que o áudio do computador está dizendo, com Responder agora (Ctrl+Shift+Enter)"
-                }
-                onClick={() => mudarPreferencias({ transcricaoAberta: !transcricaoAberta })}
-              >
-                <IconeTranscricao />
-              </button>
-            )}
+            {/* Escuta/transcrição desativada temporariamente: o botão de fones ("Escuta do áudio"), o
+                indicador flutuante e o botão "Transcrição" deixaram de ser montados. */}
             <SeletorDeModelo
               preferencias={chat.preferencias}
               modeloUsado={ultimoModeloUsado(chat)}
+              motorDoAutomatico={motoresDoChat.automatico}
               desabilitado={desconectado}
               campo={campo}
               aoAlterar={aoMudarPreferencias}
               aoFalhar={setErro}
             />
+            {/* Só o ícone (⏸ / ▶), como o do terminal; no Windows não há como congelar, e o botão não aparece. */}
+            {respondendo && chat.podePausar && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline botao-de-pausa"
+                title={pausada ? t("chatETelas.chat.continuarResposta") : t("chatETelas.chat.pausarResposta")}
+                aria-label={pausada ? t("chatETelas.chat.continuarResposta") : t("chatETelas.chat.pausarResposta")}
+                aria-busy={alternandoPausa}
+                onClick={() => void alternarPausa()}
+                disabled={alternandoPausa || cancelando || desconectado}
+              >
+                {pausada ? <IconeContinuar /> : <IconePausar />}
+              </button>
+            )}
             {respondendo ? (
               <button
                 type="button"
@@ -2045,7 +2333,7 @@ export function ChatRapido({
                 onClick={() => void cancelar()}
                 disabled={cancelando || desconectado}
               >
-                {cancelando ? "cancelando…" : "cancelar"}
+                {cancelando ? t("chatETelas.chat.cancelando") : t("chatETelas.chat.cancelar")}
               </button>
             ) : (
               <button
@@ -2054,23 +2342,19 @@ export function ChatRapido({
                 onClick={() => void enviar()}
                 disabled={!temConteudo || enviando || desconectado || melhoria.melhorando}
               >
-                {enviando ? "…" : "enviar ⏎"}
+                {enviando ? "…" : <>{t("chatETelas.pergunta.enviar")}<IconeEnter /></>}
               </button>
             )}
             {/* O menu ⋯, no fim da barra: as ações menos usadas (a coluna tem os controles no cabeçalho). */}
             <MenuDeMaisAcoes itens={itensDoMenu} campo={campo} />
           </div>
+          {/* Logo abaixo da barra do ▶: o risco de continuar depois de uma pausa longa. */}
+          {pausadaDesde !== null && <AvisoDePausaLonga desde={pausadaDesde} />}
           {dica !== null && (
-            <p className="mono hint px-3" role="status">
-              {dica}
-            </p>
+            <LinhaDeDica texto={dica} className="mono hint px-3" />
           )}
-          {origemDoComposer === "escuta" && (
-            <p className="hint nota-da-escuta px-3" data-testid="nota-da-escuta">
-              Pergunta da escuta: confira e aperte Enter
-            </p>
-          )}
-          <AvisoDaMelhoria melhoria={melhoria} className="px-3" />
+          {/* Escuta/transcrição desativada temporariamente: a nota "Pergunta da escuta" deixou de ser montada. */}
+          <AvisoDaMelhoria melhoria={melhoria} className="px-3" nomeDoMotor={nomeDasChamadasCurtas} />
           {aviso !== null && (
             <p className="hint px-3" role="status" data-testid="aviso-curto-do-chat">
               {aviso}
@@ -2078,7 +2362,7 @@ export function ChatRapido({
           )}
           {(erro ?? erroAoCarregar) !== null && (
             <p className="hint-error texto-longo px-3" role="alert">
-              {erro ?? `Não foi possível carregar o chat: ${erroAoCarregar}`}
+              {erro ?? t("chatETelas.chat.erroCarregar", { mensagem: erroAoCarregar ?? "" })}
             </p>
           )}
         </div>
@@ -2088,8 +2372,8 @@ export function ChatRapido({
           type="button"
           className="alca-de-redimensionar-do-chat"
           data-area-clicavel
-          aria-label="Redimensionar o chat"
-          title="Arraste para mudar o tamanho do chat"
+          aria-label={t("chatETelas.chat.redimensionar")}
+          title={t("chatETelas.chat.redimensionarTitulo")}
           onPointerDown={(evento) => comecarGesto("redimensionar", evento)}
           onPointerMove={andarNoGesto}
           onPointerUp={() => terminarGesto(true)}

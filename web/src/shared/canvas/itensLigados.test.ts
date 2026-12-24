@@ -1,10 +1,12 @@
 import type { NodeChange } from "@xyflow/react";
 
 import type { ResumoDoArtefato } from "../api/artefatos";
-import type { DadosDaNota } from "../api/tipos";
+import type { DadosDaNota, VinculoDto } from "../api/tipos";
 import {
   ALCA_DE_LIGACAO,
   arestasDasLigacoes,
+  AVISO_DA_RECUSA,
+  destinosDaLigacao,
   CHEGADA_DA_LIGACAO,
   comItensLigadosJunto,
   desligarItem,
@@ -20,10 +22,15 @@ import {
   type NoDoCanvas,
   novaNota,
   novaPrevia,
+  novoNavegador,
   novoNoDeArtefato,
   novoShell,
   novoTerminal,
   reaproveitarArestas,
+  recusaDaLigacao,
+  resolverLigacao,
+  saidaDoShellLigado,
+  SAIDA_DA_LIGACAO_DO_TERMINAL,
   semLigacoesOrfas,
   semTerminal,
   TAMANHO_MAXIMO_DA_NOTA_LIGADA,
@@ -47,6 +54,11 @@ const bixinho: NoBixinho = {
   data: { orquestradorId: "o1", subagenteId: "s1" },
 };
 
+/** O canvas com o navegador do agente do o2 aberto. */
+function canvasComNavegador(): NoDoCanvas[] {
+  return [...canvas(), novoNavegador("o2", { x: 1600, y: 700 })];
+}
+
 function canvas(): NoDoCanvas[] {
   return [
     novoTerminal("o1", { x: 0, y: 0 }, 600, 500),
@@ -60,13 +72,14 @@ function canvas(): NoDoCanvas[] {
 }
 
 describe("ehLigacaoValida", () => {
-  it.each(["nota:n1", "previa:p1", "artefato:a1"])("liga %s a um terminal", (item) => {
-    expect(ehLigacaoValida(conexao(item, "o1"), canvas())).toBe(true);
+  it.each(["nota:n1", "previa:p1", "artefato:a1", "shell:s1", "navegador:o2"])("liga %s a um terminal", (item) => {
+    expect(ehLigacaoValida(conexao(item, "o1"), canvasComNavegador())).toBe(true);
   });
 
   it.each([
     ["terminal a terminal", conexao("o2", "o1")],
-    ["shell a terminal", conexao("shell:s1", "o1")],
+    ["shell a nota", conexao("shell:s1", "nota:n1")],
+    ["artefato a shell", conexao("artefato:a1", "shell:s1")],
     ["bixinho a terminal", conexao(bixinho.id, "o1")],
     ["nota a nota", conexao("nota:n1", "nota:n1")],
     ["nota a prévia", conexao("nota:n1", "previa:p1")],
@@ -75,6 +88,61 @@ describe("ehLigacaoValida", () => {
     ["outra alça de chegada", conexao("nota:n1", "o1", ALCA_DE_LIGACAO, "cima")],
   ])("recusa %s", (_caso, proposta) => {
     expect(ehLigacaoValida(proposta, canvas())).toBe(false);
+  });
+});
+
+describe("ligações iniciadas na bolinha do terminal", () => {
+  const daBolinha = (destino: string, origem = "o1") =>
+    conexao(origem, destino, SAIDA_DA_LIGACAO_DO_TERMINAL, CHEGADA_DA_LIGACAO);
+  const vinculo = (a: string, b: string): VinculoDto => ({
+    id: "v1",
+    orquestradorAId: a,
+    orquestradorBId: b,
+    criadoEm: "2026-10-28T12:00:00Z",
+    notas: "",
+    atualizadoEm: "2026-10-28T12:00:00Z",
+  });
+
+  it("até outro terminal vira vínculo entre os dois orquestradores", () => {
+    expect(resolverLigacao(daBolinha("o2"), canvas())).toEqual({
+      tipo: "vinculo",
+      orquestradorAId: "o1",
+      orquestradorBId: "o2",
+    });
+    expect(ehLigacaoValida(daBolinha("o2"), canvas())).toBe(true);
+  });
+
+  it.each([
+    ["o próprio terminal", daBolinha("o1"), []],
+    ["vínculo que já existe", daBolinha("o2"), [vinculo("o2", "o1")]],
+    ["vínculo que já existe, na outra ordem", daBolinha("o2"), [vinculo("o1", "o2")]],
+    ["bixinho", daBolinha(bixinho.id), []],
+    ["nó que não existe", daBolinha("o9"), []],
+    ["chegada que não é a do terminal", conexao("o1", "o2", SAIDA_DA_LIGACAO_DO_TERMINAL, "cima"), []],
+    ["bolinha de um item saindo de um terminal", conexao("nota:n1", "o2", SAIDA_DA_LIGACAO_DO_TERMINAL), []],
+  ])("recusa %s", (_caso, proposta, vinculos) => {
+    expect(ehLigacaoValida(proposta, canvas(), vinculos)).toBe(false);
+  });
+
+  it.each(["nota:n1", "previa:p1", "artefato:a1", "shell:s1", "navegador:o2"])("até %s liga o item, igual a ligar a partir dele", (item) => {
+    const deTerminal = ligarItem(canvasComNavegador(), daBolinha(item));
+    const doItem = ligarItem(canvasComNavegador(), conexao(item, "o1"));
+
+    expect(ligadosDe(deTerminal, "o1")).toEqual([item]);
+    expect(ligadosDe(deTerminal, "o1")).toEqual(ligadosDe(doItem, "o1"));
+  });
+
+  it("não liga duas vezes o mesmo item nem aceita o item já ligado", () => {
+    const ligado = ligarItem(canvas(), daBolinha("nota:n1"));
+
+    expect(ehLigacaoValida(daBolinha("nota:n1"), ligado)).toBe(false);
+    expect(ligarItem(ligado, daBolinha("nota:n1"))).toBe(ligado);
+  });
+
+  it("não vira item quando o destino é outro terminal", () => {
+    const nos = canvas();
+
+    expect(ligarItem(nos, daBolinha("o2"))).toBe(nos);
   });
 });
 
@@ -87,19 +155,25 @@ describe("ligar e desligar itens", () => {
     expect(ligadosDe(nos, "o1")).toEqual(["nota:n1", "previa:p1"]);
     expect(ligadosDe(nos, "o2")).toEqual(["nota:n1"]);
     expect(ligarItem(nos, conexao("nota:n1", "o1"))).toBe(nos);
-    // Uma conexão inválida também não muda nada.
-    expect(ligarItem(nos, conexao("shell:s1", "o1"))).toBe(nos);
+    // Uma conexão inválida (duas janelas que não são orquestrador) também não muda nada.
+    expect(ligarItem(nos, conexao("shell:s1", "nota:n1"))).toBe(nos);
   });
 
-  it(`para em ${MAXIMO_DE_ITENS_LIGADOS} itens por terminal`, () => {
-    const notas = Array.from({ length: MAXIMO_DE_ITENS_LIGADOS + 1 }, (_, indice) => novaNota(`n${indice}`, { x: 0, y: 0 }));
+  it(`liga sem limite; só os ${MAXIMO_DE_ITENS_LIGADOS} primeiros vão no pedido`, () => {
+    const notas = Array.from({ length: MAXIMO_DE_ITENS_LIGADOS + 2 }, (_, indice) => novaNota(`n${indice}`, { x: 0, y: 0 }));
     const nos = notas.reduce<NoDoCanvas[]>(
       (atuais, nota) => ligarItem(atuais, conexao(nota.id, "o1")),
       [novoTerminal("o1", { x: 0, y: 0 }, 600, 500), ...notas],
     );
 
-    expect(ligadosDe(nos, "o1")).toHaveLength(MAXIMO_DE_ITENS_LIGADOS);
-    expect(ligadosDe(nos, "o1")).not.toContain(`nota:n${MAXIMO_DE_ITENS_LIGADOS}`);
+    expect(MAXIMO_DE_ITENS_LIGADOS).toBe(30);
+    expect(ligadosDe(nos, "o1")).toHaveLength(MAXIMO_DE_ITENS_LIGADOS + 2);
+    const itens = itensLigadosParaEnvio(nos, "o1", {
+      lerNota: (id) => ({ id, titulo: id, texto: "", criadaEm: "2026-11-08T12:00:00Z", atualizadaEm: "2026-11-08T12:00:00Z" }),
+      lerArtefato: () => undefined,
+    });
+    expect(itens).toHaveLength(MAXIMO_DE_ITENS_LIGADOS);
+    expect(itens.at(-1)?.titulo).toBe(`n${MAXIMO_DE_ITENS_LIGADOS - 1}`);
   });
 
   it("desliga só o item pedido; sem itens, o terminal fica sem o campo; sem a ligação, o mesmo array", () => {
@@ -274,5 +348,83 @@ describe("itensLigadosParaEnvio", () => {
     const nos = ligarItem(canvas(), conexao("nota:n1", "o1"));
     const [item] = itensLigadosParaEnvio(nos, "o1", { lerNota: () => nota(longa), lerArtefato: () => undefined });
     expect(item?.conteudo).toBe(cortada);
+  });
+
+  it("monta o shell com a pasta e as últimas linhas da saída, e o navegador com o endereço atual", () => {
+    const nos = ["shell:s1", "navegador:o2"].reduce((atuais, item) => ligarItem(atuais, conexao(item, "o1")), canvasComNavegador());
+    const linhas = Array.from({ length: 60 }, (_, indice) => `linha ${indice}`);
+    const itens = itensLigadosParaEnvio(nos, "o1", {
+      lerNota: () => undefined,
+      lerArtefato: () => undefined,
+      lerSaidaDoShell: (shellId) => (shellId === "s1" ? [...linhas, "", "  "] : null),
+      lerEnderecoDoNavegador: (orquestradorId) => (orquestradorId === "o2" ? "https://exemplo.com.br/pedidos" : null),
+    });
+
+    expect(itens).toEqual([
+      { tipo: "shell", titulo: "Terminal em tmp", caminho: "/tmp", conteudo: linhas.slice(20).join("\n") },
+      { tipo: "navegador", titulo: "exemplo.com.br", url: "https://exemplo.com.br/pedidos" },
+    ]);
+  });
+
+  it("o shell sem o xterm vai com a saída vazia; o navegador sem endereço http ou https fica de fora", () => {
+    const nos = ["shell:s1", "navegador:o2"].reduce((atuais, item) => ligarItem(atuais, conexao(item, "o1")), canvasComNavegador());
+    const itens = itensLigadosParaEnvio(nos, "o1", {
+      lerNota: () => undefined,
+      lerArtefato: () => undefined,
+      lerSaidaDoShell: () => null,
+      lerEnderecoDoNavegador: () => "about:blank",
+    });
+
+    expect(itens).toEqual([{ tipo: "shell", titulo: "Terminal em tmp", caminho: "/tmp", conteudo: "" }]);
+  });
+
+  it("corta cada linha do shell em 300 caracteres e o total em 4.000, guardando o fim", () => {
+    const longa = "x".repeat(500);
+    expect(saidaDoShellLigado([longa])).toBe(`${"x".repeat(299)}…`);
+    const muitas = Array.from({ length: 40 }, (_, indice) => `${indice}`.padEnd(200, "y"));
+    const saida = saidaDoShellLigado(muitas);
+    expect(saida).toHaveLength(TAMANHO_MAXIMO_DA_NOTA_LIGADA);
+    expect(saida.endsWith(muitas.at(-1) ?? "")).toBe(true);
+  });
+});
+
+describe("regra de ligação: tudo se liga a um orquestrador", () => {
+  const vinculo: VinculoDto = {
+    id: "v1",
+    orquestradorAId: "o1",
+    orquestradorBId: "o2",
+    criadoEm: "2026-10-28T12:00:00Z",
+    notas: "",
+    atualizadoEm: "2026-10-28T12:00:00Z",
+  };
+
+  it("as janelas que acendem: da nota, só os terminais; do terminal, o outro terminal e as janelas", () => {
+    expect(destinosDaLigacao("nota:n1", ALCA_DE_LIGACAO, canvasComNavegador())).toEqual(["o1", "o2"]);
+    expect(destinosDaLigacao("o1", SAIDA_DA_LIGACAO_DO_TERMINAL, canvasComNavegador()).sort()).toEqual(
+      ["artefato:a1", "navegador:o2", "nota:n1", "o2", "previa:p1", "shell:s1"].sort(),
+    );
+  });
+
+  it("ligação repetida não acende: o item já ligado e o vínculo que já existe", () => {
+    const ligado = ligarItem(canvas(), conexao("nota:n1", "o1"));
+
+    expect(destinosDaLigacao("nota:n1", ALCA_DE_LIGACAO, ligado)).toEqual(["o2"]);
+    expect(destinosDaLigacao("o1", SAIDA_DA_LIGACAO_DO_TERMINAL, ligado, [vinculo])).not.toContain("o2");
+    expect(destinosDaLigacao("o1", SAIDA_DA_LIGACAO_DO_TERMINAL, ligado, [vinculo])).not.toContain("nota:n1");
+  });
+
+  it("explica a recusa: entre duas janelas, ou já ligadas", () => {
+    const ligado = ligarItem(canvas(), conexao("nota:n1", "o1"));
+
+    expect(recusaDaLigacao("nota:n1", "artefato:a1", ligado)).toBe("entre-janelas");
+    expect(recusaDaLigacao("shell:s1", "previa:p1", ligado)).toBe("entre-janelas");
+    expect(AVISO_DA_RECUSA["entre-janelas"]).toBe("Janelas se ligam a um orquestrador, não entre si.");
+    expect(recusaDaLigacao("nota:n1", "o1", ligado)).toBe("repetida");
+    expect(recusaDaLigacao("o1", "nota:n1", ligado)).toBe("repetida");
+    expect(recusaDaLigacao("o1", "o2", ligado, [vinculo])).toBe("repetida");
+    // Válidas, a própria janela ou um bixinho: nada a avisar.
+    expect(recusaDaLigacao("nota:n1", "o2", ligado)).toBeNull();
+    expect(recusaDaLigacao("nota:n1", "nota:n1", ligado)).toBeNull();
+    expect(recusaDaLigacao("nota:n1", bixinho.id, ligado)).toBeNull();
   });
 });

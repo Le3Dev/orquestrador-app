@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
 
-import type { DadosDoConsumoDoTurno, DadosDoUso } from "../../shared/api/tipos";
+import type { DadosDoConsumoDoTurno, DadosDoUso, Motor, UsoDoTurno } from "../../shared/api/tipos";
+import { useRotuloDoMotor } from "../../shared/catalogoDosMotores";
 import { formatarTokens } from "../../shared/formatacao";
+import { t } from "../../i18n";
 
 /** Pesos do índice de custo, em tokens de entrada equivalentes (os mesmos do servidor). */
 const PESO_DA_CRIACAO_DE_CACHE = 1.25;
@@ -27,10 +29,9 @@ function somar(a: DadosDoUso, b: DadosDoUso): DadosDoUso {
 }
 
 const EXPLICACAO_DO_INDICE =
-  "Índice de custo = entrada + 1,25 × criação de cache + 0,1 × leitura de cache + 5 × saída, em tokens de entrada " +
-  "equivalentes. Serve para comparar pedidos; não é preço.";
+  t("canvasNos.custo.explicacaoIndice");
 
-const EXPLICACAO_DO_PARCIAL = "Parcial: o pedido foi cancelado ou falhou; o custo é o que houve até parar.";
+const EXPLICACAO_DO_PARCIAL = t("canvasNos.custo.explicacaoParcial");
 
 function LinhaDoUso({ rotulo, uso, indice }: { rotulo: string; uso: DadosDoUso; indice: number }) {
   return (
@@ -42,6 +43,30 @@ function LinhaDoUso({ rotulo, uso, indice }: { rotulo: string; uso: DadosDoUso; 
       <td>{formatarTokens(uso.saida)}</td>
       <td>{formatarTokens(indice)}</td>
     </tr>
+  );
+}
+
+/** Por que um pedido fora do Claude Code não tem índice de custo. */
+export const EXPLICACAO_SEM_INDICE_DE_CUSTO =
+  t("canvasNos.custo.semIndice");
+
+/**
+ * A linha do fim de um pedido feito noutro motor (Codex, Copilot, Antigravity ou agente ACP), no lugar do custo: os
+ * tokens de entrada e de saída que o CLI informou (com os dos subagentes delegados), ou que ele não informou, e
+ * sempre que não há índice de custo. Nunca um zero que pareça custo.
+ */
+export function UsoForaDoClaude({ uso, motor }: { uso: UsoDoTurno; motor: Motor }) {
+  const nome = useRotuloDoMotor(motor, true);
+  const informado = uso.tokensDeEntrada + uso.tokensDeSaida > 0;
+  return (
+    <div className="custo-do-turno">
+      <p className="mono text-secondary" title={EXPLICACAO_SEM_INDICE_DE_CUSTO}>
+        {informado
+          ? t("canvasNos.custo.tokensDoTurno", { entrada: formatarTokens(uso.tokensDeEntrada), saida: formatarTokens(uso.tokensDeSaida) })
+          : t("canvasNos.custo.naoInformado", { nome })}
+        {t("canvasNos.custo.semIndiceSufixo")}
+      </p>
+    </div>
   );
 }
 
@@ -64,32 +89,32 @@ export function CustoDoTurno({ consumo }: { consumo: DadosDoConsumoDoTurno }) {
         title={consumo.parcial ? `${EXPLICACAO_DO_INDICE}\n${EXPLICACAO_DO_PARCIAL}` : EXPLICACAO_DO_INDICE}
         onClick={() => setAberto((atual) => !atual)}
       >
-        {`≈ custo do turno · índice ${formatarTokens(consumo.indiceDeCusto)}${consumo.parcial ? " · parcial" : ""}`}
+        {t("canvasNos.custo.resumo", { indice: formatarTokens(consumo.indiceDeCusto) })}{consumo.parcial ? t("canvasNos.custo.parcialSufixo") : ""}
       </button>
       {aberto && (
         <table id={idDaTabela} className="custo-do-turno-tabela mono">
           <thead>
             <tr>
               <th scope="col">
-                <span className="sr-only">Trecho</span>
+                <span className="sr-only">{t("canvasNos.custo.trecho")}</span>
               </th>
-              <th scope="col">Entrada</th>
-              <th scope="col">Criação de cache</th>
-              <th scope="col">Leitura de cache</th>
-              <th scope="col">Saída</th>
-              <th scope="col">Índice</th>
+              <th scope="col">{t("canvasNos.custo.entrada")}</th>
+              <th scope="col">{t("canvasNos.custo.criacao")}</th>
+              <th scope="col">{t("canvasNos.custo.leitura")}</th>
+              <th scope="col">{t("canvasNos.custo.saida")}</th>
+              <th scope="col">{t("canvasNos.custo.indice")}</th>
             </tr>
           </thead>
           <tbody>
-            <LinhaDoUso rotulo="Principal" uso={consumo.principal} indice={indiceDe(consumo.principal)} />
+            <LinhaDoUso rotulo={t("canvasNos.custo.principal")} uso={consumo.principal} indice={indiceDe(consumo.principal)} />
             <LinhaDoUso
-              rotulo={`Subagentes (${consumo.subagentesMedidos})`}
+              rotulo={t("canvasNos.custo.subagentes", { n: consumo.subagentesMedidos })}
               uso={consumo.subagentes}
               indice={indiceDe(consumo.subagentes)}
             />
           </tbody>
           <tfoot>
-            <LinhaDoUso rotulo="Total" uso={total} indice={consumo.indiceDeCusto} />
+            <LinhaDoUso rotulo={t("canvasNos.custo.total")} uso={total} indice={consumo.indiceDeCusto} />
           </tfoot>
         </table>
       )}

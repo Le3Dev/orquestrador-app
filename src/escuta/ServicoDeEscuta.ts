@@ -45,7 +45,7 @@ function lerJson(resposta: string): unknown {
     if (inicio === -1 || fim <= inicio) {
       throw new ErroDeEscuta(
         "falha_do_motor",
-        "O Claude devolveu uma classificação que não é um JSON válido. Tente de novo.",
+        "O motor devolveu uma classificação que não é um JSON válido. Tente de novo.",
       );
     }
     try {
@@ -53,7 +53,7 @@ function lerJson(resposta: string): unknown {
     } catch {
       throw new ErroDeEscuta(
         "falha_do_motor",
-        "O Claude devolveu uma classificação que não é um JSON válido. Tente de novo.",
+        "O motor devolveu uma classificação que não é um JSON válido. Tente de novo.",
       );
     }
   }
@@ -63,13 +63,13 @@ function lerJson(resposta: string): unknown {
 function interpretarResposta(texto: string): ClassificacaoDaEscuta {
   const limpo = limparRespostaDaMelhoria(texto);
   if (limpo === "") {
-    throw new ErroDeEscuta("falha_do_motor", "O Claude devolveu uma classificação vazia. Tente de novo.");
+    throw new ErroDeEscuta("falha_do_motor", "O motor devolveu uma classificação vazia. Tente de novo.");
   }
   const lido = esquemaDaResposta.safeParse(lerJson(limpo));
   if (!lido.success) {
     throw new ErroDeEscuta(
       "falha_do_motor",
-      'O Claude devolveu uma classificação fora do formato esperado ({"ehPergunta", "pergunta"}). Tente de novo.',
+      'O motor devolveu uma classificação fora do formato esperado ({"ehPergunta", "pergunta"}). Tente de novo.',
     );
   }
   const pergunta = (lido.data.pergunta ?? "").trim().slice(0, LIMITE_DA_PERGUNTA);

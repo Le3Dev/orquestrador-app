@@ -35,6 +35,27 @@ describe("arestasDosVinculos", () => {
     });
   });
 
+  it("a comunicação acende a linha no sentido da conversa, e o desenho ao ligar vai na classe", () => {
+    const nos: NoDoCanvas[] = [terminal("a", 0, 0), terminal("b", 400, 20)];
+    const extras = (luz?: "acesa" | "apagando") => ({
+      tracos: new Map([["vinculo:v1", "nascendo" as const]]),
+      efeitos: new Map([
+        ["v1", { pulso: { chave: "v1|t|mensagem", deId: "b" }, ...(luz ? { luz: { fase: luz, deId: "b" } } : {}) }],
+      ]),
+    });
+
+    const [acesa] = arestasDosVinculos(nos, [vinculo("v1", "a", "b")], null, extras("acesa"));
+    expect(acesa?.className).toBe("aresta-vinculo aresta-nascendo vinculo-aceso");
+    expect(acesa?.data).toEqual({ traco: "nascendo", pulso: "v1|t|mensagem", pulsoAoContrario: true, luz: "acesa", luzAoContrario: true });
+
+    const [apagando] = arestasDosVinculos(nos, [vinculo("v1", "a", "b")], null, extras("apagando"));
+    expect(apagando?.className).toContain("vinculo-apagando");
+
+    const [quieta] = arestasDosVinculos(nos, [vinculo("v1", "a", "b")]);
+    expect(quieta?.className).toBe("aresta-vinculo");
+    expect(quieta?.data).toBeUndefined();
+  });
+
   it("usa o eixo vertical quando B está mais abaixo ou acima que ao lado", () => {
     expect(ladoDoVinculo(terminal("a", 0, 0), terminal("b", 10, 300))).toBe("baixo");
     expect(ladoDoVinculo(terminal("a", 0, 300), terminal("b", 10, 0))).toBe("cima");

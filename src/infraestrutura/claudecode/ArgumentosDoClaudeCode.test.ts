@@ -10,12 +10,17 @@ import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
 import { PastaDeTrabalho } from "../../orquestracao/PastaDeTrabalho";
 import { SelecaoDeSubagentesProntos, subagentesProntosSelecionados } from "../../orquestracao/SubagentesProntos";
+import { NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
+import { nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
 import {
+  limitarSaidaDoBash,
   comandosProibidosDoTurno,
   configuracoesDaSessao,
   definicaoDosAgentes,
+  delegaPeloApp,
   FERRAMENTAS_POR_NIVEL,
   ferramentasDeSkill,
+  ferramentasDoAppNoClaudeCode,
   ferramentasDoEsforco,
   ferramentasDoTurno,
   linhaDeEntrada,
@@ -26,9 +31,14 @@ import {
   nivelDeEsforcoDosSubagentes,
 } from "./ArgumentosDoClaudeCode";
 
-const PRONTO = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const };
+const PRONTO = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const, ativo: true };
 
-const arquivos = { agentes: "agentes.json", instrucoes: "instrucoes.txt", configuracoes: "configuracoes.json" };
+const arquivos = {
+  agentes: "agentes.json",
+  instrucoes: "instrucoes.txt",
+  configuracoes: "configuracoes.json",
+  mcp: "mcp.json",
+};
 
 const COMMIT_E_PUSH = ["PowerShell(git commit:*)", "PowerShell(git push:*)", "Bash(git commit:*)", "Bash(git push:*)"];
 
@@ -61,6 +71,8 @@ function pedido(
     subagentesProntos: [],
     sessaoId: "sessao-1",
     sessaoIniciada,
+    motor: "claude-code",
+    contextoDaTroca: null,
     texto: "analise",
     modo,
     pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "painel"),
@@ -160,6 +172,17 @@ describe("Skill do Claude Code", () => {
     expect(valoresDe(argumentos, "--allowedTools").includes("Skill")).toBe(entra);
     expect(agentes.executor?.tools.includes("Skill")).toBe(entra);
     expect(agentes.revisor?.tools.includes("Skill")).toBe(entra);
+  });
+
+  it("só os prontos que rodam no Claude Code viram agentes nativos, com o modelo efetivo", () => {
+    const turno = pedido(false);
+    const noCodex = { ...PRONTO, nome: "no-codex", motor: "codex", modelo: "gpt-5.5" };
+    const noClaude = { ...PRONTO, nome: "no-claude", motor: "claude-code", modelo: "haiku" };
+    const agentes = definicaoDosAgentes({ ...turno, subagentesProntos: [PRONTO, noCodex, noClaude] });
+
+    expect(agentes["no-codex"]).toBeUndefined();
+    expect(agentes["no-claude"]?.model).toBe("haiku");
+    expect(agentes.revisor).toBeDefined();
   });
 
   it("vem logo depois do Agent", () => {
@@ -280,7 +303,7 @@ describe("montarArgumentos", () => {
       expect(prompt).toContain("dê push da branch logo em seguida");
       expect(prompt).toContain("feature/, fix/, hotfix/ ou refactor/");
       expect(prompt).toContain("nunca push forçado");
-      expect(prompt).toContain("Conventional Commits, em português");
+      expect(prompt).toContain("Conventional Commits.");
     });
 
     it("o executor não abre PR nem mergeia", () => {
@@ -418,7 +441,7 @@ describe("definicaoDosAgentes", () => {
   });
 
   describe("subagentes prontos", () => {
-    const revisor = { nome: "revisor", descricao: "Revisa código.", prompt: "Aponte bugs.", modelo: "herdar" as const };
+    const revisor = { nome: "revisor", descricao: "Revisa código.", prompt: "Aponte bugs.", modelo: "herdar" as const, ativo: true };
     const comProntos = (
       base: PedidoDeTurno,
       subagentesProntos = [revisor, { ...revisor, nome: "testador", modelo: "opus" as const }],
@@ -496,6 +519,51 @@ describe("definicaoDosAgentes", () => {
 });
 
 describe("montarAmbiente", () => {
+  it("com conta do Claude no turno, passa a pasta dela em CLAUDE_CONFIG_DIR, por cima da do servidor", () => {
+    const daConta = { ...pedido(false), pastaDeConfiguracaoDoClaude: "/dados/contas-do-claude/secundaria" };
+
+    expect(montarAmbiente({ PATH: "x", CLAUDE_CONFIG_DIR: "/outra" }, daConta).CLAUDE_CONFIG_DIR).toBe(
+      "/dados/contas-do-claude/secundaria",
+    );
+  });
+
+  it("sem conta no turno (login padrão), não mexe em CLAUDE_CONFIG_DIR", () => {
+    expect(montarAmbiente({ PATH: "x" }, pedido(false)).CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(montarAmbiente({ PATH: "x", CLAUDE_CONFIG_DIR: "/minha" }, { ...pedido(false), pastaDeConfiguracaoDoClaude: null }).CLAUDE_CONFIG_DIR).toBe("/minha");
+  });
+
+  it("limita a saída do Bash a 15 mil e não grava a janela de contexto", () => {
+    const ambiente = montarAmbiente({ PATH: "x" }, pedido(false));
+
+    expect(ambiente.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+    expect(ambiente.BASH_MAX_OUTPUT_LENGTH).toBe("15000");
+  });
+
+  it("com Compactar conversas longas ligada, grava a janela de 400 mil tokens", () => {
+    const base = pedido(false);
+    const ligada = { ...base, configuracao: base.configuracao.com({ compactarConversasLongas: true }) };
+
+    expect(montarAmbiente({ PATH: "x" }, ligada).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("400000");
+  });
+
+  it("respeita BASH_MAX_OUTPUT_LENGTH herdado do ambiente", () => {
+    expect(montarAmbiente({ PATH: "x", BASH_MAX_OUTPUT_LENGTH: "40000" }, pedido(false)).BASH_MAX_OUTPUT_LENGTH).toBe(
+      "40000",
+    );
+    expect(limitarSaidaDoBash({ BASH_MAX_OUTPUT_LENGTH: "40000" }).BASH_MAX_OUTPUT_LENGTH).toBe("40000");
+  });
+
+  it("sem teto herdado, grava CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 para esperar os subagentes em segundo plano", () => {
+    expect(montarAmbiente({ PATH: "x" }, pedido(false)).CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS).toBe("0");
+  });
+
+  it("respeita CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS herdado do ambiente", () => {
+    expect(
+      montarAmbiente({ PATH: "x", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "1200000" }, pedido(false))
+        .CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS,
+    ).toBe("1200000");
+  });
+
   it("remove as variáveis da sessão pai e limita a concorrência ao teto configurado", () => {
     const ambiente = montarAmbiente(
       { PATH: "x", CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "pai", CLAUDE_CODE_USE_FOUNDRY: "1" },
@@ -630,7 +698,7 @@ describe("esforço de raciocínio", () => {
 });
 
 describe("esforço ultracode", () => {
-  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const };
+  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const, ativo: true };
   const ultracode = (esforcoDosSubagentes: EsforcoDeRaciocinio = "padrao", nivel: NivelDePermissao = "edicao_e_comandos") =>
     pedido(false, nivel, "execucao", false, { esforcoDoOrquestrador: "ultracode", esforcoDosSubagentes });
 
@@ -729,7 +797,7 @@ describe("esforço ultracode", () => {
 
 describe("artefatos online no claude.ai", () => {
   const ONLINE = ["Artifact", "ArtifactCheck", "ArtifactData"];
-  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const };
+  const REVISOR = { nome: "revisor", descricao: "Revisa.", prompt: "Revise.", modelo: "herdar" as const, ativo: true };
   const comOpcao = (nivel: NivelDePermissao = "edicao_e_comandos", modo: ModoDoTurno = "execucao"): PedidoDeTurno => {
     const base = pedido(false, nivel, modo);
     return { ...base, configuracao: base.configuracao.com({ permitirArtefatosOnline: true }) };
@@ -854,5 +922,215 @@ describe("artefatos online no claude.ai", () => {
 
     expect(ambiente).not.toHaveProperty("CLAUDE_CODE_ARTIFACT");
     expect(ambiente).not.toHaveProperty("CLAUDE_CODE_ARTIFACT_AUTO_OPEN");
+  });
+});
+
+describe("modelos que o Claude Code recebe", () => {
+  it("com a configuração padrão, o orquestrador e os subagentes vão com o apelido configurado", () => {
+    const turno = pedido(false);
+
+    expect(valoresDe(montarArgumentos(turno, arquivos), "--model")).toEqual(["opus"]);
+    expect(definicaoDosAgentes(turno).executor?.model).toBe("haiku");
+    expect(definicaoDosAgentes({ ...turno, subagentesProntos: [PRONTO] }).revisor?.model).toBe("haiku");
+  });
+
+  it("um modelo de outro motor num dos papéis nunca vai ao Claude Code: cai no apelido de sempre", () => {
+    const configuracao = ConfiguracaoDoOrquestrador.de({
+      modeloDoOrquestrador: "opus",
+      motorDosSubagentes: "codex",
+      modeloDosSubagentes: "gpt-5.1-codex",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 4 },
+      nivelDePermissao: "leitura",
+    });
+    const turno = { ...pedido(false), configuracao };
+
+    expect(definicaoDosAgentes(turno).executor?.model).toBe("sonnet");
+    // O pronto que herda roda no Codex (pela delegação do app); um no Claude Code herdando o modelo cai no padrão.
+    const agentes = definicaoDosAgentes({ ...turno, subagentesProntos: [PRONTO, { ...PRONTO, nome: "no-claude", motor: "claude-code" }] });
+    expect(agentes.revisor).toBeUndefined();
+    expect(agentes["no-claude"]?.model).toBe("sonnet");
+    expect(valoresDe(montarArgumentos(turno, arquivos), "--model")).toEqual(["opus"]);
+  });
+});
+
+describe("Automático (modelo e esforço por tipo de tarefa)", () => {
+  const automatico = (modo: ModoDoTurno) => {
+    const base = pedido(false, "leitura", modo);
+    return {
+      ...base,
+      configuracao: base.configuracao.com({
+        modelosAutomaticos: true,
+        modeloDosSubagentes: "sonnet",
+        esforcoDosSubagentes: "medio",
+      }),
+    };
+  };
+
+  it("no planejamento o orquestrador roda em Opus com esforço alto", () => {
+    const argumentos = montarArgumentos(automatico("planejamento"), arquivos);
+
+    expect(valoresDe(argumentos, "--model")).toEqual(["opus"]);
+    expect(valoresDe(argumentos, "--effort")).toEqual(["high"]);
+  });
+
+  it("na execução o orquestrador roda em Sonnet com esforço médio", () => {
+    const argumentos = montarArgumentos(automatico("execucao"), arquivos);
+
+    expect(valoresDe(argumentos, "--model")).toEqual(["sonnet"]);
+    expect(valoresDe(argumentos, "--effort")).toEqual(["medium"]);
+  });
+
+  it("o executor vai em Sonnet e o explorador em Haiku, só com Read, Glob e Grep", () => {
+    const agentes = definicaoDosAgentes(automatico("execucao"));
+
+    expect(agentes.executor?.model).toBe("sonnet");
+    expect(agentes.explorador).toMatchObject({ model: "haiku", tools: ["Read", "Glob", "Grep"], effort: "low" });
+  });
+
+  it("subagentes prontos mantêm o modelo próprio", () => {
+    const agentes = definicaoDosAgentes({
+      ...automatico("execucao"),
+      subagentesProntos: [{ ...PRONTO, modelo: "opus" }],
+    });
+
+    expect(agentes.revisor?.model).toBe("opus");
+  });
+
+  it("sem o Automático, o modelo não muda com o modo e não há explorador", () => {
+    for (const modo of ["planejamento", "execucao"] as const) {
+      const turno = pedido(false, "leitura", modo);
+      expect(valoresDe(montarArgumentos(turno, arquivos), "--model")).toEqual(["opus"]);
+      expect(definicaoDosAgentes(turno).explorador).toBeUndefined();
+    }
+  });
+});
+
+describe("ferramentas do app (servidor MCP) — navegador do agente", () => {
+  const NAVEGADOR = { navegador: true };
+  const FERRAMENTAS_DO_NAVEGADOR = NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR.map(nomeDaFerramentaNoClaudeCode);
+  const comProntos = (turno: PedidoDeTurno): PedidoDeTurno => ({ ...turno, subagentesProntos: [PRONTO] });
+
+  it("os nomes são os 11 do Claude Code (mcp__orquestrador__navegador_*) e só vêm com o grupo ligado", () => {
+    expect(FERRAMENTAS_DO_NAVEGADOR).toHaveLength(11);
+    expect(FERRAMENTAS_DO_NAVEGADOR.every((nome) => nome.startsWith("mcp__orquestrador__navegador_"))).toBe(true);
+    expect(ferramentasDoAppNoClaudeCode(NAVEGADOR)).toEqual(FERRAMENTAS_DO_NAVEGADOR);
+    expect(ferramentasDoAppNoClaudeCode({ navegador: false })).toEqual([]);
+    expect(ferramentasDoAppNoClaudeCode({})).toEqual([]);
+  });
+
+  it("com o navegador, passa --mcp-config e libera as ferramentas em --allowedTools, não em --tools", () => {
+    const argumentos = montarArgumentos(pedido(false, "edicao_e_comandos"), arquivos, NAVEGADOR);
+
+    expect(valoresDe(argumentos, "--mcp-config")).toEqual(["mcp.json"]);
+    expect(argumentos.indexOf("--mcp-config")).toBeLessThan(argumentos.indexOf("--strict-mcp-config"));
+    expect(valoresDe(argumentos, "--allowedTools")).toEqual(expect.arrayContaining(FERRAMENTAS_DO_NAVEGADOR));
+    expect(valoresDe(argumentos, "--tools")).not.toEqual(expect.arrayContaining(FERRAMENTAS_DO_NAVEGADOR));
+    // `--disallowedTools` é variádico: continua por último.
+    expect(argumentos.at(-1)).toBe(comandosProibidosDoTurno(pedido(false)).at(-1));
+  });
+
+  it("sem o navegador, os argumentos não mudam: nada de --mcp-config nem de ferramentas mcp__", () => {
+    const turno = pedido(false, "edicao_e_comandos");
+    const semOApp = montarArgumentos(turno, arquivos);
+
+    expect(montarArgumentos(turno, arquivos, {})).toEqual(semOApp);
+    expect(montarArgumentos(turno, arquivos, { navegador: false })).toEqual(semOApp);
+    expect(semOApp).not.toContain("--mcp-config");
+    expect(semOApp.some((argumento) => argumento.startsWith("mcp__"))).toBe(false);
+    expect(semOApp).toContain("--strict-mcp-config");
+  });
+
+  it("o executor e os subagentes prontos recebem as ferramentas do navegador; sem ele, nenhuma", () => {
+    const turno = comProntos(pedido(false, "edicao_e_comandos"));
+
+    const com = definicaoDosAgentes(turno, "unix", NAVEGADOR);
+    const sem = definicaoDosAgentes(turno);
+
+    expect(com.executor?.tools).toEqual(expect.arrayContaining(FERRAMENTAS_DO_NAVEGADOR));
+    expect(com.revisor?.tools).toEqual(expect.arrayContaining(FERRAMENTAS_DO_NAVEGADOR));
+    expect(sem.executor?.tools.some((ferramenta) => ferramenta.startsWith("mcp__"))).toBe(false);
+    expect(sem.revisor?.tools.some((ferramenta) => ferramenta.startsWith("mcp__"))).toBe(false);
+  });
+
+  it("não mexe nas demais ferramentas: as de cada nível, as de artefato e as regras de commit seguem iguais", () => {
+    const turno = pedido(false, "edicao_e_comandos");
+    const semOApp = montarArgumentos(turno, arquivos);
+    const comOApp = montarArgumentos(turno, arquivos, NAVEGADOR);
+
+    expect(valoresDe(comOApp, "--tools")).toEqual(valoresDe(semOApp, "--tools"));
+    expect(valoresDe(comOApp, "--disallowedTools")).toEqual(valoresDe(semOApp, "--disallowedTools"));
+    expect(valoresDe(comOApp, "--allowedTools")).toEqual([...valoresDe(semOApp, "--allowedTools"), ...FERRAMENTAS_DO_NAVEGADOR]);
+  });
+});
+
+describe("delegação pelo app (subagentes no Codex ou no Copilot)", () => {
+  const DELEGACAO = { delegar_subtarefas: true };
+  const FERRAMENTA_DE_DELEGACAO_NO_CLAUDE = nomeDaFerramentaNoClaudeCode("delegar_subtarefas");
+  const FERRAMENTAS_DO_NAVEGADOR = NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR.map(nomeDaFerramentaNoClaudeCode);
+
+  it("o nome da ferramenta é mcp__orquestrador__delegar_subtarefas, e delegaPeloApp só vale com o grupo ligado", () => {
+    expect(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE).toBe("mcp__orquestrador__delegar_subtarefas");
+    expect(ferramentasDoAppNoClaudeCode(DELEGACAO)).toEqual([FERRAMENTA_DE_DELEGACAO_NO_CLAUDE]);
+    expect(ferramentasDoAppNoClaudeCode({ ...DELEGACAO, navegador: true })).toEqual([
+      ...FERRAMENTAS_DO_NAVEGADOR,
+      FERRAMENTA_DE_DELEGACAO_NO_CLAUDE,
+    ]);
+    expect(delegaPeloApp(DELEGACAO)).toBe(true);
+    expect(delegaPeloApp({ delegar_subtarefas: false })).toBe(false);
+    expect(delegaPeloApp({ navegador: true })).toBe(false);
+  });
+
+  it("passa --mcp-config e libera só a ferramenta de delegação, sem a Agent e sem --agents", () => {
+    const argumentos = montarArgumentos(pedido(false, "edicao_e_comandos"), arquivos, DELEGACAO);
+
+    expect(valoresDe(argumentos, "--mcp-config")).toEqual(["mcp.json"]);
+    expect(valoresDe(argumentos, "--allowedTools")).toContain(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE);
+    expect(valoresDe(argumentos, "--tools")).not.toContain(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE);
+    expect(valoresDe(argumentos, "--tools")).not.toContain("Agent");
+    expect(valoresDe(argumentos, "--allowedTools")).not.toContain("Agent");
+    expect(argumentos).not.toContain("--agents");
+    expect(argumentos).not.toContain("agentes.json");
+    expect(argumentos).toContain("--strict-mcp-config");
+    // `--disallowedTools` continua por último.
+    expect(argumentos.at(-1)).toBe(comandosProibidosDoTurno(pedido(false)).at(-1));
+  });
+
+  it("a delegação soma ao navegador: as duas famílias de ferramentas em --allowedTools, um só --mcp-config", () => {
+    const argumentos = montarArgumentos(pedido(false, "edicao_e_comandos"), arquivos, { ...DELEGACAO, navegador: true });
+
+    expect(argumentos.filter((argumento) => argumento === "--mcp-config")).toHaveLength(1);
+    expect(valoresDe(argumentos, "--allowedTools")).toEqual(
+      expect.arrayContaining([...FERRAMENTAS_DO_NAVEGADOR, FERRAMENTA_DE_DELEGACAO_NO_CLAUDE]),
+    );
+    expect(argumentos).not.toContain("--agents");
+  });
+
+  it("o Workflow do ultracode também sai: quem delega é a ferramenta do app, não os agentes do Claude Code", () => {
+    const turno = pedido(false, "edicao_e_comandos", "execucao", false, { esforcoDoOrquestrador: "ultracode" });
+
+    expect(valoresDe(montarArgumentos(turno, arquivos), "--tools")).toContain("Workflow");
+    expect(valoresDe(montarArgumentos(turno, arquivos, DELEGACAO), "--tools")).not.toContain("Workflow");
+    expect(valoresDe(montarArgumentos(turno, arquivos, DELEGACAO), "--allowedTools")).not.toContain("Workflow");
+    // O esforço em si continua valendo.
+    expect(valoresDe(montarArgumentos(turno, arquivos, DELEGACAO), "--effort")).toEqual(["ultracode"]);
+  });
+
+  it("sem a delegação, a Agent e o --agents seguem como sempre (a ferramenta do app não aparece)", () => {
+    const argumentos = montarArgumentos(pedido(false, "edicao_e_comandos"), arquivos, { delegar_subtarefas: false });
+
+    expect(valoresDe(argumentos, "--tools")).toContain("Agent");
+    expect(valoresDe(argumentos, "--agents")).toEqual(["agentes.json"]);
+    expect(argumentos).not.toContain("--mcp-config");
+    expect(argumentos.some((argumento) => argumento.includes("delegar_subtarefas"))).toBe(false);
+  });
+
+  it("o executor e os subagentes prontos nunca recebem a ferramenta de delegação (só o Orquestrador delega)", () => {
+    const turno = { ...pedido(false, "edicao_e_comandos"), subagentesProntos: [PRONTO] };
+
+    const agentes = definicaoDosAgentes(turno, "unix", { ...DELEGACAO, navegador: true });
+
+    expect(agentes.executor?.tools).not.toContain(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE);
+    expect(agentes.revisor?.tools).not.toContain(FERRAMENTA_DE_DELEGACAO_NO_CLAUDE);
+    expect(agentes.executor?.tools).toEqual(expect.arrayContaining(FERRAMENTAS_DO_NAVEGADOR));
   });
 });

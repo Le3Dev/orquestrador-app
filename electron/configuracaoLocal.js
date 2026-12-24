@@ -1,12 +1,15 @@
 "use strict";
 
 // Configuração local do app desktop, gravada em <userData>/config.json:
-//   { pastaRaizDosProjetos, caminhoDoClaudeCode, historicoImportadoDe, porta }
+//   { pastaRaizDosProjetos, caminhoDoClaudeCode, caminhoDoCodex, caminhoDoCopilot,
+//     caminhoDoAntigravity, historicoImportadoDe, porta }
+// (pelo menos um dos quatro caminhos de motor de IA deve estar preenchido)
 //
 // O processo principal repassa estes valores ao servidor (PASTA_RAIZ_PROJETOS,
-// CLAUDE_CODE_BIN e PORTA). As funções recebem o `fs`, o ambiente e o teste de
+// CLAUDE_CODE_BIN, CODEX_BIN, COPILOT_BIN, ANTIGRAVITY_BIN e PORTA). As funções recebem o `fs`, o ambiente e o teste de
 // existência por parâmetro, para serem testadas sem tocar no disco real.
 
+const { t } = require("./textos");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -30,6 +33,10 @@ function normalizar(dados) {
   return {
     pastaRaizDosProjetos: textoOuVazio(origem.pastaRaizDosProjetos).trim(),
     caminhoDoClaudeCode: textoOuVazio(origem.caminhoDoClaudeCode).trim(),
+    caminhoDoCodex: textoOuVazio(origem.caminhoDoCodex).trim(),
+    caminhoDoCopilot: textoOuVazio(origem.caminhoDoCopilot).trim(),
+    // Um `caminhoDoGemini` antigo é de outro executável: é descartado, e a detecção procura o `agy` no PATH.
+    caminhoDoAntigravity: textoOuVazio(origem.caminhoDoAntigravity).trim(),
     historicoImportadoDe:
       typeof origem.historicoImportadoDe === "string" && origem.historicoImportadoDe !== ""
         ? origem.historicoImportadoDe
@@ -48,12 +55,12 @@ function lerConfiguracaoLocal(pastaDoUsuario, sistemaDeArquivos = fs) {
     conteudo = sistemaDeArquivos.readFileSync(arquivo, "utf8");
   } catch (erro) {
     if (erro && erro.code === "ENOENT") return null;
-    throw new Error(`Não foi possível ler a configuração em "${arquivo}": ${erro.message || erro}`);
+    throw new Error(t("config.ler", { arquivo, erro: erro.message || erro }));
   }
   try {
     return normalizar(JSON.parse(conteudo));
   } catch (erro) {
-    throw new Error(`A configuração em "${arquivo}" está corrompida: ${erro.message || erro}`);
+    throw new Error(t("config.corrompida", { arquivo, erro: erro.message || erro }));
   }
 }
 
@@ -73,7 +80,7 @@ function gravarConfiguracaoLocal(pastaDoUsuario, dados, sistemaDeArquivos = fs) 
     } catch {
       /* nada a limpar */
     }
-    throw new Error(`Não foi possível gravar a configuração em "${arquivo}": ${erro.message || erro}`);
+    throw new Error(t("config.gravar", { arquivo, erro: erro.message || erro }));
   }
   return normalizada;
 }
@@ -108,6 +115,45 @@ function detectarClaudeCode(ambiente, existe) {
   return null;
 }
 
+// Motores de IA além do Claude Code: nome do campo, nome do executável e rótulo.
+const MOTORES_OPCIONAIS = [
+  { campo: "caminhoDoCodex", executavel: "codex", rotulo: "Codex" },
+  { campo: "caminhoDoCopilot", executavel: "copilot", rotulo: "GitHub Copilot CLI" },
+  { campo: "caminhoDoAntigravity", executavel: "agy", rotulo: "Antigravity CLI" },
+];
+
+// No Windows, acha `<nome>.exe|.cmd|.bat` nas pastas do PATH e em %APPDATA%\npm
+// (onde o npm põe os atalhos .cmd). O servidor executa .cmd pelo cmd.exe, então
+// o atalho serve. Fora do Windows devolve null (o main usa a busca do mac.js).
+function detectarCliDoWindows(nome, ambiente, existe, plataforma = process.platform) {
+  if (plataforma !== "win32") return null;
+  const pastas = String(ambiente.PATH || ambiente.Path || "")
+    .split(";")
+    .map((pasta) => pasta.trim().replace(/^"|"$/g, ""))
+    .filter(Boolean);
+  if (ambiente.APPDATA) pastas.push(path.win32.join(ambiente.APPDATA, "npm"));
+  for (const pasta of pastas) {
+    for (const extensao of [".exe", ".cmd", ".bat"]) {
+      const candidato = path.win32.join(pasta, nome + extensao);
+      if (existe(candidato)) return candidato;
+    }
+  }
+  return null;
+}
+
+// O caminho de um motor opcional na tela de configuração: o gravado; vazio (um config.json
+// de antes do motor, ou o campo deixado em branco), o achado por `detectar`. É o que o
+// servidor faz: sem CODEX_BIN/COPILOT_BIN/ANTIGRAVITY_BIN, ele procura o CLI no PATH.
+function caminhoDoMotorNaTela(atual, campo, detectar) {
+  const gravado = atual && typeof atual[campo] === "string" ? atual[campo].trim() : "";
+  if (gravado) return gravado;
+  try {
+    return detectar() || "";
+  } catch {
+    return "";
+  }
+}
+
 // %USERPROFILE%\projetos quando existe; senão, a própria pasta do usuário.
 function sugerirPastaDosProjetos(ambiente, existe) {
   const pastaPessoal = pastaDoUsuarioDoSistema(ambiente);
@@ -119,16 +165,25 @@ function sugerirPastaDosProjetos(ambiente, existe) {
 // Lista de mensagens de erro (vazia quando está tudo certo).
 function validarConfiguracao(dados, { ehPasta, ehArquivo }) {
   const erros = [];
-  const { pastaRaizDosProjetos, caminhoDoClaudeCode } = normalizar(dados);
+  const configuracao = normalizar(dados);
+  const { pastaRaizDosProjetos } = configuracao;
   if (!pastaRaizDosProjetos) {
-    erros.push("Informe a pasta raiz dos projetos.");
+    erros.push(t("config.pasta"));
   } else if (!path.isAbsolute(pastaRaizDosProjetos) || !ehPasta(pastaRaizDosProjetos)) {
-    erros.push(`A pasta dos projetos não existe: ${pastaRaizDosProjetos}`);
+    erros.push(t("config.inexistente", { pastaRaizDosProjetos }));
   }
-  if (!caminhoDoClaudeCode) {
-    erros.push("Informe onde está o Claude Code (claude.exe).");
-  } else if (!path.isAbsolute(caminhoDoClaudeCode) || !ehArquivo(caminhoDoClaudeCode)) {
-    erros.push(`O Claude Code não foi encontrado em: ${caminhoDoClaudeCode}`);
+  const motores = [
+    { campo: "caminhoDoClaudeCode", rotulo: "O Claude Code" },
+    ...MOTORES_OPCIONAIS.map(({ campo, rotulo }) => ({ campo, rotulo: `O ${rotulo}` })),
+  ];
+  if (!motores.some(({ campo }) => configuracao[campo])) {
+    erros.push(t("config.motor"));
+  }
+  for (const { campo, rotulo } of motores) {
+    const caminho = configuracao[campo];
+    if (caminho && (!path.isAbsolute(caminho) || !ehArquivo(caminho))) {
+      erros.push(t("config.motorAusente", { rotulo, caminho }));
+    }
   }
   return erros;
 }
@@ -145,7 +200,7 @@ async function escolherPortaDaInstalacao({ portaDoAmbiente, portaGravada, estaLi
   if (portaDoAmbiente !== undefined && portaDoAmbiente !== null && portaDoAmbiente !== "") {
     const porta = Number(portaDoAmbiente);
     if (!portaValida(porta)) {
-      throw new Error(`PORTA inválida no ambiente: "${portaDoAmbiente}".`);
+      throw new Error(t("config.porta", { portaDoAmbiente }));
     }
     return { porta, origem: "ambiente" };
   }
@@ -185,12 +240,15 @@ function copiarDaPastaAntiga({ pastaNova, pastaAntiga, sistemaDeArquivos = fs })
 
 module.exports = {
   caminhoDaConfiguracao,
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   escolherPortaDaInstalacao,
   portaValida,
   lerConfiguracaoLocal,
   gravarConfiguracaoLocal,
   detectarClaudeCode,
+  detectarCliDoWindows,
+  MOTORES_OPCIONAIS,
   sugerirPastaDosProjetos,
   validarConfiguracao,
 };

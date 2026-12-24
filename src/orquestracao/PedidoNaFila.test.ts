@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { Anexo } from "./Anexo";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { ModoDoTurno } from "./ModoDoTurno";
 import { PedidoNaFila, TAMANHO_MAXIMO_DA_MENSAGEM } from "./PedidoNaFila";
@@ -36,6 +37,38 @@ describe("PedidoNaFila e a origem de vínculo", () => {
     const antigo = PedidoNaFila.reconstituir({ id: "p", texto: "t", modo: "execucao", enfileiradoEm: enfileiradoEm.toISOString() });
 
     expect(antigo.origem).toBeNull();
+  });
+});
+
+describe("PedidoNaFila e os anexos", () => {
+  const tela = Anexo.de({ id: "a1", nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 3 });
+
+  it("guarda os anexos imutáveis, os leva no paraDados e no reconstituir", () => {
+    const pedido = PedidoNaFila.criar({ id: "p1", texto: "veja", modo: "execucao", enfileiradoEm, anexos: [tela] });
+
+    expect(Object.isFrozen(pedido.anexos)).toBe(true);
+    const dados = pedido.paraDados();
+    expect(dados.anexos).toEqual([
+      { id: "a1", nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 3, arquivo: "a1.png", categoria: "imagem" },
+    ]);
+    expect(PedidoNaFila.reconstituir(dados).anexos.map((anexo) => anexo.paraDados())).toEqual(dados.anexos);
+  });
+
+  it("sem anexos o campo nem aparece, e pedido antigo (sem o campo) reconstitui com lista vazia", () => {
+    const pedido = PedidoNaFila.criar({ id: "p1", texto: "oi", modo: "execucao", enfileiradoEm });
+    expect(pedido.anexos).toEqual([]);
+    expect(pedido.paraDados()).not.toHaveProperty("anexos");
+
+    const antigo = PedidoNaFila.reconstituir({ id: "p", texto: "t", modo: "execucao", enfileiradoEm: enfileiradoEm.toISOString() });
+    expect(antigo.anexos).toEqual([]);
+  });
+
+  it("recusa mais de 5 imagens e mais de 10 anexos", () => {
+    const novo = (anexos: Anexo[]) => () => PedidoNaFila.criar({ id: "p", texto: "oi", modo: "execucao", enfileiradoEm, anexos });
+
+    expect(capturarErro(novo(Array.from({ length: 6 }, () => tela))).message).toBe("Anexe até 5 imagens por mensagem.");
+    const pdf = Anexo.de({ id: "d", nome: "a.pdf", tipoDeMidia: "application/pdf", tamanhoEmBytes: 3 });
+    expect(capturarErro(novo(Array.from({ length: 11 }, () => pdf))).message).toBe("Anexe até 10 arquivos por mensagem.");
   });
 });
 

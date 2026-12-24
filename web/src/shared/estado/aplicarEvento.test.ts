@@ -6,7 +6,14 @@ import type {
   EventoRegistrado,
   ModoDoTurno,
 } from "../api/tipos";
-import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa, filaDePedidos } from "./aplicarEvento";
+import {
+  aplicarEvento,
+  ESTADO_INICIAL,
+  type EstadoDaConversa,
+  filaDePedidos,
+  pausaDoOrquestrador,
+  subagentePausado,
+} from "./aplicarEvento";
 
 const configuracao: DadosDaConfiguracao = {
   modeloDoOrquestrador: "opus",
@@ -50,6 +57,61 @@ const historico = registrar([
   { tipo: "uso_da_cota", turnoId: "t1", janelas: [{ nome: "5 horas", utilizacao: 0.1, renovaEm: null, situacao: "allowed" }] },
   { tipo: "texto_do_orquestrador", turnoId: "t1", texto: "Síntese final" },
 ]);
+
+describe("aplicarEvento: fio de raciocínio", () => {
+  const iniciou = (id: string): EventoDeOrquestracao => ({
+    tipo: "subagente_iniciado",
+    turnoId: "t1",
+    subagenteId: id,
+    descricao: id,
+    tarefa: id,
+  });
+  const fala = (texto: string): EventoDeOrquestracao => ({ tipo: "texto_do_orquestrador", turnoId: "t1", texto });
+  const inicio: EventoDeOrquestracao = { tipo: "turno_iniciado", turnoId: "t1", texto: "x", configuracao };
+
+  it("guarda o texto completo de cada fala, com a hora", () => {
+    const estado = reproduzir(registrar([inicio, fala("Primeira linha\nsegunda linha\nterceira"), fala("Outra")]));
+    expect(estado.turnos[0]?.textosDoOrquestrador).toEqual(["Primeira linha\nsegunda linha\nterceira", "Outra"]);
+    expect(estado.turnos[0]?.emDosTextos).toEqual(["2026-10-28T12:00:01Z", "2026-10-28T12:00:02Z"]);
+    // O log segue com a primeira linha só.
+    expect(estado.turnos[0]?.log.filter((linha) => linha.tipo === "texto").map((linha) => linha.texto)).toEqual([
+      "Primeira linha",
+      "Outra",
+    ]);
+  });
+
+  it("associa cada subagente à fala em que nasceu; antes de qualquer fala é o passo inicial", () => {
+    const estado = reproduzir(registrar([inicio, iniciou("a"), fala("um"), iniciou("b"), iniciou("c"), fala("dois"), iniciou("d")]));
+    expect(estado.turnos[0]?.subagentes.map((subagente) => [subagente.id, subagente.passo])).toEqual([
+      ["a", 0],
+      ["b", 1],
+      ["c", 1],
+      ["d", 2],
+    ]);
+  });
+
+  it("ao concluir, a fala repetida pela resposta sai e os subagentes dela passam para a fala anterior", () => {
+    const estado = reproduzir(
+      registrar([
+        inicio,
+        fala("um"),
+        iniciou("a"),
+        fala("Resposta final"),
+        iniciou("b"),
+        {
+          tipo: "turno_concluido",
+          turnoId: "t1",
+          resposta: "Resposta final",
+          uso: { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 2 },
+        },
+      ]),
+    );
+    const [turno] = estado.turnos;
+    expect(turno?.textosDoOrquestrador).toEqual(["um"]);
+    expect(turno?.emDosTextos).toHaveLength(1);
+    expect(turno?.subagentes.map((subagente) => subagente.passo)).toEqual([1, 1]);
+  });
+});
 
 describe("aplicarEvento", () => {
   it("reconstrói um turno em andamento com os subagentes", () => {
@@ -122,6 +184,19 @@ describe("aplicarEvento", () => {
     expect(turno?.resposta).toBe("Síntese final");
     expect(turno?.textosDoOrquestrador).toEqual(["Vou dividir em duas partes."]);
     expect(turno?.subagentes[1]?.situacao).toBe("cancelado");
+  });
+
+  it("a falha por login expirado guarda a causa; as outras ficam sem", () => {
+    const estado = reproduzir(
+      registrar([
+        { tipo: "turno_iniciado", turnoId: "t1", texto: "a", configuracao },
+        { tipo: "turno_falhou", turnoId: "t1", motivo: "sessão expirou", causa: "login_expirado" },
+        { tipo: "turno_iniciado", turnoId: "t2", texto: "b", configuracao },
+        { tipo: "turno_falhou", turnoId: "t2", motivo: "caiu" },
+      ]),
+    );
+
+    expect(estado.turnos.map((turno) => turno.causaDaFalha)).toEqual(["login_expirado", null]);
   });
 
   it("registra a falha com o motivo e ações bloqueadas", () => {
@@ -541,6 +616,38 @@ describe("aplicarEvento", () => {
     expect(novo?.configuracao).toMatchObject({ esforcoDoOrquestrador: "alto", esforcoDosSubagentes: "baixo" });
   });
 
+  describe("pedidos de permissão", () => {
+    const uso = { duracaoMs: 3000, tokensDeEntrada: 10, tokensDeSaida: 5, subagentesLancados: 0 };
+    const pedido = {
+      id: "p1",
+      integracao: "github",
+      nomeDaIntegracao: "GitHub",
+      motivo: "Abrir uma issue.",
+      estado: "pendente" as const,
+    };
+
+    it("o turno guarda os pedidos e permissao_resolvida atualiza o estado", () => {
+      const [turno] = reproduzir(
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "abra a issue", configuracao },
+          { tipo: "turno_concluido", turnoId: "t1", resposta: "Preciso de acesso.", uso, permissoes: [pedido] },
+          { tipo: "permissao_resolvida", orquestradorId: "o1", pedido: { ...pedido, estado: "permitida" } },
+        ]),
+      ).turnos;
+      expect(turno?.permissoes).toEqual([{ ...pedido, estado: "permitida" }]);
+    });
+
+    it("o bloco cru do pedido não aparece nos textos do orquestrador", () => {
+      const [turno] = reproduzir(
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "x", configuracao },
+          { tipo: "texto_do_orquestrador", turnoId: "t1", texto: "Preciso.\n```permissao-do-app\n{}\n```" },
+        ]),
+      ).turnos;
+      expect(turno?.textosDoOrquestrador).toEqual(["Preciso."]);
+    });
+  });
+
   describe("perguntas com opções", () => {
     const uso = { duracaoMs: 3000, tokensDeEntrada: 10, tokensDeSaida: 5, subagentesLancados: 0 };
     const perguntas = [
@@ -634,6 +741,57 @@ describe("aplicarEvento", () => {
 
       expect(turno).toMatchObject({ modo: "execucao", situacao: "concluido", decisaoDoPlano: "pendente" });
       expect(turno?.log.at(-1)?.texto).toMatch(/^plano proposto · aguardando aprovação · /);
+    });
+
+    describe("a fala final que é a resposta sai do fio", () => {
+      const fala = (texto: string): EventoDeOrquestracao => ({ tipo: "texto_do_orquestrador", turnoId: "t1", texto });
+      const textosDoFio = (falas: string[], resposta: string, planoPendente = false) =>
+        reproduzir(
+          registrar([
+            { tipo: "turno_iniciado", turnoId: "t1", texto: "migre", configuracao },
+            ...falas.map(fala),
+            { tipo: "turno_concluido", turnoId: "t1", resposta, uso, planoPendente },
+          ]),
+        ).turnos[0]?.textosDoOrquestrador;
+
+      it("com o marcador do plano no fim da fala e a resposta sem ele", () => {
+        expect(textosDoFio(["Vou ler.", "1. Ler\n2. Migrar\n\n`<plano-para-aprovacao />`"], "1. Ler\n2. Migrar", true)).toEqual([
+          "Vou ler.",
+        ]);
+        expect(textosDoFio(["1. Ler\n2. Migrar <plano-para-aprovacao/>"], "1. Ler\n2. Migrar", true)).toEqual([]);
+      });
+
+      it("com um bloco de pergunta no fim da fala", () => {
+        expect(
+          textosDoFio(["Antes, uma dúvida.\n\n```pergunta-do-app\n{\"pergunta\":\"Qual banco?\"}\n```"], "Antes, uma dúvida."),
+        ).toEqual([]);
+      });
+
+      it("uma fala intermediária diferente continua no fio", () => {
+        expect(textosDoFio(["Vou dividir em partes.", "Síntese final"], "Síntese final")).toEqual(["Vou dividir em partes."]);
+      });
+
+      it("a fala igual à resposta continua saindo", () => {
+        expect(textosDoFio(["Síntese final", "Outra fala"], "Síntese final")).toEqual(["Outra fala"]);
+      });
+    });
+
+    it("um motor que não informa os tokens não vira \"0 tokens\" na linha de fim", () => {
+      const [turno] = reproduzir(
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "oi", configuracao, motor: "qwen-code" },
+          {
+            tipo: "turno_concluido",
+            turnoId: "t1",
+            resposta: "feito",
+            uso: { duracaoMs: 2_000, tokensDeEntrada: 0, tokensDeSaida: 0, subagentesLancados: 0 },
+            planoPendente: false,
+          },
+        ]),
+      ).turnos;
+
+      expect(turno?.log.at(-1)?.texto).toMatch(/^síntese entregue · .* · uso de tokens não informado$/);
+      expect(turno?.uso).toMatchObject({ tokensDeEntrada: 0, tokensDeSaida: 0 });
     });
 
     it("com o campo informado, vale o que o servidor diz", () => {
@@ -1016,7 +1174,7 @@ describe("aplicarEvento", () => {
       expect(textosDoLog(estado)?.slice(1)).toEqual([
         ["erro", "travado: sem saída há 5 min, sem CPU · encerrado (tentativa 1 de 2)"],
         ["erro", "falhou · O Claude ficou em silêncio."],
-        ["sistema", "retoma às 14:32 (Claude em silêncio) · tentativa 1 de 2"],
+        ["sistema", "retoma às 14:32 (agente em silêncio) · tentativa 1 de 2"],
       ]);
       expect(estado.turnos[0]?.recuperacao).toEqual({
         etapa: "aguardando",
@@ -1098,6 +1256,177 @@ describe("aplicarEvento", () => {
       expect(estado.turnos[1]?.log[0]?.texto).toBe(
         "retomada automática (tentativa 1) · turno iniciado · opus → sonnet · ≤3 agentes",
       );
+    });
+  });
+
+  describe("troca de conta do Claude", () => {
+    const local = (hora: number, minuto: number) => new Date(2026, 9, 28, hora, minuto).toISOString();
+    const inicio: EventoRegistrado = {
+      tipo: "turno_iniciado",
+      turnoId: "t1",
+      texto: "corrija o bug",
+      configuracao,
+      contaDoClaude: "principal",
+      sequencia: 1,
+      em: local(14, 0),
+    };
+    const troca = (sequencia: number, extra: Partial<Extract<EventoRegistrado, { tipo: "conta_do_claude_trocada" }>> = {}): EventoRegistrado => ({
+      tipo: "conta_do_claude_trocada",
+      turnoId: "t1",
+      de: "principal",
+      para: "secundaria",
+      causa: "limite_de_uso",
+      sequencia,
+      em: local(14, 5),
+      ...extra,
+    });
+
+    it("guarda a conta que atende o turno; sem ela, o turno fica sem o campo", () => {
+      expect(reproduzir([inicio]).turnos[0]?.contaDoClaude).toBe("principal");
+      expect(reproduzir([{ ...inicio, contaDoClaude: undefined }]).turnos[0]).not.toHaveProperty("contaDoClaude");
+      expect(reproduzir([inicio]).turnos[0]?.trocaDeConta).toBeNull();
+    });
+
+    it("a troca por limite vira uma linha no log, com a hora até quando a conta está esgotada", () => {
+      const estado = reproduzir([inicio, troca(2, { esgotadaAte: local(15, 0) })]);
+
+      expect(estado.turnos[0]?.log[1]).toMatchObject({
+        tipo: "sistema",
+        texto: "Conta principal no limite até 15:00 — continuando na secundária",
+      });
+      expect(estado.turnos[0]?.trocaDeConta).toEqual({
+        de: "principal",
+        para: "secundaria",
+        causa: "limite_de_uso",
+        esgotadaAte: local(15, 0),
+        em: local(14, 5),
+      });
+    });
+
+    it("sem horário, não inventa um; a volta da principal tem texto próprio; a última troca vale", () => {
+      const semHora = reproduzir([inicio, troca(2)]);
+      expect(semHora.turnos[0]?.log[1]?.texto).toBe("Conta principal no limite — continuando na secundária");
+      expect(semHora.turnos[0]?.trocaDeConta).not.toHaveProperty("esgotadaAte");
+
+      const volta = reproduzir([inicio, troca(2), troca(3, { de: "secundaria", para: "principal", causa: "principal_liberada" })]);
+      expect(volta.turnos[0]?.log[2]?.texto).toBe("Limite da principal renovou — voltando para ela");
+      expect(volta.turnos[0]?.trocaDeConta?.causa).toBe("principal_liberada");
+    });
+  });
+
+  describe("troca de motor", () => {
+    const local = (hora: number, minuto: number) => new Date(2026, 9, 28, hora, minuto).toISOString();
+    const inicio: EventoRegistrado = {
+      tipo: "turno_iniciado",
+      turnoId: "t1",
+      texto: "corrija o bug",
+      configuracao,
+      sequencia: 1,
+      em: local(14, 0),
+    };
+    const troca = (
+      sequencia: number,
+      extra: Partial<Extract<EventoRegistrado, { tipo: "motor_trocado" }>> & Pick<Extract<EventoRegistrado, { tipo: "motor_trocado" }>, "causa">,
+    ): EventoRegistrado => ({
+      tipo: "motor_trocado",
+      turnoId: "t1",
+      de: "claude-code",
+      para: "codex",
+      sequencia,
+      em: local(14, 5),
+      ...extra,
+    });
+    const textosDoLog = (estado: EstadoDaConversa) => estado.turnos[0]?.log.map((linha) => [linha.tipo, linha.texto]);
+
+    it("o limite de uso vira uma linha simples no log, com a hora em que libera", () => {
+      const estado = reproduzir([inicio, troca(2, { causa: "limite_de_uso" }), troca(3, { causa: "limite_de_uso", liberaEm: local(18, 30) })]);
+
+      expect(textosDoLog(estado)?.slice(1)).toEqual([
+        ["sistema", "Trocou para Codex: limite do Claude atingido"],
+        ["sistema", "Trocou para Codex: limite do Claude atingido (libera às 18:30)"],
+      ]);
+      // Não muda a situação do turno.
+      expect(estado.turnos[0]?.situacao).toBe("em_andamento");
+    });
+
+    it("a sobrecarga e os outros motores usam o nome que o usuário conhece", () => {
+      const estado = reproduzir([inicio, troca(2, { causa: "sobrecarga", de: "codex", para: "copilot" })]);
+
+      expect(textosDoLog(estado)?.[1]).toEqual(["sistema", "Trocou para GitHub Copilot CLI: Codex sobrecarregado"]);
+    });
+
+    it("guarda a última troca no turno, para a transcrição mostrar o aviso", () => {
+      expect(reproduzir([inicio]).turnos[0]?.trocaDeMotor).toBeNull();
+
+      const estado = reproduzir([
+        inicio,
+        troca(2, { causa: "sobrecarga" }),
+        troca(3, { causa: "limite_de_uso", para: "copilot", liberaEm: local(18, 30) }),
+      ]);
+
+      // A troca mais recente vale; a hora do evento acompanha, para o "libera às".
+      expect(estado.turnos[0]?.trocaDeMotor).toEqual({
+        de: "claude-code",
+        para: "copilot",
+        causa: "limite_de_uso",
+        liberaEm: local(18, 30),
+        em: local(14, 5),
+      });
+    });
+
+    it("sem horário do motor, a troca não traz `liberaEm`", () => {
+      const estado = reproduzir([inicio, troca(2, { causa: "limite_de_uso" })]);
+      expect(estado.turnos[0]?.trocaDeMotor).not.toHaveProperty("liberaEm");
+    });
+
+    it("a troca é do turno do evento: o seguinte, no motor de reserva, começa sem ela", () => {
+      const estado = reproduzir([
+        inicio,
+        troca(2, { causa: "limite_de_uso" }),
+        { tipo: "turno_falhou", turnoId: "t1", motivo: "limite de uso", sequencia: 3, em: local(14, 6) },
+        { tipo: "turno_iniciado", turnoId: "t2", texto: "corrija o bug", configuracao, motor: "codex", sequencia: 4, em: local(14, 6) },
+      ]);
+
+      expect(estado.turnos[0]?.trocaDeMotor).not.toBeNull();
+      expect(estado.turnos[1]?.trocaDeMotor).toBeNull();
+      expect(estado.turnos[1]?.motor).toBe("codex");
+    });
+  });
+
+  describe("motor do turno", () => {
+    const iniciar = (extra: Partial<Extract<EventoDeOrquestracao, { tipo: "turno_iniciado" }>> = {}) =>
+      registrar([{ tipo: "turno_iniciado", turnoId: "t1", texto: "corrija o bug", configuracao, ...extra }]);
+
+    it("o turno guarda o motor do evento", () => {
+      expect(reproduzir(iniciar({ motor: "codex" })).turnos[0]?.motor).toBe("codex");
+      expect(reproduzir(iniciar({ motor: "copilot" })).turnos[0]?.motor).toBe("copilot");
+    });
+
+    it("o evento gravado antes dos outros motores valeu para o Claude Code", () => {
+      expect(reproduzir(iniciar()).turnos[0]?.motor).toBe("claude-code");
+    });
+
+    it("a linha do log diz o motor quando não é o Claude Code, e o texto de sempre quando é", () => {
+      expect(reproduzir(iniciar()).turnos[0]?.log[0]?.texto).toBe("turno iniciado · opus → sonnet · ≤3 agentes");
+      expect(reproduzir(iniciar({ motor: "claude-code" })).turnos[0]?.log[0]?.texto).toBe(
+        "turno iniciado · opus → sonnet · ≤3 agentes",
+      );
+      expect(
+        reproduzir(iniciar({ motor: "codex", configuracao: { ...configuracao, modeloDoOrquestrador: "padrao", modeloDosSubagentes: "padrao" } }))
+          .turnos[0]?.log[0]?.texto,
+      ).toBe("turno iniciado · Codex · padrao → padrao · ≤3 agentes");
+    });
+
+    it("a sessão conectada diz o motor do turno", () => {
+      const eventos = (motor: "claude-code" | "codex" | "copilot") =>
+        registrar([
+          { tipo: "turno_iniciado", turnoId: "t1", texto: "oi", configuracao, motor },
+          { tipo: "sessao_iniciada", turnoId: "t1" },
+        ]);
+
+      expect(reproduzir(eventos("claude-code")).turnos[0]?.log[1]?.texto).toBe("sessão do claude code conectada");
+      expect(reproduzir(eventos("codex")).turnos[0]?.log[1]?.texto).toBe("sessão do codex conectada");
+      expect(reproduzir(eventos("copilot")).turnos[0]?.log[1]?.texto).toBe("sessão do github copilot cli conectada");
     });
   });
 
@@ -1219,5 +1548,93 @@ describe("aplicarEvento", () => {
       const abertoDepois = reproduzir(registrar([limpa]));
       expect(filaDePedidos(abertoDepois, [b])).toEqual([b]);
     });
+  });
+});
+
+describe("pausa do orquestrador", () => {
+  const CONGELADO = { desde: "2026-10-28T12:00:09Z", modo: "congelado" } as const;
+  const RETOMADA = { desde: "2026-10-28T12:00:09Z", modo: "retomada" } as const;
+  const pausar = (pausa: typeof CONGELADO | typeof RETOMADA): EventoDeOrquestracao => ({
+    tipo: "orquestrador_pausado",
+    orquestradorId: "o1",
+    turnoId: "t1",
+    pausa,
+  });
+
+  it("congelado: o turno segue em andamento e os subagentes que executavam não são cancelados", () => {
+    const estado = reproduzir(registrar([...historico, pausar(CONGELADO)]));
+    const turno = estado.turnos[0];
+
+    expect(estado.pausa).toEqual(CONGELADO);
+    expect(turno?.situacao).toBe("em_andamento");
+    expect(turno?.subagentes.map((subagente) => subagente.situacao)).toEqual(["concluido", "executando"]);
+    expect(turno?.log.at(-1)).toMatchObject({ tipo: "sistema", texto: "orquestrador pausado · congelado, continua de onde parou" });
+    expect(turno?.subagentes[1] && subagentePausado(estado, turno.subagentes[1])).toBe(true);
+    expect(turno?.subagentes[0] && subagentePausado(estado, turno.subagentes[0])).toBe(false);
+  });
+
+  it("congelado e continuado: a pausa sai e o turno segue de onde estava", () => {
+    const estado = reproduzir(
+      registrar([...historico, pausar(CONGELADO), { tipo: "orquestrador_continuado", orquestradorId: "o1", modo: "congelado" }]),
+    );
+
+    expect(estado.pausa).toBeNull();
+    expect(estado.turnos[0]?.situacao).toBe("em_andamento");
+    expect(estado.turnos[0]?.subagentes[1]?.situacao).toBe("executando");
+    expect(estado.turnos[0]?.log.at(-1)?.texto).toBe("orquestrador continuado · de onde parou");
+  });
+
+  it("retomada: o turno termina como pausado e os subagentes que executavam viram cancelados", () => {
+    const estado = reproduzir(registrar([...historico, pausar(RETOMADA)]));
+    const turno = estado.turnos[0];
+
+    expect(estado.pausa).toEqual(RETOMADA);
+    expect(turno?.situacao).toBe("pausado");
+    expect(turno?.encerradoEm).not.toBeNull();
+    expect(turno?.subagentes.map((subagente) => subagente.situacao)).toEqual(["concluido", "cancelado"]);
+  });
+
+  it("um congelado que vira retomada (o processo caiu) encerra o turno", () => {
+    const estado = reproduzir(registrar([...historico, pausar(CONGELADO), pausar(RETOMADA)]));
+
+    expect(estado.pausa?.modo).toBe("retomada");
+    expect(estado.turnos[0]?.situacao).toBe("pausado");
+  });
+
+  it("um turno novo, ou o cancelamento, tira da pausa", () => {
+    const comTurnoNovo = reproduzir(
+      registrar([
+        ...historico,
+        pausar(RETOMADA),
+        { tipo: "turno_iniciado", turnoId: "t2", texto: "continue de onde parou", configuracao },
+      ]),
+    );
+    const cancelado = reproduzir(
+      registrar([
+        ...historico,
+        pausar(CONGELADO),
+        { tipo: "orquestrador_continuado", orquestradorId: "o1", modo: "congelado", cancelado: true },
+        { tipo: "turno_cancelado", turnoId: "t1" },
+      ]),
+    );
+    const soOCancelamento = reproduzir(registrar([...historico, pausar(CONGELADO), { tipo: "turno_cancelado", turnoId: "t1" }]));
+
+    expect(comTurnoNovo.pausa).toBeNull();
+    expect(comTurnoNovo.turnos.map((turno) => turno.situacao)).toEqual(["pausado", "em_andamento"]);
+    expect(cancelado.pausa).toBeNull();
+    expect(cancelado.turnos[0]?.situacao).toBe("cancelado");
+    // A saída por cancelamento não repete a linha: o "turno cancelado" já conta.
+    expect(cancelado.turnos[0]?.log.filter((linha) => linha.texto.startsWith("orquestrador continuado"))).toEqual([]);
+    expect(soOCancelamento.pausa).toBeNull();
+  });
+
+  it("pausaDoOrquestrador: sem eventos de pausa vale o resumo; com eles, o evento (e o modo novo do resumo, se é a mesma pausa)", () => {
+    expect(pausaDoOrquestrador(ESTADO_INICIAL, CONGELADO)).toEqual(CONGELADO);
+    expect(pausaDoOrquestrador(ESTADO_INICIAL, undefined)).toBeNull();
+    // Continuou: o resumo ainda não sabe.
+    expect(pausaDoOrquestrador({ ...ESTADO_INICIAL, pausa: null }, CONGELADO)).toBeNull();
+    // Pausou: o resumo ainda não sabe.
+    expect(pausaDoOrquestrador({ ...ESTADO_INICIAL, pausa: CONGELADO }, null)).toEqual(CONGELADO);
+    expect(pausaDoOrquestrador({ ...ESTADO_INICIAL, pausa: CONGELADO }, RETOMADA)).toEqual(RETOMADA);
   });
 });

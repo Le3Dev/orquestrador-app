@@ -8,8 +8,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const {
   caminhoDaConfiguracao,
+  caminhoDoMotorNaTela,
   copiarDaPastaAntiga,
   detectarClaudeCode,
+  detectarCliDoWindows,
   escolherPortaDaInstalacao,
   gravarConfiguracaoLocal,
   lerConfiguracaoLocal,
@@ -81,11 +83,72 @@ describe("validarConfiguracao", () => {
     expect(
       validarConfiguracao({ pastaRaizDosProjetos: "projetos", caminhoDoClaudeCode: "claude.exe" }, verificadores),
     ).toHaveLength(2);
+    expect(validarConfiguracao({ pastaRaizDosProjetos: pasta }, verificadores)).toEqual([
+      "Escolha pelo menos um motor de IA: Claude Code, Codex, GitHub Copilot CLI ou Antigravity CLI.",
+    ]);
     const erros = validarConfiguracao(
       { pastaRaizDosProjetos: pasta + "-x", caminhoDoClaudeCode: claude },
       verificadores,
     );
     expect(erros).toEqual([`A pasta dos projetos não existe: ${pasta}-x`]);
+  });
+
+  it("aceita qualquer motor sozinho, sem o Claude Code", () => {
+    const agy = path.resolve(os.tmpdir(), "agy.exe");
+    const v = { ehPasta: existeSo(pasta), ehArquivo: existeSo(agy) };
+    expect(validarConfiguracao({ pastaRaizDosProjetos: pasta, caminhoDoAntigravity: agy }, v)).toEqual([]);
+  });
+
+  it("recusa um motor preenchido que não existe, nomeando-o", () => {
+    const erros = validarConfiguracao(
+      { pastaRaizDosProjetos: pasta, caminhoDoClaudeCode: claude, caminhoDoCodex: "codex.cmd" },
+      verificadores,
+    );
+    expect(erros).toEqual(["O Codex não foi encontrado em: codex.cmd"]);
+  });
+});
+
+describe("detectarCliDoWindows", () => {
+  const ambiente = { PATH: "C:\\bin;C:\\outra", APPDATA: "C:\\Users\\ana\\AppData\\Roaming" };
+
+  it("acha o atalho .cmd do npm em %APPDATA%\\npm", () => {
+    const cmd = "C:\\Users\\ana\\AppData\\Roaming\\npm\\codex.cmd";
+    expect(detectarCliDoWindows("codex", ambiente, existeSo(cmd), "win32")).toBe(cmd);
+  });
+
+  it("prefere .exe a .cmd e o PATH ao npm", () => {
+    expect(detectarCliDoWindows("agy", ambiente, existeSo("C:\\bin\\agy.exe", "C:\\bin\\agy.cmd"), "win32")).toBe(
+      "C:\\bin\\agy.exe",
+    );
+  });
+
+  it("devolve null fora do Windows ou sem o CLI", () => {
+    expect(detectarCliDoWindows("codex", ambiente, () => true, "linux")).toBeNull();
+    expect(detectarCliDoWindows("codex", ambiente, () => false, "win32")).toBeNull();
+  });
+});
+
+describe("caminhoDoMotorNaTela", () => {
+  const ambiente = { PATH: "C:\\bin", APPDATA: "C:\\Users\\ana\\AppData\\Roaming" };
+  const copilot = "C:\\Users\\ana\\AppData\\Roaming\\npm\\copilot.cmd";
+  const detectar = () => detectarCliDoWindows("copilot", ambiente, existeSo(copilot), "win32");
+
+  it("com config.json gravado sem o motor (ou com ele vazio), acha o CLI como o servidor", () => {
+    // Um config.json de antes dos motores: o Copilot está no npm, mas o campo não existe.
+    const antigo = { pastaRaizDosProjetos: "C:\\projetos", caminhoDoClaudeCode: "C:\\claude.exe" };
+    expect(caminhoDoMotorNaTela(antigo, "caminhoDoCopilot", detectar)).toBe(copilot);
+    expect(caminhoDoMotorNaTela({ ...antigo, caminhoDoCopilot: "  " }, "caminhoDoCopilot", detectar)).toBe(copilot);
+    expect(caminhoDoMotorNaTela(null, "caminhoDoCopilot", detectar)).toBe(copilot);
+  });
+
+  it("o caminho gravado vale; sem CLI ou com a detecção falhando, vazio", () => {
+    expect(caminhoDoMotorNaTela({ caminhoDoCopilot: "D:\\copilot.exe" }, "caminhoDoCopilot", detectar)).toBe("D:\\copilot.exe");
+    expect(caminhoDoMotorNaTela({}, "caminhoDoCopilot", () => null)).toBe("");
+    expect(
+      caminhoDoMotorNaTela({}, "caminhoDoCopilot", () => {
+        throw new Error("sem acesso");
+      }),
+    ).toBe("");
   });
 });
 
@@ -108,6 +171,9 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
     const dados = {
       pastaRaizDosProjetos: "C:\\p",
       caminhoDoClaudeCode: "C:\\c.exe",
+      caminhoDoCodex: "C:\\codex.cmd",
+      caminhoDoCopilot: "",
+      caminhoDoAntigravity: "",
       historicoImportadoDe: null,
       porta: 51_234,
     };
@@ -122,9 +188,20 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
     expect(lerConfiguracaoLocal(dentro)).toEqual({
       pastaRaizDosProjetos: "x",
       caminhoDoClaudeCode: "y",
+      caminhoDoCodex: "",
+      caminhoDoCopilot: "",
+      caminhoDoAntigravity: "",
       historicoImportadoDe: null,
       porta: null,
     });
+  });
+
+  it("descarta o caminhoDoGemini antigo, que é de outro executável", () => {
+    fs.writeFileSync(
+      caminhoDaConfiguracao(pastaDoUsuario),
+      JSON.stringify({ pastaRaizDosProjetos: "C:\\p", caminhoDoGemini: "C:\\gemini.cmd" }),
+    );
+    expect(lerConfiguracaoLocal(pastaDoUsuario).caminhoDoAntigravity).toBe("");
   });
 
   it("normaliza um arquivo editado à mão", () => {
@@ -135,6 +212,9 @@ describe("lerConfiguracaoLocal / gravarConfiguracaoLocal", () => {
     expect(lerConfiguracaoLocal(pastaDoUsuario)).toEqual({
       pastaRaizDosProjetos: "C:\\p",
       caminhoDoClaudeCode: "",
+      caminhoDoCodex: "",
+      caminhoDoCopilot: "",
+      caminhoDoAntigravity: "",
       historicoImportadoDe: null,
       porta: null,
     });

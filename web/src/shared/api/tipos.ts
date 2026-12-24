@@ -3,8 +3,121 @@
  * sincronia com `src/orquestracao/EventoDeOrquestracao.ts` e com os
  * apresentadores de `src/controllers/orquestradoresRoutes.ts`.
  */
+import type { AcaoDePausaDoOrquestrador } from "./acaoDePausa";
 
 export type ModeloClaude = "fable" | "opus" | "sonnet" | "haiku";
+
+/**
+ * Quem executa um papel da orquestração: cada motor é um CLI com o próprio login e a própria sessão. Os embutidos
+ * são "claude-code", "codex", "copilot" e "antigravity"; um agente ACP cadastrado pelo usuário vira um motor com o id dele.
+ */
+export type Motor = string;
+
+/** Um motor que vem com o app ou um agente que o usuário cadastrou (qualquer CLI que fale ACP). */
+export type TipoDeMotor = "embutido" | "acp";
+
+/**
+ * O modelo de um papel, válido para o motor dele: no `claude-code`, um `ModeloClaude`; nos outros motores,
+ * "padrao" (o modelo que o próprio CLI já usa) ou o id de um modelo (`/^[A-Za-z0-9._:-]{1,64}$/`).
+ */
+export type ModeloDoMotor = string;
+
+/** Por que o app passou o pedido para outro motor: só o que a reserva resolve, sem esperar. */
+export type CausaDaTrocaDeMotor = "limite_de_uso" | "sobrecarga";
+
+/** As duas contas do Claude Code (assinaturas): a principal e a secundária. */
+export type ContaDoClaude = "principal" | "secundaria";
+
+/** As causas de falha que mudam a tela: "login_expirado" (a sessão da conta expirou ou foi revogada). */
+export type CausaDaFalhaNaTela = "login_expirado";
+
+/** Por que o pedido passou de uma conta do Claude para a outra. */
+export type CausaDaTrocaDeConta = "limite_de_uso" | "principal_liberada";
+
+/** Uma conta como `GET /api/contas-do-claude` a descreve. */
+export interface SituacaoDaContaDoClaude {
+  id: ContaDoClaude;
+  /** "Principal" ou "Secundária". */
+  rotulo: string;
+  /** Há um login de assinatura (claude.ai) nesta conta. */
+  conectada: boolean;
+  email: string | null;
+  /** O plano da assinatura ("max", "pro", "team"...). */
+  plano: string | null;
+  /** ISO: até quando o limite de uso a deixa esgotada; nulo se está livre (ou o horário é desconhecido). */
+  esgotadaAte: string | null;
+}
+
+/** `GET /api/contas-do-claude`: sempre as duas contas, a principal primeiro. */
+export interface ListagemDeContasDoClaude {
+  contas: SituacaoDaContaDoClaude[];
+}
+
+/**
+ * Um motor como `GET /api/motores` (e `POST /api/motores/:motor/testar`) o descreve: quem é, se o CLI está
+ * instalado, a versão, se há login e o que fazer quando não está pronto.
+ */
+export interface SituacaoDoMotor {
+  motor: Motor;
+  /** Ex.: "Antigravity CLI"; num agente cadastrado, o nome dele. */
+  rotulo: string;
+  /** Ex.: "Antigravity", para as frases curtas ("limite do Antigravity atingido"); num agente cadastrado, o nome dele. */
+  nomeCurto: string;
+  tipo: TipoDeMotor;
+  instalado: boolean;
+  versao: string | null;
+  caminho: string | null;
+  /** Nulo quando não deu para saber. */
+  logado: boolean | null;
+  /** O motivo, quando não está pronto (ex.: "Codex não encontrado no PATH."). */
+  mensagem: string | null;
+  /** O que rodar num terminal para entrar ("codex login"); nulo quando o motor não tem login pelo terminal. */
+  comandoDeLogin: string | null;
+  /** Só o Claude Code fala os modelos do Claude (fable, opus, sonnet, haiku); os outros, "padrao" ou um id. */
+  aceitaModelosClaude: boolean;
+}
+
+/** Um agente ACP cadastrado pelo usuário (`GET /api/agentes`): vira um motor como os outros. */
+export interface AgenteAcp {
+  id: string;
+  nome: string;
+  comando: string;
+  argumentos: string[];
+  comoInstalar: string | null;
+  comoEntrar: string | null;
+  /** A chave do modelo pronto de que ele saiu; nulo num comando livre. */
+  modeloPronto: string | null;
+}
+
+/** Um agente conhecido, pronto para cadastrar com um clique (Qwen Code, OpenCode, Goose…). */
+export interface ModeloProntoDeAgente {
+  chave: string;
+  nome: string;
+  comando: string;
+  argumentos: string[];
+  comoInstalar: string;
+  comoEntrar: string | null;
+  /** A página do agente, para saber mais e instalar. */
+  site: string;
+}
+
+/** O que `GET /api/agentes` devolve: os cadastrados e os modelos prontos para cadastrar. */
+export interface ListagemDeAgentes {
+  agentes: AgenteAcp[];
+  modelosProntos: ModeloProntoDeAgente[];
+}
+
+/** O corpo de `POST /api/agentes` e de `PUT /api/agentes/:id`: o que fica de fora não vale. */
+export interface DadosDoAgenteAcp {
+  nome: string;
+  comando: string;
+  argumentos?: string[];
+  comoInstalar?: string;
+  comoEntrar?: string;
+  modeloPronto?: string;
+  /** Só no `POST` do Desfazer de uma remoção: o id que o agente tinha, para ele voltar igual. */
+  id?: string;
+}
 
 export type NivelDePermissao = "leitura" | "edicao" | "edicao_e_comandos";
 
@@ -20,13 +133,36 @@ export interface DadosDaQuantidade {
   limite: number;
 }
 
+
 export interface DadosDaConfiguracao {
-  modeloDoOrquestrador: ModeloClaude;
-  /** "padrao" por padrão. */
+  /** O motor de cada papel. Ausentes (servidores e eventos anteriores aos outros motores): valem "claude-code". */
+  motorDoOrquestrador?: Motor;
+  motorDosSubagentes?: Motor;
+  modeloDoOrquestrador: ModeloDoMotor;
+  /** "padrao" por padrão. Só o Claude Code o aplica: nos outros motores o valor fica guardado e o CLI usa o dele. */
   esforcoDoOrquestrador: EsforcoDeRaciocinio;
-  modeloDosSubagentes: ModeloClaude;
-  /** "padrao" por padrão. */
+  modeloDosSubagentes: ModeloDoMotor;
+  /** "padrao" por padrão. Só o Claude Code o aplica. */
   esforcoDosSubagentes: EsforcoDeRaciocinio;
+  /**
+   * Os motores a que o app recorre, na ordem, quando o motor do Orquestrador bate no limite de uso ou fica
+   * sobrecarregado: sem repetidos e sem o motor do Orquestrador. Ausente: nenhuma reserva.
+   */
+  ordemDeReserva?: Motor[];
+  /**
+   * O agente pode usar um navegador próprio (um Chromium por Orquestrador, que aparece como um bloco no
+   * canvas), sem pedir aprovação a cada ação. Desligado por padrão; ausente: desligado.
+   */
+  navegadorDoAgente?: boolean;
+  /** O orquestrador vê a tela e usa mouse e teclado (só Windows). Desligado por padrão; ausente: desligado. */
+  controleDoComputador?: boolean;
+  /**
+   * O Claude Code resume o histórico do Orquestrador ao chegar a ~400 mil tokens. Desligado por padrão;
+   * ausente: desligado.
+   */
+  compactarConversasLongas?: boolean;
+  /** Predefinição Automático: modelo/esforço por tipo de tarefa e agente explorador (só Claude Code). */
+  modelosAutomaticos?: boolean;
   quantidadeDeSubagentes: DadosDaQuantidade;
   nivelDePermissao: NivelDePermissao;
   /** Libera `git commit`/`git push` só quando o usuário pede na mensagem. Desligado por padrão. */
@@ -57,8 +193,12 @@ export const TAMANHO_MAXIMO_DAS_INSTRUCOES = 4_000;
 /** De onde vêm as instruções personalizadas de um pedido: as do orquestrador ou o padrão global. */
 export type OrigemDasInstrucoes = "orquestrador" | "padrao";
 
-/** `herdar` usa o modelo dos subagentes do orquestrador que o lançar. */
-export type ModeloDoSubagentePronto = "herdar" | ModeloClaude;
+/**
+ * `herdar` usa o modelo dos subagentes do orquestrador que o lançar (sempre vale). Sem motor próprio ou no Claude
+ * Code: herdar/opus/sonnet/haiku; no Codex, Copilot e Antigravity: herdar, "padrao" ou um id bem formado; num agente
+ * ACP: só herdar.
+ */
+export type ModeloDoSubagentePronto = string;
 
 /** Subagente com prompt pronto, que qualquer orquestrador pode decidir usar. */
 export interface DadosDoSubagentePronto {
@@ -68,7 +208,14 @@ export interface DadosDoSubagentePronto {
   descricao: string;
   /** A especialidade, somada às regras de todo subagente. */
   prompt: string;
+  /** O motor em que ele roda; ausente herda o motor dos subagentes do orquestrador. */
+  motor?: Motor;
   modelo: ModeloDoSubagentePronto;
+  /**
+   * Desligado na biblioteca: some dos orquestradores e do chat rápido, e o
+   * servidor cancela o que estiver rodando dele. Ausente vale ligado.
+   */
+  ativo?: boolean;
 }
 
 /** Limites dos subagentes prontos, como o servidor confere. */
@@ -104,6 +251,11 @@ export interface DadosDasPreferencias {
    * servidores anteriores a ela (vale `true`).
    */
   autorrecuperacao?: boolean;
+  /**
+   * O motor dos novos orquestradores; `null` é o Automático (o primeiro motor pronto, na ordem do catálogo). Falta
+   * em servidores anteriores a ele (vale `null`). Ver `motorPadrao.ts`.
+   */
+  motorPadrao?: Motor | null;
 }
 
 /** O que o orquestrador receberia num pedido com uma configuração (`POST /previa-do-prompt`). */
@@ -182,6 +334,9 @@ export type CausaDaRecuperacao = "silencio" | "limite_de_uso" | "sobrecarga" | "
 export type EtapaDaRecuperacao = "encerrado" | "aguardando" | "retomando" | "cancelada" | "desistiu";
 
 /** O turno novo que retoma sozinho um turno que travou ou falhou. */
+/** Quem originou o turno: o usuário (padrão, se ausente) ou a continuação automática após uma decisão dele. */
+export type OrigemDoTurno = "usuario" | "continuacao";
+
 export interface DadosDaRetomada {
   deTurnoId: string;
   tentativa: number;
@@ -290,8 +445,24 @@ export interface ResultadoDaInstalacao {
   precisaConfirmar: boolean;
 }
 
-export type SituacaoDoOrquestrador ="ocioso" | "trabalhando";
-export type SituacaoDoTurno = "em_andamento" | "concluido" | "cancelado" | "falhou" | "interrompido";
+/** "pausado" sempre que o Orquestrador tem uma `pausa`. */
+export type SituacaoDoOrquestrador = "ocioso" | "trabalhando" | "pausado";
+/** "pausado": o turno foi encerrado pela pausa no modo "retomada" (no modo "congelado" ele segue "em_andamento"). */
+export type SituacaoDoTurno = "em_andamento" | "concluido" | "cancelado" | "falhou" | "interrompido" | "pausado";
+
+/**
+ * Como o Orquestrador volta da pausa. "congelado": o processo ficou parado e
+ * continua exatamente de onde estava (Mac). "retomada": não deu para congelar
+ * (Windows, app fechado, processo caiu); o Continuar abre um turno novo na
+ * mesma conversa pedindo para seguir de onde parou.
+ */
+export type ModoDaPausa = "congelado" | "retomada";
+
+export interface DadosDaPausa {
+  /** ISO 8601. */
+  desde: string;
+  modo: ModoDaPausa;
+}
 
 /**
  * "planejamento" é o Plan Mode: o pedido só investiga e a resposta é um plano,
@@ -323,7 +494,7 @@ export interface DadosDoWorktree {
 }
 
 /** Predefinições de configuração que o servidor oferece; hoje só o modo econômico. */
-export type NomeDaPredefinicao = "economico";
+export type NomeDaPredefinicao = "automatico" | "economico";
 
 export interface DadosDaPredefinicao {
   nome: NomeDaPredefinicao;
@@ -413,12 +584,14 @@ export const LIMITE_DA_FILA = 10;
 /**
  * Um pedido guardado na fila do Orquestrador, à espera da vez: sai sozinho
  * quando o turno atual termina concluído (sem plano pendente) ou quando o
- * usuário manda "enviar agora". Só texto e modo: anexos não entram na fila.
+ * usuário manda "enviar agora". Texto, modo e, se houver, os anexos.
  */
 export interface DadosDoPedidoNaFila {
   id: string;
   texto: string;
   modo: ModoDoTurno;
+  /** Ausente = nenhum anexo. */
+  anexos?: Pick<DadosDoAnexo, "id" | "nome" | "tipoDeMidia" | "tamanhoEmBytes">[];
   /** ISO 8601. */
   enfileiradoEm: string;
 }
@@ -449,6 +622,8 @@ export interface ResumoDoOrquestrador {
   fila?: DadosDoPedidoNaFila[];
   /** O último pedido terminou com um Plano à espera da decisão. Falta em servidores anteriores (vale false). */
   planoPendente?: boolean;
+  /** A pausa em curso (ver `ModoDaPausa`); nula sem pausa. Falta em servidores anteriores (vale nula). */
+  pausa?: DadosDaPausa | null;
 }
 
 /** Um vínculo entre dois orquestradores: notas compartilhadas e troca manual de mensagens. */
@@ -510,6 +685,40 @@ export interface PerguntaDoApp {
   multipla: boolean;
 }
 
+/** Pedido do Orquestrador para usar uma integração (bloco ```permissao-do-app); o usuário permite ou recusa. */
+export type PedidoDePermissao = PedidoDePermissaoDeIntegracao | PedidoDePermissaoDeOpcao | PedidoDePermissaoDeAplicativo;
+
+/** Pedido para controlar um aplicativo aberto (vale até o fim do pedido). `aplicativo` é o nome do processo. */
+export interface PedidoDePermissaoDeAplicativo {
+  id: string;
+  tipo: "aplicativo";
+  aplicativo: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
+}
+
+export type EstadoDoPedidoDePermissao = "pendente" | "permitida" | "recusada";
+
+/** Sem `tipo` (dados gravados antes das opções existirem) é pedido de integração. */
+export interface PedidoDePermissaoDeIntegracao {
+  id: string;
+  tipo?: "integracao";
+  integracao: string;
+  nomeDaIntegracao: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
+}
+
+/** Pedido para ativar uma opção da configuração do Orquestrador (muda de vez, até o usuário desmarcar). */
+export interface PedidoDePermissaoDeOpcao {
+  id: string;
+  tipo: "opcao";
+  opcao: "edicao" | "edicao_e_comandos" | "commit_e_push" | "navegador" | "artefatos_online" | "computador";
+  nomeDaOpcao: string;
+  motivo: string;
+  estado: EstadoDoPedidoDePermissao;
+}
+
 export interface UsoDoTurno {
   duracaoMs: number;
   tokensDeEntrada: number;
@@ -518,10 +727,15 @@ export interface UsoDoTurno {
 }
 
 export interface JanelaDaCota {
+  /** Leituras antigas sem motor são do Claude. */
+  motor?: Motor;
+  lidaEm?: string;
   nome: string;
   utilizacao: number;
   renovaEm: string | null;
   situacao: string;
+  /** A renovação já passou: o uso atual é desconhecido até o próximo `rate_limit_event`. Só a web preenche. */
+  vencida?: boolean;
 }
 
 type EventoDeTurno =
@@ -574,7 +788,24 @@ type EventoDeTurno =
       modo?: ModoDoTurno;
       // Só nos turnos que o app abriu sozinho para retomar um que travou ou falhou; `texto` é a mensagem de retomada.
       retomada?: DadosDaRetomada;
+      // "continuacao": o app retomou o pedido depois de uma decisão do usuário (permissão); `texto` é automático.
+      origem?: OrigemDoTurno;
+      // O motor que executa o turno; ausente nos eventos gravados antes dos outros motores (vale "claude-code").
+      motor?: Motor;
+      // A conta do Claude (principal ou secundária) que atende o turno; ausente: o login padrão da máquina.
+      contaDoClaude?: ContaDoClaude;
+      // O turno nasceu de um comando de barra (`POST /comando`): o nome dele, sem a barra. `texto` é o comando inteiro.
+      comando?: string;
     }
+  // O pedido passou de uma conta do Claude para a outra (o motor é o mesmo). O turno `turnoId` falhou por limite de
+  // uso em `de` e o app reenvia o mesmo pedido por `para` (um turno novo vem logo depois); ou um pedido novo já começa
+  // em outra conta (`limite_de_uso`: a anterior ainda está esgotada; `principal_liberada`: a principal voltou).
+  // `esgotadaAte` (ISO): até quando `de` está esgotada, só quando o limite informou.
+  | { tipo: "conta_do_claude_trocada"; de: ContaDoClaude; para: ContaDoClaude; causa: CausaDaTrocaDeConta; esgotadaAte?: string }
+  // O pedido passou para outro motor, em vez de esperar o limite liberar: o turno `turnoId` falhou por
+  // `limite_de_uso` ou `sobrecarga` e o app reenvia o mesmo pedido ao próximo da reserva (um turno novo vem logo
+  // depois), ou o pedido novo já começa no motor de reserva. `liberaEm` (ISO) só quando o motor informou.
+  | { tipo: "motor_trocado"; de: Motor; para: Motor; causa: CausaDaTrocaDeMotor; liberaEm?: string }
   // Autorrecuperação do turno travado ou que falhou por limite de uso, sobrecarga ou rede.
   // `tentativa` começa em 1 e `de` é o máximo para a causa; `resumo` vem pronto em pt-BR (em "desistiu",
   // o diagnóstico completo); `retomaEm` (ISO) só em "aguardando".
@@ -598,10 +829,13 @@ type EventoDeTurno =
       uso: UsoDoTurno;
       planoPendente?: boolean;
       perguntas?: PerguntaDoApp[];
+      // Pedidos de permissão para usar integrações (bloco ```permissao-do-app). Falta nos eventos antigos.
+      permissoes?: PedidoDePermissao[];
       previasParaFechar?: string[];
     }
   | { tipo: "turno_cancelado" }
-  | { tipo: "turno_falhou"; motivo: string }
+  /** `causa` "login_expirado": a sessão da conta expirou; a tela oferece entrar de novo e repetir. Ausente nas demais. */
+  | { tipo: "turno_falhou"; motivo: string; causa?: CausaDaFalhaNaTela }
   | { tipo: "turno_interrompido" }
   // Decisão sobre o plano pendente; ao aprovar, segue o `turno_iniciado` da execução.
   | { tipo: "plano_aprovado" }
@@ -614,6 +848,8 @@ export type EventoDeOrquestracao =
   | { tipo: "configuracao_alterada"; configuracao: DadosDaConfiguracaoGravada }
   // O usuário trocou o nome do Orquestrador (já aparado; sem `turnoId`: vale também durante um pedido).
   | { tipo: "orquestrador_renomeado"; nome: string }
+  // O pedido de permissão foi permitido ou recusado (sem `turnoId`): atualiza o estado do cartão.
+  | { tipo: "permissao_resolvida"; orquestradorId: string; pedido: PedidoDePermissao }
   // O usuário começou uma conversa nova (/clear): os pedidos anteriores ficam arquivados no servidor.
   // A fila de pedidos não muda: ela é do Orquestrador, não da conversa.
   | {
@@ -626,31 +862,141 @@ export type EventoDeOrquestracao =
   | { tipo: "pedido_enfileirado"; pedido: DadosDoPedidoNaFila }
   // Um pedido saiu da fila: `removido` pelo usuário, ou `enviado` — então vem logo antes do
   // `turno_iniciado` do turno que o atende.
-  | { tipo: "pedido_retirado_da_fila"; pedidoId: string; motivo: MotivoDaRetiradaDaFila };
+  | { tipo: "pedido_retirado_da_fila"; pedidoId: string; motivo: MotivoDaRetiradaDaFila }
+  // O usuário pausou o Orquestrador (`turnoId`: o turno pausado). No modo "retomada", ele termina como
+  // "pausado"; no "congelado", continua em andamento, parado. Pode vir de novo com outro modo (o processo caiu).
+  | { tipo: "orquestrador_pausado"; orquestradorId: string; turnoId?: string; pausa: DadosDaPausa }
+  // Saiu da pausa (Continuar, ou uma mensagem enviada durante ela); no modo "retomada" vem um `turno_iniciado`
+  // em seguida. `cancelado`: saiu porque o usuário cancelou.
+  | { tipo: "orquestrador_continuado"; orquestradorId: string; modo: ModoDaPausa; cancelado?: true }
+  // Dois Orquestradores vinculados se comunicaram (vem no histórico dos dois lados, sem `turnoId`): a tela só
+  // acende a linha do vínculo; a conversa não muda.
+  | ({ tipo: "comunicacao_do_vinculo" } & ComunicacaoDoVinculo);
+
+/**
+ * Uma entrega entre dois Orquestradores vinculados: `deId` mandou uma mensagem a `paraId` ou regravou as notas
+ * do vínculo. `quando` em ISO 8601.
+ */
+export interface ComunicacaoDoVinculo {
+  vinculoId: string;
+  deId: string;
+  paraId: string;
+  natureza: "mensagem" | "notas";
+  quando: string;
+}
 
 export type EventoRegistrado = EventoDeOrquestracao & { sequencia: number; em: string };
 
 /* --------------------------------------------------------------------------
-   Chat rápido (`/api/chat`): perguntas avulsas ao Claude, fora dos Orquestradores.
+   Comandos de barra do prompt do Orquestrador (`GET /orquestradores/:id/comandos`).
+   -------------------------------------------------------------------------- */
+
+/** De onde o comando vem: o menu os mostra nesta ordem, em grupos. */
+export type GrupoDoComando = "app" | "motor" | "skill" | "personalizado" | "plugin";
+
+/**
+ * O que o comando faz: `app` a tela resolve sozinha (limpar, modelo, esforço, plan mode); `turno` e `protocolo`
+ * vão ao servidor (`POST /comando`); `btw` é a pergunta de lado (`POST /btw`).
+ */
+export type AcaoDoComando = "app" | "turno" | "protocolo" | "btw";
+
+export interface ComandoDoPrompt {
+  /** Sem a barra. Ex.: "clear", "review". */
+  nome: string;
+  descricao: string;
+  grupo: GrupoDoComando;
+  acao: AcaoDoComando;
+  disponivel: boolean;
+  /** Por que está indisponível (só com `disponivel: false`). */
+  motivo?: string;
+  /** O código estável do `motivo` (ex.: "skill-sem-edicao"): a tela traduz por ele e cai no `motivo` sem a chave. */
+  codigoDoMotivo?: string;
+  /**
+   * A chave estável da `descricao` dos comandos do app, embutidos e do Codex (ex.: "claude.compact"): a tela traduz
+   * por ela e cai na `descricao` sem a chave. Ausente nas skills, personalizados e plugins (texto do autor).
+   */
+  chaveDaDescricao?: string;
+  /** O que vai depois do nome, em texto puro (sem colchetes nem sinais de menor e maior). Ex.: "pergunta". */
+  dicaDeArgumento?: string;
+  /** Sem o argumento o comando não roda (a pergunta do /btw). Ausente: o argumento é opcional. */
+  argumentoObrigatorio?: boolean;
+}
+
+export interface ListaDeComandos {
+  motor: Motor;
+  comandos: ComandoDoPrompt[];
+}
+
+/**
+ * A pergunta de lado (/btw): eventos passageiros do SSE, fora do histórico e da transcrição. `texto` vem acumulado.
+ */
+export type EventoDoBtw =
+  | { tipo: "btw_parcial"; btwId: string; texto: string }
+  | { tipo: "btw_concluido"; btwId: string; texto: string }
+  | { tipo: "btw_falhou"; btwId: string; motivo: string };
+
+/* --------------------------------------------------------------------------
+   Chat rápido (`/api/chat`): perguntas avulsas a um motor (o Claude Code, o Codex, o
+   Copilot, o Antigravity ou um agente cadastrado), fora dos Orquestradores.
    Mantenha em sincronia com as rotas e os eventos do chat no servidor.
    -------------------------------------------------------------------------- */
 
-/** Modelo e esforço do chat; a última escolha vira o padrão (opus/alto no começo). */
+/** Motor, modelo e esforço do chat; a última escolha vira o padrão (Automático, sonnet e médio no começo). */
 export interface PreferenciasDoChat {
-  modelo: ModeloClaude;
+  /**
+   * O motor que responde; `null` é o Automático (o motor padrão efetivo, ver ADR-55 e ADR-56). Ausente num
+   * servidor anterior aos motores no chat: vale o Automático.
+   */
+  motor?: Motor | null;
+  /**
+   * No Claude Code e no Automático, um apelido do Claude (no Automático, ele vale quando o motor é o Claude Code;
+   * os outros usam o modelo do próprio CLI). Nos outros motores, "padrao" ou o id de um modelo.
+   */
+  modelo: ModeloDoMotor;
+  /** Só vale no Claude Code. */
   esforco: EsforcoDeRaciocinio;
-  /** O chat pode publicar artefatos online no claude.ai. Desligado por padrão. */
+  /** O chat pode publicar artefatos online no claude.ai (só no Claude Code). Desligado por padrão. */
   permitirArtefatosOnline: boolean;
+}
+
+/** `GET /api/chat/motores`: quem responde agora. */
+export interface MotoresDoChat {
+  /** O motor padrão efetivo, que o Automático usa. */
+  automatico: Motor;
+  /** Quem responde a próxima pergunta: o escolhido ou o do Automático. */
+  chat: Motor;
+  /** Quem faz a melhoria do pedido e a escuta: o do chat, se instalado; senão o padrão efetivo. */
+  chamadasCurtas: Motor;
 }
 
 /**
  * Ação que o Claude sugere no app; só é executada quando o usuário clica.
  * As mensagens gravadas antes das ações de subagente só têm `abrir_orquestrador`.
  */
-export type AcaoDoApp = AcaoDeAbrirOrquestrador | AcaoDeCriarSubagente | AcaoDeEditarSubagente;
+export type AcaoDoApp =
+  | AcaoDeAbrirOrquestrador
+  | AcaoDeCriarRotina
+  | AcaoDeCriarSubagente
+  | AcaoDeEditarSubagente
+  | AcaoDePausaDoOrquestrador;
 
-/** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes. */
-export type ModeloDoSubagenteNoChat = "herdar" | "opus" | "sonnet" | "haiku";
+/** A rotina sugerida: o corpo de `POST /api/rotinas`; o servidor valida tudo no clique. */
+export interface RotinaSugeridaNoChat {
+  nome: string;
+  gatilho: { tipo: string; [campo: string]: unknown };
+  etapas: Array<{ tipo: string; [campo: string]: unknown }>;
+  aoPerder?: "executar_ao_abrir" | "pular";
+  planoNaPrimeiraEtapa?: boolean;
+}
+
+/** Criar uma rotina nova, só quando o usuário clica no cartão. */
+export interface AcaoDeCriarRotina {
+  tipo: "criar_rotina";
+  rotina: RotinaSugeridaNoChat;
+}
+
+/** Os modelos que o chat sugere para um subagente pronto: os mesmos do painel Subagentes (de qualquer motor). */
+export type ModeloDoSubagenteNoChat = ModeloDoSubagentePronto;
 
 /** Acrescentar um subagente pronto à biblioteca (o servidor valida ao gravar). */
 export interface AcaoDeCriarSubagente {
@@ -658,6 +1004,8 @@ export interface AcaoDeCriarSubagente {
   nome: string;
   descricao: string;
   prompt: string;
+  /** O motor em que roda; nulo (ou ausente, nas mensagens antigas) herda o dos subagentes do orquestrador. */
+  motor?: Motor | null;
   modelo: ModeloDoSubagenteNoChat;
 }
 
@@ -667,6 +1015,8 @@ export interface AcaoDeEditarSubagente {
   nome: string;
   descricao: string | null;
   prompt: string | null;
+  /** O motor novo; com ele, o modelo nulo vira `herdar`. Nulo (ou ausente) mantém o motor atual. */
+  motor?: Motor | null;
   modelo: ModeloDoSubagenteNoChat | null;
 }
 
@@ -740,7 +1090,19 @@ export interface MensagemDoChat {
   autorizacaoPendente?: AutorizacaoPendente | null;
   /** Só nas perguntas enviadas sozinhas (ex.: pela escuta); falta nas digitadas e nas antigas. */
   origem?: OrigemDaPergunta;
+  /**
+   * Desde quando (ISO) a resposta em andamento está pausada, com o processo
+   * congelado. Só existe durante a pausa; a situação continua "respondendo".
+   */
+  pausadaDesde?: string | null;
+  /** Como o usuário resolveu cada cartão de ação, pela posição em `acoes`. Falta nas mensagens antigas. */
+  acoesResolvidas?: Record<string, ResolucaoDaAcao>;
+  /** Só numa resposta que falhou por uma causa que muda a tela; falta nas demais. */
+  causaDaFalha?: CausaDaFalhaNaTela;
 }
+
+/** `feita`: o cartão foi executado; `descartada`: o usuário o dispensou. */
+export type ResolucaoDaAcao = "feita" | "descartada";
 
 /** O trecho transcrito pela escuta e, opcionalmente, o que veio logo antes, para dar sentido a ele. */
 export interface PedidoDeClassificacaoDaEscuta {
@@ -769,6 +1131,11 @@ export interface EstadoDoChat {
    * próximo `/clear`. Falta em servidores anteriores à autorização (vale `false`).
    */
   alteracoesAutorizadas?: boolean;
+  /**
+   * Se dá para pausar a resposta (congelar o processo): falso no Windows.
+   * Falta em servidores anteriores à pausa (vale `false`).
+   */
+  podePausar?: boolean;
 }
 
 export type EventoDoChat =
@@ -785,8 +1152,11 @@ export type EventoDoChat =
       uso: UsoDaResposta | null;
       autorizacaoPendente?: AutorizacaoPendente | null;
     }
-  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null }
+  | { tipo: "resposta_falhou"; mensagemId: string; motivo: string; uso: UsoDaResposta | null; causa?: CausaDaFalhaNaTela }
   | { tipo: "resposta_cancelada"; mensagemId: string }
+  // A resposta em andamento foi pausada (processo congelado) e depois continuou de onde parou.
+  | { tipo: "resposta_pausada"; mensagemId: string; desde: string }
+  | { tipo: "resposta_continuada"; mensagemId: string }
   // O `/clear` também desfaz a autorização de alterações.
   | { tipo: "conversa_limpa" }
   | { tipo: "preferencias_alteradas"; preferencias: PreferenciasDoChat }
@@ -794,7 +1164,9 @@ export type EventoDoChat =
   // O usuário autorizou o chat a editar arquivos e rodar comandos, até o próximo `/clear`.
   | { tipo: "alteracoes_autorizadas" }
   // O usuário revogou a autorização (o ✕ do selo).
-  | { tipo: "autorizacao_revogada" };
+  | { tipo: "autorizacao_revogada" }
+  // O usuário executou ou descartou o cartão de ação `indice` da resposta.
+  | { tipo: "acao_resolvida"; mensagemId: string; indice: number; resolucao: ResolucaoDaAcao };
 
 export type EventoDoChatRegistrado = EventoDoChat & { sequencia: number; em: string };
 

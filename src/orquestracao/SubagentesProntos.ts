@@ -1,6 +1,8 @@
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { MARCA_DAS_INSTRUCOES, desarmarMarcas, normalizarInstrucoes } from "./InstrucoesPersonalizadas";
-import { ehModeloClaude, MODELOS_CLAUDE, ModeloClaude } from "./ModeloClaude";
+import { ehModeloClaude, MODELOS_CLAUDE } from "./ModeloClaude";
+import { MODELO_PADRAO_DO_CLI, ModeloDoMotor, modeloDoMotorValido, modeloPadraoDoMotor } from "./ModeloDoMotor";
+import { ehMotor, ehMotorEmbutido, Motor, rotuloDoMotor } from "./Motor";
 
 /** Quantos subagentes prontos a biblioteca guarda. */
 export const MAXIMO_DE_SUBAGENTES_PRONTOS = 30;
@@ -9,8 +11,26 @@ export const TAMANHO_MAXIMO_DA_DESCRICAO = 300;
 export const TAMANHO_MAXIMO_DO_PROMPT = 4_000;
 
 /** `herdar` usa o modelo dos subagentes do Orquestrador que o lançar. */
-export const MODELOS_DO_SUBAGENTE_PRONTO = ["herdar", ...MODELOS_CLAUDE] as const;
-export type ModeloDoSubagentePronto = (typeof MODELOS_DO_SUBAGENTE_PRONTO)[number];
+export const MODELO_HERDADO = "herdar";
+
+/** Os modelos que valem com o motor Claude Code (ou herdando o motor). */
+export const MODELOS_DO_SUBAGENTE_PRONTO = [MODELO_HERDADO, ...MODELOS_CLAUDE] as const;
+
+/**
+ * O modelo de um subagente pronto: `herdar` sempre vale. Com o Claude Code (ou
+ * herdando o motor), um apelido do Claude; com outro motor embutido, `padrao`
+ * ou o id de um modelo; com um agente ACP cadastrado, só `herdar`.
+ */
+export type ModeloDoSubagentePronto = string;
+
+/**
+ * O motor e o modelo dos subagentes do Orquestrador que lança o subagente
+ * pronto: é deles que um subagente sem motor ou modelo próprio herda.
+ */
+export interface ConfiguracaoDosSubagentes {
+  readonly motorDosSubagentes: Motor;
+  readonly modeloDosSubagentes: ModeloDoMotor;
+}
 
 /**
  * Nomes que o Claude Code já usa (ou que o app usa): um subagente pronto com
@@ -36,7 +56,17 @@ export interface DadosDoSubagentePronto {
   descricao: string;
   /** A especialidade, somada às regras fixas de todo subagente. */
   prompt: string;
+  /**
+   * O motor em que ele roda. Ausente (arquivo antigo, entrada): herda o motor
+   * dos subagentes do Orquestrador que o lançar.
+   */
+  motor?: Motor;
   modelo: ModeloDoSubagentePronto;
+  /**
+   * Desligado pelo usuário: some dos Orquestradores e do chat rápido, e o que
+   * estiver rodando dele é cancelado. Ausente (arquivo antigo, entrada) vale `true`.
+   */
+  ativo: boolean;
 }
 
 function invalido(mensagem: string): never {
@@ -71,16 +101,50 @@ function subagenteValido(valor: unknown, posicao: number): DadosDoSubagentePront
   if (NOMES_RESERVADOS.has(nome)) {
     invalido(`O nome "${nome}" é reservado; escolha outro.`);
   }
-  const modelo = dados.modelo ?? "herdar";
-  if (modelo !== "herdar" && !ehModeloClaude(modelo)) {
-    invalido(`Modelo do subagente "${nome}" inválido.`);
+  const motor = dados.motor ?? undefined;
+  if (motor !== undefined && !ehMotor(motor)) {
+    invalido(`Motor do subagente "${nome}" inválido.`);
+  }
+  const modelo = modeloDoSubagenteValido(nome, motor, dados.modelo ?? MODELO_HERDADO);
+  const ativo = dados.ativo ?? true;
+  if (typeof ativo !== "boolean") {
+    invalido(`O campo "ativo" do subagente "${nome}" deve ser verdadeiro ou falso.`);
   }
   return {
     nome,
     descricao: textoObrigatorio(dados.descricao, `a descrição de "${nome}"`, TAMANHO_MAXIMO_DA_DESCRICAO, true),
     prompt: textoObrigatorio(dados.prompt, `o prompt de "${nome}"`, TAMANHO_MAXIMO_DO_PROMPT, false),
+    ...(motor === undefined ? {} : { motor }),
     modelo,
+    ativo,
   };
+}
+
+/** O modelo, se serve ao motor do subagente (ver `ModeloDoSubagentePronto`); senão a mensagem para o usuário. */
+function modeloDoSubagenteValido(nome: string, motor: Motor | undefined, modelo: unknown): ModeloDoSubagentePronto {
+  if (modelo === MODELO_HERDADO) {
+    return modelo;
+  }
+  if (motor === undefined || motor === "claude-code") {
+    if (!ehModeloClaude(modelo)) {
+      const motorDele = motor === undefined ? "herdando o motor do orquestrador" : "no Claude Code";
+      invalido(`Modelo do subagente "${nome}" inválido ${motorDele}. Use "${MODELO_HERDADO}", ${MODELOS_CLAUDE.join(", ")}.`);
+    }
+    return modelo;
+  }
+  if (!ehMotorEmbutido(motor)) {
+    invalido(
+      `O subagente "${nome}" roda no agente ${motor}, que usa o modelo configurado nele: o modelo deve ser "${MODELO_HERDADO}".`,
+    );
+  }
+  try {
+    return modeloDoMotorValido(motor, modelo);
+  } catch {
+    invalido(
+      `Modelo do subagente "${nome}" inválido para o ${rotuloDoMotor(motor)}. Use "${MODELO_HERDADO}", "${MODELO_PADRAO_DO_CLI}" ou o id de um modelo ` +
+        "(letras, números, ponto, hífen, sublinhado e dois-pontos, até 64 caracteres).",
+    );
+  }
 }
 
 /**
@@ -138,26 +202,91 @@ export function selecaoDeSubagentesProntosValida(valor: unknown): SelecaoDeSubag
   return unicos;
 }
 
-/** Os subagentes da biblioteca que a seleção deixa o Orquestrador receber, na ordem da biblioteca. */
+/** Os subagentes ligados da biblioteca, na ordem dela: os únicos que os Orquestradores e o chat rápido veem. */
+export function subagentesProntosAtivos(
+  biblioteca: readonly DadosDoSubagentePronto[],
+): readonly DadosDoSubagentePronto[] {
+  return biblioteca.filter((subagente) => subagente.ativo);
+}
+
+/** Se o subagente está na biblioteca e desligado. Fora dela (nunca existiu ou apagado) não conta como desligado. */
+export function subagenteProntoDesligado(biblioteca: readonly DadosDoSubagentePronto[], nome: string): boolean {
+  return biblioteca.some((subagente) => subagente.nome === nome && !subagente.ativo);
+}
+
+/** Os nomes que estavam ligados `antes` e estão desligados `depois`: o que precisa ser cancelado na hora. */
+export function subagentesProntosRecemDesligados(
+  antes: readonly DadosDoSubagentePronto[],
+  depois: readonly DadosDoSubagentePronto[],
+): string[] {
+  return antes
+    .filter((subagente) => subagente.ativo && subagenteProntoDesligado(depois, subagente.nome))
+    .map((subagente) => subagente.nome);
+}
+
+/**
+ * Os subagentes da biblioteca que a seleção deixa o Orquestrador receber, na
+ * ordem da biblioteca. Os desligados nunca entram, qualquer que seja a seleção.
+ */
 export function subagentesProntosSelecionados(
   biblioteca: readonly DadosDoSubagentePronto[],
   selecao: SelecaoDeSubagentesProntos,
 ): readonly DadosDoSubagentePronto[] {
+  const ativos = subagentesProntosAtivos(biblioteca);
   if (selecao === "todos") {
-    return biblioteca;
+    return ativos;
   }
   if (selecao === "nenhum") {
     return [];
   }
-  return biblioteca.filter((subagente) => selecao.includes(subagente.nome));
+  return ativos.filter((subagente) => selecao.includes(subagente.nome));
 }
 
-/** O modelo com que o subagente roda num Orquestrador. */
+/**
+ * O motor em que o subagente roda num Orquestrador: o dele ou, sem um, o dos
+ * subagentes do Orquestrador. Nulo (o executor comum) também herda. O motor de
+ * reserva do Orquestrador não muda um subagente com motor próprio.
+ */
+export function motorDoSubagentePronto(
+  subagente: Pick<DadosDoSubagentePronto, "motor"> | null,
+  configuracao: ConfiguracaoDosSubagentes,
+): Motor {
+  return subagente?.motor ?? configuracao.motorDosSubagentes;
+}
+
+/**
+ * O modelo com que o subagente roda num Orquestrador: o dele, se não herda;
+ * senão o dos subagentes do Orquestrador, quando roda no mesmo motor deles;
+ * senão o padrão do motor em que roda (Sonnet no Claude Code, `padrao` nos outros).
+ */
 export function modeloDoSubagentePronto(
-  subagente: DadosDoSubagentePronto,
-  modeloDosSubagentes: ModeloClaude,
-): ModeloClaude {
-  return subagente.modelo === "herdar" ? modeloDosSubagentes : subagente.modelo;
+  subagente: Pick<DadosDoSubagentePronto, "motor" | "modelo"> | null,
+  configuracao: ConfiguracaoDosSubagentes,
+): ModeloDoMotor {
+  if (subagente !== null && subagente.modelo !== MODELO_HERDADO) {
+    return subagente.modelo;
+  }
+  const motor = motorDoSubagentePronto(subagente, configuracao);
+  return motor === configuracao.motorDosSubagentes
+    ? configuracao.modeloDosSubagentes
+    : modeloPadraoDoMotor(motor, "subagentes");
+}
+
+/** Se algum dos subagentes roda fora do Claude Code: aí o turno inteiro delega pelo app. */
+export function algumSubagenteProntoForaDoClaudeCode(
+  prontos: readonly Pick<DadosDoSubagentePronto, "motor">[],
+  configuracao: Pick<ConfiguracaoDosSubagentes, "motorDosSubagentes">,
+): boolean {
+  return prontos.some(
+    (subagente) => (subagente.motor ?? configuracao.motorDosSubagentes) !== "claude-code",
+  );
+}
+
+/** Ex.: `Codex · gpt-6.2-sol`, `Claude Code · sonnet`, `Codex · modelo padrão`. */
+function motorEModeloDoSubagente(subagente: DadosDoSubagentePronto, configuracao: ConfiguracaoDosSubagentes): string {
+  const modelo = modeloDoSubagentePronto(subagente, configuracao);
+  const textoDoModelo = modelo === MODELO_PADRAO_DO_CLI ? "modelo padrão" : modelo;
+  return `${rotuloDoMotor(motorDoSubagentePronto(subagente, configuracao))} · ${textoDoModelo}`;
 }
 
 /** Tag que envolve o prompt do usuário no prompt do subagente pronto. */
@@ -179,12 +308,14 @@ export function linhasDaEspecialidade(subagente: DadosDoSubagentePronto): string
 
 /**
  * As linhas do bloco do pedido que apresentam os subagentes prontos ao
- * Orquestrador. Lista vazia: nenhuma linha, e o bloco fica como antes.
+ * Orquestrador, cada um com o motor e o modelo em que roda. Lista vazia:
+ * nenhuma linha, e o bloco fica como antes.
  */
 export function linhasDosSubagentesProntos(
   subagentes: readonly DadosDoSubagentePronto[],
   nomeDoExecutor: string,
   marcaDoBloco: string,
+  configuracao: ConfiguracaoDosSubagentes,
 ): string[] {
   if (subagentes.length === 0) {
     return [];
@@ -193,7 +324,7 @@ export function linhasDosSubagentesProntos(
     `- Subagentes prontos, definidos pelo usuário. Quando uma subtarefa combinar com a descrição de um deles, prefira-o ao "${nomeDoExecutor}" (chame-o pelo nome, como tipo do subagente); senão, use o "${nomeDoExecutor}". Valem as mesmas regras e permissões do "${nomeDoExecutor}", e a quantidade de subagentes acima conta todos juntos:`,
     ...subagentes.map(
       (subagente) =>
-        `  - "${subagente.nome}": ${desarmarMarcas(subagente.descricao, [marcaDoBloco, MARCA_DAS_INSTRUCOES])}`,
+        `  - "${subagente.nome}" · ${motorEModeloDoSubagente(subagente, configuracao)}: ${desarmarMarcas(subagente.descricao, [marcaDoBloco, MARCA_DAS_INSTRUCOES])}`,
     ),
   ];
 }

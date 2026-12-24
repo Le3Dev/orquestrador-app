@@ -103,13 +103,13 @@ describe("NoNota", () => {
       });
     }
     expect(alterar).not.toHaveBeenCalled();
-    expect(screen.getByText("salvando…")).toBeInTheDocument();
+    expect(screen.queryByText("salvando…")).not.toBeInTheDocument();
 
     await esperarOSalvamento();
 
     expect(alterar).toHaveBeenCalledTimes(1);
     expect(alterar).toHaveBeenCalledWith("n1", { texto: "olá mundo" });
-    expect(screen.getByText("salvo")).toBeInTheDocument();
+    expect(screen.queryByText("salvo")).not.toBeInTheDocument();
     expect(loja.ler("n1")?.texto).toBe("olá mundo");
   });
 
@@ -146,7 +146,8 @@ describe("NoNota", () => {
 
     expect(alterar).toHaveBeenCalledTimes(2);
     expect(alterar).toHaveBeenLastCalledWith("n1", { texto: "texto" });
-    expect(screen.getByText("salvo")).toBeInTheDocument();
+    expect(screen.queryByText("salvo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "erro ao salvar — tentar de novo" })).not.toBeInTheDocument();
     expect(screen.queryByText("O texto da nota passou de 100.000 caracteres.")).not.toBeInTheDocument();
   });
 
@@ -206,13 +207,39 @@ describe("NoNota", () => {
     expect(alterar).toHaveBeenCalledTimes(1);
   });
 
-  it("apagar pede confirmação e, confirmado, chama o DELETE e tira a nota do canvas", async () => {
+  it("a barra tem os três controles (fechar, minimizar e tela cheia) e não tem mais a lixeira", () => {
+    const { tela } = preparar(nota("n1"));
+    render(tela(<NoNota {...propsDoNo("n1")} />));
+
+    const controles = within(screen.getByRole("group", { name: "Controles da janela" }));
+    expect(controles.getByRole("button", { name: "Fechar a nota" })).toHaveAttribute("title", "Fechar a nota (apaga a nota)");
+    expect(controles.getByRole("button", { name: "Minimizar a nota" })).toBeInTheDocument();
+    expect(controles.getByRole("button", { name: "Ampliar a nota" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Apagar a nota" })).not.toBeInTheDocument();
+  });
+
+  it("fechar uma nota em branco apaga sem perguntar", async () => {
+    const confirmar = vi.spyOn(window, "confirm");
+    const remover = vi.spyOn(api, "removerNota").mockResolvedValue(null);
+    const { acoes, tela } = preparar(nota("n1", { titulo: "Só o título" }));
+    render(tela(<NoNota {...propsDoNo("n1")} />));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Fechar a nota" }));
+    });
+
+    expect(confirmar).not.toHaveBeenCalled();
+    expect(remover).toHaveBeenCalledWith("n1");
+    expect(acoes.notaApagada).toHaveBeenCalledWith("n1");
+  });
+
+  it("fechar uma nota com texto pede confirmação e, confirmado, chama o DELETE e tira a nota do canvas", async () => {
     const confirmar = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     const remover = vi.spyOn(api, "removerNota").mockResolvedValue(null);
     const alterar = vi.spyOn(api, "alterarNota");
-    const { acoes, tela } = preparar(nota("n1"));
+    const { acoes, tela } = preparar(nota("n1", { texto: "comprar café" }));
     render(tela(<NoNota {...propsDoNo("n1")} />));
-    const apagar = screen.getByRole("button", { name: "Apagar a nota" });
+    const apagar = screen.getByRole("button", { name: "Fechar a nota" });
 
     fireEvent.click(apagar);
     expect(confirmar).toHaveBeenCalledWith(CONFIRMACAO_PARA_APAGAR);
@@ -237,11 +264,56 @@ describe("NoNota", () => {
     render(tela(<NoNota {...propsDoNo("n1")} />));
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Apagar a nota" }));
+      fireEvent.click(screen.getByRole("button", { name: "Fechar a nota" }));
     });
 
     expect(screen.getByText("Não foi possível apagar a nota: Não foi possível falar com o servidor.")).toBeInTheDocument();
     expect(acoes.notaApagada).not.toHaveBeenCalled();
+  });
+
+  it("tela cheia leva o editor para um modal: dá para escrever lá, e ao sair o texto continua no canvas", async () => {
+    const alterar = servidorQueAceita();
+    const { tela } = preparar(nota("n1", { titulo: "Ideias", texto: "primeira" }));
+    render(tela(<NoNota {...propsDoNo("n1")} />));
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar a nota" }));
+    const modal = screen.getByRole("dialog", { name: "Ideias" });
+    // No canvas fica só o aviso; o editor (o único campo) está no modal, já com o foco.
+    expect(screen.getByText("Aberta em tela cheia.")).toBeInTheDocument();
+    const campo = within(modal).getByRole("textbox", { name: "Texto da nota" });
+    expect(screen.getAllByRole("textbox", { name: "Texto da nota" })).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    expect(campo).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Sair da tela cheia" })).toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: "primeira\nsegunda" } });
+    await esperarOSalvamento();
+    expect(alterar).toHaveBeenCalledWith("n1", { texto: "primeira\nsegunda" });
+    expect(within(modal).queryByText("salvo")).not.toBeInTheDocument();
+
+    // O modo lista também vale na tela cheia.
+    fireEvent.click(within(modal).getByRole("button", { name: "Ver como lista" }));
+    expect(within(modal).getByRole("list", { name: "Linhas da nota" })).toHaveTextContent("segunda");
+    fireEvent.click(within(modal).getByRole("button", { name: "Editar o texto" }));
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Texto da nota" })).toHaveValue("primeira\nsegunda");
+    expect(screen.getByRole("button", { name: "Ampliar a nota" })).toBeInTheDocument();
+  });
+
+  it("minimizar em tela cheia sai dela antes de minimizar", () => {
+    const { acoes, tela } = preparar(nota("n1"));
+    render(tela(<NoNota {...propsDoNo("n1")} />));
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar a nota" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Minimizar a nota" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(acoes.minimizarOuRestaurar).toHaveBeenCalledWith("n1");
   });
 
   it("digitar numa nota não re-renderiza a outra, nem quando o salvamento volta", async () => {
@@ -302,7 +374,7 @@ describe("NoNota", () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(screen.getByText("salvo")).toBeInTheDocument();
+      expect(screen.queryByText("salvo")).not.toBeInTheDocument();
       expect(sair("beforeunload")).toBe(false);
       expect(alterar).toHaveBeenCalledTimes(1);
     });
@@ -388,7 +460,7 @@ describe("NoNota", () => {
       expect(alterar).toHaveBeenCalledTimes(1);
       expect(alterar).toHaveBeenLastCalledWith("n1", { texto: marcado });
       expect(screen.getByRole("checkbox", { name: "testes" })).toBeChecked();
-      expect(screen.getByText("salvo")).toBeInTheDocument();
+      expect(screen.queryByText("salvo")).not.toBeInTheDocument();
       expect(loja.ler("n1")?.texto).toBe(marcado);
 
       await act(async () => {
@@ -426,7 +498,8 @@ describe("NoNota", () => {
 
       expect(alterar).toHaveBeenCalledTimes(2);
       expect(alterar).toHaveBeenLastCalledWith("n1", { texto: "[x] café" });
-      expect(screen.getByText("salvo")).toBeInTheDocument();
+      expect(screen.queryByText("salvo")).not.toBeInTheDocument();
+      expect(screen.queryByText("Nota não encontrada.")).not.toBeInTheDocument();
     });
 
     it("as alças arrastam a nota inteira ou uma linha (sem o marcador) como pedido, sem mover a nota", () => {

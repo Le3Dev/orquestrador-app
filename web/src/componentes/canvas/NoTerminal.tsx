@@ -25,18 +25,20 @@ import {
   problemaDoAnexo,
   TEXTO_PADRAO_DOS_ANEXOS,
 } from "../../shared/anexos";
-import { api, argumentosDoContexto, mensagemDeErro } from "../../shared/api/cliente";
+import { aplicarEventoDoBtw, type EstadoDaPerguntaDeLado, ouvirBtw, ultimoEventoDoBtw } from "../../shared/api/btw";
+import { api, argumentosDoContexto, ErroDaApi, mensagemDeErro } from "../../shared/api/cliente";
 import {
   type DadosDaConfiguracao,
   type DadosDoPedidoNaFila,
   type ModoDoTurno,
+  type Motor,
   type NomeDaPredefinicao,
   type ResumoDoOrquestrador,
   type SituacaoDoSubagente,
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
 } from "../../shared/api/tipos";
 import { type ChipDaBarra, chipsParaOMenu } from "../../shared/canvas/barraDoTerminal";
-import { useCanvas } from "../../shared/canvas/contexto";
+import { useAcoesDoCanvas, useConversaDoCanvas, useSeletorDoCanvas } from "../../shared/canvas/contexto";
 import {
   DURACAO_DA_ENTREGA_MS,
   DURACAO_DO_PISCAR_MS,
@@ -56,42 +58,105 @@ import {
 import { ancoraDeChegadaDoVinculo } from "../../shared/canvas/vinculos";
 import { useNota } from "../../shared/canvas/notas";
 import { lerPedidoArrastado, temPedidoArrastado } from "../../shared/canvas/pedidoArrastado";
+import { trechoDaNotificacao } from "../../shared/canvas/notificacaoDoPedido";
 import { registrarPromptDoTerminal } from "../../shared/canvas/promptsDosTerminais";
 import { useAcoesDosShellsSeHouver } from "../../shared/canvas/shells";
+import { recuoDoTopoDaTelaCheia } from "../../shared/canvas/telaCheia";
 import { abrirPreviaSozinha, enderecoCurto, eventoAoVivo } from "../../shared/enderecosLocais";
 import {
   ESTADO_INICIAL,
   filaDePedidos,
+  pausaDoOrquestrador,
   type SubagenteNaTela,
   type TurnoNaTela,
 } from "../../shared/estado/aplicarEvento";
+import { avisoDoFimDoTurno, perguntaPendenteDoTurno, useAvisoDoTurno } from "../../shared/hooks/useAvisoDoTurno";
+import { usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
 import { mesmoConteudo, useReaproveitado } from "../../shared/hooks/useReaproveitado";
 import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import {
+  comoModeloClaude,
+  ehMotor,
+  motorDoOrquestradorDe,
+  motorDosSubagentesDe,
+  ordemDeReservaDe,
+  problemaDoModeloDoMotor,
+} from "../../shared/modelos";
+import { fecharNavegadorDoAgente } from "../../shared/canvas/ponteDoNavegador";
 import { resumoDaConfiguracao } from "../../shared/resumoDaConfiguracao";
 import { CamposDaConfiguracao } from "../CamposDaConfiguracao";
 import { EtiquetaDeWorktree } from "../EtiquetaDeWorktree";
 import {
   IconeAlerta,
   IconeEngrenagem,
+  IconeFalha,
   IconeFechar,
   IconeNavegador,
   IconeOrquestrador,
   IconePasta,
   IconeShell,
 } from "../Icones";
+import { BolinhaDeLigacao } from "./BolinhaDeLigacao";
 import { BotaoDeAlteracoes } from "./BotaoDeAlteracoes";
 import { BotaoDeArquivos } from "./BotaoDeArquivos";
 import { BotaoDeLimparBixinhos } from "./BotaoDeLimparBixinhos";
 import type { AcoesDoPlano } from "./CartaoDoPlano";
-import { BotaoDeVincular } from "./BotaoDeVincular";
+import { ChipDaFila } from "./ChipDaFila";
+import { ChipDaPergunta } from "./ChipDaPergunta";
+import { ConfirmacaoDeIntegracaoDoOrquestrador } from "./ConfirmacaoDeIntegracao";
+import { ChipDaPausa } from "./ChipDaPausa";
 import { ControlesDoNo } from "./ControlesDoNo";
 import { FaixaDeServidores } from "./FaixaDeServidores";
 import { Rotulo } from "./LinhasDaConfiguracao";
-import { type ControleDoPrompt, PromptDoTerminal } from "./PromptDoTerminal";
+import { MenuDeModelo } from "./MenuDeModelo";
+import { PerguntaDeLado } from "./PerguntaDeLado";
+import { type ControleDoPrompt, PromptDoTerminal, type VistaDoModelo } from "./PromptDoTerminal";
 import { TranscricaoDoTerminal } from "./TranscricaoDoTerminal";
+import { t } from "../../i18n";
 
 /** Distância do fim (px) em que o terminal ainda acompanha as novidades sozinho. */
 const MARGEM_DE_ACOMPANHAMENTO = 120;
+
+/**
+ * Onde cada conversa estava rolada, por orquestrador: vive fora do componente
+ * porque entrar ou sair da tela cheia (e reabrir a tela) monta a transcrição de
+ * novo, e a caixa nova nasceria no topo. `noFim` diz que ela acompanha as novidades.
+ */
+const posicoesDaRolagem = new Map<string, { topo: number; noFim: boolean }>();
+/** A rolagem que o próprio terminal pediu, por caixa: o `scroll` dela não é do usuário. */
+const rolagensProprias = new WeakMap<HTMLElement, number>();
+
+/** Leva a caixa à posição guardada (ou ao fim); sem altura (escondida, encolhida a zero), espera. */
+function reaplicarRolagem(elemento: HTMLElement, orquestradorId: string): void {
+  if (elemento.clientHeight <= 0) {
+    return;
+  }
+  const maximo = Math.max(0, elemento.scrollHeight - elemento.clientHeight);
+  const posicao = posicoesDaRolagem.get(orquestradorId);
+  const alvo = posicao === undefined || posicao.noFim ? maximo : Math.min(posicao.topo, maximo);
+  if (elemento.scrollTop !== alvo) {
+    rolagensProprias.set(elemento, alvo);
+    elemento.scrollTop = alvo;
+  }
+}
+
+/** Guarda a rolagem feita pelo usuário; ignora a da caixa sem altura e a pedida pelo terminal. */
+function guardarRolagem(elemento: HTMLElement, orquestradorId: string): void {
+  const propria = rolagensProprias.get(elemento);
+  rolagensProprias.delete(elemento);
+  if (elemento.clientHeight <= 0 || (propria !== undefined && Math.abs(elemento.scrollTop - propria) <= 1)) {
+    return;
+  }
+  posicoesDaRolagem.set(orquestradorId, {
+    topo: elemento.scrollTop,
+    noFim: elemento.scrollHeight - elemento.scrollTop - elemento.clientHeight < MARGEM_DE_ACOMPANHAMENTO,
+  });
+}
+
+/** Envio, fila, plano aprovado e afins: a conversa volta a acompanhar o fim. */
+function acompanharOFim(orquestradorId: string): void {
+  posicoesDaRolagem.set(orquestradorId, { topo: posicoesDaRolagem.get(orquestradorId)?.topo ?? 0, noFim: true });
+}
 
 /**
  * Eventos que já abriram (ou fecharam) prévias sozinhos, por orquestrador e
@@ -165,7 +230,7 @@ function CampoDoNome({ nome, aoConcluir }: { nome: string; aoConcluir: (novo: st
     <input
       ref={campo}
       className="campo-do-titulo-do-artefato nodrag"
-      aria-label="Nome do orquestrador"
+      aria-label={t("canvasNos.terminal.nomeAria")}
       defaultValue={nome}
       maxLength={TAMANHO_MAXIMO_DO_NOME}
       onKeyDown={(evento) => {
@@ -295,12 +360,23 @@ function camposAlterados(antes: DadosDaConfiguracao, depois: DadosDaConfiguracao
           antes.quantidadeDeSubagentes.limite === depois.quantidadeDeSubagentes.limite
         : campo === "subagentesProntos"
           ? JSON.stringify(antes.subagentesProntos ?? "todos") === JSON.stringify(depois.subagentesProntos ?? "todos")
-          : antes[campo] === depois[campo];
+          : campo === "ordemDeReserva"
+            ? JSON.stringify(ordemDeReservaDe(antes)) === JSON.stringify(ordemDeReservaDe(depois))
+            : campo === "motorDoOrquestrador" || campo === "motorDosSubagentes"
+              ? motorDoCampo(antes, campo) === motorDoCampo(depois, campo)
+              : campo === "navegadorDoAgente"
+                ? (antes.navegadorDoAgente ?? false) === (depois.navegadorDoAgente ?? false)
+                : antes[campo] === depois[campo];
     if (!igual) {
       Object.assign(alterados, { [campo]: depois[campo] });
     }
   }
   return alterados;
+}
+
+/** O motor de um papel, com o padrão (Claude Code) na ausência: a configuração sem o campo e com o padrão são iguais. */
+function motorDoCampo(configuracao: DadosDaConfiguracao, campo: "motorDoOrquestrador" | "motorDosSubagentes"): Motor {
+  return campo === "motorDoOrquestrador" ? motorDoOrquestradorDe(configuracao) : motorDosSubagentesDe(configuracao);
 }
 
 function palavras(texto: string): string[] {
@@ -363,7 +439,7 @@ export function PainelDeConfiguracao({
   tamanhoDaLetra,
   nome: nomeAtual = orquestrador.nome,
 }: PropsDaConfiguracao) {
-  const { acoes } = useCanvas();
+  const acoes = useAcoesDoCanvas();
   const idDoNome = useId();
   const [configuracao, setConfiguracao] = useState(orquestrador.configuracao);
   // A configuração com que o formulário abriu (ou a devolvida pela predefinição):
@@ -389,7 +465,12 @@ export function PainelDeConfiguracao({
     () =>
       modelosSalvos
         ? api.lerEsforcoHerdadoDoOrquestrador(orquestradorId)
-        : api.lerEsforcoHerdado(modeloDoOrquestrador, modeloDosSubagentes, pastaDeTrabalho),
+        : api.lerEsforcoHerdado(
+            // O aviso só vale para o Claude Code: um modelo de outro motor não vai para a consulta.
+            comoModeloClaude(modeloDoOrquestrador, "opus"),
+            comoModeloClaude(modeloDosSubagentes, "sonnet"),
+            pastaDeTrabalho,
+          ),
     [modelosSalvos, orquestradorId, modeloDoOrquestrador, modeloDosSubagentes, pastaDeTrabalho],
   );
 
@@ -419,7 +500,7 @@ export function PainelDeConfiguracao({
       try {
         await api.renomearOrquestrador(orquestradorId, nomeAparado);
       } catch (falha) {
-        throw new Error(`Não foi possível renomear: ${mensagemDeErro(falha)}`, { cause: falha });
+        throw new Error(t("canvasNos.terminal.renomearFalhou", { erro: mensagemDeErro(falha) }), { cause: falha });
       }
       setNomeDeOrigem(nomeAparado);
     }
@@ -452,11 +533,13 @@ export function PainelDeConfiguracao({
   }
 
   async function excluir(): Promise<void> {
-    if (!window.confirm(`Excluir "${orquestrador.nome}" e todo o histórico desta conversa?`)) {
+    if (!window.confirm(t("canvasNos.terminal.confirmarExcluir", { nome: orquestrador.nome }))) {
       return;
     }
     try {
       await api.removerOrquestrador(orquestrador.id);
+      // O navegador do agente some com ele: fecha a vista e apaga os logins e cookies guardados.
+      await fecharNavegadorDoAgente(orquestrador.id, true);
       acoes.fecharTerminal(orquestrador.id);
       await acoes.recarregar();
     } catch (falha) {
@@ -465,7 +548,7 @@ export function PainelDeConfiguracao({
   }
 
   async function novaConversa(): Promise<void> {
-    if (!window.confirm("Começar uma conversa nova? A conversa atual será arquivada.")) {
+    if (!window.confirm(t("canvasNos.terminal.confirmarNovaConversa"))) {
       return;
     }
     setErro(null);
@@ -482,7 +565,7 @@ export function PainelDeConfiguracao({
    * Nova conversa (confirmação antes de tudo; recusada, nada é salvo).
    */
   async function salvarEComecarConversaNova(): Promise<void> {
-    if (nomeVazio || !window.confirm("Salvar e começar uma conversa nova? A conversa atual será arquivada.")) {
+    if (nomeVazio || !window.confirm(t("canvasNos.terminal.confirmarSalvarNovaConversa"))) {
       return;
     }
     setErro(null);
@@ -499,6 +582,8 @@ export function PainelDeConfiguracao({
   }
 
   const passouDoLimite = tamanhoDasInstrucoes(configuracao.instrucoesPersonalizadas) > TAMANHO_MAXIMO_DAS_INSTRUCOES;
+  // O id de um modelo fora do Claude Code vazio ou mal formado: o servidor o recusaria.
+  const problemaDoModelo = problemaDoModeloDoMotor(configuracao);
   const sugerirConversaNova =
     conversaComTurnos &&
     instrucoesMudaramMuito(configuracaoDeOrigem.instrucoesPersonalizadas, configuracao.instrucoesPersonalizadas);
@@ -507,14 +592,14 @@ export function PainelDeConfiguracao({
   return (
     <div className="painel-da-configuracao nodrag">
       <div className="corpo-do-terminal corpo-da-criacao corpo-da-configuracao custom-scrollbar nodrag nowheel">
-        <span className="rotulo-tecnico">configuração · vale a partir do próximo pedido</span>
+        <span className="rotulo-tecnico">{t("canvasNos.terminal.configVale")}</span>
         <div className="linhas-da-configuracao mt-2.5">
           <div className="linha-da-criacao">
             <Rotulo
               htmlFor={idDoNome}
-              titulo="Nome"
-              dica="Como ele aparece no canvas."
-              explicacao={`Até ${TAMANHO_MAXIMO_DO_NOME} caracteres. Muda na barra, na doca e nos avisos; a conversa e a pasta continuam as mesmas. Também dá para renomear com clique duplo no nome da barra.`}
+              titulo={t("canvasNos.terminal.nome")}
+              dica={t("canvasNos.terminal.nomeDica")}
+              explicacao={t("canvasNos.terminal.nomeExplicacao", { max: TAMANHO_MAXIMO_DO_NOME })}
             />
             <input
               id={idDoNome}
@@ -522,7 +607,7 @@ export function PainelDeConfiguracao({
               value={nome}
               maxLength={TAMANHO_MAXIMO_DO_NOME}
               onChange={(evento) => setNome(evento.target.value)}
-              placeholder="Ex.: Painel de salas"
+              placeholder={t("canvasNos.terminal.nomeExemplo")}
               spellCheck={false}
             />
           </div>
@@ -537,9 +622,9 @@ export function PainelDeConfiguracao({
           />
           <div className="linha-da-criacao">
             <Rotulo
-              titulo="Conversa"
-              dica="Começar de novo ou excluir."
-              explicacao="Nova conversa arquiva a conversa atual e começa outra do zero (o mesmo que /clear no prompt). Excluir apaga o orquestrador e todo o histórico. Os dois pedem confirmação e esperam o pedido em andamento acabar."
+              titulo={t("canvasNos.terminal.conversa")}
+              dica={t("canvasNos.terminal.conversaDica")}
+              explicacao={t("canvasNos.terminal.conversaExplicacao")}
             />
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <button
@@ -549,20 +634,20 @@ export function PainelDeConfiguracao({
                 disabled={trabalhando}
                 title={
                   trabalhando
-                    ? "Cancele o pedido em andamento antes de começar uma conversa nova."
-                    : "Arquiva a conversa atual e começa outra do zero (o mesmo que /clear no prompt)."
+                    ? t("canvasNos.terminal.cancelarAntesNova")
+                    : t("canvasNos.terminal.novaConversaTitle")
                 }
               >
-                Nova conversa
+                {t("canvasNos.terminal.novaConversa")}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={() => void excluir()}
                 disabled={trabalhando}
-                title={trabalhando ? "Cancele o pedido em andamento antes de excluir." : undefined}
+                title={trabalhando ? t("canvasNos.terminal.cancelarAntesExcluir") : undefined}
               >
-                Excluir orquestrador
+                {t("canvasNos.terminal.excluir")}
               </button>
             </div>
           </div>
@@ -573,26 +658,32 @@ export function PainelDeConfiguracao({
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {erro !== null ? (
             <p className="mono texto-longo line-clamp-3 text-[11.5px] text-error" role="alert">
-              ✗ {erro}
+              <IconeFalha className="mr-1.5" />
+              {erro}
             </p>
           ) : nomeVazio ? (
             <span className="flex items-center gap-2 text-[12.5px] text-warning">
               <IconeAlerta tamanho={15} className="shrink-0" />
-              Dê um nome ao orquestrador para salvar.
+              {t("canvasNos.terminal.nomeObrigatorio")}
             </span>
           ) : passouDoLimite ? (
             <span className="flex items-center gap-2 text-[12.5px] text-warning">
               <IconeAlerta tamanho={15} className="shrink-0" />
-              Encurte as instruções para salvar.
+              {t("canvasNos.terminal.encurtarInstrucoes")}
+            </span>
+          ) : problemaDoModelo !== null ? (
+            <span className="flex items-center gap-2 text-[12.5px] text-warning">
+              <IconeAlerta tamanho={15} className="shrink-0" />
+              {problemaDoModelo}
             </span>
           ) : sugerirConversaNova ? (
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span
                 className="flex min-w-0 items-center gap-1.5 text-[12px] text-warning"
-                title="O Claude ainda vê no histórico desta conversa as instruções de antes. Numa conversa nova, só valem as novas."
+                title={t("canvasNos.terminal.instrucoesAntigasTitle")}
               >
                 <IconeAlerta tamanho={14} className="shrink-0" />
-                <span className="truncate">As instruções antigas seguem no histórico.</span>
+                <span className="truncate">{t("canvasNos.terminal.instrucoesAntigas")}</span>
               </span>
               <button
                 type="button"
@@ -601,11 +692,11 @@ export function PainelDeConfiguracao({
                 disabled={salvando || trabalhando}
                 title={
                   trabalhando
-                    ? "Cancele o pedido em andamento antes de começar uma conversa nova."
-                    : "Salva a configuração e arquiva a conversa atual (o mesmo que /clear no prompt)."
+                    ? t("canvasNos.terminal.cancelarAntesNova")
+                    : t("canvasNos.terminal.salvarENovaTitle")
                 }
               >
-                Salvar e começar conversa nova
+                {t("canvasNos.terminal.salvarENova")}
               </button>
             </div>
           ) : (
@@ -615,15 +706,15 @@ export function PainelDeConfiguracao({
           )}
         </div>
         <button type="button" className="btn btn-ghost shrink-0" onClick={aoFechar}>
-          Voltar
+          {t("canvasNos.terminal.voltar")}
         </button>
         <button
           type="button"
           className="btn btn-cta shrink-0"
           onClick={() => void salvar()}
-          disabled={salvando || passouDoLimite || nomeVazio}
+          disabled={salvando || passouDoLimite || problemaDoModelo !== null || nomeVazio}
         >
-          {salvando ? "Salvando…" : "Salvar"}
+          {salvando ? t("canvasNos.terminal.salvando") : t("canvasNos.terminal.salvar")}
         </button>
       </div>
     </div>
@@ -646,13 +737,22 @@ function useConfiguracaoEstavel(atual: DadosDaConfiguracao): DadosDaConfiguracao
     permitirArtefatosOnline,
     instrucoesPersonalizadas,
   } = atual;
+  const motorDoOrquestrador = motorDoOrquestradorDe(atual);
+  const motorDosSubagentes = motorDosSubagentesDe(atual);
+  const navegadorDoAgente = atual.navegadorDoAgente === true;
+  // A reserva é uma lista: a chave de texto a mantém estável enquanto o conteúdo não muda.
+  const reserva = ordemDeReservaDe(atual).join(",");
   const { modo, limite } = atual.quantidadeDeSubagentes;
   return useMemo<DadosDaConfiguracao>(
     () => ({
+      motorDoOrquestrador,
       modeloDoOrquestrador,
       esforcoDoOrquestrador,
+      motorDosSubagentes,
       modeloDosSubagentes,
       esforcoDosSubagentes,
+      ordemDeReserva: reserva.split(",").filter(ehMotor),
+      navegadorDoAgente,
       quantidadeDeSubagentes: { modo, limite },
       nivelDePermissao,
       permitirCommitEPush,
@@ -660,10 +760,14 @@ function useConfiguracaoEstavel(atual: DadosDaConfiguracao): DadosDaConfiguracao
       instrucoesPersonalizadas,
     }),
     [
+      motorDoOrquestrador,
       modeloDoOrquestrador,
       esforcoDoOrquestrador,
+      motorDosSubagentes,
       modeloDosSubagentes,
       esforcoDosSubagentes,
+      reserva,
+      navegadorDoAgente,
       modo,
       limite,
       nivelDePermissao,
@@ -721,9 +825,9 @@ const AncorasDoTerminal = memo(function AncorasDoTerminal() {
 type TipoDoItemLigado = "nota" | "previa" | "artefato";
 
 const ROTULO_DO_ITEM_LIGADO: Readonly<Record<TipoDoItemLigado, string>> = {
-  nota: "a nota",
-  previa: "a prévia",
-  artefato: "o artefato",
+  nota: t("canvasNos.terminal.itemNota"),
+  previa: t("canvasNos.terminal.itemPrevia"),
+  artefato: t("canvasNos.terminal.itemArtefato"),
 };
 
 /** O ícone do chip: a folha da nota, o navegador da prévia e o documento do artefato. */
@@ -772,8 +876,8 @@ function ChipDoItemLigado({
       <button
         type="button"
         className="desligar-item-ligado nodrag"
-        aria-label={`Desligar ${ROTULO_DO_ITEM_LIGADO[tipo]} ${titulo}`}
-        title="Desligar deste orquestrador"
+        aria-label={t("canvasNos.terminal.desligarItem", { item: ROTULO_DO_ITEM_LIGADO[tipo], titulo })}
+        title={t("canvasNos.terminal.desligarTitle")}
         onClick={aoDesligar}
       >
         <IconeFechar tamanho={10} />
@@ -789,7 +893,7 @@ function ChipDaNotaLigada({ notaId, aoDesligar }: { notaId: string; aoDesligar: 
     <ChipDoItemLigado
       tipo="nota"
       titulo={titulo}
-      dica={`Nota "${titulo}": o texto vai como contexto no próximo pedido`}
+      dica={t("canvasNos.terminal.dicaNota", { titulo })}
       aoDesligar={aoDesligar}
     />
   );
@@ -800,8 +904,8 @@ function ChipDaPreviaLigada({ itemId, aoDesligar }: { itemId: string; aoDesligar
   return (
     <ChipDoItemLigado
       tipo="previa"
-      titulo={url === "" ? "prévia sem endereço" : enderecoCurto(url).replace(/\/$/, "")}
-      dica={url === "" ? "Prévia sem endereço: não vai no pedido" : `Prévia ${url}: o endereço vai no próximo pedido`}
+      titulo={url === "" ? t("canvasNos.terminal.previaSemEndereco") : enderecoCurto(url).replace(/\/$/, "")}
+      dica={url === "" ? t("canvasNos.terminal.dicaPreviaVazia") : t("canvasNos.terminal.dicaPrevia", { url })}
       aoDesligar={aoDesligar}
     />
   );
@@ -814,7 +918,7 @@ function ChipDoArtefatoLigado({ artefatoId, aoDesligar }: { artefatoId: string; 
     <ChipDoItemLigado
       tipo="artefato"
       titulo={titulo}
-      dica={`Artefato "${titulo}": o caminho do arquivo vai no próximo pedido`}
+      dica={t("canvasNos.terminal.dicaArtefato", { titulo })}
       aoDesligar={aoDesligar}
     />
   );
@@ -836,8 +940,8 @@ const ItensLigados = memo(function ItensLigados({
     return null;
   }
   return (
-    <div className="itens-ligados nodrag" role="group" aria-label="Itens ligados a este orquestrador">
-      <span className="text-muted">ligados</span>
+    <div className="itens-ligados nodrag" role="group" aria-label={t("canvasNos.terminal.itensLigadosAria")}>
+      <span className="text-muted">{t("canvasNos.terminal.ligados")}</span>
       {ligados.map((itemId) => {
         const desligar = () => aoDesligar(itemId);
         if (itemId.startsWith("nota:")) {
@@ -946,17 +1050,17 @@ function MaisDaBarra({ itens }: { itens: readonly ItemDaBarra[] }) {
       <button
         type="button"
         className="botao-icone nodrag"
-        aria-label="Mais da barra"
+        aria-label={t("canvasNos.terminal.maisBarraAria")}
         aria-haspopup="true"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        title="O que não coube na barra deste terminal"
+        title={t("canvasNos.terminal.maisBarraTitle")}
         onClick={() => setAberto((anterior) => !anterior)}
       >
         ⋯
       </button>
       {aberto && (
-        <div id={idDoMenu} role="group" aria-label="O que não coube na barra" className="menu-da-barra-do-terminal painel-flutuante">
+        <div id={idDoMenu} role="group" aria-label={t("canvasNos.terminal.maisBarraGrupoAria")} className="menu-da-barra-do-terminal painel-flutuante">
           {itens.map((item) => (
             <div key={item.id} className="item-da-barra-no-menu">
               {item.elemento}
@@ -974,11 +1078,12 @@ function naoPropagar(evento: SyntheticEvent): void {
 }
 
 /**
- * O terminal em tela cheia (a bolinha verde do Mac): um painel flutuante
- * sobre a área do canvas (no `.react-flow`, fora do viewport: não escala com
- * o zoom), como o artefato ampliado. Esc e um clique na margem voltam; o Esc
- * que alguém lá dentro já usou (cancelar o pedido no prompt, fechar um menu,
- * desistir do nome) não.
+ * O terminal em tela cheia (a bolinha verde do Mac): um modal no `document.body`
+ * (fora do viewport: não escala com o zoom), como a tela cheia do artefato. O
+ * fundo escurece a janela inteira, por cima das ilhas do topo, e o painel começa
+ * abaixo da faixa de arraste. Esc e um clique no fundo (inclusive no topo
+ * escurecido) voltam; o Esc que alguém lá dentro já usou (cancelar o pedido no
+ * prompt, fechar um menu, desistir do nome) não.
  */
 function TerminalEmTelaCheia({
   nome,
@@ -991,6 +1096,8 @@ function TerminalEmTelaCheia({
   aoSair: () => void;
   children: ReactNode;
 }) {
+  const [recuoDoTopo] = useState(recuoDoTopoDaTelaCheia);
+
   // Esc com o foco fora de qualquer campo (no corpo da página) também volta.
   useEffect(() => {
     const aoTeclar = (evento: KeyboardEvent) => {
@@ -1021,7 +1128,8 @@ function TerminalEmTelaCheia({
   return createPortal(
     <div
       data-testid="fundo-do-terminal-em-tela-cheia"
-      className="fundo-do-terminal-em-tela-cheia fundo-que-esmaece nodrag nopan nowheel nokey"
+      className="fundo-do-terminal-em-tela-cheia fundo-que-esmaece no-drag nodrag nopan nowheel nokey"
+      style={{ paddingTop: recuoDoTopo }}
       onMouseDown={aoPressionarOFundo}
       onClick={naoPropagar}
       onDoubleClick={naoPropagar}
@@ -1031,7 +1139,7 @@ function TerminalEmTelaCheia({
       onKeyDown={aoTeclar}
       onKeyUp={naoPropagar}
     >
-      <div role="dialog" aria-label={`${nome} em tela cheia`} className="painel-flutuante surgir terminal-em-tela-cheia">
+      <div role="dialog" aria-label={t("canvasNos.terminal.telaCheiaAria", { nome })} className="painel-flutuante surgir terminal-em-tela-cheia">
         {children}
       </div>
     </div>,
@@ -1048,16 +1156,16 @@ function TerminalEmTelaCheia({
  * `dragging`, `selected`). Por isso aqui fica só a moldura; o conteúdo está
  * em `JanelaDoTerminal`, memorizada, que não recebe nada disso.
  */
-export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
-  const { orquestradores } = useCanvas();
-  const orquestrador = orquestradores.get(data.orquestradorId);
+export function NoTerminal({ id, data, selected }: NodeProps<TipoDoNo>) {
+  // Só o resumo deste Orquestrador: a lista nova traz o mesmo objeto quando ele não mudou.
+  const orquestrador = useSeletorDoCanvas((canvas) => canvas.orquestradores.get(data.orquestradorId));
 
   // As âncoras das linhas existem desde a primeira medida, até carregando.
   if (orquestrador === undefined) {
     return (
       <>
         <AncorasDoTerminal />
-        <div className="janela-terminal grid place-items-center mono text-muted">carregando orquestrador…</div>
+        <div className="janela-terminal grid place-items-center mono text-muted">{t("canvasNos.terminal.carregando")}</div>
       </>
     );
   }
@@ -1067,6 +1175,7 @@ export function NoTerminal({ data, selected }: NodeProps<TipoDoNo>) {
     <>
       <Redimensionador visivel={selected && !minimizada} />
       <AncorasDoTerminal />
+      <BolinhaDeLigacao noId={id} tipoDoNo="terminal" />
       <JanelaDoTerminal
         orquestrador={orquestrador}
         escalaDaLetra={data.escalaDaLetra ?? ESCALA_DA_LETRA_PADRAO}
@@ -1102,10 +1211,19 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   /** Os ids dos nós ligados a este terminal (`DadosDoTerminal.ligados`). */
   ligados: readonly string[];
 }) {
-  const { conversas, conexoes, sinais, servidor, acoes } = useCanvas();
   const orquestradorId = orquestrador.id;
-  const conversa = conversas.get(orquestradorId) ?? ESTADO_INICIAL;
-  // Onde a tela cheia é desenhada (a área do canvas); nulo fora dela.
+  // Cada pedaço do canvas lido à parte: um evento de outra conversa não re-renderiza esta janela.
+  const conversa = useConversaDoCanvas(orquestradorId) ?? ESTADO_INICIAL;
+  // O que o usuário já pediu nesta conversa: o ↑ do prompt os traz de volta.
+  const enviados = useReaproveitado(
+    conversa.turnos.map((turno) => turno.texto),
+    (anterior, novo) => (mesmoConteudo(anterior, novo) ? anterior : novo),
+  );
+  const conexao = useSeletorDoCanvas((canvas) => canvas.conexoes.get(orquestradorId));
+  const sinal = useSeletorDoCanvas((canvas) => canvas.sinais.get(orquestradorId));
+  const conectado = useSeletorDoCanvas((canvas) => canvas.servidor.conectado);
+  const acoes = useAcoesDoCanvas();
+  // Onde a tela cheia é desenhada (o `document.body`); nulo fora dela.
   const [telaCheiaEm, setTelaCheiaEm] = useState<HTMLElement | null>(null);
   const emTelaCheia = telaCheiaEm !== null;
   // Em tela cheia o conteúdo aparece mesmo com o nó minimizado no canvas.
@@ -1117,6 +1235,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const [editandoNome, setEditandoNome] = useState(false);
   const [nomePendente, setNomePendente] = useState<string | null>(null);
   const [cancelamentoPedido, setCancelamentoPedido] = useState(false);
+  // Pausar ou continuar pedido: guarda se estava pausado ao pedir; quando a pausa muda, a espera acaba sozinha.
+  const [pausaPedidaQuando, setPausaPedidaQuando] = useState<boolean | null>(null);
   const [anexos, setAnexos] = useState<AnexoPendente[]>([]);
   // Os anexados agora, para liberar as miniaturas ao remover e ao desmontar.
   const anexosAtuais = useRef(anexos);
@@ -1126,10 +1246,18 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   // Modo do próximo pedido; "planejamento" é o Plan Mode (Shift+Tab no prompt).
   const [modo, setModo] = useState<ModoDoTurno>("execucao");
   const configuracao = useConfiguracaoEstavel(orquestrador.configuracao);
+  // /model e /effort: o menu de modelo aberto pelo prompt, e o que foi escolhido nele (salvo ao fechar).
+  const [vistaDoModelo, setVistaDoModelo] = useState<VistaDoModelo | null>(null);
+  const ajusteDoModelo = useRef<Partial<DadosDaConfiguracao>>({});
+  const [ajusteNaTela, setAjusteNaTela] = useState<Partial<DadosDaConfiguracao>>({});
+  // /btw: a pergunta de lado desta janela (cartão no canvas, gaveta em tela cheia).
+  const [perguntaDeLado, setPerguntaDeLado] = useState<EstadoDaPerguntaDeLado | null>(null);
   const rolagem = useRef<HTMLDivElement>(null);
   const campoDoPrompt = useRef<HTMLTextAreaElement>(null);
   const controleDoPrompt = useRef<ControleDoPrompt>(null);
-  const acompanhando = useRef(true);
+  // Vazia na montagem, a conversa não tem onde voltar: a posição guardada é esquecida.
+  const conversaVazia = useRef(conversa.turnos.length === 0);
+  conversaVazia.current = conversa.turnos.length === 0;
   const barra = useRef<HTMLDivElement>(null);
   const controlesDaBarra = useRef<HTMLDivElement>(null);
   // Entrar ou sair da tela cheia monta a barra de novo: as medidas recomeçam nela.
@@ -1139,8 +1267,22 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   const nome = nomePendente ?? conversa.nome ?? orquestrador.nome;
   const ultimoTurno = conversa.turnos.at(-1);
   const trabalhando = ultimoTurno?.situacao === "em_andamento";
-  const cancelando = cancelamentoPedido && trabalhando;
-  const piscando = usePiscarNaEntrega(ultimoTurno?.subagentes ?? SEM_SUBAGENTES, servidor.conectado);
+  // Congelado, o turno segue "em_andamento"; na retomada, ele terminou como "pausado".
+  const pausa = pausaDoOrquestrador(conversa, orquestrador.pausa);
+  const pausado = pausa !== null;
+  const cancelando = cancelamentoPedido && (trabalhando || pausado);
+  const alternandoPausa = pausaPedidaQuando === pausado;
+  const piscando = usePiscarNaEntrega(ultimoTurno?.subagentes ?? SEM_SUBAGENTES, conectado);
+  // O Claude perguntou e espera: selo kraft, borda pulsando e, uma vez por pergunta nova, o balanço.
+  const perguntaPendente = perguntaPendenteDoTurno(ultimoTurno);
+  const { preferencias: preferenciasDaTela } = usePreferenciasDaTela();
+  // Uma vez por pedido terminado ao vivo, o som dele (pergunta, término ou erro) e a notificação do
+  // computador (o app desktop só mostra com a janela fora de foco), cada um se ligado nas Configurações.
+  const aviso = useAvisoDoTurno(avisoDoFimDoTurno(ultimoTurno), preferenciasDaTela, (tipo) => ({
+    orquestradorId,
+    nome,
+    trecho: ultimoTurno === undefined ? "" : trechoDaNotificacao(ultimoTurno, tipo),
+  }));
 
   // A fila vem do resumo do servidor, corrigida pelos eventos (ver `filaDePedidos`).
   const fila = useReaproveitado<readonly DadosDoPedidoNaFila[]>(
@@ -1149,13 +1291,47 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   );
   const proximoDaFilaACaminho = useProximoDaFilaACaminho(ultimoTurno, fila.length > 0);
 
-  // Também ao entrar e sair da tela cheia: a transcrição montada de novo começa do topo.
-  useEffect(() => {
-    const elemento = rolagem.current;
-    if (elemento !== null && acompanhando.current) {
-      elemento.scrollTop = elemento.scrollHeight;
+  // Entrar ou sair da tela cheia monta a caixa de novo, que nasce no topo: antes de pintar, ela
+  // volta ao ponto guardado. Vazia na montagem, a conversa esquece a posição e abre no fim.
+  useLayoutEffect(() => {
+    if (conversaVazia.current) {
+      posicoesDaRolagem.delete(orquestradorId);
     }
-  }, [conversa.ultimaSequencia, erro, telaCheiaEm]);
+  }, [orquestradorId, telaCheiaEm]);
+
+  // A cada novidade (e na montagem): quem está no fim continua colado; quem está no meio, fica.
+  useLayoutEffect(() => {
+    const elemento = rolagem.current;
+    if (elemento !== null) {
+      reaplicarRolagem(elemento, orquestradorId);
+    }
+  }, [conversa.ultimaSequencia, erro, telaCheiaEm, orquestradorId]);
+
+  // Caixa ou conteúdo mudando de tamanho (escondida e reaberta, janela redimensionada, imagem
+  // carregada): a rolagem volta ao ponto guardado, em vez de ficar onde o navegador a deixou.
+  useLayoutEffect(() => {
+    const elemento = rolagem.current;
+    if (elemento === null || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observador = new ResizeObserver(() => reaplicarRolagem(elemento, orquestradorId));
+    observador.observe(elemento);
+    if (elemento.firstElementChild !== null) {
+      observador.observe(elemento.firstElementChild);
+    }
+    return () => observador.disconnect();
+  }, [orquestradorId, telaCheiaEm]);
+
+  const ultimoTurnoId = ultimoTurno?.id ?? null;
+  const ultimoTurnoAgora = useRef(ultimoTurnoId);
+  ultimoTurnoAgora.current = ultimoTurnoId;
+
+  // Em tela cheia, a gaveta da pergunta de lado some com o próximo pedido.
+  useEffect(() => {
+    if (telaCheiaEm !== null && perguntaDeLado !== null && ultimoTurnoId !== perguntaDeLado.turnoAoPerguntar) {
+      setPerguntaDeLado(null);
+    }
+  }, [telaCheiaEm, perguntaDeLado, ultimoTurnoId]);
 
   // Em tela cheia, já dá para escrever.
   useEffect(() => {
@@ -1172,7 +1348,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   );
   useEffect(() => {
     void recarregar();
-  }, [trabalhando, recarregar]);
+  }, [trabalhando, pausado, recarregar]);
 
   // As funções abaixo são estáveis (useCallback/useMemo): a transcrição e o
   // prompt são memorizados e só re-renderizam se alguma prop mudar de fato.
@@ -1228,7 +1404,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         // Os enviados (e os que chegaram durante o envio, que também saem) liberam a miniatura.
         liberarAnexos(anexosAtuais.current);
         setAnexos([]);
-        acompanhando.current = true;
+        acompanharOFim(orquestradorId);
         setCancelamentoPedido(false);
         return true;
       } catch (falha) {
@@ -1241,7 +1417,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
 
   /**
    * Com um pedido rodando, o Enter põe o texto na fila, com o modo escolhido
-   * (o prompt já barra os anexos). O pedido aparece na fila pelo evento
+   * e os anexos. O pedido aparece na fila pelo evento
    * `pedido_enfileirado`; com a fila cheia, o servidor recusa e o erro aparece
    * no terminal.
    */
@@ -1249,17 +1425,22 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     async (texto: string): Promise<boolean> => {
       setErro(null);
       try {
+        // Só anexos, sem texto: o servidor exige uma mensagem, então vai uma padrão.
+        const mensagem = texto.trim() === "" ? TEXTO_PADRAO_DOS_ANEXOS : texto;
+        const paraEnvio = anexos.length === 0 ? [] : await anexosParaEnvio(anexos);
         // A fila guarda os itens ligados como estão agora.
         const itensLigados = lerItensLigados?.(orquestradorId) ?? [];
         const previasAbertas = lerPreviasAbertas?.(orquestradorId) ?? [];
-        await api.enfileirarPedido(orquestradorId, texto, modo, ...argumentosDoContexto(itensLigados, previasAbertas));
+        await api.enfileirarPedido(orquestradorId, mensagem, modo, paraEnvio, ...argumentosDoContexto(itensLigados, previasAbertas));
+        liberarAnexos(anexosAtuais.current);
+        setAnexos([]);
         return true;
       } catch (falha) {
         setErro(mensagemDeErro(falha));
         return false;
       }
     },
-    [orquestradorId, modo, lerItensLigados, lerPreviasAbertas],
+    [orquestradorId, anexos, modo, lerItensLigados, lerPreviasAbertas],
   );
 
   const removerDaFila = useCallback(
@@ -1282,7 +1463,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
       setErro(null);
       try {
         await api.enviarDaFila(orquestradorId, pedidoId);
-        acompanhando.current = true;
+        acompanharOFim(orquestradorId);
         setCancelamentoPedido(false);
       } catch (falha) {
         setErro(mensagemDeErro(falha));
@@ -1306,6 +1487,24 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
 
   const aoCancelar = useCallback(() => void cancelar(), [cancelar]);
 
+  /** Pausar (sem perder onde estava) e continuar. A tela muda com os eventos do servidor. */
+  const alternarPausa = useCallback(
+    async (continuar: boolean): Promise<void> => {
+      setErro(null);
+      setPausaPedidaQuando(continuar);
+      try {
+        await (continuar ? api.continuar(orquestradorId) : api.pausar(orquestradorId));
+      } catch (falha) {
+        setErro(mensagemDeErro(falha));
+        setPausaPedidaQuando(null);
+      }
+    },
+    [orquestradorId],
+  );
+
+  const aoPausar = useCallback(() => void alternarPausa(false), [alternarPausa]);
+  const aoContinuar = useCallback(() => void alternarPausa(true), [alternarPausa]);
+
   /**
    * Conversa nova: a atual fica arquivada no servidor, que avisa pelo evento
    * `conversa_limpa` (é ele que esvazia a transcrição). Lança o erro do servidor
@@ -1314,7 +1513,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
    */
   const iniciarConversaNova = useCallback(async (): Promise<void> => {
     await api.limparConversa(orquestradorId);
-    acompanhando.current = true;
+    acompanharOFim(orquestradorId);
     setCancelamentoPedido(false);
     void recarregar();
   }, [orquestradorId, recarregar]);
@@ -1337,7 +1536,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
       await api.aprovarPlano(orquestradorId, "", commitarAoFinal);
       // A execução começa na hora: sai do Plan Mode e acompanha o turno novo, como num envio.
       setModo("execucao");
-      acompanhando.current = true;
+      acompanharOFim(orquestradorId);
       setCancelamentoPedido(false);
     } catch (falha) {
       setErro(mensagemDeErro(falha));
@@ -1369,11 +1568,130 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     async (texto: string): Promise<void> => {
       setErro(null);
       await api.enviarMensagem(orquestradorId, texto, [], modoAtual.current);
-      acompanhando.current = true;
+      acompanharOFim(orquestradorId);
       setCancelamentoPedido(false);
     },
     [orquestradorId],
   );
+
+  /** Repete um pedido que falhou por login expirado: o mesmo texto, no modo em que ele foi feito. Não mexe no rascunho. */
+  const repetirPedido = useCallback(
+    async (texto: string, modo: ModoDoTurno): Promise<void> => {
+      setErro(null);
+      await api.enviarMensagem(orquestradorId, texto, [], modo);
+      acompanharOFim(orquestradorId);
+      setCancelamentoPedido(false);
+    },
+    [orquestradorId],
+  );
+
+  /** Um comando de barra do motor: o turno dele chega pelos eventos, como o de um envio. */
+  const enviarComando = useCallback(
+    async (texto: string): Promise<boolean> => {
+      setErro(null);
+      try {
+        await api.enviarComando(orquestradorId, texto);
+        acompanharOFim(orquestradorId);
+        setCancelamentoPedido(false);
+        return true;
+      } catch (falha) {
+        const motivo = falha instanceof ErroDaApi && falha.motivo !== undefined ? ` (${falha.motivo})` : "";
+        setErro(`${mensagemDeErro(falha)}${motivo}`);
+        return false;
+      }
+    },
+    [orquestradorId],
+  );
+
+  // A resposta da pergunta de lado chega pelos eventos `btw_*`, fora da conversa.
+  useEffect(
+    () =>
+      ouvirBtw((evento) => {
+        if (evento.orquestradorId === orquestradorId) {
+          setPerguntaDeLado((atual) => (atual === null ? atual : aplicarEventoDoBtw(atual, evento)));
+        }
+      }),
+    [orquestradorId],
+  );
+
+  /** /btw: a nova pergunta substitui a anterior; um evento que chegou antes da resposta do servidor já vale. */
+  const perguntarDeLado = useCallback(
+    async (pergunta: string): Promise<boolean> => {
+      setErro(null);
+      try {
+        const { btwId } = await api.perguntarDeLado(orquestradorId, pergunta);
+        const inicial: EstadoDaPerguntaDeLado = {
+          btwId,
+          pergunta,
+          situacao: "carregando",
+          texto: "",
+          motivo: null,
+          desde: Date.now(),
+          turnoAoPerguntar: ultimoTurnoAgora.current,
+        };
+        setPerguntaDeLado(aplicarEventoDoBtw(inicial, ultimoEventoDoBtw(btwId)));
+        return true;
+      } catch (falha) {
+        setErro(mensagemDeErro(falha));
+        return false;
+      }
+    },
+    [orquestradorId],
+  );
+
+  const fecharPerguntaDeLado = useCallback(() => {
+    setPerguntaDeLado(null);
+    campoDoPrompt.current?.focus({ preventScroll: true });
+  }, []);
+
+  /** "Levar para a conversa": a pergunta vai como um pedido comum (na fila, com um pedido rodando). */
+  async function levarPerguntaParaConversa(pergunta: string): Promise<void> {
+    setErro(null);
+    try {
+      if (trabalhando) {
+        await api.enfileirarPedido(orquestradorId, pergunta, modoAtual.current);
+      } else {
+        await api.enviarMensagem(orquestradorId, pergunta, [], modoAtual.current);
+        acompanharOFim(orquestradorId);
+        setCancelamentoPedido(false);
+      }
+      setPerguntaDeLado(null);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    }
+  }
+
+  /** /model e /effort: abre o menu de modelo junto do prompt. */
+  const abrirModelo = useCallback((vista: VistaDoModelo) => setVistaDoModelo(vista), []);
+
+  function escolherNoModelo(ajuste: Partial<DadosDaConfiguracao>): void {
+    ajusteDoModelo.current = { ...ajusteDoModelo.current, ...ajuste };
+    setAjusteNaTela(ajusteDoModelo.current);
+  }
+
+  /** O menu fechou: o que mudou vai ao servidor de uma vez (escolher à mão desliga o Automático, como na ⚙). */
+  async function fecharModelo(): Promise<void> {
+    const ajuste = ajusteDoModelo.current;
+    ajusteDoModelo.current = {};
+    setAjusteNaTela({});
+    setVistaDoModelo(null);
+    const mudou = Object.entries(ajuste).some(
+      ([campo, valor]) => configuracao[campo as keyof DadosDaConfiguracao] !== valor,
+    );
+    if (!mudou) {
+      return;
+    }
+    setErro(null);
+    try {
+      await api.alterarConfiguracao(orquestradorId, {
+        ...ajuste,
+        ...(orquestrador.configuracao.modelosAutomaticos === true ? { modelosAutomaticos: false } : {}),
+      });
+      await recarregar();
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    }
+  }
 
   /** O ajuste vai como um novo pedido de planejamento, escrito no prompt. */
   const ajustarPlano = useCallback((): void => {
@@ -1394,7 +1712,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
       await api.renomearOrquestrador(orquestradorId, aparado);
       await recarregar();
     } catch (falha) {
-      setErro(`Não foi possível renomear: ${mensagemDeErro(falha)}`);
+      setErro(t("canvasNos.terminal.renomearFalhou", { erro: mensagemDeErro(falha) }));
     } finally {
       setNomePendente(null);
     }
@@ -1406,14 +1724,14 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     setTelaCheiaEm(null);
   }, []);
 
-  /** A bolinha verde: a tela cheia cobre a área do canvas (o `.react-flow` em volta do nó). */
+  /** A bolinha verde: a tela cheia é um modal sobre a janela inteira (no `document.body`). */
   function alternarTelaCheia(): void {
     if (emTelaCheia) {
       sairDaTelaCheia();
       return;
     }
     setTextoDoPrompt(campoDoPrompt.current?.value ?? "");
-    setTelaCheiaEm(barra.current?.closest<HTMLElement>(".react-flow") ?? document.body);
+    setTelaCheiaEm(document.body);
   }
 
   /** A bolinha amarela e o duplo clique na barra minimizada; em tela cheia, sai dela antes de minimizar. */
@@ -1509,14 +1827,17 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
     });
   }
   const chipsDaDireita: ItemDaBarra[] = [];
+  if (pausa !== null) {
+    chipsDaDireita.push({ id: "pausa", elemento: <ChipDaPausa desde={pausa.desde} modo={pausa.modo} /> });
+  }
   // As instruções (do orquestrador e as gerais) não têm chip na barra: ficam na
   // engrenagem desta janela e em Configurações, aba Padrões.
-  if (servidor.conectado && conexoes.get(orquestradorId) === "reconectando") {
+  if (conectado && conexao === "reconectando") {
     chipsDaDireita.push({
       id: "reconectando",
       elemento: (
-        <span className="min-w-0 truncate mono text-error" title="Reconectando à conversa deste orquestrador">
-          reconectando…
+        <span className="min-w-0 truncate mono text-error" title={t("canvasNos.terminal.reconectandoTitle")}>
+          {t("canvasNos.terminal.reconectando")}
         </span>
       ),
     });
@@ -1537,9 +1858,9 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
   };
 
   const controlesDaJanela = {
-    objeto: "o terminal",
+    objeto: t("canvasNos.terminal.objetoJanela"),
     aoFechar: () => acoes.fecharTerminal(orquestradorId),
-    dicaDoFechar: "Fechar o terminal (o orquestrador e o histórico continuam salvos)",
+    dicaDoFechar: t("canvasNos.terminal.fecharDica"),
     aoMinimizar: minimizarOuRestaurar,
     minimizada,
     aoAmpliar: alternarTelaCheia,
@@ -1548,7 +1869,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
 
   const janela = (
     <div
-      className={`janela-terminal ${trabalhando ? "janela-terminal-ativa" : ""} ${modo === "planejamento" ? "janela-terminal-planejando" : ""} ${piscando ? "janela-terminal-entrega" : ""} ${escondido ? "janela-terminal-minimizada" : ""}`}
+      className={`janela-terminal ${trabalhando && !pausado ? "janela-terminal-ativa" : ""} ${pausado ? "janela-terminal-pausada" : ""} ${modo === "planejamento" ? "janela-terminal-planejando" : ""} ${piscando ? "janela-terminal-entrega" : ""} ${perguntaPendente !== null ? "janela-terminal-pergunta" : ""} ${aviso.balancando ? "janela-terminal-balanca" : ""} ${escondido ? "janela-terminal-minimizada" : ""}`}
       onDragOver={(evento) => {
         // Uma linha ou uma nota arrastada vira texto no prompt; arquivos, anexos (imagens e documentos).
         if (temPedidoArrastado(evento.dataTransfer)) {
@@ -1583,11 +1904,12 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         }
       }}
     >
+      <ConfirmacaoDeIntegracaoDoOrquestrador orquestradorId={orquestradorId} />
       {arraste === "anexos" && (
-        <div className="soltar-imagens">solte para anexar os arquivos a este orquestrador</div>
+        <div className="soltar-imagens">{t("canvasNos.terminal.soltarAnexar")}</div>
       )}
       {arraste === "pedido" && (
-        <div className="soltar-imagens">solte para escrever no prompt — nada é enviado até você apertar enter</div>
+        <div className="soltar-imagens">{t("canvasNos.terminal.soltarPrompt")}</div>
       )}
       <div
         ref={barra}
@@ -1603,7 +1925,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           // Minimizado, o clique duplo é da barra (restaurar), e não do renomear.
           <strong
             className="truncate font-titulo text-[12.5px] font-semibold"
-            title={escondido ? `${nome} · clique duplo para restaurar` : `${nome} · clique duplo para renomear`}
+            title={escondido ? t("canvasNos.terminal.nomeRestaurarTitle", { nome }) : t("canvasNos.terminal.nomeRenomearTitle", { nome })}
             onDoubleClick={escondido ? undefined : () => setEditandoNome(true)}
           >
             {nome}
@@ -1613,6 +1935,8 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           <Fragment key={chip.id}>{chip.elemento}</Fragment>
         ))}
         <span className="flex-1" />
+        {perguntaPendente !== null && <ChipDaPergunta />}
+        <ChipDaFila total={fila.length} />
         {chipsDaDireita.filter(naBarra).map((chip) => (
           <Fragment key={chip.id}>{chip.elemento}</Fragment>
         ))}
@@ -1622,23 +1946,34 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           <BotaoDeLimparBixinhos orquestradorId={orquestradorId} />
           <BotaoDeAlteracoes orquestradorId={orquestradorId} />
           <BotaoDeArquivos orquestradorId={orquestradorId} nomeDoOrquestrador={nome} />
-          <BotaoDeVincular orquestradorId={orquestradorId} />
           {acoesDosShells !== null && (
             <button
               type="button"
               className="botao-icone nodrag"
-              title="Abrir um terminal na pasta deste orquestrador"
-              aria-label="Abrir terminal"
+              title={t("canvasNos.terminal.abrirShellTitle")}
+              aria-label={t("canvasNos.terminal.abrirShellAria")}
               onClick={() => acoesDosShells.abrirShell({ orquestradorId })}
             >
               <IconeShell tamanho={16} />
             </button>
           )}
+          {/* Com o navegador do agente ligado: abre o bloco dele ao lado do terminal, ou leva até ele se já aberto. */}
+          {orquestrador.configuracao.navegadorDoAgente === true && (
+            <button
+              type="button"
+              className="botao-icone nodrag"
+              title={t("canvasNos.terminal.abrirNavegadorTitle")}
+              aria-label={t("canvasNos.terminal.abrirNavegadorAria")}
+              onClick={() => acoes.abrirNavegador?.(orquestradorId)}
+            >
+              <IconeNavegador tamanho={16} />
+            </button>
+          )}
           <button
             type="button"
             className="botao-icone nodrag"
-            title="Configurar"
-            aria-label="Configurar"
+            title={t("canvasNos.terminal.configurar")}
+            aria-label={t("canvasNos.terminal.configurar")}
             aria-pressed={configurando}
             onClick={() => {
               // Minimizado, o ⚙ restaura o terminal e já abre a configuração.
@@ -1675,8 +2010,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           onScroll={() => {
             const elemento = rolagem.current;
             if (elemento !== null) {
-              acompanhando.current =
-                elemento.scrollHeight - elemento.scrollTop - elemento.clientHeight < MARGEM_DE_ACOMPANHAMENTO;
+              guardarRolagem(elemento, orquestradorId);
             }
           }}
           className="corpo-do-terminal custom-scrollbar nodrag nowheel"
@@ -1690,14 +2024,33 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
             turnos={conversa.turnos}
             conversaIniciadaEm={conversa.conversaIniciadaEm}
             avisosDaConversaNova={conversa.avisosDaConversaNova}
-            sinal={sinais.get(orquestradorId)}
-            desconectado={!servidor.conectado}
+            sinal={sinal}
+            desconectado={!conectado}
             acoesDoPlano={acoesDoPlano}
             aoResponderPergunta={responderPergunta}
+            aoRepetirPedido={repetirPedido}
+            pausado={pausado}
           />
-          {erro !== null && <p className="mono texto-longo mt-3 text-error">✗ {erro}</p>}
+          {erro !== null && (
+            <p className="mono texto-longo mt-3 text-error">
+              <IconeFalha className="mr-1.5" />
+              {erro}
+            </p>
+          )}
         </div>
 
+        {emTelaCheia && perguntaDeLado !== null && (
+          <div className="ancora-da-gaveta">
+            <PerguntaDeLado
+              key={perguntaDeLado.btwId}
+              estado={perguntaDeLado}
+              forma="gaveta"
+              aoFechar={fecharPerguntaDeLado}
+              aoTentarDeNovo={() => void perguntarDeLado(perguntaDeLado.pergunta)}
+              aoLevarParaConversa={() => void levarPerguntaParaConversa(perguntaDeLado.pergunta)}
+            />
+          </div>
+        )}
         <FaixaDeServidores
           orquestradorId={orquestradorId}
           enderecos={conversa.enderecosLocais}
@@ -1707,7 +2060,7 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
         <ItensLigados ligados={ligados} aoDesligar={aoDesligarItem} />
         <PromptDoTerminal
           pasta={orquestrador.nomeDaPasta}
-          desconectado={!servidor.conectado}
+          desconectado={!conectado}
           trabalhando={trabalhando}
           cancelando={cancelando}
           modo={modo}
@@ -1725,20 +2078,64 @@ const JanelaDoTerminal = memo(function JanelaDoTerminal({
           aoEnviarDaFila={aoEnviarDaFila}
           aoLimparConversa={limparConversa}
           aoCancelar={aoCancelar}
+          pausado={pausado}
+          alternandoPausa={alternandoPausa}
+          aoPausar={aoPausar}
+          aoContinuar={aoContinuar}
           textoInicial={textoDoPrompt}
+          chaveDoDitado={`orquestrador:${orquestradorId}`}
+          orquestradorId={orquestradorId}
+          chaveDosComandos={`${configuracao.motorDoOrquestrador ?? ""}:${conversa.ultimoFimDeTurno?.sequencia ?? 0}`}
+          aoEnviarComando={enviarComando}
+          aoPerguntarDeLado={perguntarDeLado}
+          aoAbrirModelo={abrirModelo}
+          enviados={enviados}
         />
+        {vistaDoModelo !== null && (
+          <MenuDeModelo
+            rotulo={t("canvasConfiguracoes.motores.modeloDoOrquestrador")}
+            motor={motorDoOrquestradorDe(configuracao)}
+            modelo={ajusteNaTela.modeloDoOrquestrador ?? configuracao.modeloDoOrquestrador}
+            esforco={ajusteNaTela.esforcoDoOrquestrador ?? configuracao.esforcoDoOrquestrador}
+            comUltracode
+            abertoPorFora={vistaDoModelo}
+            ancora={campoDoPrompt}
+            aoFecharPorFora={() => void fecharModelo()}
+            aoEscolherModelo={(modelo) => escolherNoModelo({ modeloDoOrquestrador: modelo })}
+            aoEscolherEsforco={(esforco) => escolherNoModelo({ esforcoDoOrquestrador: esforco })}
+          />
+        )}
       </div>
-      {trabalhando && servidor.conectado && <div className="faixa-de-progresso" />}
+      {(trabalhando || pausado) && conectado && (
+        // Pausado, a faixa fica parada e esmaecida: há um pedido pela metade, mas nada roda.
+        <div className={`faixa-de-progresso ${pausado ? "faixa-de-progresso-pausada" : ""}`} />
+      )}
     </div>
   );
 
   if (telaCheiaEm === null) {
-    return janela;
+    if (perguntaDeLado === null || escondido) {
+      return janela;
+    }
+    // No canvas, a pergunta de lado mora fora da janela, ao lado dela, e se move com o nó.
+    return (
+      <>
+        {janela}
+        <PerguntaDeLado
+          key={perguntaDeLado.btwId}
+          estado={perguntaDeLado}
+          forma="cartao"
+          aoFechar={fecharPerguntaDeLado}
+          aoTentarDeNovo={() => void perguntarDeLado(perguntaDeLado.pergunta)}
+          aoLevarParaConversa={() => void levarPerguntaParaConversa(perguntaDeLado.pergunta)}
+        />
+      </>
+    );
   }
   // Em tela cheia, o nó fica no canvas só como o lugar para onde a janela volta.
   return (
     <>
-      <div className="janela-terminal grid place-items-center mono text-muted">em tela cheia · Esc volta</div>
+      <div className="janela-terminal grid place-items-center mono text-muted">{t("canvasNos.terminal.telaCheiaEsc")}</div>
       <TerminalEmTelaCheia nome={nome} alvo={telaCheiaEm} aoSair={sairDaTelaCheia}>
         {janela}
       </TerminalEmTelaCheia>

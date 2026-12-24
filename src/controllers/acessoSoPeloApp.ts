@@ -75,7 +75,7 @@ export function paginaDeAcessoNegado(urlDeDownload: string | null): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Orquestrador de Agentes</title>
+  <title>Go subagents</title>
   <style>
     :root {
       --fundo: #1E1E1E;
@@ -83,7 +83,7 @@ export function paginaDeAcessoNegado(urlDeDownload: string | null): string {
       --borda: #3A3A3A;
       --texto: #EEEEEE;
       --texto-secundario: #979797;
-      --marca: #E2241C;
+      --marca: #FF7A1A;
     }
     body {
       margin: 0;
@@ -110,8 +110,8 @@ export function paginaDeAcessoNegado(urlDeDownload: string | null): string {
 </head>
 <body>
   <main>
-    <h1>Orquestrador de Agentes</h1>
-    <p>O Orquestrador de Agentes roda só no aplicativo.</p>${link}
+    <h1>Go subagents</h1>
+    <p>O Go subagents roda só no aplicativo.</p>${link}
   </main>
 </body>
 </html>

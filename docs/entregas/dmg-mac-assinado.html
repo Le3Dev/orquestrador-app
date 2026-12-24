@@ -1,0 +1,94 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mac distribuído: dmg assinado e atualização pela release</title>
+<style>
+:root{--fundo:#16171a;--sup:#1f2125;--borda:#33363c;--texto:#e9e9ea;--sec:#a0a3a9}
+*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:40px 0 12px;border-bottom:1px solid var(--borda);padding-bottom:6px}
+h3{font-size:16px;margin:0 0 8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}p{margin:6px 0}.sub{color:var(--sec)}
+code{font:13px ui-monospace,Menlo,monospace;background:#2a2c31;padding:1px 5px;border-radius:4px}
+.selo{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}.selo.ok{background:#173d2c;color:#7fe0b0}.selo.aviso{background:#3d3317;color:#f0cf7a}.selo.erro{background:#3d1a1a;color:#f29a9a}
+.num{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:999px;background:#2a2c31;font-size:13px}
+.cenario{background:var(--sup);border:1px solid var(--borda);border-radius:12px;padding:16px;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--borda);padding:7px 8px;text-align:left;vertical-align:top}th{color:var(--sec);font-weight:600}
+ul,ol{padding-left:22px}li{margin:4px 0}
+.cliente{background:#1b2230;border:1px solid #2f3b52;border-radius:12px;padding:18px 20px}.cliente ol li{margin:10px 0}
+</style></head><body><main>
+<h1>Mac distribuído: dmg assinado e atualização pela release</h1>
+<p class="sub">Branch <code>feature/dmg-mac-assinado</code>. Parte A no commit <code>9b59fb0</code> (build e assinatura); parte B neste commit (atualizador pela release). O workflow <code>.github/workflows/release.yml</code> é de outra parte e não entra aqui.</p>
+
+<h2>O que mudou</h2>
+<ul>
+<li><b>Certificado próprio “Go SubAgents”:</b> o <code>npm run dist:mac:release</code> assina o .app com um certificado autoassinado fixo, no hook afterPack, antes de gerar o dmg e o zip. O build de desenvolvimento (<code>npm run dist:mac</code>, com <code>repositorioDoMac</code>) continua ad hoc.</li>
+<li><b>DR fixo:</b> todo build distribuído sai com <code>designated =&gt; identifier "com.gosubagents.app" and certificate leaf = H"bdbe82d03ec893d076caa6d11c5cdce69f07e0e8"</code>. Como o requisito não muda entre versões, o macOS mantém as permissões já dadas (microfone) depois de atualizar.</li>
+<li><b>dmg e zip para arm64 e x64:</b> quatro arquivos por versão, mais o <code>latest-mac.yml</code> com tamanho e sha512 de cada um.</li>
+<li><b>appId do Mac:</b> <code>com.gosubagents.app</code> (em <code>build.mac.appId</code>; o Windows segue com o appId antigo).</li>
+<li><b>Atualizador pela release:</b> o app distribuído procura o <code>latest-mac.yml</code> da última release do GitHub, baixa o zip da arquitetura com percentual, confere tamanho e sha512, extrai com <code>ditto</code>, exige <code>codesign --verify --deep --strict</code>, exige que o app novo satisfaça o DR do app que está rodando (impede instalar um app de outra origem) e que a versão do bundle seja a anunciada. Só então tira a quarentena e fica “pronta”. A troca usa o mesmo <code>trocarAppDoMac.sh</code> (backup, <code>ditto</code>, reabrir) e a mesma espera pelos orquestradores do modo antigo.</li>
+<li><b>Dois modos, a tela igual:</b> com <code>repositorioDoMac</code> no package.json empacotado o Mac segue no modo git de sempre; sem ele, modo release. Os estados são os que a tela já entende (verificando, em dia, baixando com percentual, pronta, erro, aguardando). Redirecionamentos só para <code>github.com</code>, <code>release-assets.githubusercontent.com</code> e <code>objects.githubusercontent.com</code>, só HTTPS, 30 s sem resposta derrubam a conexão. Verificação automática ~10 s depois da janela e a cada 4 h; erro na busca ou no download automático vai só para o log.</li>
+</ul>
+
+<h2>Onde vive no código</h2>
+<table><tr><th>Arquivo:linha</th><th>O quê</th></tr>
+<tr><td><code>package.json:22</code></td><td>script <code>dist:mac:release</code> (e <code>release:mac</code> na :23)</td></tr>
+<tr><td><code>package.json:88</code></td><td><code>afterPack: scripts/assinarMac.cjs</code></td></tr>
+<tr><td><code>package.json:101</code></td><td><code>build.mac.appId = com.gosubagents.app</code>; :104 <code>identity: null</code> (o electron-builder não assina, o hook assina); :126 <code>build.publish</code> (Le3Dev/orquestrador-app)</td></tr>
+<tr><td><code>scripts/assinarMac.cjs:31</code></td><td>SHA-1 fixo do certificado; :250 o afterPack que assina e confere o DR</td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:80</code></td><td><code>PUBLICACAO_PADRAO</code> (só se o app-update.yml faltar); :83 <code>HOSTS_DO_GITHUB</code></td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:147</code></td><td><code>modoDaAtualizacaoDoMac</code>: release, git ou indisponível</td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:166</code></td><td><code>lerLatestMacYml</code>; :201 <code>lerPublicacaoDoMac</code> (owner e repo do app-update.yml); :224 <code>compararVersoes</code> (semver); :249 <code>escolherZipDaArquitetura</code>; :255 <code>requisitoDesignado</code></td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:444</code></td><td><code>criarBaixador</code>: HTTPS, lista de hosts em cada redirecionamento, tempo limite, progresso</td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:639</code></td><td><code>criarServicoBaseDoMac</code>: estado, ciclo único, verificação automática e instalação, comuns aos dois modos</td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:790</code></td><td><code>criarServicoDeAtualizacaoDoMac</code> (modo git, sem mudança de comportamento)</td></tr>
+<tr><td><code>electron/atualizacaoDoMac.js:917</code></td><td><code>criarServicoDeAtualizacaoDoMacPorRelease</code>; :946 <code>validarApp</code> (codesign, DR, versão do bundle); :969 o ciclo (yml, download, sha512, ditto, quarentena)</td></tr>
+<tr><td><code>electron/main.js:200</code></td><td><code>MODO_DA_ATUALIZACAO_DO_MAC</code> e :203 <code>ATUALIZACAO_DO_MAC_ATIVA</code> (vale para os dois modos)</td></tr>
+<tr><td><code>electron/main.js:764</code></td><td><code>prepararAtualizacaoDoMac</code>: :767 modo release (lê <code>Resources/app-update.yml</code>), depois o modo git; :804 <code>trocarAppDoMac</code></td></tr>
+<tr><td><code>electron/atualizacaoDoMac.test.js:866</code></td><td>testes do modo release (funções puras, serviço com falsos, baixador com https falso)</td></tr>
+</table>
+
+<h2>Testes feitos</h2>
+<div class="cenario"><h3><span class="num">1</span>Manual: microfone depois da atualização <span class="selo ok">ok</span></h3>
+<p>Com o certificado “Go SubAgents”, o app atualizado continuou com o microfone liberado, sem pedir de novo. Com a assinatura ad hoc, a mesma troca fez o macOS esquecer a permissão. Foi esse teste que levou ao certificado fixo.</p></div>
+
+<div class="cenario"><h3><span class="num">2</span>Validação real do atualizador (sem release publicada) <span class="selo ok">ok</span></h3>
+<p>Um servidor HTTP local em <code>/tmp</code> serviu o <code>latest-mac.yml</code> e o <code>Orquestrador-de-Agentes-0.2.2-arm64.zip</code> assinado de verdade, com um redirecionamento antes de cada arquivo. O serviço rodou com o baixador, o executor e o <code>codesign</code>, <code>ditto</code>, <code>plutil</code> e <code>xattr</code> reais; só a lista de hosts (127.0.0.1) e o protocolo (http) foram injetados. A instalação foi trocada por um registro: nenhum app de verdade foi tocado.</p>
+<table><tr><th>Cenário</th><th>Resultado</th></tr>
+<tr><td>Release 0.2.3 com o zip 0.2.2 (app atual 0.2.2)</td><td><span class="selo ok">recusou</span> baixou com percentual 0 a 100, conferiu sha512 e assinatura e parou na versão do bundle: “O app baixado é da versão 0.2.2, não da 0.2.3 anunciada na release. Nada foi trocado.” Pasta temporária apagada.</td></tr>
+<tr><td>Release 0.2.2, app atual simulado 0.2.1</td><td><span class="selo ok">pronta</span> verificando &gt; baixando (101 avisos de percentual) &gt; conferindo &gt; pronta em 1,5 s. A quarentena posta de propósito no .app e num arquivo dentro dele foi removida (0 restantes). O .app extraído tem o DR esperado e foi o caminho entregue à instalação.</td></tr>
+<tr><td>Release igual à do app</td><td><span class="selo ok">em dia</span> sem baixar o zip</td></tr>
+<tr><td>App atual com outro DR (a Calculadora da Apple como referência)</td><td><span class="selo ok">recusou</span> “A versão 0.2.2 baixada não foi assinada pelo mesmo certificado do app instalado. Nada foi trocado.”</td></tr>
+<tr><td>sha512 errado no yml</td><td><span class="selo ok">recusou</span> “chegou corrompido (o sha512 não confere com o da release)”, antes de extrair</td></tr>
+<tr><td>Redirecionamento para host fora da lista</td><td><span class="selo ok">recusou</span> “A atualização recusou o host localhost: só os servidores do GitHub são aceitos.” sem pedir nada ao host de fora</td></tr>
+</table>
+<p class="sub">Hosts reais conferidos com curl: <code>github.com/.../releases/latest/download/latest.yml</code> responde 302 para <code>github.com/.../releases/download/v&lt;versão&gt;/...</code>, que responde 302 para <code>release-assets.githubusercontent.com</code>.</p></div>
+
+<div class="cenario"><h3><span class="num">3</span>Testes automáticos <span class="selo ok">ok</span></h3>
+<table><tr><th>Comando</th><th>Resultado</th></tr>
+<tr><td><code>npx vitest run electron/atualizacaoDoMac.test.js</code></td><td><span class="selo ok">ok</span> 74 testes passaram (os do modo git intactos, mais 21 do modo release: versão maior, igual e menor; zip por arquitetura; sha512 e tamanho errados; DR não satisfeito; assinatura inválida; versão do bundle diferente; redirect para host fora da lista, http e redirecionamentos demais; caminho feliz até “pronta”; erro automático só no log)</td></tr>
+<tr><td><code>npm test</code></td><td><span class="selo aviso">3 falhas de base</span> 3744 passaram, 1 pulado; as 3 falhas são as que já existiam em <code>src/</code> (RoteadoresDoChat e InstrucoesDoUsuarioParaMotores)</td></tr>
+<tr><td><code>node --check</code> em main.js e atualizacaoDoMac.js</td><td><span class="selo ok">ok</span> (o projeto não tem lint nem typecheck para <code>electron/</code>; o <code>tsc</code> cobre só <code>src/</code>)</td></tr>
+</table></div>
+
+<h2>Para a landing: como abrir pela primeira vez</h2>
+<div class="cliente">
+<p>O app é assinado pela Go SubAgents, mas não pela Apple. Por isso, na primeira vez, o Mac pede uma confirmação. Depois disso ele abre normalmente, e as atualizações chegam sozinhas, sem pedir de novo.</p>
+<ol>
+<li>Baixe o arquivo do seu Mac: <b>Apple Silicon</b> (M1, M2, M3, M4) ou <b>Intel</b>. Na dúvida, abra o menu Apple &gt; Sobre Este Mac e veja o item “Chip” ou “Processador”.</li>
+<li>Abra o arquivo <b>.dmg</b> e arraste o <b>Orquestrador de Agentes</b> para a pasta <b>Aplicativos</b>.</li>
+<li>Abra o app pela pasta Aplicativos. O Mac vai avisar que não pôde verificar o app. Clique em <b>OK</b> (ou <b>Concluído</b>).</li>
+<li>Abra o menu Apple &gt; <b>Ajustes do Sistema</b> &gt; <b>Privacidade e Segurança</b>.</li>
+<li>Role até o fim da página. Vai aparecer uma mensagem sobre o Orquestrador de Agentes com o botão <b>Abrir Mesmo Assim</b>. Clique nele.</li>
+<li>Digite a <b>senha do seu Mac</b> (ou use o Touch ID) e confirme em <b>Abrir</b>.</li>
+<li>Pronto. Na primeira vez que usar o ditado, o Mac pergunta se o app pode usar o microfone: clique em <b>Permitir</b>. Essa permissão continua valendo depois das atualizações.</li>
+</ol>
+</div>
+
+<h2>Ressalvas</h2>
+<ul>
+<li><b>O .p12 é insubstituível.</b> Se o certificado “Go SubAgents” se perder e for preciso criar outro, o DR muda: os apps instalados recusam a atualização (o DR não confere) e, ao instalar à mão, todos os clientes dão as permissões de novo. Guardar o .p12 e a senha em dois lugares seguros.</li>
+<li><b>Intel sem transcrição nativa.</b> O onnxruntime-node não tem binário darwin/x64, então o ditado nativo não funciona no zip e no dmg x64.</li>
+<li><b>Troca de appId.</b> Quem já usa o app com o appId antigo dá as permissões (microfone) de novo uma vez, na primeira versão com <code>com.gosubagents.app</code>.</li>
+<li><b>Secrets do CI.</b> <code>MAC_CERT_P12_BASE64</code> e <code>MAC_CERT_SENHA</code> precisam ser cadastrados pelo Leandro no repositório Le3Dev; sem eles o build distribuído não assina.</li>
+<li><b>App ad hoc não migra sozinho.</b> Um app distribuído antes do certificado (ad hoc) tem outro DR e vai recusar a versão nova pelo atualizador; esses clientes instalam o dmg novo à mão uma vez.</li>
+<li><b>Release mais nova sem zip do Mac.</b> Se a última release do GitHub não tiver o <code>latest-mac.yml</code> (por exemplo, só o Windows publicado), a busca manual mostra “Nenhuma versão publicada foi encontrada” e a automática só registra no log.</li>
+<li>A validação real usou http num servidor local; o caminho por HTTPS do GitHub só roda de ponta a ponta depois da primeira release com o <code>latest-mac.yml</code>.</li>
+</ul>
+</main></body></html>

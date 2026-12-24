@@ -1,8 +1,9 @@
+import { localeAtual, t } from "../../i18n";
 import type { Edge, Node, NodeChange } from "@xyflow/react";
 
 import type { ResumoDoArtefato } from "../api/artefatos";
 import type { ItemLigadoParaEnvio } from "../api/cliente";
-import type { DadosDaNota, SituacaoDoSubagente } from "../api/tipos";
+import type { DadosDaNota, SituacaoDoSubagente, VinculoDto } from "../api/tipos";
 import type { EstadoDaConversa, SubagenteNaTela } from "../estado/aplicarEvento";
 import {
   ALTURA_DA_NOTA_MINIMIZADA,
@@ -16,11 +17,13 @@ import {
   posicaoLivrePerto,
   posicoesLivresDosBixinhos,
   type Retangulo,
+  type RetanguloDaJanela,
   sobrepoe,
   TAMANHO_DA_NOTA,
   TAMANHO_DA_PREVIA,
   TAMANHO_DO_ARTEFATO,
   TAMANHO_DO_BIXINHO,
+  TAMANHO_DO_NAVEGADOR,
   TAMANHO_DO_RASCUNHO,
   TAMANHO_DO_SHELL,
   TAMANHO_DO_TERMINAL,
@@ -44,7 +47,15 @@ export type DadosDoTerminal = {
   ligados?: readonly string[];
 };
 export type DadosDoRascunho = { escalaDaLetra?: EscalaDaLetra };
-export type DadosDoBixinho = { orquestradorId: string; subagenteId: string };
+export type DadosDoBixinho = {
+  orquestradorId: string;
+  subagenteId: string;
+  /** Posição na fila de quem nasceu junto (0 = primeiro, sem atraso): escalona a animação de entrada. */
+  entrada?: number;
+};
+
+/** A fila de entrada para de crescer aqui, para uma delegação grande não demorar a aparecer. */
+export const ENTRADA_MAXIMA_DO_BIXINHO = 8;
 /**
  * A nota no canvas guarda só o id e o que é de layout: título e texto ficam
  * na loja das notas, para digitar não mexer nos nós.
@@ -98,13 +109,32 @@ export type DadosDoNoDoShell = {
   pasta: string;
   /** O Orquestrador de que o shell saiu; nulo quando aberto pela barra do canvas. */
   orquestradorId: string | null;
+  /** Sem o campo, aberto; minimizado, o nó tem só a barra (o shell segue vivo), e restaurar volta a `alturaAberta`. */
+  minimizada?: boolean;
+  alturaAberta?: number;
 };
 
 /**
  * A janela de um artefato guarda só o id: título, formato e versões ficam na
  * loja dos artefatos, para um evento de um artefato não mexer nos nós.
  */
-export type DadosDoNoDoArtefato = { artefatoId: string };
+export type DadosDoNoDoArtefato = {
+  artefatoId: string;
+  /** Sem o campo, aberta; minimizada, o nó tem só a barra (a página segue carregada), como na prévia. */
+  minimizada?: boolean;
+  alturaAberta?: number;
+};
+
+/**
+ * O navegador do agente (um Chromium por Orquestrador, no app desktop): o nó guarda só o id do Orquestrador, que
+ * também identifica o navegador na ponte do app. Título, endereço e controle ficam no estado que o app avisa.
+ */
+export type DadosDoNoDoNavegador = {
+  orquestradorId: string;
+  /** Sem o campo, aberta; minimizada, o nó tem só a barra e a vista nativa desce (o agente segue usando). */
+  minimizada?: boolean;
+  alturaAberta?: number;
+};
 
 export type NoTerminal = Node<DadosDoTerminal, "terminal">;
 export type NoRascunho = Node<DadosDoRascunho, "rascunho">;
@@ -113,9 +143,18 @@ export type NoNota = Node<DadosDoNoDaNota, "nota">;
 export type NoPrevia = Node<DadosDaPrevia, "previa">;
 export type NoArtefato = Node<DadosDoNoDoArtefato, "artefato">;
 export type NoShell = Node<DadosDoNoDoShell, "shell">;
-export type NoDoCanvas = NoTerminal | NoRascunho | NoBixinho | NoNota | NoArtefato | NoPrevia | NoShell;
-/** As janelas ligadas a um terminal por uma linha discreta: a prévia e o shell que saíram dele. */
-type NoLigadoAoTerminal = NoPrevia | NoShell;
+export type NoNavegadorDoAgente = Node<DadosDoNoDoNavegador, "navegador">;
+export type NoDoCanvas =
+  | NoTerminal
+  | NoRascunho
+  | NoBixinho
+  | NoNota
+  | NoArtefato
+  | NoPrevia
+  | NoShell
+  | NoNavegadorDoAgente;
+/** As janelas ligadas a um terminal por uma linha discreta: a prévia, o shell e o navegador do agente que saíram dele. */
+type NoLigadoAoTerminal = NoPrevia | NoShell | NoNavegadorDoAgente;
 
 /**
  * O que a linha do terminal a um bixinho leva: a situação do Subagente, para
@@ -127,15 +166,34 @@ export type DadosDaArestaDoBixinho = {
   encerradoEm: string | null;
   /** O bixinho está saindo sozinho do canvas: a linha se recolhe até o terminal. */
   saindo?: boolean;
+  /** Lugar do bixinho na fila de entrada (`DadosDoBixinho.entrada`): o pacote da tarefa só parte quando ele já nasceu. */
+  entrada?: number;
 };
 /** A linha do terminal a um bixinho; `animated` já diz se o Subagente trabalha. */
 export type ArestaDoBixinho = Edge<DadosDaArestaDoBixinho, "bixinho">;
-/** A linha discreta (tracejada) do terminal à prévia (ou ao shell) que saiu dele: a curva padrão do React Flow. */
-export type ArestaDaPrevia = Edge<Record<string, never>, "default">;
-/** A linha que o usuário puxou de uma nota, prévia ou artefato até o terminal: selecionável, para desligar. */
-export type ArestaDaLigacao = Edge<Record<string, never>, "ligacao">;
+/**
+ * A animação de uma vez de uma linha ligada pelo usuário: ela se desenha da origem (`nascendo`, a origem é a
+ * ponta `source`) ou do destino (`nascendo-ao-contrario`), ou se recolhe até a origem antes de sumir (`saindo`).
+ */
+export type TracoDaLinha = "nascendo" | "nascendo-ao-contrario" | "saindo";
+export type DadosDaLinha = { traco?: TracoDaLinha };
+/**
+ * A linha de um vínculo leva também a comunicação entre os dois (`comunicacao_do_vinculo`): o pulso que corre
+ * dela (`pulso`, uma chave nova a cada um) e a luz enquanto o destino trabalha (`luz`). `...AoContrario`: o
+ * sentido é do `target` para o `source`.
+ */
+export type DadosDaLinhaDoVinculo = DadosDaLinha & {
+  pulso?: string;
+  pulsoAoContrario?: boolean;
+  luz?: "acesa" | "apagando";
+  luzAoContrario?: boolean;
+};
+/** A linha discreta (tracejada) do terminal à prévia, ao shell ou ao navegador que saiu dele: flutuante. */
+export type ArestaDaPrevia = Edge<DadosDaLinha, "flutuante">;
+/** A linha que o usuário puxou entre uma janela e o terminal: flutuante e selecionável, para desligar. */
+export type ArestaDaLigacao = Edge<DadosDaLinha, "ligacao">;
 /** A linha de um vínculo entre dois terminais (`shared/canvas/vinculos.ts`): o clique abre o painel do vínculo. */
-export type ArestaDoVinculo = Edge<Record<string, never>, "vinculo">;
+export type ArestaDoVinculo = Edge<DadosDaLinhaDoVinculo, "vinculo">;
 export type ArestaDoCanvas = ArestaDoBixinho | ArestaDaPrevia | ArestaDaLigacao | ArestaDoVinculo;
 
 /** O `id` de cada âncora das linhas: o lado do nó, no terminal e no bixinho. */
@@ -161,12 +219,22 @@ export const ALCA_DA_PREVIA = "alca-da-previa";
 export const ALCA_DO_ARTEFATO = "alca-do-artefato";
 /** Idem para o shell: no corpo, o mouse seleciona o texto do terminal. */
 export const ALCA_DO_SHELL = "alca-do-shell";
+/** Idem para o navegador do agente: no corpo, o mouse é da página (quando o usuário assume). */
+export const ALCA_DO_NAVEGADOR = "alca-do-navegador";
 /** A alça de onde se puxa a linha que liga uma nota, prévia ou artefato a um terminal. */
 export const ALCA_DE_LIGACAO = "ligacao";
+/** A bolinha única do terminal, de onde o usuário puxa a linha até outro orquestrador, nota ou artefato. */
+export const SAIDA_DA_LIGACAO_DO_TERMINAL = "ligacao-do-terminal";
 /** Onde essa linha chega: uma alça que cobre o terminal inteiro, para soltar em qualquer ponto dele. */
 export const CHEGADA_DA_LIGACAO = "chegada";
-/** Quantos itens um terminal leva ligados (o servidor recusa mais de 10 por pedido). */
-export const MAXIMO_DE_ITENS_LIGADOS = 10;
+/**
+ * Quantos itens ligados vão num pedido (o servidor recusa mais de 30). Ligar não tem limite: passando disso, só
+ * os 30 primeiros vão, e a bolinha do terminal avisa.
+ */
+export const MAXIMO_DE_ITENS_LIGADOS = 30;
+/** Quantas linhas da saída de um shell ligado vão no pedido, e quanto de cada uma. */
+const LINHAS_DO_SHELL_LIGADO = 40;
+const TAMANHO_MAXIMO_DA_LINHA_DO_SHELL = 300;
 /** Quanto do texto de uma nota ligada vai no pedido (o servidor aceita até 4.000 caracteres). */
 export const TAMANHO_MAXIMO_DA_NOTA_LIGADA = 4_000;
 /** Os limites do servidor para o título e o endereço de cada item ligado. */
@@ -201,6 +269,73 @@ export function ehShell(no: NoDoCanvas): no is NoShell {
   return no.type === "shell";
 }
 
+export function ehNavegador(no: NoDoCanvas): no is NoNavegadorDoAgente {
+  return no.type === "navegador";
+}
+
+/** O id do nó do navegador do agente de um Orquestrador; com prefixo, para nunca coincidir com o do terminal. */
+export function idDoNoDoNavegador(orquestradorId: string): string {
+  return `navegador:${orquestradorId}`;
+}
+
+export function novoNavegador(
+  orquestradorId: string,
+  posicao: Ponto,
+  largura: number = TAMANHO_DO_NAVEGADOR.largura,
+  altura: number = TAMANHO_DO_NAVEGADOR.altura,
+  minimizada = false,
+): NoNavegadorDoAgente {
+  return {
+    id: idDoNoDoNavegador(orquestradorId),
+    type: "navegador",
+    position: posicao,
+    width: largura,
+    height: minimizada ? ALTURA_DA_NOTA_MINIMIZADA : altura,
+    dragHandle: `.${ALCA_DO_NAVEGADOR}`,
+    // Aberta, sem o campo, como nos layouts antigos.
+    data: { orquestradorId, ...(minimizada ? { minimizada: true, alturaAberta: altura } : {}) },
+  };
+}
+
+/** O Orquestrador já tem o nó do navegador no canvas? */
+export function navegadorAberto(nos: readonly NoDoCanvas[], orquestradorId: string): boolean {
+  return nos.some((no) => ehNavegador(no) && no.data.orquestradorId === orquestradorId);
+}
+
+/** Tira do canvas o nó do navegador de um Orquestrador (o app segue com a vista; só fecha a janela). */
+export function semNavegador(nos: NoDoCanvas[], orquestradorId: string): NoDoCanvas[] {
+  return navegadorAberto(nos, orquestradorId)
+    ? nos.filter((no) => !ehNavegador(no) || no.data.orquestradorId !== orquestradorId)
+    : nos;
+}
+
+/**
+ * Abre o navegador do agente de um Orquestrador: ao lado do terminal dele, longe das outras janelas e dos
+ * bixinhos; sem o terminal no canvas, onde `posicaoDeReserva` mandar. Com `selecionar`, a janela nova (ou a que
+ * já estava aberta) fica selecionada e as outras não. Já aberto e sem `selecionar`, devolve o mesmo array.
+ * Os bixinhos que ficaram por baixo da janela nova saem de lá.
+ */
+export function comNavegadorAberto(
+  nos: NoDoCanvas[],
+  orquestradorId: string,
+  posicaoDeReserva: (atuais: readonly NoDoCanvas[]) => Ponto,
+  selecionar: boolean,
+): NoDoCanvas[] {
+  const seleciona = (no: NoDoCanvas, selecionado: boolean): NoDoCanvas =>
+    (no.selected === true) === selecionado ? no : { ...no, selected: selecionado };
+  if (navegadorAberto(nos, orquestradorId)) {
+    return selecionar ? nos.map((no) => seleciona(no, ehNavegador(no) && no.data.orquestradorId === orquestradorId)) : nos;
+  }
+  const posicao =
+    posicaoDaPreviaDoTerminal(nos, orquestradorId, TAMANHO_DO_NAVEGADOR) ?? posicaoDeReserva(nos);
+  const navegador = novoNavegador(orquestradorId, posicao);
+  return reacomodarBixinhos(
+    selecionar
+      ? [...nos.map((no) => seleciona(no, false)), { ...navegador, selected: true }]
+      : [...nos, navegador],
+  );
+}
+
 /** O id do nó de uma nota; com prefixo, para nunca coincidir com o de um terminal. */
 export function idDoNoDaNota(notaId: string): string {
   return `nota:${notaId}`;
@@ -226,15 +361,17 @@ export function novoNoDeArtefato(
   posicao: Ponto,
   largura: number = TAMANHO_DO_ARTEFATO.largura,
   altura: number = TAMANHO_DO_ARTEFATO.altura,
+  minimizada = false,
 ): NoArtefato {
   return {
     id: idDoNoDoArtefato(artefatoId),
     type: "artefato",
     position: posicao,
     width: largura,
-    height: altura,
+    height: minimizada ? ALTURA_DA_NOTA_MINIMIZADA : altura,
     dragHandle: `.${ALCA_DO_ARTEFATO}`,
-    data: { artefatoId },
+    // Aberta, sem o campo, como nos layouts antigos.
+    data: { artefatoId, ...(minimizada ? { minimizada: true, alturaAberta: altura } : {}) },
   };
 }
 
@@ -345,39 +482,49 @@ export function novaPrevia(
 export function novoShell(
   shellId: string,
   posicao: Ponto,
-  { terminalId, pasta, orquestradorId }: Omit<DadosDoNoDoShell, "shellId">,
+  { terminalId, pasta, orquestradorId }: Pick<DadosDoNoDoShell, "terminalId" | "pasta" | "orquestradorId">,
   largura: number = TAMANHO_DO_SHELL.largura,
   altura: number = TAMANHO_DO_SHELL.altura,
+  minimizada = false,
 ): NoShell {
   return {
     id: idDoNoDoShell(shellId),
     type: "shell",
     position: posicao,
     width: largura,
-    height: altura,
+    height: minimizada ? ALTURA_DA_NOTA_MINIMIZADA : altura,
     dragHandle: `.${ALCA_DO_SHELL}`,
-    data: { shellId, terminalId, pasta, orquestradorId },
+    // Aberto, sem o campo, como nos layouts antigos.
+    data: { shellId, terminalId, pasta, orquestradorId, ...(minimizada ? { minimizada: true, alturaAberta: altura } : {}) },
   };
 }
 
-/** As janelas que se minimizam à barra de título. */
-export type NoMinimizavel = NoNota | NoPrevia | NoTerminal;
+/** As janelas que se minimizam à barra de título (cada uma pelo controle dela). */
+export type NoMinimizavel = NoNota | NoPrevia | NoTerminal | NoShell | NoArtefato | NoNavegadorDoAgente;
+/** As que a barra do grupo minimiza junto. */
+type NoMinimizavelEmGrupo = NoNota | NoPrevia | NoTerminal;
 
-/** A altura da nota (ou prévia, ou terminal) aberta, esteja ela minimizada ou não. */
+/** A altura da janela aberta (nota, prévia, terminal, shell, artefato ou navegador), esteja ela minimizada ou não. */
 function alturaAbertaDaNota(no: NoMinimizavel): number {
   const padrao = ehNota(no)
     ? TAMANHO_DA_NOTA.altura
     : ehPrevia(no)
       ? TAMANHO_DA_PREVIA.altura
-      : TAMANHO_DO_TERMINAL.altura;
+      : ehShell(no)
+        ? TAMANHO_DO_SHELL.altura
+        : ehArtefato(no)
+          ? TAMANHO_DO_ARTEFATO.altura
+          : ehNavegador(no)
+            ? TAMANHO_DO_NAVEGADOR.altura
+            : TAMANHO_DO_TERMINAL.altura;
   return no.data.minimizada === true
     ? (no.data.alturaAberta ?? padrao)
     : (no.height ?? no.measured?.height ?? padrao);
 }
 
 /**
- * Minimiza a nota, a prévia ou o terminal (fica só a barra de título, no mesmo
- * lugar) ou os restaura ao tamanho de antes.
+ * Minimiza a janela (fica só a barra de título, no mesmo lugar) ou a restaura
+ * ao tamanho de antes.
  */
 export function minimizarOuRestaurar<T extends NoMinimizavel>(no: T): T {
   const alturaAberta = Math.round(alturaAbertaDaNota(no));
@@ -451,7 +598,7 @@ export function nosDoLayout(layout: LayoutDoCanvas): NoDoCanvas[] {
   );
   // Idem para os artefatos: o conteúdo chega do servidor depois.
   const artefatos = Object.entries(layout.artefatos).map(([artefatoId, retangulo]) =>
-    novoNoDeArtefato(artefatoId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura),
+    novoNoDeArtefato(artefatoId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura, retangulo.minimizada === true),
   );
   // Os shells religam ao terminal do servidor quando o bloco monta (ou mostram "encerrado").
   const shells = Object.entries(layout.shells).map(([shellId, retangulo]) =>
@@ -461,9 +608,14 @@ export function nosDoLayout(layout: LayoutDoCanvas): NoDoCanvas[] {
       { terminalId: retangulo.terminalId, pasta: retangulo.pasta, orquestradorId: retangulo.orquestradorId },
       retangulo.largura,
       retangulo.altura,
+      retangulo.minimizada === true,
     ),
   );
-  return [...terminais, ...notas, ...artefatos, ...previas, ...shells];
+  // O app desktop reabre o navegador de cada Orquestrador sozinho; o nó só guarda onde fica a janela.
+  const navegadores = Object.entries(layout.navegadores ?? {}).map(([orquestradorId, retangulo]) =>
+    novoNavegador(orquestradorId, { x: retangulo.x, y: retangulo.y }, retangulo.largura, retangulo.altura, retangulo.minimizada === true),
+  );
+  return [...terminais, ...notas, ...artefatos, ...previas, ...shells, ...navegadores];
 }
 
 export function layoutDosNos(nos: readonly NoDoCanvas[], viewport: LayoutDoCanvas["viewport"]): LayoutDoCanvas {
@@ -501,7 +653,9 @@ export function layoutDosNos(nos: readonly NoDoCanvas[], viewport: LayoutDoCanva
       x: Math.round(no.position.x),
       y: Math.round(no.position.y),
       largura: Math.round(no.width ?? no.measured?.width ?? TAMANHO_DO_ARTEFATO.largura),
-      altura: Math.round(no.height ?? no.measured?.height ?? TAMANHO_DO_ARTEFATO.altura),
+      // Minimizada, vai a altura da janela aberta, como na nota; aberta, sem o campo.
+      altura: Math.round(alturaAbertaDaNota(no)),
+      ...(no.data.minimizada === true ? { minimizada: true } : {}),
     };
   }
   const previas: LayoutDoCanvas["previas"] = {};
@@ -524,13 +678,34 @@ export function layoutDosNos(nos: readonly NoDoCanvas[], viewport: LayoutDoCanva
       x: Math.round(no.position.x),
       y: Math.round(no.position.y),
       largura: Math.round(no.width ?? no.measured?.width ?? TAMANHO_DO_SHELL.largura),
-      altura: Math.round(no.height ?? no.measured?.height ?? TAMANHO_DO_SHELL.altura),
+      // Minimizado, vai a altura do shell aberto, como na nota; aberto, sem o campo.
+      altura: Math.round(alturaAbertaDaNota(no)),
       terminalId: no.data.terminalId,
       pasta: no.data.pasta,
       orquestradorId: no.data.orquestradorId,
+      ...(no.data.minimizada === true ? { minimizada: true } : {}),
     };
   }
-  return { terminais, notas, artefatos, previas, shells, viewport };
+  const navegadores: Record<string, RetanguloDaJanela> = {};
+  for (const no of nos.filter(ehNavegador)) {
+    navegadores[no.data.orquestradorId] = {
+      x: Math.round(no.position.x),
+      y: Math.round(no.position.y),
+      largura: Math.round(no.width ?? no.measured?.width ?? TAMANHO_DO_NAVEGADOR.largura),
+      altura: Math.round(alturaAbertaDaNota(no)),
+      ...(no.data.minimizada === true ? { minimizada: true } : {}),
+    };
+  }
+  // Sem navegadores, sem o campo, como nos layouts antigos.
+  return {
+    terminais,
+    notas,
+    artefatos,
+    previas,
+    shells,
+    ...(Object.keys(navegadores).length > 0 ? { navegadores } : {}),
+    viewport,
+  };
 }
 
 /** Remove um terminal e os bixinhos dele (filhos não podem ficar sem o pai no React Flow). */
@@ -607,9 +782,11 @@ function tamanhoDoNo(no: NoDoCanvas): { largura: number; altura: number } {
           ? TAMANHO_DA_PREVIA
           : ehShell(no)
             ? TAMANHO_DO_SHELL
-            : no.type === "rascunho"
-              ? TAMANHO_DO_RASCUNHO
-              : TAMANHO_DO_TERMINAL;
+            : ehNavegador(no)
+              ? TAMANHO_DO_NAVEGADOR
+              : no.type === "rascunho"
+                ? TAMANHO_DO_RASCUNHO
+                : TAMANHO_DO_TERMINAL;
   return {
     largura: no.width ?? no.measured?.width ?? padrao.largura,
     altura: no.height ?? no.measured?.height ?? padrao.altura,
@@ -624,8 +801,8 @@ export function ehTela(no: NoDoCanvas): boolean {
   return !ehBixinho(no);
 }
 
-/** As telas que se minimizam à barra de título (pela barra do grupo também). */
-export function ehMinimizavel(no: NoDoCanvas): no is NoMinimizavel {
+/** As telas que a barra do grupo minimiza (notas, prévias e terminais). */
+export function ehMinimizavel(no: NoDoCanvas): no is NoMinimizavelEmGrupo {
   return ehNota(no) || ehPrevia(no) || ehTerminal(no);
 }
 
@@ -728,7 +905,7 @@ export function minimizarOuRestaurarTelas(nos: NoDoCanvas[], ids: ReadonlySet<st
  * também (descartar perderia o que foi preenchido).
  */
 export function ehFechavelEmGrupo(no: NoDoCanvas): boolean {
-  return ehTerminal(no) || ehArtefato(no) || ehPrevia(no) || ehShell(no);
+  return ehTerminal(no) || ehArtefato(no) || ehPrevia(no) || ehShell(no) || ehNavegador(no);
 }
 
 /** O que a barra do grupo precisa saber da seleção: só muda quando a seleção (ou o minimizar) muda, não ao arrastar. */
@@ -844,7 +1021,11 @@ export function sincronizarBixinhos(
       ...outrasJanelas(janelas, terminal.id),
       ...bixinhosNoLugar,
     ]);
+    // Quem nasce junto entra em fila (a ordem vira o atraso da animação); quem já estava no canvas mantém a sua.
+    let novos = 0;
     for (const [indice, { id, subagenteId }] of membros.entries()) {
+      const anterior = atuais.get(id);
+      const entrada = anterior === undefined ? Math.min(novos++, ENTRADA_MAXIMA_DO_BIXINHO) : anterior.data.entrada;
       const bixinho: NoBixinho = {
         ...atuais.get(id),
         id,
@@ -853,7 +1034,11 @@ export function sincronizarBixinhos(
         position: posicoes[indice] ?? { x: 0, y: retangulo.altura },
         width: TAMANHO_DO_BIXINHO.largura,
         height: TAMANHO_DO_BIXINHO.altura,
-        data: { orquestradorId: terminal.data.orquestradorId, subagenteId },
+        data: {
+          orquestradorId: terminal.data.orquestradorId,
+          subagenteId,
+          ...(entrada ? { entrada } : {}),
+        },
       };
       reposicionados.push(bixinho);
       bixinhosNoLugar.push(retanguloNoCanvas(bixinho, terminal.position));
@@ -1073,9 +1258,12 @@ export function arestasDosBixinhos(
         className: saindo.has(bixinho.id)
           ? `${CLASSE_DA_ARESTA[subagente.situacao]} aresta-bixinho-saindo`
           : CLASSE_DA_ARESTA[subagente.situacao],
-        data: saindo.has(bixinho.id)
-          ? { situacao: subagente.situacao, encerradoEm: subagente.encerradoEm, saindo: true }
-          : { situacao: subagente.situacao, encerradoEm: subagente.encerradoEm },
+        data: {
+          situacao: subagente.situacao,
+          encerradoEm: subagente.encerradoEm,
+          ...(saindo.has(bixinho.id) ? { saindo: true } : {}),
+          ...(bixinho.data.entrada ? { entrada: bixinho.data.entrada } : {}),
+        },
         selectable: false,
         focusable: false,
       },
@@ -1100,6 +1288,14 @@ export function arestasDosShells(nos: readonly NoDoCanvas[]): ArestaDoCanvas[] {
   return arestasAoTerminal(nos.filter(ehShell), terminaisPorId(nos), "aresta-shell");
 }
 
+/**
+ * Uma linha discreta do terminal ao navegador do agente do Orquestrador dele, como a da prévia. Navegador cujo
+ * terminal não está no canvas fica sem linha.
+ */
+export function arestasDosNavegadores(nos: readonly NoDoCanvas[]): ArestaDoCanvas[] {
+  return arestasAoTerminal(nos.filter(ehNavegador), terminaisPorId(nos), "aresta-navegador");
+}
+
 function arestasAoTerminal(
   ligados: readonly NoLigadoAoTerminal[],
   terminais: ReadonlyMap<string, NoTerminal>,
@@ -1115,7 +1311,7 @@ function arestasAoTerminal(
     return [
       {
         id: `aresta:${ligado.id}`,
-        type: "default",
+        type: "flutuante",
         source: terminal.id,
         sourceHandle: ancoras.terminal,
         target: ligado.id,
@@ -1129,7 +1325,7 @@ function arestasAoTerminal(
 }
 
 /**
- * Os nós anteriores (terminais, bixinhos, prévias e shells) enquanto as linhas não mudam: nenhum
+ * Os nós anteriores (terminais, bixinhos, prévias, shells e navegadores) enquanto as linhas não mudam: nenhum
  * bixinho nasce, some ou troca de terminal, e nenhum passa para outro lado do
  * terminal. Fora isso, a posição e o tamanho não importam — arrastar ou
  * redimensionar sem trocar de lado não recalcula as linhas.
@@ -1148,7 +1344,11 @@ export function mesmasLigacoes<T extends NoDoCanvas>(anteriores: T[], novos: T[]
     if (novo === undefined || anterior.id !== novo.id || anterior.type !== novo.type || anterior.parentId !== novo.parentId) {
       return false;
     }
-    if ((ehPrevia(anterior) && ehPrevia(novo)) || (ehShell(anterior) && ehShell(novo))) {
+    if (
+      (ehPrevia(anterior) && ehPrevia(novo)) ||
+      (ehShell(anterior) && ehShell(novo)) ||
+      (ehNavegador(anterior) && ehNavegador(novo))
+    ) {
       return (
         anterior.data.orquestradorId === novo.data.orquestradorId &&
         ladoDaPreviaNoTerminal(anterior, terminaisAnteriores) === ladoDaPreviaNoTerminal(novo, terminaisNovos)
@@ -1166,9 +1366,17 @@ export function mesmasLigacoes<T extends NoDoCanvas>(anteriores: T[], novos: T[]
   return iguais ? anteriores : novos;
 }
 
+/** O que as linhas ligadas levam além da situação do bixinho: o traço, o pulso e a luz. */
+const DADOS_DA_LINHA = ["traco", "pulso", "pulsoAoContrario", "luz", "luzAoContrario"] as const;
+
+function dadoDaAresta(aresta: ArestaDoCanvas, chave: string): unknown {
+  return (aresta.data as Readonly<Record<string, unknown>> | undefined)?.[chave];
+}
+
 /** Duas linhas que o React Flow desenharia do mesmo jeito. */
 function mesmaAresta(anterior: ArestaDoCanvas, nova: ArestaDoCanvas): boolean {
   return (
+    DADOS_DA_LINHA.every((chave) => dadoDaAresta(anterior, chave) === dadoDaAresta(nova, chave)) &&
     anterior.id === nova.id &&
     anterior.source === nova.source &&
     anterior.sourceHandle === nova.sourceHandle &&
@@ -1178,9 +1386,9 @@ function mesmaAresta(anterior: ArestaDoCanvas, nova: ArestaDoCanvas): boolean {
     anterior.animated === nova.animated &&
     anterior.selected === nova.selected &&
     anterior.className === nova.className &&
-    anterior.data?.situacao === nova.data?.situacao &&
-    anterior.data?.encerradoEm === nova.data?.encerradoEm &&
-    anterior.data?.saindo === nova.data?.saindo
+    dadoDaAresta(anterior, "situacao") === dadoDaAresta(nova, "situacao") &&
+    dadoDaAresta(anterior, "encerradoEm") === dadoDaAresta(nova, "encerradoEm") &&
+    dadoDaAresta(anterior, "saindo") === dadoDaAresta(nova, "saindo")
   );
 }
 
@@ -1201,15 +1409,17 @@ export function reaproveitarArestas(anteriores: ArestaDoCanvas[], novas: ArestaD
 }
 
 /* ---------------- Itens ligados ao terminal ----------------
- * O usuário puxa uma linha de uma nota, prévia ou artefato até o terminal de
- * um Orquestrador: o item vai como contexto no próximo pedido dele e, ao
- * arrastar o terminal, vem junto. A ligação fica no terminal (`ligados`). */
+ * O usuário puxa uma linha entre uma janela (nota, prévia, artefato, shell ou
+ * navegador do agente) e o terminal de um Orquestrador, de qualquer um dos
+ * lados: a janela vai como contexto no próximo pedido dele e, ao arrastar o
+ * terminal, vem junto. A ligação fica no terminal (`ligados`). Tudo se liga a
+ * um orquestrador: duas janelas que não são orquestrador não se ligam. */
 
-/** As janelas que se ligam a um terminal: notas, prévias e artefatos. */
-export type NoLigavel = NoNota | NoPrevia | NoArtefato;
+/** As janelas que se ligam a um terminal: notas, prévias, artefatos, shells e navegadores do agente. */
+export type NoLigavel = NoNota | NoPrevia | NoArtefato | NoShell | NoNavegadorDoAgente;
 
 export function ehItemLigavel(no: NoDoCanvas): no is NoLigavel {
-  return ehNota(no) || ehPrevia(no) || ehArtefato(no);
+  return ehNota(no) || ehPrevia(no) || ehArtefato(no) || ehShell(no) || ehNavegador(no);
 }
 
 /** O mínimo de uma conexão do React Flow que a validação lê. */
@@ -1220,18 +1430,131 @@ export interface ConexaoProposta {
   targetHandle?: string | null;
 }
 
+/** O que uma conexão proposta vira: um item ligado ao terminal, ou um vínculo entre dois orquestradores. */
+export type LigacaoResolvida =
+  | { tipo: "item"; conexao: ConexaoProposta }
+  | { tipo: "vinculo"; orquestradorAId: string; orquestradorBId: string };
+
 /**
- * Só vale puxar a linha da alça de ligação de uma nota, prévia ou artefato até
- * a chegada de um terminal de Orquestrador: nada de terminal a terminal, nem
- * de shell, bixinho ou rascunho.
+ * Entende a conexão: puxada da bolinha de uma janela ligável (`ALCA_DE_LIGACAO`) até a chegada de um terminal,
+ * ou da bolinha do terminal (`SAIDA_DA_LIGACAO_DO_TERMINAL`) até a chegada de outro terminal (vínculo) ou de uma
+ * janela ligável (o item é ligado, com origem e destino invertidos: igual a ligar a partir dele). Nada de bixinho
+ * nem rascunho, nada entre duas janelas que não são orquestrador; sem o próprio terminal, sem vínculo repetido,
+ * sem item já ligado. Inválida: `null`.
  */
-export function ehLigacaoValida(conexao: ConexaoProposta, nos: readonly NoDoCanvas[]): boolean {
-  if (conexao.sourceHandle !== ALCA_DE_LIGACAO || conexao.targetHandle !== CHEGADA_DA_LIGACAO) {
-    return false;
+export function resolverLigacao(
+  conexao: ConexaoProposta,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): LigacaoResolvida | null {
+  if (conexao.targetHandle !== CHEGADA_DA_LIGACAO) {
+    return null;
   }
   const origem = nos.find((no) => no.id === conexao.source);
   const destino = nos.find((no) => no.id === conexao.target);
-  return origem !== undefined && destino !== undefined && ehItemLigavel(origem) && ehTerminal(destino);
+  if (origem === undefined || destino === undefined) {
+    return null;
+  }
+  if (conexao.sourceHandle === ALCA_DE_LIGACAO) {
+    return ehItemLigavel(origem) && ehTerminal(destino) && !(destino.data.ligados ?? []).includes(origem.id)
+      ? { tipo: "item", conexao }
+      : null;
+  }
+  if (conexao.sourceHandle !== SAIDA_DA_LIGACAO_DO_TERMINAL || !ehTerminal(origem) || origem.id === destino.id) {
+    return null;
+  }
+  if (ehTerminal(destino)) {
+    const a = origem.data.orquestradorId;
+    const b = destino.data.orquestradorId;
+    const repetido = vinculos.some(
+      (vinculo) =>
+        (vinculo.orquestradorAId === a && vinculo.orquestradorBId === b) ||
+        (vinculo.orquestradorAId === b && vinculo.orquestradorBId === a),
+    );
+    return a === b || repetido ? null : { tipo: "vinculo", orquestradorAId: a, orquestradorBId: b };
+  }
+  if (ehItemLigavel(destino) && !(origem.data.ligados ?? []).includes(destino.id)) {
+    return {
+      tipo: "item",
+      conexao: {
+        source: destino.id,
+        target: origem.id,
+        sourceHandle: ALCA_DE_LIGACAO,
+        targetHandle: CHEGADA_DA_LIGACAO,
+      },
+    };
+  }
+  return null;
+}
+
+export function ehLigacaoValida(
+  conexao: ConexaoProposta,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): boolean {
+  return resolverLigacao(conexao, nos, vinculos) !== null;
+}
+
+/**
+ * As janelas que aceitam a linha puxada da bolinha `sourceHandle` do nó `origemId`: as que acendem de leve
+ * durante o arraste. Sem a própria origem, sem ligação repetida e nada entre janelas que não são orquestrador.
+ */
+export function destinosDaLigacao(
+  origemId: string,
+  sourceHandle: string | null | undefined,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): string[] {
+  return nos
+    .filter(
+      (no) =>
+        no.id !== origemId &&
+        resolverLigacao({ source: origemId, sourceHandle, target: no.id, targetHandle: CHEGADA_DA_LIGACAO }, nos, vinculos) !==
+          null,
+    )
+    .map((no) => no.id);
+}
+
+/** Por que uma linha solta sobre uma janela não ligou: entre duas janelas que não são orquestrador, ou repetida. */
+export type RecusaDaLigacao = "entre-janelas" | "repetida";
+
+/** O aviso de cada recusa, no topo do canvas. */
+export const AVISO_DA_RECUSA: Readonly<Record<RecusaDaLigacao, string>> = {
+  "entre-janelas": t("chatETelas.nos.windowsConnectToAnOrchestrator"),
+  repetida: t("chatETelas.nos.theseWindowsAreAlreadyConnected"),
+};
+
+/**
+ * O motivo de a linha de `origemId` solta em `destinoId` não ligar, para o aviso; nulo quando não há o que avisar
+ * (ligação válida, a própria janela, um bixinho ou um rascunho).
+ */
+export function recusaDaLigacao(
+  origemId: string,
+  destinoId: string,
+  nos: readonly NoDoCanvas[],
+  vinculos: readonly VinculoDto[] = [],
+): RecusaDaLigacao | null {
+  const origem = nos.find((no) => no.id === origemId);
+  const destino = nos.find((no) => no.id === destinoId);
+  if (origem === undefined || destino === undefined || origem.id === destino.id) {
+    return null;
+  }
+  if (ehItemLigavel(origem) && ehItemLigavel(destino)) {
+    return "entre-janelas";
+  }
+  if (ehTerminal(origem) && ehTerminal(destino)) {
+    const a = origem.data.orquestradorId;
+    const b = destino.data.orquestradorId;
+    const repetido = vinculos.some(
+      (vinculo) =>
+        (vinculo.orquestradorAId === a && vinculo.orquestradorBId === b) ||
+        (vinculo.orquestradorAId === b && vinculo.orquestradorBId === a),
+    );
+    return repetido ? "repetida" : null;
+  }
+  const terminal = ehTerminal(origem) ? origem : ehTerminal(destino) ? destino : null;
+  const item = terminal === origem ? destino : origem;
+  return terminal !== null && ehItemLigavel(item) && (terminal.data.ligados ?? []).includes(item.id) ? "repetida" : null;
 }
 
 /** O terminal com a lista nova; vazia, sem o campo (como nos layouts antigos). */
@@ -1242,16 +1565,21 @@ function comLigados(terminal: NoTerminal, ligados: readonly string[]): NoTermina
 }
 
 /**
- * Liga o item ao terminal (no fim da lista). Ligação repetida, conexão
- * inválida ou terminal já com `MAXIMO_DE_ITENS_LIGADOS` itens: o mesmo array.
+ * Liga o item ao terminal (no fim da lista), sem limite: só os `MAXIMO_DE_ITENS_LIGADOS` primeiros vão no
+ * pedido. Ligação repetida ou conexão inválida: o mesmo array.
  */
-export function ligarItem(nos: NoDoCanvas[], conexao: ConexaoProposta): NoDoCanvas[] {
+export function ligarItem(nos: NoDoCanvas[], proposta: ConexaoProposta): NoDoCanvas[] {
+  const resolvida = resolverLigacao(proposta, nos);
+  if (resolvida === null || resolvida.tipo !== "item") {
+    return nos;
+  }
+  const { conexao } = resolvida;
   const terminal = nos.find((no) => no.id === conexao.target);
-  if (!ehLigacaoValida(conexao, nos) || terminal === undefined || !ehTerminal(terminal)) {
+  if (terminal === undefined || !ehTerminal(terminal)) {
     return nos;
   }
   const ligados = terminal.data.ligados ?? [];
-  if (ligados.includes(conexao.source) || ligados.length >= MAXIMO_DE_ITENS_LIGADOS) {
+  if (ligados.includes(conexao.source)) {
     return nos;
   }
   const ligado = comLigados(terminal, [...ligados, conexao.source]);
@@ -1308,9 +1636,14 @@ export function lerIdDaLigacao(
 /**
  * Uma linha de cada terminal a cada item ligado a ele, do lado voltado para o
  * item (a regra dos bixinhos e das prévias). A selecionada (`selecionada`, o
- * id da linha) vem com `selected`: Delete ou Backspace a desligam.
+ * id da linha) vem com `selected`: Delete ou Backspace a desligam. As recém
+ * ligadas pelo usuário (`tracos`, pelo id da linha) se desenham uma vez.
  */
-export function arestasDasLigacoes(nos: readonly NoDoCanvas[], selecionada: string | null = null): ArestaDaLigacao[] {
+export function arestasDasLigacoes(
+  nos: readonly NoDoCanvas[],
+  selecionada: string | null = null,
+  tracos: ReadonlyMap<string, TracoDaLinha> = new Map(),
+): ArestaDaLigacao[] {
   const itens = new Map(nos.filter(ehItemLigavel).map((no) => [no.id, no]));
   return nos.filter(ehTerminal).flatMap((terminal) =>
     (terminal.data.ligados ?? []).flatMap((itemId): ArestaDaLigacao[] => {
@@ -1321,6 +1654,7 @@ export function arestasDasLigacoes(nos: readonly NoDoCanvas[], selecionada: stri
       const relativa = { x: item.position.x - terminal.position.x, y: item.position.y - terminal.position.y };
       const ancoras = ANCORAS_DO_LADO[ladoEmRelacaoAoTerminal(relativa, tamanhoDoNo(item), tamanhoDoNo(terminal))];
       const id = idDaLigacao(terminal.id, item.id);
+      const traco = tracos.get(id);
       return [
         {
           id,
@@ -1329,7 +1663,8 @@ export function arestasDasLigacoes(nos: readonly NoDoCanvas[], selecionada: stri
           sourceHandle: ancoras.terminal,
           target: item.id,
           targetHandle: ancoras.bixinho,
-          className: "aresta-ligacao",
+          className: traco === undefined ? "aresta-ligacao" : `aresta-ligacao aresta-${traco}`,
+          ...(traco === undefined ? {} : { data: { traco } }),
           selected: id === selecionada,
           selectable: true,
           focusable: false,
@@ -1386,10 +1721,44 @@ export function comItensLigadosJunto(
   return extras.length === 0 ? mudancas : [...mudancas, ...extras];
 }
 
-/** O que o pedido lê das lojas: a nota e o artefato como o servidor os confirmou. */
+/**
+ * O que o pedido lê das lojas: a nota e o artefato como o servidor os confirmou, as linhas do buffer de um shell
+ * (pelo id do shell; nulo com o xterm ainda fechado) e o endereço atual do navegador do agente (pelo id do
+ * Orquestrador; nulo fora do app desktop ou antes da primeira página).
+ */
 export interface LeitoresDosItensLigados {
   lerNota: (notaId: string) => DadosDaNota | undefined;
   lerArtefato: (artefatoId: string) => ResumoDoArtefato | undefined;
+  lerSaidaDoShell?: (shellId: string) => readonly string[] | null;
+  lerEnderecoDoNavegador?: (orquestradorId: string) => string | null;
+}
+
+/**
+ * A saída de um shell ligado como vai no pedido: as últimas `LINHAS_DO_SHELL_LIGADO` linhas (sem as em branco do
+ * fim), cada uma com até `TAMANHO_MAXIMO_DA_LINHA_DO_SHELL` caracteres, e no máximo
+ * `TAMANHO_MAXIMO_DA_NOTA_LIGADA` no total (cortando do começo: o fim é o que acabou de acontecer).
+ */
+export function saidaDoShellLigado(linhas: readonly string[]): string {
+  let fim = linhas.length;
+  while (fim > 0 && (linhas[fim - 1] ?? "").trim() === "") {
+    fim--;
+  }
+  const texto = linhas
+    .slice(Math.max(0, fim - LINHAS_DO_SHELL_LIGADO), fim)
+    .map((linha) => (linha.length > TAMANHO_MAXIMO_DA_LINHA_DO_SHELL ? `${linha.slice(0, TAMANHO_MAXIMO_DA_LINHA_DO_SHELL - 1)}…` : linha))
+    .join("\n");
+  return texto.length <= TAMANHO_MAXIMO_DA_NOTA_LIGADA ? texto : texto.slice(texto.length - TAMANHO_MAXIMO_DA_NOTA_LIGADA);
+}
+
+/** A última parte do caminho da pasta (o título do shell no pedido). */
+function nomeDaPasta(caminho: string): string {
+  const partes = caminho.split(/[\\/]/).filter((parte) => parte !== "");
+  return partes[partes.length - 1] ?? caminho;
+}
+
+/** Endereço http ou https dentro do limite do servidor. */
+function enderecoQueVai(url: string | null | undefined): url is string {
+  return typeof url === "string" && /^https?:\/\//i.test(url) && url.length <= TAMANHO_MAXIMO_DO_ENDERECO_LIGADO;
 }
 
 /** O texto da nota no pedido: até `TAMANHO_MAXIMO_DA_NOTA_LIGADA` caracteres, com o aviso do corte. */
@@ -1397,7 +1766,7 @@ export function textoDaNotaLigada(texto: string): string {
   if (texto.length <= TAMANHO_MAXIMO_DA_NOTA_LIGADA) {
     return texto;
   }
-  const aviso = `\n[… nota cortada aqui: ela tem ${texto.length.toLocaleString("pt-BR")} caracteres]`;
+  const aviso = `\n[… nota cortada aqui: ela tem ${texto.length.toLocaleString(localeAtual())} caracteres]`;
   return texto.slice(0, TAMANHO_MAXIMO_DA_NOTA_LIGADA - aviso.length) + aviso;
 }
 
@@ -1413,14 +1782,17 @@ function hostDoEndereco(url: string): string {
 /**
  * Os itens ligados ao terminal como vão no próximo pedido, na ordem em que
  * foram ligados: a nota com o texto (cortado), a prévia com o endereço (sem
- * endereço, fica de fora) e o artefato com o arquivo na pasta de entrada (o
- * servidor troca pelo caminho no disco; o conteúdo não vai). Itens que não
- * estão no canvas, ou ainda não chegaram do servidor, ficam de fora.
+ * endereço, fica de fora), o artefato com o arquivo na pasta de entrada (o
+ * servidor troca pelo caminho no disco; o conteúdo não vai), o shell com a
+ * pasta e as últimas linhas da saída e o navegador do agente com o endereço
+ * atual (sem endereço http ou https, fica de fora). Itens que não estão no
+ * canvas, ou ainda não chegaram do servidor, ficam de fora. Só os
+ * `MAXIMO_DE_ITENS_LIGADOS` primeiros vão.
  */
 export function itensLigadosParaEnvio(
   nos: readonly NoDoCanvas[],
   terminalId: string,
-  { lerNota, lerArtefato }: LeitoresDosItensLigados,
+  { lerNota, lerArtefato, lerSaidaDoShell, lerEnderecoDoNavegador }: LeitoresDosItensLigados,
 ): ItemLigadoParaEnvio[] {
   const terminal = nos.find((no) => no.id === terminalId);
   if (terminal === undefined || !ehTerminal(terminal)) {
@@ -1456,6 +1828,19 @@ export function itensLigadosParaEnvio(
           titulo: artefato.titulo.slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO),
           caminho: `${pasta}/${artefato.arquivo}`,
         });
+      }
+    } else if (ehShell(item)) {
+      const { pasta, shellId } = item.data;
+      itens.push({
+        tipo: "shell",
+        titulo: t("chatETelas.nos.terminalIn", { 0: nomeDaPasta(pasta) }).slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO),
+        caminho: pasta,
+        conteudo: saidaDoShellLigado(lerSaidaDoShell?.(shellId) ?? []),
+      });
+    } else if (ehNavegador(item)) {
+      const url = lerEnderecoDoNavegador?.(item.data.orquestradorId);
+      if (enderecoQueVai(url)) {
+        itens.push({ tipo: "navegador", titulo: hostDoEndereco(url).slice(0, TAMANHO_MAXIMO_DO_TITULO_LIGADO), url });
       }
     }
   }

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { api, ErroDaApi } from "../../shared/api/cliente";
 import type { AcaoDeAbrirOrquestrador, ResumoDoOrquestrador } from "../../shared/api/tipos";
 import { AVISO_DO_LIMITE_DE_ORQUESTRADORES } from "../../shared/canvas/limiteDeTerminais";
-import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR } from "../../shared/modelos";
+import { CONFIGURACAO_PADRAO_DO_ORQUESTRADOR, semMotores } from "../../shared/modelos";
 import { CartaoDeAcao } from "./CartaoDeAcao";
 
 function orquestrador(id: string, pasta: string): ResumoDoOrquestrador {
@@ -68,7 +68,7 @@ describe("CartaoDeAcao", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-    expect(await screen.findByRole("button", { name: "aberto ✓" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "aberto" })).toBeInTheDocument();
     expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
     expect(criar).not.toHaveBeenCalled();
   });
@@ -82,12 +82,16 @@ describe("CartaoDeAcao", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-    await screen.findByRole("button", { name: "aberto ✓" });
+    await screen.findByRole("button", { name: "aberto" });
     expect(criar).toHaveBeenCalledWith({
       nome: "painel",
       pastaDeTrabalho: "C:\\Projetos\\Painel",
-      ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+      ...semMotores(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR),
     });
+    // Sem motores: quem escolhe é o servidor, com o motor padrão efetivo (ADR-55 e ADR-56).
+    for (const campo of ["motorDoOrquestrador", "motorDosSubagentes", "ordemDeReserva"]) {
+      expect(criar.mock.calls[0]?.[0]).not.toHaveProperty(campo);
+    }
     expect(aoAtualizarOrquestradores).toHaveBeenCalledWith(novo);
     expect(aoAbrirTerminal).toHaveBeenCalledWith("o2");
     expect(enviar).not.toHaveBeenCalled();
@@ -101,7 +105,7 @@ describe("CartaoDeAcao", () => {
 
     expect(screen.getByText("pedido: rode os testes")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "abrir" }));
-    const feito = await screen.findByRole("button", { name: "aberto ✓" });
+    const feito = await screen.findByRole("button", { name: "aberto" });
     expect(enviar).toHaveBeenCalledWith("o3", "rode os testes");
 
     fireEvent.click(feito);
@@ -154,7 +158,7 @@ describe("CartaoDeAcao", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-    await screen.findByRole("button", { name: "aberto ✓" });
+    await screen.findByRole("button", { name: "aberto" });
     expect(temVagaPara).toHaveBeenCalledWith("o1");
     expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
     expect(criar).not.toHaveBeenCalled();
@@ -174,7 +178,7 @@ describe("CartaoDeAcao", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-    await screen.findByRole("button", { name: "aberto ✓" });
+    await screen.findByRole("button", { name: "aberto" });
     expect(aoAbrirTerminal).toHaveBeenCalledWith("o2");
     expect(criar).not.toHaveBeenCalled();
   });
@@ -187,7 +191,7 @@ describe("CartaoDeAcao", () => {
     expect(screen.getByText("Abrir orquestrador em painel")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-    await screen.findByRole("button", { name: "aberto ✓" });
+    await screen.findByRole("button", { name: "aberto" });
     expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
     expect(criar).not.toHaveBeenCalled();
   });
@@ -205,7 +209,7 @@ describe("CartaoDeAcao", () => {
       expect(screen.getByTestId("estado-do-escolhido")).toHaveTextContent("o1: ocioso");
       fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
       expect(enviar).toHaveBeenCalledWith("o1", "revisar o login");
     });
@@ -219,7 +223,7 @@ describe("CartaoDeAcao", () => {
 
       expect(screen.getByTestId("estado-do-escolhido")).toHaveTextContent("o1: ocioso");
       fireEvent.click(screen.getByRole("button", { name: "abrir" }));
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
     });
 
@@ -292,7 +296,7 @@ describe("CartaoDeAcao", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
     });
 
@@ -305,7 +309,7 @@ describe("CartaoDeAcao", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Colocar na fila" }));
 
-      const feito = await screen.findByRole("button", { name: "na fila ✓" });
+      const feito = await screen.findByRole("button", { name: "na fila" });
       expect(temVagaPara).toHaveBeenCalledWith("o1");
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
       expect(enfileirar).toHaveBeenCalledWith("o1", "rode os testes");
@@ -363,7 +367,7 @@ describe("CartaoDeAcao", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Criar outro" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(temVagaPara).toHaveBeenCalledWith(null);
       expect(criar).toHaveBeenCalledWith(expect.objectContaining({ nome: "painel 2", pastaDeTrabalho: PASTA }));
       expect(aoAtualizarOrquestradores).toHaveBeenCalledWith(criado);
@@ -381,7 +385,7 @@ describe("CartaoDeAcao", () => {
       expect(screen.getByTestId("nome-sugerido")).toHaveTextContent("se criar outro: PR de integração");
       fireEvent.click(screen.getByRole("button", { name: "Criar outro" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(criar).toHaveBeenCalledWith(expect.objectContaining({ nome: "PR de integração" }));
     });
 
@@ -394,7 +398,7 @@ describe("CartaoDeAcao", () => {
       expect(screen.queryByTestId("nome-sugerido")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "abrir" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o1");
       expect(criar).not.toHaveBeenCalled();
     });
@@ -433,7 +437,7 @@ describe("CartaoDeAcao", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Colocar na fila" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(enviar).toHaveBeenCalledWith("o1", "rode os testes");
       expect(enfileirar).not.toHaveBeenCalled();
     });
@@ -458,12 +462,12 @@ describe("CartaoDeAcao", () => {
       fireEvent.click(screen.getByRole("button", { name: "criar" }));
       expect(screen.getByRole("button", { name: "criando…" })).toBeDisabled();
 
-      const feito = await screen.findByRole("button", { name: "aberto ✓" });
+      const feito = await screen.findByRole("button", { name: "aberto" });
       expect(temVagaPara).toHaveBeenCalledWith(null);
       expect(criar).toHaveBeenCalledWith({
         nome: "painel 2",
         pastaDeTrabalho: "C:\\Projetos\\Painel",
-        ...CONFIGURACAO_PADRAO_DO_ORQUESTRADOR,
+        ...semMotores(CONFIGURACAO_PADRAO_DO_ORQUESTRADOR),
       });
       expect(aoAtualizarOrquestradores).toHaveBeenCalledWith(criado);
       expect(aoAbrirTerminal).toHaveBeenCalledWith("o2");
@@ -487,7 +491,7 @@ describe("CartaoDeAcao", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "criar" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(criar).toHaveBeenCalledWith(expect.objectContaining({ nome: "painel 3" }));
     });
 
@@ -499,7 +503,7 @@ describe("CartaoDeAcao", () => {
       expect(screen.getByTestId("nome-sugerido")).toHaveTextContent("nome: Correção da memória");
       fireEvent.click(screen.getByRole("button", { name: "criar" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(criar).toHaveBeenCalledWith(expect.objectContaining({ nome: "Correção da memória" }));
     });
 
@@ -512,7 +516,7 @@ describe("CartaoDeAcao", () => {
       expect(screen.getByTestId("nome-sugerido")).toHaveTextContent("nome: Correção da memória 2");
       fireEvent.click(screen.getByRole("button", { name: "criar" }));
 
-      await screen.findByRole("button", { name: "aberto ✓" });
+      await screen.findByRole("button", { name: "aberto" });
       expect(criar).toHaveBeenCalledWith(expect.objectContaining({ nome: "Correção da memória 2" }));
     });
 

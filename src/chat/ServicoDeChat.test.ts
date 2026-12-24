@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { Anexo } from "../orquestracao/Anexo";
@@ -17,7 +17,7 @@ import {
 } from "./MotorDeChat";
 import { PreferenciasDoChat } from "./PreferenciasDoChat";
 import { ConversaDoChatArquivada, RepositorioDoChat } from "./RepositorioDoChat";
-import { ServicoDeChat } from "./ServicoDeChat";
+import { DependenciasDoServicoDeChat, ID_DO_CHAT, ServicoDeChat } from "./ServicoDeChat";
 import { SubagenteDoChat } from "./SubagentesDoChat";
 
 const raiz = path.resolve("/projetos");
@@ -122,10 +122,35 @@ class ArmazemFalso implements ArmazemDeAnexos {
   pastaDe(id: string): string {
     return path.join("/dados/anexos", id);
   }
+  async remover(): Promise<void> {}
   async removerTodos(): Promise<void> {}
 }
 
+/**
+ * Congelador do teste: finge congelar o processo do chat quando há um "vivo"
+ * e, como o RegistroDeProcessos, guarda o dono congelado até descongelar.
+ */
+class CongeladorFalso {
+  processoVivo = true;
+  readonly congelados = new Set<string>();
+  readonly chamadas: string[] = [];
+  congelar(id: string): boolean {
+    this.chamadas.push(`congelar:${id}`);
+    if (!this.processoVivo) {
+      return false;
+    }
+    this.congelados.add(id);
+    return true;
+  }
+  descongelar(id: string): boolean {
+    this.chamadas.push(`descongelar:${id}`);
+    return this.congelados.delete(id);
+  }
+}
+
 describe("ServicoDeChat", () => {
+  let congelador: CongeladorFalso;
+  let dependencias: DependenciasDoServicoDeChat;
   let repositorio: RepositorioDoChatEmMemoria;
   let motor: MotorFalso;
   let armazem: ArmazemFalso;
@@ -143,13 +168,15 @@ describe("ServicoDeChat", () => {
     sinais = [];
     ids = 0;
     listarSubagentes = async () => [{ nome: "revisor", descricao: "Revisa o diff procurando bugs", modelo: "herdar" }];
-    servico = new ServicoDeChat({
+    congelador = new CongeladorFalso();
+    dependencias = {
       repositorio,
       motor,
       projetos: {
         listarProjetos: async () => [{ nome: "painel-app", caminho: path.join(raiz, "painel-app") }],
         listarOrquestradores: async () => [
           {
+            id: "o1",
             nome: "Painel",
             pasta: path.join(raiz, "painel-app"),
             situacao: "trabalhando",
@@ -165,13 +192,15 @@ describe("ServicoDeChat", () => {
       subagentes: { listarSubagentesProntos: () => listarSubagentes() },
       anexos: armazem,
       publicador: { publicar: (evento) => publicados.push(evento), sinalizar: (sinal) => sinais.push(sinal) },
-      execucoes: new ControleDeExecucoesEmMemoria(),
+      execucoes: new ControleDeExecucoesEmMemoria(congelador),
       pastaDaSessao: "/dados/chat/sessao",
       pastaDosProjetos: raiz,
       pastaDeArtefatos: "/dados/artefatos/entrada/chat",
       gerarId: () => `id${++ids}`,
       agora: () => new Date("2026-11-04T12:00:00Z"),
-    });
+      podePausar: true,
+    };
+    servico = new ServicoDeChat(dependencias);
   });
 
   async function aguardarMotor(quantas = 1): Promise<void> {
@@ -190,8 +219,8 @@ describe("ServicoDeChat", () => {
       pastaDaSessao: "/dados/chat/sessao",
       pastaDosProjetos: raiz,
       pastaDeArtefatos: "/dados/artefatos/entrada/chat",
-      modelo: "opus",
-      esforco: "alto",
+      modelo: "sonnet",
+      esforco: "medio",
       anexos: [],
       pastaDosAnexos: null,
     });
@@ -275,7 +304,9 @@ describe("ServicoDeChat", () => {
     await aguardarMotor();
 
     const enviada = motor.perguntas[0]?.mensagem ?? "";
-    expect(enviada).toContain("Subagentes prontos (nome · modelo: quando usar):\n- revisor · herdar: Revisa o diff procurando bugs");
+    expect(enviada).toContain(
+      "Subagentes prontos (nome · motor · modelo: quando usar):\n- revisor · motor do orquestrador · herdar: Revisa o diff procurando bugs",
+    );
     expect(enviada).toContain('"tipo":"criar_subagente"');
 
     motor.concluir(
@@ -312,7 +343,7 @@ describe("ServicoDeChat", () => {
     const { conclusao } = await servico.perguntar({ texto: "oi" });
     await aguardarMotor();
 
-    expect(motor.perguntas[0]?.mensagem).toContain("Subagentes prontos (nome · modelo: quando usar):\n- (nenhum)");
+    expect(motor.perguntas[0]?.mensagem).toContain("Subagentes prontos (nome · motor · modelo: quando usar):\n- (nenhum)");
     motor.concluir(sucesso("olá"));
     await conclusao;
     expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_concluida", texto: "olá" });
@@ -381,6 +412,144 @@ describe("ServicoDeChat", () => {
     await expect(servico.cancelar()).rejects.toMatchObject({ motivo: "sem_resposta_em_andamento" });
   });
 
+  describe("pausar e continuar a resposta", () => {
+    it("pausar congela o processo, marca a resposta e mantém a conversa em andamento", async () => {
+      const { mensagemId } = await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+
+      await expect(servico.pausar()).resolves.toEqual({ pausada: true });
+
+      expect(congelador.congelados.has(ID_DO_CHAT)).toBe(true);
+      expect(publicados.at(-1)).toMatchObject({
+        tipo: "resposta_pausada",
+        mensagemId,
+        desde: "2026-11-04T12:00:00.000Z",
+      });
+      const estado = servico.estado();
+      expect(estado.situacao).toBe("respondendo");
+      expect(estado.mensagens[1]).toMatchObject({ situacao: "respondendo", pausadaDesde: "2026-11-04T12:00:00.000Z" });
+      await expect(servico.perguntar({ texto: "outra" })).rejects.toMatchObject({ motivo: "em_andamento" });
+    });
+
+    it("continuar descongela e a resposta segue até concluir", async () => {
+      const { mensagemId, conclusao } = await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await servico.pausar();
+
+      await expect(servico.continuar()).resolves.toEqual({ continuada: true });
+
+      expect(congelador.congelados.size).toBe(0);
+      expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_continuada", mensagemId });
+      expect(servico.estado().mensagens[1]).not.toHaveProperty("pausadaDesde");
+      motor.concluir(sucesso("pronto"));
+      await conclusao;
+      expect(servico.estado().mensagens[1]).toMatchObject({ situacao: "concluida", texto: "pronto" });
+    });
+
+    it("cancelar com a resposta pausada descongela e encerra como cancelada", async () => {
+      const { mensagemId, conclusao } = await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await servico.pausar();
+
+      await servico.cancelar();
+      await conclusao;
+
+      expect(congelador.congelados.size).toBe(0);
+      expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_cancelada", mensagemId });
+      expect(servico.estado().mensagens[1]).toMatchObject({ situacao: "cancelada" });
+      expect(servico.estado().mensagens[1]).not.toHaveProperty("pausadaDesde");
+      expect(servico.estado().situacao).toBe("ocioso");
+    });
+
+    it("descongela ao fim da resposta mesmo quando ela falha pausada", async () => {
+      const { conclusao } = await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await servico.pausar();
+
+      // O processo congelado morreu por fora: o motor devolve falha sem passar pelo continuar.
+      motor.concluir({ sucesso: false, motivo: "O processo terminou.", uso: null });
+      await conclusao;
+
+      expect(congelador.congelados.size).toBe(0);
+      expect(servico.estado().mensagens[1]).toMatchObject({ situacao: "falhou" });
+      expect(servico.estado().mensagens[1]).not.toHaveProperty("pausadaDesde");
+      // A próxima pergunta nasce com o dono "chat" livre: nada a congelar de cara.
+      await servico.perguntar({ texto: "de novo" });
+      await aguardarMotor(2);
+      expect(congelador.congelados.size).toBe(0);
+    });
+
+    it("descongela ao fim mesmo quando o motor lança erro", async () => {
+      let derrubar: (erro: Error) => void = () => undefined;
+      motor.responder = (pergunta) => {
+        motor.perguntas.push(pergunta);
+        return new Promise((_resolver, rejeitar) => {
+          derrubar = rejeitar;
+        });
+      };
+      const { conclusao } = await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await servico.pausar();
+
+      derrubar(new Error("motor caiu"));
+      await conclusao;
+
+      expect(congelador.congelados.size).toBe(0);
+      expect(servico.estado().mensagens[1]).toMatchObject({ situacao: "falhou" });
+    });
+
+    it("pausar sem resposta em andamento é recusado", async () => {
+      await expect(servico.pausar()).rejects.toMatchObject({ motivo: "sem_resposta_em_andamento" });
+      expect(congelador.chamadas).toEqual([]);
+    });
+
+    it("pausar de novo uma resposta pausada é recusado sem congelar outra vez", async () => {
+      await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await servico.pausar();
+
+      await expect(servico.pausar()).rejects.toMatchObject({ motivo: "ja_pausada" });
+      expect(congelador.chamadas.filter((chamada) => chamada.startsWith("congelar"))).toHaveLength(1);
+    });
+
+    it("pausar sem processo para congelar é recusado e não marca a resposta", async () => {
+      congelador.processoVivo = false;
+      await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+
+      await expect(servico.pausar()).rejects.toMatchObject({ motivo: "pausa_indisponivel" });
+      expect(servico.estado().mensagens[1]).not.toHaveProperty("pausadaDesde");
+      expect(publicados.some((evento) => evento.tipo === "resposta_pausada")).toBe(false);
+    });
+
+    it("no Windows (sem como congelar) o estado avisa e pausar é recusado sem tentar", async () => {
+      servico = new ServicoDeChat({ ...dependencias, podePausar: false });
+      await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+
+      expect(servico.estado().podePausar).toBe(false);
+      await expect(servico.pausar()).rejects.toMatchObject({ motivo: "pausa_indisponivel" });
+      expect(congelador.chamadas.filter((chamada) => chamada.startsWith("congelar"))).toEqual([]);
+    });
+
+    it("continuar sem pausa é recusado", async () => {
+      await expect(servico.continuar()).rejects.toMatchObject({ motivo: "sem_pausa" });
+      await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await expect(servico.continuar()).rejects.toMatchObject({ motivo: "sem_pausa" });
+    });
+
+    it("reinício com a resposta pausada a marca como interrompida", async () => {
+      await servico.perguntar({ texto: "oi" });
+      await aguardarMotor();
+      await servico.pausar();
+
+      await expect(servico.interromperRespostaPendente()).resolves.toBe(true);
+      expect(servico.estado().mensagens[1]).toMatchObject({ situacao: "falhou", avisos: ["interrompida"] });
+      expect(servico.estado().mensagens[1]).not.toHaveProperty("pausadaDesde");
+    });
+  });
+
   it("falha do motor vira resposta_falhou com o motivo", async () => {
     const { mensagemId, conclusao } = await servico.perguntar({ texto: "oi" });
     await aguardarMotor();
@@ -402,7 +571,7 @@ describe("ServicoDeChat", () => {
     await conclusao;
 
     expect(publicados.map((evento) => evento.tipo)).toContain("uso_da_cota");
-    expect(servico.estado().cota).toEqual(janelas);
+    expect(servico.estado().cota).toEqual([{ ...janelas[0], motor: "claude-code", lidaEm: expect.any(String) }]);
   });
 
   it("guarda as imagens no armazém do chat e passa os caminhos ao motor", async () => {
@@ -511,7 +680,7 @@ describe("ServicoDeChat", () => {
     const estado = servico.estado();
     expect(estado.sessaoId).not.toBe("sessao-1");
     expect(estado.mensagens).toEqual([]);
-    expect(estado.preferencias).toEqual({ modelo: "fable", esforco: "alto", permitirArtefatosOnline: false });
+    expect(estado.preferencias).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
     expect(estado.alteracoesAutorizadas).toBe(false);
   });
 
@@ -525,7 +694,8 @@ describe("ServicoDeChat", () => {
 
   it("alterarPreferencias publica o evento e vale para a próxima pergunta", async () => {
     expect(await servico.alterarPreferencias({ esforco: "maximo" })).toEqual({
-      modelo: "opus",
+      motor: null,
+      modelo: "sonnet",
       esforco: "maximo",
       permitirArtefatosOnline: false,
     });
@@ -703,5 +873,47 @@ describe("ServicoDeChat", () => {
     expect(await servico.interromperRespostaPendente()).toBe(true);
     expect(publicados.at(-1)).toMatchObject({ tipo: "resposta_falhou", mensagemId: "c", motivo: "interrompida" });
     expect(await servico.interromperRespostaPendente()).toBe(false);
+  });
+
+  describe("comandos do chat rápido", () => {
+    const listaDoMotor = [
+      { nome: "clear", descricao: "", grupo: "app", acao: "app", disponivel: true },
+      { nome: "model", descricao: "", grupo: "app", acao: "app", disponivel: true },
+      { nome: "btw", descricao: "", grupo: "app", acao: "btw", disponivel: true },
+      { nome: "compact", descricao: "Resume", grupo: "motor", acao: "turno", disponivel: true },
+      { nome: "init", descricao: "CLAUDE.md", grupo: "motor", acao: "turno", disponivel: true },
+      { nome: "config", descricao: "", grupo: "motor", acao: "turno", disponivel: false, motivo: "bloqueado" },
+      { nome: "revisar", descricao: "Skill", grupo: "skill", acao: "turno", disponivel: true },
+      { nome: "deploy", descricao: "Personalizado", grupo: "personalizado", acao: "turno", disponivel: true },
+    ] as const;
+
+    it("sem autorização, lista o /clear e os embutidos que não gravam; pede a lista em leitura na pasta da sessão", async () => {
+      const listar = vi.fn(async () => listaDoMotor.map((comando) => ({ ...comando })));
+      servico = new ServicoDeChat({ ...dependencias, comandos: { listar } });
+      const lista = await servico.comandos();
+      expect(lista.motor).toBe("claude-code");
+      expect(lista.comandos.map((comando) => comando.nome)).toEqual(["clear", "compact"]);
+      expect(listar).toHaveBeenCalledWith(
+        expect.objectContaining({ orquestradorId: "chat", pastaDoProjeto: "/dados/chat/sessao", modo: "execucao", nivelDePermissao: "leitura" }),
+      );
+    });
+
+    it("com as alterações autorizadas, entram skills, personalizados e o /init", async () => {
+      const listar = vi.fn(async () => listaDoMotor.map((comando) => ({ ...comando })));
+      servico = new ServicoDeChat({ ...dependencias, comandos: { listar } });
+      await servico.alterarAutorizacao(true);
+      const lista = await servico.comandos();
+      expect(lista.comandos.map((comando) => comando.nome)).toEqual(["clear", "compact", "init", "revisar", "deploy"]);
+      expect(listar).toHaveBeenCalledWith(expect.objectContaining({ nivelDePermissao: "edicao_e_comandos" }));
+    });
+
+    it("em outro motor (ou sem a fonte), só o /clear", async () => {
+      const listar = vi.fn(async () => listaDoMotor.map((comando) => ({ ...comando })));
+      servico = new ServicoDeChat({ ...dependencias, comandos: { listar } });
+      await servico.alterarPreferencias({ motor: "codex" });
+      expect((await servico.comandos()).comandos.map((comando) => comando.nome)).toEqual(["clear"]);
+      expect(listar).not.toHaveBeenCalled();
+      expect((await new ServicoDeChat(dependencias).comandos()).comandos.map((comando) => comando.nome)).toEqual(["clear"]);
+    });
   });
 });

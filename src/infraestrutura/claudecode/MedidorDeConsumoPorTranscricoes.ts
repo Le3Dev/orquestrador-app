@@ -28,7 +28,7 @@ export class MedidorDeConsumoPorTranscricoes implements MedidorDeConsumo {
   constructor(private readonly pastaDeConfiguracao: string = pastaDoClaude()) {}
 
   async medirTurno(periodo: PeriodoDoTurno): Promise<ConsumoDoTurno | null> {
-    const arquivos = await localizarTranscricoes(periodo.pastaDeTrabalho, [periodo.sessaoId], this.pastaDeConfiguracao);
+    const arquivos = await localizarTranscricoes(periodo.pastaDeTrabalho, [periodo.sessaoId], periodo.pastaDeConfiguracao ?? this.pastaDeConfiguracao);
     if (!arquivos.some((arquivo) => arquivo.papel === "principal")) {
       return null;
     }

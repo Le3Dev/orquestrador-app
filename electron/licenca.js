@@ -1,7 +1,15 @@
 "use strict";
 
-// Licença por assinatura (Stripe) via SERVIÇO DE LICENÇAS próprio, com login
-// por e-mail + código de 6 dígitos (teste grátis de 7 dias no primeiro login).
+// Licença por assinatura (Stripe) via SERVIÇO DE LICENÇAS próprio. Como ainda
+// não há domínio próprio para enviar e-mail, a entrada é por duas ações:
+//   - ativar(email, codigo): cliente que pagou, com o CÓDIGO DE ATIVAÇÃO
+//     (ORQ-XXXX-XXXX-XXXX) mostrado na tela de sucesso da compra;
+//   - iniciarTeste(email): teste grátis de 7 dias, só com o e-mail. DESLIGADO
+//     por config.testeGratis = false (padrão): recusa com `teste-desativado`
+//     sem chamar a rede.
+// O fluxo antigo (código de 6 dígitos enviado por e-mail: pedirCodigo/entrar)
+// continua no arquivo, mas DESLIGADO por ENTRADA_POR_EMAIL = false; religue
+// quando houver domínio para o envio de e-mail.
 // Roda no processo MAIN do Electron; o preload expõe estas funções à tela de
 // entrada via IPC.
 //
@@ -34,31 +42,46 @@ const AVISO_DE_VENCIMENTO_MS = 48 * 60 * 60 * 1000;
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
 
-const MENSAGENS = {
-  "sem-licenca": "Entre com seu e-mail para usar o app neste computador.",
-  "sem-configuracao": "App sem configuração de licença. Reinstale o aplicativo ou fale com o suporte.",
-  "email-invalido": "Informe um e-mail válido.",
-  "codigo-vazio": "Informe o código de 6 dígitos enviado ao seu e-mail.",
-  "muitas-tentativas": "Muitas tentativas. Aguarde alguns minutos e tente de novo.",
-  "codigo-invalido": "Código incorreto. Confira e tente de novo.",
-  "codigo-expirado": "O código expirou. Peça um novo código.",
-  "teste-ja-usado": "O teste grátis deste e-mail já foi usado. Assine para continuar.",
-  "teste-expirado": "Seu teste grátis terminou. Assine com o mesmo e-mail para continuar.",
-  "maquina-substituida": "Sua conta foi usada em outro computador. Entre de novo para usar aqui.",
-  "assinatura-inativa": "A assinatura desta conta não está ativa. Renove a assinatura para continuar usando o app.",
-  "sessao-invalida": "Sua sessão não é mais válida. Entre de novo.",
-  "limite-de-maquinas": "Este e-mail já está em uso em outro computador.",
-  "pedido-invalido": "Pedido inválido. Confira os dados e tente de novo.",
-  "offline": "Sem conexão com o servidor de licenças. Verifique a internet e tente de novo.",
-  "token-invalido": "A licença guardada neste computador é inválida. Entre de novo.",
-  "outra-maquina": "A licença guardada foi emitida para outro computador. Entre de novo neste.",
-  "token-expirado": "A licença expirou e não foi possível renová-la. Conecte-se à internet e tente de novo.",
-  "relogio-alterado": "O relógio do computador foi alterado. Acerte a data e a hora e abra o app de novo.",
-};
+// Entrada por código de 6 dígitos enviado por e-mail (pedirCodigo/entrar).
+// DESLIGADA: o serviço não envia e-mail sem domínio próprio. Para religar,
+// mude para true (ou passe `entradaPorEmail: true` ao criar o serviço) e leve
+// a tela (ativacao.html) de volta aos dois passos e-mail → código.
+const ENTRADA_POR_EMAIL = false;
 
-function mensagemDoMotivo(motivo, mensagemDoServidor) {
-  return mensagemDoServidor || MENSAGENS[motivo] || "Não foi possível validar a licença.";
+// Teste grátis de 7 dias: segue config.testeGratis (false = desligado). Só
+// religue se o serviço também tiver TESTE_GRATIS_ATIVO=true.
+const TESTE_GRATIS = config.testeGratis === true;
+
+const { t } = require("./textos");
+
+function mensagemLocal(motivo) {
+  const chave = `licenca.${motivo}`;
+  const texto = t(chave);
+  return texto === chave ? undefined : texto;
 }
+
+// A mensagem local (no idioma da tela) vale para todo motivo
+// conhecido; o texto do servidor só entra em `pedido-invalido` (detalhe do que
+// faltou) e em motivos que o app ainda não conhece.
+function mensagemDoMotivo(motivo, mensagemDoServidor) {
+  if (motivo === "pedido-invalido") return mensagemDoServidor || mensagemLocal(motivo);
+  return mensagemLocal(motivo) || mensagemDoServidor || t("licenca.falha");
+}
+
+// Código de ativação: ORQ-XXXX-XXXX-XXXX. Aceita colado em minúsculas, com ou
+// sem hífens/espaços e sem o prefixo ORQ. Devolve o código no formato
+// canônico, ou o que sobrou da limpeza (maiúsculas, sem separadores) quando
+// não tem o tamanho esperado, para o chamador decidir a mensagem.
+const FORMATO_DO_CODIGO = /^ORQ-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+function normalizarCodigoDeAtivacao(texto) {
+  let limpo = String(texto || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (limpo.length === 12) limpo = `ORQ${limpo}`;
+  if (limpo.length !== 15 || !limpo.startsWith("ORQ")) return limpo;
+  return `ORQ-${limpo.slice(3, 7)}-${limpo.slice(7, 11)}-${limpo.slice(11, 15)}`;
+}
+
+const FORMATO_DE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // ──────────────────────────────────────────────────────────────────────────
 // Token: JWS compacto, header {"alg":"EdDSA"}, assinatura Ed25519.
@@ -121,6 +144,23 @@ function lerMachineGuidDoWindows() {
   }
 }
 
+// No Mac, o IOPlatformUUID (fixo do hardware). hostname e MAC do Wi-Fi não
+// servem: o macOS troca o MAC privado do Wi-Fi e põe sufixo no hostname
+// ("-5") em conflito Bonjour, e a sessão caía como "outra-maquina".
+function lerUuidDaPlataformaDoMac() {
+  if (process.platform !== "darwin") return "";
+  try {
+    const saida = execSync("ioreg -rd1 -c IOPlatformExpertDevice", {
+      encoding: "utf8",
+      timeout: 4000,
+    });
+    const m = saida.match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
+    return m ? m[1] : "";
+  } catch {
+    return "";
+  }
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Serviço.
 // ──────────────────────────────────────────────────────────────────────────
@@ -133,18 +173,29 @@ function criarServicoDeLicenca({
   cifrar = (texto) => texto,
   decifrar = (texto) => texto,
   lerMachineGuid = lerMachineGuidDoWindows,
+  lerUuidDoMac = lerUuidDaPlataformaDoMac,
   nomeDoComputador = () => os.hostname(),
   lerMacFisico = primeiroMacFisico,
   tempoLimiteDaChamadaMs = 15000,
   intervaloDeRevalidacaoMs = 24 * 60 * 60 * 1000,
   agendar = (fn, ms) => setInterval(fn, ms),
   cancelarAgendamento = (h) => clearInterval(h),
+  entradaPorEmail = ENTRADA_POR_EMAIL,
+  testeGratis = TESTE_GRATIS,
   log = () => {},
 } = {}) {
   const arquivoDeLicenca = pastaDoUsuario ? path.join(pastaDoUsuario, "licenca.json") : null;
   const urlBase = String(urlDoServicoDeLicencas || "").replace(/\/+$/, "");
   let idDaMaquinaEmCache = null;
   let temporizador = null;
+  let vencimento = null;
+  let geracao = 0;
+  let validacao = null;
+
+  function trocarSessao() {
+    geracao++;
+    validacao = null;
+  }
 
   function configurado() {
     return Boolean(urlBase && chavePublicaDaLicenca);
@@ -152,22 +203,54 @@ function criarServicoDeLicenca({
 
   function resultadoSemConfiguracao() {
     log("licenca", "App sem configuração de licença (urlDoServicoDeLicencas/chavePublicaDaLicenca vazias): bloqueado.");
-    return { ok: false, motivo: "sem-configuracao", online: false, mensagem: MENSAGENS["sem-configuracao"] };
+    return { ok: false, motivo: "sem-configuracao", online: false, mensagem: mensagemLocal("sem-configuracao") };
   }
 
-  // id = sha256 do MachineGuid; sem ele (Mac/erro), sha256 de hostname::MAC.
+  function lerComSeguranca(leitura) {
+    try {
+      return String(leitura() || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  // id da máquina para uma ENTRADA NOVA: sha256 do MachineGuid (Windows) ou do
+  // IOPlatformUUID (Mac); sem os dois (erro/Linux), sha256 de hostname::MAC.
   function idDaMaquina() {
     if (idDaMaquinaEmCache) return idDaMaquinaEmCache;
-    let guid = "";
-    try {
-      guid = String(lerMachineGuid() || "").trim();
-    } catch {
-      guid = "";
-    }
-    idDaMaquinaEmCache = guid
-      ? sha256Hex(guid)
-      : sha256Hex(`${nomeDoComputador()}::${lerMacFisico()}`);
+    const fixo = lerComSeguranca(lerMachineGuid) || lerComSeguranca(lerUuidDoMac);
+    idDaMaquinaEmCache = fixo ? sha256Hex(fixo) : idLegado();
     return idDaMaquinaEmCache;
+  }
+
+  // id usado antes desta correção no Mac (muda com hostname e MAC). Sem cache:
+  // serve só para reconhecer arquivos antigos.
+  function idLegado() {
+    return sha256Hex(`${nomeDoComputador()}::${lerMacFisico()}`);
+  }
+
+  // id que o app usava antes da correção (MachineGuid ou hostname::MAC).
+  function idAnterior() {
+    const guid = lerComSeguranca(lerMachineGuid);
+    return guid ? sha256Hex(guid) : idLegado();
+  }
+
+  // id da máquina DA SESSÃO guardada. A entrada grava em `maquina` o id usado
+  // no login; enquanto houver sessão, ele vale para conferir o token e para o
+  // /validar, mesmo que hostname ou MAC mudem depois. Não abre brecha de cópia:
+  // a sessão segue cifrada pelo safeStorage (chaveiro do Mac / DPAPI), então o
+  // licenca.json copiado para outro computador não decifra a sessão.
+  // Arquivo antigo, sem `maquina`: adota o id do token se ele bater com o id
+  // legado (hostname::MAC) ou com o novo; senão, o id que o app usava antes.
+  // Devolve { id, adotado } (adotado = deve ser gravado no arquivo).
+  function maquinaDaSessao(arquivo) {
+    if (arquivo && arquivo.maquina) return { id: arquivo.maquina, adotado: false };
+    const payload = arquivo && arquivo.token ? conferirAssinatura(arquivo.token, chavePublicaDaLicenca) : null;
+    const doToken = payload && typeof payload.maquina === "string" ? payload.maquina : "";
+    if (doToken && (doToken === idLegado() || doToken === idDaMaquina())) {
+      return { id: doToken, adotado: true };
+    }
+    return { id: idAnterior(), adotado: false };
   }
 
   function nomeDaMaquina() {
@@ -175,7 +258,8 @@ function criarServicoDeLicenca({
   }
 
   // ── Arquivo local ──────────────────────────────────────────────────────
-  // Formato: { email, sessao (cifrada), token, ultimaHoraVista }. Quando o
+  // Formato: { email, sessao (cifrada), maquina (id da entrada), token,
+  // ultimaHoraVista }. Quando o
   // servidor recusa, `token` e `sessao` somem e o e-mail fica para preencher a
   // tela. Arquivo no formato antigo (`chave`, sem e-mail) = não conectado.
   function lerArquivo() {
@@ -191,10 +275,21 @@ function criarServicoDeLicenca({
           log("licenca", `Não foi possível decifrar a sessão guardada: ${erro.message || erro}`);
         }
       }
+      let codigo = null;
+      if (typeof dados.codigo === "string" && dados.codigo) {
+        try {
+          codigo = decifrar(dados.codigo) || null;
+        } catch (erro) {
+          log("licenca", `Não foi possível decifrar o código guardado: ${erro.message || erro}`);
+        }
+      }
       return {
         email: dados.email,
         sessao,
+        codigo,
+        pagamentoPendente: dados.pagamentoPendente === true,
         token: typeof dados.token === "string" ? dados.token : null,
+        maquina: typeof dados.maquina === "string" && dados.maquina ? dados.maquina : null,
         ultimaHoraVista: Number.isFinite(dados.ultimaHoraVista) ? dados.ultimaHoraVista : 0,
       };
     } catch {
@@ -202,13 +297,17 @@ function criarServicoDeLicenca({
     }
   }
 
-  function gravarArquivo({ email, sessao, token, ultimaHoraVista }) {
+  // `maquina` (id usado na entrada) só fica enquanto houver sessão.
+  function gravarArquivo({ email, sessao, codigo, token, ultimaHoraVista, pagamentoPendente, maquina }) {
     if (!arquivoDeLicenca) return;
     try {
       fs.mkdirSync(path.dirname(arquivoDeLicenca), { recursive: true });
       const dados = {
         email,
         sessao: sessao ? cifrar(sessao) : null,
+        codigo: codigo ? cifrar(codigo) : null,
+        ...(sessao && maquina ? { maquina } : {}),
+        ...(pagamentoPendente ? { pagamentoPendente: true } : {}),
         token: token || null,
         ultimaHoraVista,
       };
@@ -227,11 +326,24 @@ function criarServicoDeLicenca({
   }
 
   // Confere assinatura, versão, máquina e prazo. { payload } ou { motivo }.
-  function conferirToken(token) {
+  // `idEsperado`: o id da sessão guardada (maquinaDaSessao) ou, na entrada, o
+  // id estável desta máquina.
+  function conferirToken(token, idEsperado = idDaMaquina()) {
     const payload = conferirAssinatura(token, chavePublicaDaLicenca);
     if (!payload || payload.v !== VERSAO_DO_TOKEN) return { motivo: "token-invalido" };
-    if (payload.maquina !== idDaMaquina()) return { motivo: "outra-maquina" };
-    if (!Number.isFinite(payload.expiraEm) || payload.expiraEm <= agora()) return { motivo: "token-expirado" };
+    if (payload.maquina !== idEsperado) return { motivo: "outra-maquina" };
+    if (!Number.isFinite(payload.expiraEm)) return { motivo: "token-invalido" };
+    const testeStripe = (payload.plano === "mensal" || payload.plano === "anual")
+      && Number.isSafeInteger(payload.testeAte) && payload.testeAte > 0
+      && Number.isFinite(new Date(payload.testeAte).getTime());
+    const agoraMs = agora();
+    if (testeStripe && payload.testeAte <= agoraMs
+        && (payload.cancelamentoAgendado === false || payload.cancelamentoAgendado === undefined)) {
+      return { motivo: "pagamento-pendente" };
+    }
+    if (payload.expiraEm <= agoraMs || (testeStripe && payload.testeAte <= agoraMs)) {
+      return { motivo: "token-expirado" };
+    }
     return { payload };
   }
 
@@ -264,7 +376,19 @@ function criarServicoDeLicenca({
   function resumo(payload) {
     if (!payload) return {};
     const dados = { plano: payload.plano || null, expiraEm: payload.expiraEm, pagaAte: payload.pagaAte ?? null };
-    if (payload.plano === "teste" && Number.isFinite(payload.pagaAte)) {
+    if (payload.plano === "mensal" || payload.plano === "anual") {
+      if (typeof payload.cancelamentoAgendado === "boolean") {
+        dados.cancelamentoAgendado = payload.cancelamentoAgendado;
+      }
+      // O teste Stripe é informativo. A validade offline segue expiraEm.
+      if (Number.isSafeInteger(payload.testeAte) && Number.isFinite(new Date(payload.testeAte).getTime())) {
+        const dias = diasRestantes(payload.testeAte);
+        if (dias > 0) {
+          dados.testeAte = payload.testeAte;
+          dados.diasRestantesDoTeste = dias;
+        }
+      }
+    } else if (payload.plano === "teste" && Number.isFinite(payload.pagaAte)) {
       dados.diasRestantesDoTeste = diasRestantes(payload.pagaAte);
     }
     return dados;
@@ -274,8 +398,92 @@ function criarServicoDeLicenca({
     return { ok: false, motivo, mensagem: mensagemDoMotivo(motivo, mensagemDoServidor), ...extra };
   }
 
-  // ── pedirCodigo ────────────────────────────────────────────────────────
+  function semConfiguracao() {
+    const r = resultadoSemConfiguracao();
+    return { ok: false, motivo: r.motivo, mensagem: r.mensagem };
+  }
+
+  // Envia o pedido de entrada (ativar, teste ou, desligado, o código por
+  // e-mail), confere o token recebido e grava o arquivo da sessão. Em
+  // `limite-de-maquinas` nada é gasto nem gravado: a tela pergunta e reenvia
+  // com substituirOutraMaquina: true.
+  async function receberEntrada(rota, corpo, email, rotulo, codigoDeAtivacao = null) {
+    const inicio = geracao;
+    let resposta;
+    try {
+      resposta = await postar(rota, corpo);
+    } catch (erro) {
+      log("licenca", `Falha de rede ao ${rotulo}: ${erro.message || erro}`);
+      return falha("offline");
+    }
+
+    if (inicio !== geracao) return falha("sem-licenca");
+    const json = resposta.json;
+    if (resposta.status !== 200 || typeof json.token !== "string" || typeof json.sessao !== "string") {
+      const motivo = json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
+      if (motivo === "limite-de-maquinas") {
+        return falha(motivo, json.erro, { outraMaquina: json.outraMaquina || null });
+      }
+      return falha(motivo, json.erro);
+    }
+
+    const conferido = conferirToken(json.token);
+    if (!conferido.payload) {
+      log("licenca", `Token recebido ao ${rotulo} foi rejeitado (${conferido.motivo}).`);
+      if (conferido.motivo === "pagamento-pendente") return falha(conferido.motivo);
+      return { ok: false, motivo: conferido.motivo, mensagem: t("licenca.invalida") };
+    }
+
+    trocarSessao();
+    gravarArquivo({
+      email: normalizarEmail(json.email) || email,
+      sessao: json.sessao,
+      codigo: codigoDeAtivacao,
+      token: json.token,
+      maquina: idDaMaquina(),
+      ultimaHoraVista: agora(),
+    });
+    return { ok: true, mensagem: t("licenca.entrou"), status: status() };
+  }
+
+  function dadosDaMaquina() {
+    return { id: idDaMaquina(), nome: nomeDaMaquina() };
+  }
+
+  // ── ativar (cliente que pagou) ─────────────────────────────────────────
+  // POST /v1/entrar/ativar. Em `limite-de-maquinas` devolve `outraMaquina`.
+  async function ativar({ email: emailDigitado, codigo: codigoDigitado, substituirOutraMaquina } = {}) {
+    const email = normalizarEmail(emailDigitado);
+    if (!FORMATO_DE_EMAIL.test(email)) return falha("email-invalido");
+    const codigo = normalizarCodigoDeAtivacao(codigoDigitado);
+    if (!codigo) return falha("codigo-vazio");
+    if (!FORMATO_DO_CODIGO.test(codigo)) return falha("codigo-formato");
+    if (!configurado()) return semConfiguracao();
+
+    const corpo = { email, codigo, maquina: dadosDaMaquina() };
+    if (substituirOutraMaquina === true) corpo.substituirOutraMaquina = true;
+    return receberEntrada("/v1/entrar/ativar", corpo, email, "ativar", codigo);
+  }
+
+  // ── iniciarTeste (teste grátis de 7 dias, só com o e-mail) ─────────────
+  // POST /v1/entrar/teste. Recusas: teste-desativado (local, sem rede, com
+  // testeGratis false), teste-ja-usado, use-codigo-de-ativacao e, do serviço,
+  // teste-desativado quando o TESTE_GRATIS_ATIVO dele está desligado.
+  async function iniciarTeste(emailDigitado) {
+    if (!testeGratis) return falha("teste-desativado");
+    const email = normalizarEmail(emailDigitado);
+    if (!FORMATO_DE_EMAIL.test(email)) return falha("email-invalido");
+    if (!configurado()) return semConfiguracao();
+    return receberEntrada("/v1/entrar/teste", { email, maquina: dadosDaMaquina() }, email, "iniciar o teste");
+  }
+
+  // ── Entrada por código enviado ao e-mail (DESLIGADA: ENTRADA_POR_EMAIL) ─
+  function porEmailDesligada() {
+    return falha("entrada-por-email-desligada");
+  }
+
   async function pedirCodigo(emailDigitado) {
+    if (!entradaPorEmail) return porEmailDesligada();
     const email = normalizarEmail(emailDigitado);
     if (!email) return falha("email-invalido");
     if (!configurado()) {
@@ -290,81 +498,77 @@ function criarServicoDeLicenca({
       return falha("offline");
     }
     if (resposta.status === 200 && resposta.json.ok === true) {
-      return { ok: true, mensagem: "Código enviado. Confira seu e-mail." };
+      return { ok: true, mensagem: t("licenca.enviado") };
     }
     const motivo = resposta.json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
     return falha(motivo, resposta.json.erro);
   }
 
-  // ── entrar ─────────────────────────────────────────────────────────────
   // Em `limite-de-maquinas` o código NÃO é gasto: a tela pergunta e reenvia com
   // substituirOutraMaquina: true.
   async function entrar({ email: emailDigitado, codigo: codigoDigitado, substituirOutraMaquina } = {}) {
+    if (!entradaPorEmail) return porEmailDesligada();
     const email = normalizarEmail(emailDigitado);
     const codigo = String(codigoDigitado || "").replace(/\s+/g, "");
     if (!email) return falha("email-invalido");
     if (!codigo) return falha("codigo-vazio");
-    if (!configurado()) {
-      const r = resultadoSemConfiguracao();
-      return { ok: false, motivo: r.motivo, mensagem: r.mensagem };
-    }
+    if (!configurado()) return semConfiguracao();
 
-    const corpo = { email, codigo, maquina: { id: idDaMaquina(), nome: nomeDaMaquina() } };
+    const corpo = { email, codigo, maquina: dadosDaMaquina() };
     if (substituirOutraMaquina === true) corpo.substituirOutraMaquina = true;
-
-    let resposta;
-    try {
-      resposta = await postar("/v1/entrar/confirmar", corpo);
-    } catch (erro) {
-      log("licenca", `Falha de rede ao entrar: ${erro.message || erro}`);
-      return falha("offline");
-    }
-
-    const json = resposta.json;
-    if (resposta.status !== 200 || typeof json.token !== "string" || typeof json.sessao !== "string") {
-      const motivo = json.motivo || (resposta.status >= 500 ? "offline" : "pedido-invalido");
-      if (motivo === "limite-de-maquinas") {
-        return falha(motivo, json.erro, { outraMaquina: json.outraMaquina || null });
-      }
-      return falha(motivo, json.erro);
-    }
-
-    const conferido = conferirToken(json.token);
-    if (!conferido.payload) {
-      log("licenca", `Token recebido ao entrar foi rejeitado (${conferido.motivo}).`);
-      return { ok: false, motivo: conferido.motivo, mensagem: "O servidor devolveu uma licença inválida. Tente de novo ou fale com o suporte." };
-    }
-
-    gravarArquivo({
-      email: normalizarEmail(json.email) || email,
-      sessao: json.sessao,
-      token: json.token,
-      ultimaHoraVista: agora(),
-    });
-    return { ok: true, mensagem: "Pronto! Você entrou.", status: status() };
+    return receberEntrada("/v1/entrar/confirmar", corpo, email, "entrar");
   }
 
   // ── validar ────────────────────────────────────────────────────────────
   // Resultado: { ok, motivo, online, mensagem?, plano?, expiraEm?, pagaAte?, avisoOffline? }.
-  async function validar() {
+  function validar() {
+    if (!validacao) {
+      const inicio = geracao;
+      validacao = validarSessao(inicio).finally(() => {
+        if (inicio === geracao) validacao = null;
+      });
+    }
+    return validacao;
+  }
+
+  function aguardarPagamento(arquivo, online) {
+    if (!arquivo.pagamentoPendente) {
+      gravarArquivo({ ...arquivo, token: null, pagamentoPendente: true });
+    }
+    return { ...falha("pagamento-pendente"), online };
+  }
+
+  async function validarSessao(inicio) {
     if (!configurado()) return resultadoSemConfiguracao();
-    const arquivo = lerArquivo();
+    let arquivo = lerArquivo();
     if (!arquivo || !arquivo.sessao) {
-      return { ok: false, motivo: "sem-licenca", online: false, mensagem: MENSAGENS["sem-licenca"] };
+      return { ok: false, motivo: "sem-licenca", online: false, mensagem: mensagemLocal("sem-licenca") };
+    }
+    const maquina = maquinaDaSessao(arquivo);
+    if (maquina.adotado) {
+      arquivo = { ...arquivo, maquina: maquina.id };
+      gravarArquivo(arquivo);
+      log("licenca", "Arquivo de licença antigo: id da máquina da sessão adotado e gravado.");
     }
 
     let resposta = null;
     try {
-      resposta = await postar("/v1/licencas/validar", { sessao: arquivo.sessao, maquina: { id: idDaMaquina() } });
+      resposta = await postar("/v1/licencas/validar", { sessao: arquivo.sessao, maquina: { id: maquina.id } });
     } catch (erro) {
       log("licenca", `Sem rede para validar (${erro.message || erro}); usando o token guardado.`);
     }
 
-    if (resposta && resposta.status === 200 && typeof resposta.json.token === "string") {
-      const conferido = conferirToken(resposta.json.token);
+    if (inicio !== geracao) return { ...falha("sem-licenca"), online: false };
+    if (resposta?.status === 202 && resposta.json.motivo === "pagamento-pendente") {
+      return aguardarPagamento(arquivo, true);
+    }
+    if (resposta?.status === 200) {
+      const conferido = conferirToken(resposta.json.token, maquina.id);
+      if (conferido.motivo === "pagamento-pendente") return aguardarPagamento(arquivo, true);
       if (conferido.payload) {
         gravarArquivo({
           ...arquivo,
+          pagamentoPendente: false,
           token: resposta.json.token,
           ultimaHoraVista: Math.max(arquivo.ultimaHoraVista, agora()),
         });
@@ -372,7 +576,7 @@ function criarServicoDeLicenca({
       }
       log("licenca", `Token recebido na validação foi rejeitado (${conferido.motivo}).`);
       desconectarMantendoEmail(arquivo);
-      return { ok: false, motivo: conferido.motivo, online: true, mensagem: MENSAGENS[conferido.motivo] };
+      return { ok: false, motivo: conferido.motivo, online: true, mensagem: mensagemLocal(conferido.motivo) };
     }
 
     if (resposta && resposta.status === 403) {
@@ -387,25 +591,29 @@ function criarServicoDeLicenca({
 
   // Apaga token e sessão; o e-mail fica para preencher a tela de entrada.
   function desconectarMantendoEmail(arquivo) {
+    trocarSessao();
     gravarArquivo({
       email: arquivo.email,
       sessao: null,
+      codigo: arquivo.codigo,
       token: null,
       ultimaHoraVista: Math.max(arquivo.ultimaHoraVista, agora()),
     });
   }
 
   function validarOffline(arquivo) {
+    if (arquivo.pagamentoPendente) return aguardarPagamento(arquivo, false);
     if (!arquivo.token) {
-      return { ok: false, motivo: "sem-licenca", online: false, mensagem: MENSAGENS["sem-licenca"] };
+      return { ok: false, motivo: "sem-licenca", online: false, mensagem: mensagemLocal("sem-licenca") };
     }
-    const conferido = conferirToken(arquivo.token);
+    const conferido = conferirToken(arquivo.token, maquinaDaSessao(arquivo).id);
+    if (conferido.motivo === "pagamento-pendente") return aguardarPagamento(arquivo, false);
     if (!conferido.payload) {
-      return { ok: false, motivo: conferido.motivo, online: false, mensagem: MENSAGENS[conferido.motivo] };
+      return { ok: false, motivo: conferido.motivo, online: false, mensagem: mensagemLocal(conferido.motivo) };
     }
     const agoraMs = agora();
     if (agoraMs < arquivo.ultimaHoraVista - TOLERANCIA_DO_RELOGIO_MS) {
-      return { ok: false, motivo: "relogio-alterado", online: false, mensagem: MENSAGENS["relogio-alterado"] };
+      return { ok: false, motivo: "relogio-alterado", online: false, mensagem: mensagemLocal("relogio-alterado") };
     }
     gravarArquivo({ ...arquivo, ultimaHoraVista: Math.max(arquivo.ultimaHoraVista, agoraMs) });
     const restante = conferido.payload.expiraEm - agoraMs;
@@ -415,7 +623,7 @@ function criarServicoDeLicenca({
       online: false,
       ...resumo(conferido.payload),
       ...(restante < AVISO_DE_VENCIMENTO_MS
-        ? { avisoOffline: "Sem conexão com o servidor de licenças. Conecte-se à internet em breve para renovar a licença." }
+        ? { avisoOffline: t("licenca.aviso") }
         : {}),
     };
   }
@@ -424,15 +632,17 @@ function criarServicoDeLicenca({
   // Avisa o servidor (libera o computador) e apaga o arquivo, mesmo offline.
   async function sair() {
     const arquivo = lerArquivo();
+    pararRevalidacao();
+    trocarSessao();
+    apagarArquivo();
     if (arquivo && arquivo.sessao && configurado()) {
       try {
-        await postar("/v1/sair", { sessao: arquivo.sessao, maquina: { id: idDaMaquina() } });
+        await postar("/v1/sair", { sessao: arquivo.sessao, maquina: { id: maquinaDaSessao(arquivo).id } });
       } catch (erro) {
         log("licenca", `Não foi possível avisar o servidor da saída: ${erro.message || erro}`);
       }
     }
-    apagarArquivo();
-    return { ok: true, mensagem: arquivo ? "Você saiu deste computador." : "Nenhuma conta conectada neste computador." };
+    return { ok: true, mensagem: arquivo ? t("licenca.saiu") : t("licenca.semConta") };
   }
 
   // ── status (sem rede) ──────────────────────────────────────────────────
@@ -441,13 +651,17 @@ function criarServicoDeLicenca({
     const base = {
       conectado: false,
       email: arquivo ? arquivo.email : null,
+      codigoDeAtivacao: arquivo ? arquivo.codigo : null,
       plano: null,
       expiraEm: null,
       pagaAte: null,
       nomeDaMaquina: nomeDaMaquina(),
     };
-    if (!arquivo || !arquivo.sessao || !arquivo.token || !configurado()) return base;
-    const conferido = conferirToken(arquivo.token);
+    if (!arquivo?.sessao || !configurado()) return base;
+    if (arquivo.pagamentoPendente) return { ...base, pagamentoPendente: true };
+    if (!arquivo.token) return base;
+    const conferido = conferirToken(arquivo.token, maquinaDaSessao(arquivo).id);
+    if (conferido.motivo === "pagamento-pendente") return { ...base, pagamentoPendente: true };
     if (!conferido.payload) return base;
     return { ...base, conectado: true, ...resumo(conferido.payload) };
   }
@@ -461,17 +675,35 @@ function criarServicoDeLicenca({
   function pararRevalidacao() {
     if (temporizador) cancelarAgendamento(temporizador);
     temporizador = null;
+    clearTimeout(vencimento);
+    vencimento = null;
   }
 
-  function iniciarRevalidacaoPeriodica({ aoBloquear } = {}) {
+  function iniciarRevalidacaoPeriodica({ aoBloquear, aoVerificarPrazo } = {}) {
     pararRevalidacao();
     let emAndamento = false;
-    temporizador = agendar(async () => {
+    function agendarVencimento() {
+      clearTimeout(vencimento);
+      const dados = status();
+      if (!dados.testeAte && !dados.pagamentoPendente) return;
+      const prazo = dados.testeAte ? Math.min(dados.testeAte, dados.expiraEm) : agora();
+      vencimento = setTimeout(() => {
+        if (temporizador !== ciclo) return;
+        aoVerificarPrazo?.(true);
+        verificar();
+      }, Math.max(0, prazo - agora()));
+      vencimento.unref?.();
+    }
+    async function verificar() {
       if (emAndamento) return;
       emAndamento = true;
       try {
         const detalhe = await validar();
-        if (!detalhe.ok) {
+        if (temporizador !== ciclo) return;
+        if (detalhe.ok) {
+          aoVerificarPrazo?.(false);
+          agendarVencimento();
+        } else {
           pararRevalidacao();
           if (typeof aoBloquear === "function") aoBloquear(detalhe);
         }
@@ -480,12 +712,17 @@ function criarServicoDeLicenca({
       } finally {
         emAndamento = false;
       }
-    }, intervaloDeRevalidacaoMs);
+    }
+    const ciclo = agendar(verificar, intervaloDeRevalidacaoMs);
+    temporizador = ciclo;
+    agendarVencimento();
     if (temporizador && typeof temporizador.unref === "function") temporizador.unref();
     return pararRevalidacao;
   }
 
   return {
+    ativar,
+    iniciarTeste,
     pedirCodigo,
     entrar,
     validar,
@@ -534,8 +771,13 @@ module.exports = {
   criarServicoDeLicenca,
   conferirAssinatura,
   mensagemDoMotivo,
+  normalizarCodigoDeAtivacao,
+  ENTRADA_POR_EMAIL,
+  TESTE_GRATIS,
   TOLERANCIA_DO_RELOGIO_MS,
   iniciar,
+  ativar: (dados) => usar().ativar(dados),
+  iniciarTeste: (email) => usar().iniciarTeste(email),
   pedirCodigo: (email) => usar().pedirCodigo(email),
   entrar: (dados) => usar().entrar(dados),
   validar: () => usar().validar(),

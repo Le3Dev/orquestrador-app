@@ -7,6 +7,7 @@ import path from "node:path";
 import express from "express";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registrarServicoDeIntegracoes, ServicoDeIntegracoes } from "../integracoes";
 import { ArmazemDeAnexosEmArquivo } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { ExploradorDePastas } from "../infraestrutura/arquivos/ExploradorDePastas";
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
@@ -21,6 +22,7 @@ import {
   REGRA_DOS_SERVIDORES_WINDOWS,
 } from "../orquestracao/InstrucoesDoOrquestrador";
 import { UsoDeTokens } from "../orquestracao/UsoDeTokens";
+import { ehMotorEmbutido } from "../orquestracao/Motor";
 import { MotorDeAgentes, PedidoDeTurno, ResultadoDoTurno } from "../orquestracao/MotorDeAgentes";
 import { Orquestrador } from "../orquestracao/Orquestrador";
 import { PastaDeTrabalho } from "../orquestracao/PastaDeTrabalho";
@@ -28,6 +30,7 @@ import { PreferenciasGlobais } from "../orquestracao/PreferenciasGlobais";
 import { ConversaArquivada, RepositorioDeOrquestradores } from "../orquestracao/RepositorioDeOrquestradores";
 import { RepositorioDePreferencias } from "../orquestracao/RepositorioDePreferencias";
 import { ServicoDeOrquestracao } from "../orquestracao/ServicoDeOrquestracao";
+import { ProntidaoDoMotor, ServicoDoMotorPadrao } from "../orquestracao/ServicoDoMotorPadrao";
 import { criarOrquestradoresRoutes, MAXIMO_DE_ORQUESTRADORES_POR_CONEXAO } from "./orquestradoresRoutes";
 
 /** Preferências globais em memória: `atuais` devolve o que o teste definiu. */
@@ -96,6 +99,8 @@ describe("rotas de orquestradores — modo de planejamento", () => {
   let preferencias: PreferenciasEmMemoria;
   let explorador: ExploradorDePastas;
   let ids = 0;
+  /** Os nomes recebidos por `aoDesligarSubagentesProntos`, a cada PATCH que desliga algum. */
+  const desligamentos: Array<readonly string[]> = [];
 
   beforeAll(async () => {
     repositorio = new RepositorioEmMemoria();
@@ -131,6 +136,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         anexos,
         preferencias,
         pastaRaiz: raiz,
+        aoDesligarSubagentesProntos: (nomes) => desligamentos.push(nomes),
       }),
     );
     servidor = aplicacao.listen(0, "127.0.0.1");
@@ -146,6 +152,8 @@ describe("rotas de orquestradores — modo de planejamento", () => {
   let orquestrador: Orquestrador;
 
   beforeEach(async () => {
+    // O repositório vale para o describe todo, e o nome é único por pasta.
+    repositorio.orquestradores.clear();
     orquestrador = await servico.criarOrquestrador({
       nome: "Painel",
       pastaDeTrabalho: PastaDeTrabalho.dentroDe(raiz, "painel"),
@@ -193,6 +201,14 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(resposta.status).toBe(202);
     await aguardarOcioso();
     expect(orquestrador.ultimoTurno?.modo).toBe("execucao");
+  });
+
+  it("GET /orquestradores/:id/comandos sem o serviço de comandos: lista vazia com o motor; id desconhecido dá 404", async () => {
+    const resposta = await fetch(`${base}/orquestradores/${orquestrador.id}/comandos?modo=planejamento`);
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual({ motor: "claude-code", comandos: [] });
+
+    expect((await fetch(`${base}/orquestradores/nao-existe/comandos`)).status).toBe(404);
   });
 
   describe("anexos", () => {
@@ -317,6 +333,56 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     expect(descartar.status).toBe(409);
   });
 
+  describe("POST /orquestradores/:id/permissoes/:pedidoId", () => {
+    const ligadas: string[] = [];
+    const pedido = { id: "p1", integracao: "gmail", nomeDaIntegracao: "Gmail", motivo: "ler e-mails", estado: "pendente" as const };
+
+    beforeEach(() => {
+      ligadas.length = 0;
+      registrarServicoDeIntegracoes({
+        ligar: async (id: string, orquestradorId: string) => void ligadas.push(`${id}:${orquestradorId}`),
+        integracoesParaPedir: () => [],
+        integracoesLigadas: () => [],
+      } as unknown as ServicoDeIntegracoes);
+      orquestrador.iniciarTurno("tp", "leia meus e-mails", new Date());
+      orquestrador.concluirTurno("tp", "preciso de acesso", { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 0 }, new Date(), false, [], [], [pedido]);
+    });
+
+    afterEach(() => registrarServicoDeIntegracoes(null));
+
+    const url = (pedidoId: string): string => `/orquestradores/${orquestrador.id}/permissoes/${pedidoId}`;
+
+    it("recusar responde 200 e não liga nada; repetir é idempotente", async () => {
+      const primeira = await postar(url("p1"), { resolucao: "recusada" });
+      expect(primeira.status).toBe(200);
+      expect(await primeira.json()).toEqual({ pedido: { ...pedido, estado: "recusada" } });
+      expect((await postar(url("p1"), { resolucao: "recusada" })).status).toBe(200);
+      expect(ligadas).toEqual([]);
+      await aguardarOcioso();
+      // Integração recusada não retoma: segue só o turno do pedido.
+      expect(orquestrador.ultimoTurno?.id).toBe("tp");
+      expect((await postar(url("p1"), { resolucao: "permitida" })).status).toBe(400);
+    });
+
+    it("permitir liga a integração ao orquestrador e o retoma com a mensagem curta", async () => {
+      const resposta = await postar(url("p1"), { resolucao: "permitida" });
+
+      expect(resposta.status).toBe(200);
+      expect(await resposta.json()).toEqual({ pedido: { ...pedido, estado: "permitida" } });
+      expect(ligadas).toEqual([`gmail:${orquestrador.id}`]);
+      await aguardarOcioso();
+      expect(orquestrador.ultimoTurno?.texto).toMatch(/^Permissão para Gmail concedida\. Retome agora o pedido do usuário: ".*"\.$/);
+      expect(orquestrador.ultimoTurno?.origem).toBe("continuacao");
+    });
+
+    it("corpo inválido responde 400 e pedido desconhecido responde 404", async () => {
+      expect((await postar(url("p1"), { resolucao: "talvez" })).status).toBe(400);
+      const desconhecido = await postar(url("nada"), { resolucao: "permitida" });
+      expect(desconhecido.status).toBe(404);
+      expect(await desconhecido.json()).toEqual({ erro: "Pedido de permissão não encontrado." });
+    });
+  });
+
   it("aprovar um plano pendente responde 202 com o turno de execução", async () => {
     await planejar();
 
@@ -433,6 +499,38 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(resposta.status).toBe(404);
       expect(await resposta.json()).toEqual({ erro: "Orquestrador não encontrado." });
     });
+
+    it("responde 409 com o nome de outro da mesma pasta e mantém o nome", async () => {
+      const outro = await servico.criarOrquestrador({
+        nome: "Backlog",
+        pastaDeTrabalho: orquestrador.pastaDeTrabalho,
+        configuracao: orquestrador.configuracao,
+      });
+
+      const resposta = await renomear(outro.id, { nome: " painel " });
+
+      expect(resposta.status).toBe(409);
+      expect(await resposta.json()).toEqual({ erro: 'Já existe um orquestrador chamado "painel" nesta pasta.' });
+      expect(outro.nome).toBe("Backlog");
+    });
+  });
+
+  it("POST /orquestradores responde 409 com o nome de outro da mesma pasta, sem diferenciar maiúsculas", async () => {
+    // A pasta de trabalho do POST não existe no disco de quem roda os testes.
+    const existe = vi.spyOn(explorador, "existe").mockResolvedValue(true);
+    const resposta = await postar("/orquestradores", {
+      nome: "  PAINEL ",
+      pastaDeTrabalho: "painel",
+      modeloDoOrquestrador: "opus",
+      modeloDosSubagentes: "sonnet",
+      quantidadeDeSubagentes: { modo: "automatica", limite: 2 },
+      nivelDePermissao: "leitura",
+    });
+
+    expect(resposta.status).toBe(409);
+    expect(await resposta.json()).toEqual({ erro: 'Já existe um orquestrador chamado "PAINEL" nesta pasta.' });
+    expect(repositorio.listar()).toHaveLength(1);
+    existe.mockRestore();
   });
 
   describe("opção \"Permitir commit e push\"", () => {
@@ -710,14 +808,19 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       ["com modo inválido", { texto: "oi", modo: "turbo" }, "Modo do pedido inválido."],
       ["com texto longo demais", { texto: "a".repeat(50_001) }, "O pedido deve ter até 50000 caracteres."],
       [
-        "com anexos",
-        { texto: "oi", anexos: [{ nome: "a.pdf", tipoDeMidia: "application/pdf", base64: "AAAA" }] },
-        "A fila aceita só texto: envie os anexos quando o orquestrador estiver livre.",
-      ],
-      [
         "com o campo antigo imagens",
         { texto: "oi", imagens: [{ nome: "a.png" }] },
-        "A fila aceita só texto: envie os anexos quando o orquestrador estiver livre.",
+        "O campo `imagens` não é mais aceito: envie as imagens e os arquivos em `anexos`.",
+      ],
+      [
+        "com a 6ª imagem",
+        { texto: "oi", anexos: Array.from({ length: 6 }, () => ({ nome: "a.png", tipoDeMidia: "image/png", base64: "AAAA" })) },
+        "Anexe até 5 imagens por mensagem.",
+      ],
+      [
+        "com mais de 10 anexos",
+        { texto: "oi", anexos: Array.from({ length: 11 }, () => ({ nome: "a.pdf", tipoDeMidia: "application/pdf", base64: "AAAA" })) },
+        "Anexe até 10 arquivos por mensagem.",
       ],
     ])("POST /fila %s responde 400", async (_caso, corpo, mensagem) => {
       const resposta = await enfileirar(corpo);
@@ -725,6 +828,44 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(resposta.status).toBe(400);
       expect(await resposta.json()).toEqual({ erro: mensagem });
       expect(orquestrador.fila).toHaveLength(0);
+    });
+
+    it("POST /fila com anexo de formato fora da lista responde 400", async () => {
+      const resposta = await enfileirar({
+        texto: "oi",
+        anexos: [{ nome: "programa.exe", tipoDeMidia: "", base64: "AAAA" }],
+      });
+
+      expect(resposta.status).toBe(400);
+      expect(((await resposta.json()) as { erro: string }).erro).toContain("não dá para anexar");
+      expect(orquestrador.fila).toHaveLength(0);
+    });
+
+    it("POST /fila aceita anexos: grava os arquivos, guarda os dados no pedido e os leva ao turno ao enviar", async () => {
+      const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
+      const resposta = await enfileirar({
+        texto: "veja o print",
+        anexos: [{ nome: "tela.png", tipoDeMidia: "image/png", base64: PNG }],
+      });
+
+      expect(resposta.status).toBe(201);
+      const { pedidoId } = (await resposta.json()) as { pedidoId: string };
+      const dados = orquestrador.fila[0]?.paraDados();
+      expect(dados?.anexos).toMatchObject([{ nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 4 }]);
+      expect(repositorio.eventos.at(-1)).toMatchObject({
+        tipo: "pedido_enfileirado",
+        pedido: { id: pedidoId, anexos: [{ nome: "tela.png" }] },
+      });
+      const arquivo = dados?.anexos?.[0]?.arquivo ?? "";
+      const baixado = await fetch(`${base}/orquestradores/${orquestrador.id}/anexos/${arquivo}`);
+      expect(baixado.status).toBe(200);
+      expect(Buffer.from(await baixado.arrayBuffer()).toString("base64")).toBe(PNG);
+
+      const envio = await postar(`/orquestradores/${orquestrador.id}/fila/${pedidoId}/enviar`);
+      expect(envio.status).toBe(202);
+      await aguardarOcioso();
+      expect(orquestrador.ultimoTurno?.anexos.map((anexo) => anexo.arquivo)).toEqual([arquivo]);
+      expect(motor.pedidos.at(-1)?.anexos.map((anexo) => anexo.nome)).toEqual(["tela.png"]);
     });
 
     it("POST /fila com a fila cheia responde 409", async () => {
@@ -850,6 +991,18 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(orquestrador.ultimoTurno?.texto).toBe("analise");
     });
 
+    it("aceita shell e navegador do agente, até 30 itens, e os leva ao motor como vieram", async () => {
+      const shell = { tipo: "shell", titulo: "zsh", caminho: "/projeto", conteudo: "$ npm test\n3 passed" };
+      const navegador = { tipo: "navegador", titulo: "Exemplo", url: "https://exemplo.com/" };
+      const itens = [shell, navegador, ...Array.from({ length: 28 }, () => nota)];
+
+      const resposta = await postar(`/orquestradores/${orquestrador.id}/mensagens`, { texto: "analise", itensLigados: itens });
+
+      expect(resposta.status).toBe(202);
+      await aguardarOcioso();
+      expect(motor.pedidos.at(-1)?.itensLigados).toEqual(itens);
+    });
+
     it("sem o campo, o pedido vai sem itens ligados", async () => {
       expect((await postar(`/orquestradores/${orquestrador.id}/mensagens`, { texto: "oi" })).status).toBe(202);
       await aguardarOcioso();
@@ -858,16 +1011,26 @@ describe("rotas de orquestradores — modo de planejamento", () => {
     });
 
     it.each<[string, unknown, string]>([
-      ["mais de 10 itens", Array.from({ length: 11 }, () => nota), "Ligue até 10 itens por pedido."],
+      ["mais de 30 itens", Array.from({ length: 31 }, () => nota), "Ligue até 30 itens por pedido."],
       [
         "texto de nota grande demais",
         [{ ...nota, conteudo: "a".repeat(4_001) }],
+        "O texto de cada item ligado deve ter até 4000 caracteres.",
+      ],
+      [
+        "saída de shell grande demais",
+        [{ tipo: "shell", titulo: "zsh", caminho: "/projeto", conteudo: "a".repeat(4_001) }],
         "O texto de cada item ligado deve ter até 4000 caracteres.",
       ],
       ["tipo desconhecido", [{ tipo: "pasta", titulo: "x" }], "Tipo de item ligado inválido."],
       [
         "endereço que não é http",
         [{ ...previa, url: "file:///etc/passwd" }],
+        "O endereço do item ligado deve começar com http:// ou https://.",
+      ],
+      [
+        "navegador com endereço que não é http",
+        [{ tipo: "navegador", titulo: "x", url: "javascript:alert(1)" }],
         "O endereço do item ligado deve começar com http:// ou https://.",
       ],
     ])("recusa %s com 400, na mensagem e na fila", async (_caso, itensLigados, mensagem) => {
@@ -1101,6 +1264,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         subagentesProntos: [],
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
+        motorPadrao: null,
       });
 
       const resposta = await requisitar("PATCH", "/preferencias", { instrucoesPadrao: " Responda curto. " });
@@ -1110,6 +1274,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         subagentesProntos: [],
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
+        motorPadrao: null,
       });
       expect(preferencias.atuais().instrucoesPadrao).toBe("Responda curto.");
 
@@ -1125,15 +1290,42 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(resposta.status).toBe(200);
       expect(await resposta.json()).toEqual({
         instrucoesPadrao: "",
-        subagentesProntos: [{ ...revisor, modelo: "herdar" }],
+        subagentesProntos: [{ ...revisor, modelo: "herdar", ativo: true }],
         perfisDeInstrucoes: [],
         autorrecuperacao: true,
+        motorPadrao: null,
       });
 
       const previa = (await (
         await requisitar("POST", "/previa-do-prompt", { configuracao: orquestrador.configuracao.paraDados() })
       ).json()) as { mensagem: string };
-      expect(previa.mensagem).toContain('  - "revisor": Revisa código.');
+      expect(previa.mensagem).toMatch(/  - "revisor" · .+: Revisa código\./);
+    });
+
+    it("PATCH /preferencias desliga um subagente pronto: some da prévia e o desligamento é avisado uma vez", async () => {
+      desligamentos.length = 0;
+      const pronto = (nome: string, ativo?: boolean) => ({ nome, descricao: `Faz ${nome}.`, prompt: "x", ...(ativo === undefined ? {} : { ativo }) });
+      await requisitar("PATCH", "/preferencias", { subagentesProntos: [pronto("revisor"), pronto("testador")] });
+      expect(desligamentos).toEqual([]);
+
+      const resposta = await requisitar("PATCH", "/preferencias", { subagentesProntos: [pronto("revisor", false), pronto("testador")] });
+      expect(resposta.status).toBe(200);
+      expect(((await resposta.json()) as { subagentesProntos: Array<{ ativo: boolean }> }).subagentesProntos.map((s) => s.ativo)).toEqual([
+        false,
+        true,
+      ]);
+      expect(desligamentos).toEqual([["revisor"]]);
+      const previa = (await (
+        await requisitar("POST", "/previa-do-prompt", { configuracao: { ...configuracaoBasica, subagentesProntos: ["revisor", "testador"] } })
+      ).json()) as { mensagem: string };
+      expect(previa.mensagem).toMatch(/  - "testador" · .+: Faz testador\./);
+      expect(previa.mensagem).not.toContain('"revisor"');
+
+      // Continuar desligado ou mudar outro campo não avisa de novo.
+      await requisitar("PATCH", "/preferencias", { instrucoesPadrao: "Curto." });
+      expect(desligamentos).toEqual([["revisor"]]);
+      expect(preferencias.atuais().subagentesProntos[0]?.ativo).toBe(false);
+      expect((await requisitar("PATCH", "/preferencias", { subagentesProntos: [{ ...pronto("revisor"), ativo: "sim" }] })).status).toBe(400);
     });
 
     it("o POST e o PATCH aceitam a escolha dos subagentes prontos, e a prévia segue a escolha", async () => {
@@ -1166,9 +1358,9 @@ describe("rotas de orquestradores — modo de planejamento", () => {
           mensagem: string;
         }).mensagem;
       expect(await previa("nenhum")).not.toContain("Subagentes prontos");
-      expect(await previa(["testador"])).toContain('  - "testador": Faz testador.');
+      expect(await previa(["testador"])).toMatch(/  - "testador" · .+: Faz testador\./);
       expect(await previa(["testador"])).not.toContain('"revisor"');
-      expect(await previa(undefined)).toContain('  - "revisor": Faz revisor.');
+      expect(await previa(undefined)).toMatch(/  - "revisor" · .+: Faz revisor\./);
     });
 
     it.each<[unknown]>([["alguns"], [42], [[1]], [Array.from({ length: 31 }, (_, i) => `s${i}`)]])(
@@ -1205,6 +1397,7 @@ describe("rotas de orquestradores — modo de planejamento", () => {
         subagentesProntos: [],
         perfisDeInstrucoes: [{ nome: "Backend", texto: "Use Jest.\n\nRode o lint." }],
         autorrecuperacao: true,
+        motorPadrao: null,
       });
       expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({
         perfisDeInstrucoes: [{ nome: "Backend", texto: "Use Jest.\n\nRode o lint." }],
@@ -1283,6 +1476,32 @@ describe("rotas de orquestradores — modo de planejamento", () => {
       expect(previa.origemDasInstrucoes).toBeNull();
       expect(previa.mensagem).not.toContain("instrucoes-do-usuario");
       expect(previa.instrucoesIniciais).toContain("Pasta de trabalho: <pasta de trabalho>");
+    });
+
+    it("a prévia ensina a delegar pela ferramenta do app com subagentes no Codex, e o navegador quando liberado", async () => {
+      const comCodex = {
+        ...configuracaoBasica,
+        motorDosSubagentes: "codex",
+        modeloDosSubagentes: "padrao",
+        nivelDePermissao: "edicao_e_comandos",
+        navegadorDoAgente: true,
+      };
+
+      const resposta = await postar("/previa-do-prompt", { configuracao: comCodex });
+      const previa = (await resposta.json()) as { instrucoesIniciais: string; mensagem: string };
+      const semDelegacao = (await (await postar("/previa-do-prompt", { configuracao: configuracaoBasica })).json()) as {
+        instrucoesIniciais: string;
+        mensagem: string;
+      };
+
+      expect(resposta.status).toBe(200);
+      expect(previa.instrucoesIniciais).toContain("chame a ferramenta delegar_subtarefas");
+      expect(previa.mensagem).toContain("- Como delegar: chame a ferramenta delegar_subtarefas");
+      expect(previa.mensagem).toContain("- Navegador do agente: você tem um navegador próprio");
+      expect(previa.mensagem).toContain("Os subagentes não têm o navegador");
+      expect(semDelegacao.instrucoesIniciais).not.toContain("delegar_subtarefas");
+      expect(semDelegacao.mensagem).not.toContain("delegar_subtarefas");
+      expect(semDelegacao.mensagem).not.toContain("Navegador do agente");
     });
 
     it("a prévia mostra {{pasta}} e {{nome}} com os valores informados", async () => {
@@ -1439,6 +1658,8 @@ describe("rotas de orquestradores — economia de tokens", () => {
 
   beforeEach(async () => {
     consultas.length = 0;
+    // O repositório vale para o describe todo, e o nome é único por pasta.
+    repositorio.orquestradores.clear();
     orquestrador = await servico.criarOrquestrador({
       nome: "Painel",
       pastaDeTrabalho: PastaDeTrabalho.dentroDe(raiz, "painel"),
@@ -1469,6 +1690,18 @@ describe("rotas de orquestradores — economia de tokens", () => {
     expect(resposta.status).toBe(200);
     expect(await resposta.json()).toEqual([
       {
+        nome: "automatico",
+        rotulo: "Automático",
+        descricao: expect.any(String),
+        configuracao: {
+          modelosAutomaticos: true,
+          modeloDoOrquestrador: "sonnet",
+          esforcoDoOrquestrador: "medio",
+          modeloDosSubagentes: "sonnet",
+          esforcoDosSubagentes: "medio",
+        },
+      },
+      {
         nome: "economico",
         rotulo: "Modo econômico",
         descricao: expect.any(String),
@@ -1478,6 +1711,7 @@ describe("rotas de orquestradores — economia de tokens", () => {
           modeloDosSubagentes: "sonnet",
           esforcoDosSubagentes: "medio",
           quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+          modelosAutomaticos: false,
         },
       },
     ]);
@@ -1816,5 +2050,690 @@ describe("rotas de orquestradores — eventos de vários orquestradores numa con
       expect(resposta.status).toBe(200);
       expect(await resposta.json()).toEqual([]);
     });
+  });
+});
+
+describe("rotas de orquestradores — vários motores", () => {
+  const raiz = path.resolve("/projetos");
+  let servidor: Server;
+  let base: string;
+  let repositorio: RepositorioEmMemoria;
+  let motor: MotorImediato;
+  let servico: ServicoDeOrquestracao;
+  const consultas: ConsultaDeEsforcoHerdado[] = [];
+  let ids = 0;
+
+  beforeAll(async () => {
+    repositorio = new RepositorioEmMemoria();
+    motor = new MotorImediato();
+    const explorador = new ExploradorDePastas(raiz);
+    vi.spyOn(explorador, "existe").mockResolvedValue(true);
+    const anexos = new ArmazemDeAnexosEmArquivo(path.join(tmpdir(), "orquestrador-rotas-motores-teste"));
+    const preferencias = new PreferenciasEmMemoria();
+    servico = new ServicoDeOrquestracao({
+      repositorio,
+      motor,
+      execucoes: new ControleDeExecucoesEmMemoria(),
+      publicador: { publicar: () => undefined, sinalizar: () => undefined },
+      anexos,
+      worktrees: {
+        preparar: async (_id, pastaDeTrabalho) => ({ cwd: pastaDeTrabalho, worktree: null }),
+        concluir: async () => false,
+      },
+      pastaDeArtefatos: (orquestradorId) => path.join(tmpdir(), "orquestrador-rotas-motores-artefatos", orquestradorId),
+      preferencias,
+      gerarId: () => `m${++ids}`,
+      agora: () => new Date("2026-10-28T12:00:00Z"),
+      esforcoDaMaquina: {
+        herdadoPara: async (consulta: ConsultaDeEsforcoHerdado) => {
+          consultas.push(consulta);
+          return EsforcoHerdado.criar({ nivel: "maximo", origem: "CLAUDE_CODE_EFFORT_LEVEL", modelo: null });
+        },
+      },
+    });
+
+    const aplicacao = express();
+    aplicacao.use(express.json());
+    aplicacao.use(
+      "/api",
+      criarOrquestradoresRoutes({
+        servico,
+        repositorio,
+        canal: new CanalDeEventos(),
+        explorador,
+        anexos,
+        preferencias,
+        pastaRaiz: raiz,
+        // Um agente ACP cadastrado (Qwen Code) existe ao lado dos embutidos.
+        motorExiste: (motor) => ehMotorEmbutido(motor) || motor === "qwen-code",
+      }),
+    );
+    servidor = aplicacao.listen(0, "127.0.0.1");
+    await once(servidor, "listening");
+    base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api`;
+  });
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    servidor.close();
+    await once(servidor, "close");
+  });
+
+  beforeEach(() => {
+    consultas.length = 0;
+    // O repositório vale para o describe todo, e o nome é único por pasta.
+    repositorio.orquestradores.clear();
+  });
+
+  const criacao = {
+    nome: "Novo",
+    pastaDeTrabalho: raiz,
+    modeloDoOrquestrador: "opus",
+    modeloDosSubagentes: "haiku",
+    quantidadeDeSubagentes: { modo: "fixa", limite: 1 },
+    nivelDePermissao: "leitura",
+  };
+
+  async function requisitar(metodo: string, caminho: string, corpo?: unknown): Promise<Response> {
+    return fetch(`${base}${caminho}`, {
+      method: metodo,
+      headers: { "Content-Type": "application/json" },
+      ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+    });
+  }
+
+  async function criar(extra: Record<string, unknown> = {}): Promise<{ id: string; configuracao: Record<string, unknown> }> {
+    const resposta = await requisitar("POST", "/orquestradores", { ...criacao, ...extra });
+    expect(resposta.status).toBe(201);
+    return (await resposta.json()) as { id: string; configuracao: Record<string, unknown> };
+  }
+
+  const alterar = (id: string, corpo: unknown) => requisitar("PATCH", `/orquestradores/${id}/configuracao`, corpo);
+
+  const padroes = { motorDoOrquestrador: "claude-code", motorDosSubagentes: "claude-code", ordemDeReserva: [] };
+
+  it("o POST sem os campos novos cria como sempre: Claude Code nos dois papéis, os mesmos modelos e sem reserva", async () => {
+    const criado = await criar();
+
+    expect(criado.configuracao).toMatchObject({ ...padroes, modeloDoOrquestrador: "opus", modeloDosSubagentes: "haiku" });
+    const detalhe = (await (await fetch(`${base}/orquestradores/${criado.id}`)).json()) as { configuracao: unknown };
+    expect(detalhe.configuracao).toMatchObject(padroes);
+    const lista = (await (await fetch(`${base}/orquestradores`)).json()) as Array<{ id: string; configuracao: unknown }>;
+    expect(lista.find((item) => item.id === criado.id)?.configuracao).toMatchObject(padroes);
+  });
+
+  it("o POST aceita o motor de cada papel, modelos do motor e a ordem de reserva, e os devolve", async () => {
+    const criado = await criar({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "gpt-5.1-codex",
+      motorDosSubagentes: "copilot",
+      modeloDosSubagentes: "padrao",
+      ordemDeReserva: ["claude-code", "copilot"],
+    });
+
+    expect(criado.configuracao).toMatchObject({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "gpt-5.1-codex",
+      motorDosSubagentes: "copilot",
+      modeloDosSubagentes: "padrao",
+      ordemDeReserva: ["claude-code", "copilot"],
+    });
+    expect(repositorio.buscarPorId(criado.id)?.configuracao.motoresEmOrdem).toEqual(["codex", "claude-code", "copilot"]);
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ["motor do orquestrador desconhecido", { motorDoOrquestrador: "grok" }, "Motor desconhecido: grok."],
+    ["motor do orquestrador sem a forma de um id", { motorDoOrquestrador: "Grok CLI!" }, "Motor do orquestrador inválido."],
+    ["motor dos subagentes que não é texto", { motorDosSubagentes: 3 }, "Motor dos subagentes inválido."],
+    ["motor dos subagentes desconhecido", { motorDosSubagentes: "opencode", modeloDosSubagentes: "padrao" }, "Motor desconhecido: opencode."],
+    ["reserva com motor desconhecido", { ordemDeReserva: ["grok"] }, "Motor desconhecido: grok."],
+    ["reserva que não é uma lista", { ordemDeReserva: "codex" }, "A ordem de reserva deve ser uma lista de motores."],
+    ["reserva com motor repetido", { ordemDeReserva: ["codex", "codex"] }, "A ordem de reserva não pode repetir motores."],
+    ["reserva com o motor do orquestrador", { ordemDeReserva: ["claude-code"] }, "O motor do orquestrador não pode estar na ordem de reserva."],
+    ["modelo que não serve ao Claude Code", { modeloDoOrquestrador: "gpt-5" }, "Modelo do orquestrador inválido."],
+    ["modelo com caracteres proibidos", { motorDoOrquestrador: "codex", modeloDoOrquestrador: "gpt 5; rm" }, "Modelo do orquestrador inválido."],
+    ["'padrao' no Claude Code", { modeloDosSubagentes: "padrao" }, "Modelo dos subagentes inválido."],
+  ])("o POST recusa %s com 400", async (_nome, extra, mensagem) => {
+    const total = repositorio.listar().length;
+
+    const resposta = await requisitar("POST", "/orquestradores", { ...criacao, ...extra });
+
+    expect(resposta.status).toBe(400);
+    expect(await resposta.json()).toEqual({ erro: mensagem });
+    expect(repositorio.listar()).toHaveLength(total);
+  });
+
+  it("aceita um agente ACP cadastrado em qualquer papel e na reserva, e o turno vai a ele pelo id", async () => {
+    const criado = await criar({
+      motorDoOrquestrador: "qwen-code",
+      modeloDoOrquestrador: "padrao",
+      ordemDeReserva: ["claude-code"],
+    });
+    expect(criado.configuracao).toMatchObject({ motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "padrao" });
+
+    const nosSubagentes = await alterar(criado.id, { motorDosSubagentes: "qwen-code", ordemDeReserva: ["codex"] });
+    expect(nosSubagentes.status).toBe(200);
+    const previa = await requisitar("POST", "/previa-do-prompt", {
+      configuracao: { ...criacao, motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "padrao" },
+    });
+    expect(previa.status).toBe(200);
+
+    await requisitar("POST", `/orquestradores/${criado.id}/mensagens`, { texto: "oi" });
+    await vi.waitFor(() => expect(repositorio.buscarPorId(criado.id)?.situacao).toBe("ocioso"));
+    expect(motor.pedidos.at(-1)).toMatchObject({ motor: "qwen-code" });
+    expect(repositorio.eventos.find((evento) => evento.tipo === "turno_iniciado")).toMatchObject({ motor: "qwen-code" });
+  });
+
+  it("o PATCH troca o motor e a reserva; trocar o motor sem escolher o modelo volta ao modelo padrão dele", async () => {
+    const criado = await criar();
+
+    const resposta = await alterar(criado.id, { motorDoOrquestrador: "codex", ordemDeReserva: ["claude-code"] });
+
+    expect(resposta.status).toBe(200);
+    expect(((await resposta.json()) as { configuracao: unknown }).configuracao).toMatchObject({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "padrao",
+      // O outro papel não muda.
+      motorDosSubagentes: "claude-code",
+      modeloDosSubagentes: "haiku",
+      ordemDeReserva: ["claude-code"],
+    });
+    expect(repositorio.eventos.at(-1)).toMatchObject({
+      tipo: "configuracao_alterada",
+      configuracao: { motorDoOrquestrador: "codex", ordemDeReserva: ["claude-code"] },
+    });
+  });
+
+  it("o PATCH aceita o motor junto com o modelo, e só o modelo vale para o motor que o Orquestrador já tem", async () => {
+    const criado = await criar();
+
+    const noCodex = await alterar(criado.id, { motorDoOrquestrador: "codex", modeloDoOrquestrador: "gpt-5" });
+    const soOModelo = await alterar(criado.id, { modeloDoOrquestrador: "o3-mini" });
+    const invalido = await alterar(criado.id, { modeloDoOrquestrador: "modelo/com/barra" });
+
+    expect(((await noCodex.json()) as { configuracao: unknown }).configuracao).toMatchObject({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "gpt-5",
+    });
+    expect(((await soOModelo.json()) as { configuracao: unknown }).configuracao).toMatchObject({ modeloDoOrquestrador: "o3-mini" });
+    expect(invalido.status).toBe(400);
+    expect(await invalido.json()).toEqual({ erro: "Modelo do orquestrador inválido." });
+  });
+
+  it("o PATCH sem os campos novos mantém o motor e a reserva, e outro campo não os desfaz", async () => {
+    const criado = await criar({ ordemDeReserva: ["codex"] });
+
+    const resposta = await alterar(criado.id, { nivelDePermissao: "edicao" });
+
+    expect(((await resposta.json()) as { configuracao: unknown }).configuracao).toMatchObject({
+      ...padroes,
+      ordemDeReserva: ["codex"],
+      nivelDePermissao: "edicao",
+    });
+  });
+
+  it("o PATCH recusa, com mensagem clara, reserva e modelo que não servem ao motor atual", async () => {
+    const criado = await criar();
+    const recusas: Array<[Record<string, unknown>, string]> = [
+      [{ modeloDoOrquestrador: "gpt-5" }, "Modelo inválido. Use opus, sonnet ou haiku."],
+      [{ ordemDeReserva: ["claude-code"] }, "O motor do orquestrador não pode estar na ordem de reserva."],
+      [{ ordemDeReserva: ["codex", "codex"] }, "A ordem de reserva não pode repetir motores."],
+      [{ motorDoOrquestrador: "grok" }, "Motor desconhecido: grok."],
+      [{ ordemDeReserva: [1] }, "Motor de reserva inválido."],
+    ];
+
+    for (const [corpo, mensagem] of recusas) {
+      const resposta = await alterar(criado.id, corpo);
+      expect(resposta.status).toBe(400);
+      expect(await resposta.json()).toEqual({ erro: mensagem });
+    }
+    expect(repositorio.buscarPorId(criado.id)?.configuracao.paraDados()).toMatchObject({
+      ...padroes,
+      modeloDoOrquestrador: "opus",
+    });
+  });
+
+  it("a prévia do prompt aceita a configuração com os campos novos (e sem eles)", async () => {
+    const sem = await requisitar("POST", "/previa-do-prompt", { configuracao: criacao });
+    const com = await requisitar("POST", "/previa-do-prompt", {
+      configuracao: { ...criacao, motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao", ordemDeReserva: ["claude-code"] },
+    });
+    const invalida = await requisitar("POST", "/previa-do-prompt", { configuracao: { ...criacao, modeloDoOrquestrador: "turbo" } });
+
+    expect(sem.status).toBe(200);
+    expect(com.status).toBe(200);
+    expect(invalida.status).toBe(400);
+    expect(await invalida.json()).toEqual({ erro: "Modelo do orquestrador inválido." });
+  });
+
+  it("compactar conversas longas nasce desligada, é criada e alterada pela API e recusa valor inválido", async () => {
+    const criado = await criar();
+    expect(criado.configuracao).toMatchObject({ compactarConversasLongas: false });
+
+    const ligada = await alterar(criado.id, { compactarConversasLongas: true });
+    expect(ligada.status).toBe(200);
+    expect(((await ligada.json()) as { configuracao: unknown }).configuracao).toMatchObject({
+      compactarConversasLongas: true,
+    });
+    const comOpcao = await criar({ nome: "Compacta", compactarConversasLongas: true });
+    expect(comOpcao.configuracao).toMatchObject({ compactarConversasLongas: true });
+
+    const invalida = await alterar(criado.id, { compactarConversasLongas: "sim" });
+    expect(invalida.status).toBe(400);
+    expect(await invalida.json()).toEqual({ erro: 'A opção "Compactar conversas longas" deve ser verdadeira ou falsa.' });
+  });
+
+  it("o navegador do agente nasce desligado, é criado e alterado pela API e vai ao pedido de turno", async () => {
+    const criado = await criar();
+    expect(criado.configuracao).toMatchObject({ navegadorDoAgente: false });
+
+    const ligado = await alterar(criado.id, { navegadorDoAgente: true });
+    expect(ligado.status).toBe(200);
+    expect(((await ligado.json()) as { configuracao: unknown }).configuracao).toMatchObject({ navegadorDoAgente: true });
+    // Outro campo não o desliga.
+    const outro = await alterar(criado.id, { nivelDePermissao: "edicao_e_comandos" });
+    expect(((await outro.json()) as { configuracao: unknown }).configuracao).toMatchObject({
+      navegadorDoAgente: true,
+      nivelDePermissao: "edicao_e_comandos",
+    });
+
+    const comNavegador = await criar({ nome: "Com navegador", navegadorDoAgente: true });
+    expect(comNavegador.configuracao).toMatchObject({ navegadorDoAgente: true });
+    await requisitar("POST", `/orquestradores/${comNavegador.id}/mensagens`, { texto: "oi" });
+    await vi.waitFor(() => expect(repositorio.buscarPorId(comNavegador.id)?.situacao).toBe("ocioso"));
+    expect(motor.pedidos.at(-1)?.configuracao.navegadorDoAgente).toBe(true);
+  });
+
+  it("recusa, com mensagem clara, o navegador do agente que não é verdadeiro ou falso", async () => {
+    const criado = await criar();
+
+    const naCriacao = await requisitar("POST", "/orquestradores", { ...criacao, navegadorDoAgente: "sim" });
+    const naAlteracao = await alterar(criado.id, { navegadorDoAgente: 1 });
+
+    for (const resposta of [naCriacao, naAlteracao]) {
+      expect(resposta.status).toBe(400);
+      expect(await resposta.json()).toEqual({ erro: 'A opção "Navegador do agente" deve ser verdadeira ou falsa.' });
+    }
+  });
+
+  it("o motor que o Orquestrador usa vai ao motor de agentes no pedido de turno", async () => {
+    const criado = await criar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao" });
+
+    const resposta = await requisitar("POST", `/orquestradores/${criado.id}/mensagens`, { texto: "oi" });
+
+    expect(resposta.status).toBe(202);
+    await vi.waitFor(() => expect(repositorio.buscarPorId(criado.id)?.situacao).toBe("ocioso"));
+    expect(motor.pedidos.at(-1)).toMatchObject({ motor: "codex", contextoDaTroca: null, sessaoId: "", sessaoIniciada: false });
+  });
+
+  it("GET /esforco-herdado: só o Claude Code herda esforço; com motor novo no papel, ele vem nulo", async () => {
+    const resposta = await fetch(
+      `${base}/esforco-herdado?motorDoOrquestrador=codex&modeloDoOrquestrador=padrao&modeloDosSubagentes=opus&pasta=painel`,
+    );
+
+    expect(resposta.status).toBe(200);
+    expect(await resposta.json()).toEqual({
+      orquestrador: null,
+      subagentes: { nivel: "maximo", origem: "CLAUDE_CODE_EFFORT_LEVEL", modelo: null, deveAvisar: true },
+    });
+    expect(consultas.map((consulta) => consulta.modelo)).toEqual(["opus"]);
+  });
+
+  it.each<[string, string]>([
+    ["motorDoOrquestrador=grok&modeloDoOrquestrador=opus&modeloDosSubagentes=opus&pasta=painel", "Motor desconhecido: grok."],
+    ["modeloDoOrquestrador=gpt-5&modeloDosSubagentes=opus&pasta=painel", "Modelo do orquestrador inválido."],
+  ])("GET /esforco-herdado recusa %s com 400", async (query, mensagem) => {
+    const resposta = await fetch(`${base}/esforco-herdado?${query}`);
+
+    expect(resposta.status).toBe(400);
+    expect(await resposta.json()).toEqual({ erro: mensagem });
+  });
+});
+/** Motor que fica trabalhando até ser abortado. */
+class MotorQueNaoTermina implements MotorDeAgentes {
+  async executarTurno(_pedido: PedidoDeTurno, aoObservar: (evento: EventoDoMotor) => void, sinal: AbortSignal): Promise<ResultadoDoTurno> {
+    aoObservar({ tipo: "sessao_iniciada" });
+    return new Promise((resolver) => {
+      sinal.addEventListener("abort", () => resolver({ sucesso: false, motivo: "parado", uso: null }));
+    });
+  }
+}
+
+describe("rotas de orquestradores — pausar e continuar (ADR-51)", () => {
+  const raiz = path.resolve("/projetos");
+  let servidor: Server;
+  let base: string;
+  let servico: ServicoDeOrquestracao;
+  let execucoes: ControleDeExecucoesEmMemoria;
+  let ids = 0;
+
+  beforeAll(async () => {
+    const repositorio = new RepositorioEmMemoria();
+    const anexos = new ArmazemDeAnexosEmArquivo(path.join(tmpdir(), "orquestrador-rotas-teste"));
+    const preferencias = new PreferenciasEmMemoria();
+    const congelados = new Set<string>();
+    execucoes = new ControleDeExecucoesEmMemoria({
+      congelar: (id) => congelados.add(id) !== undefined,
+      descongelar: (id) => congelados.delete(id),
+    });
+    servico = new ServicoDeOrquestracao({
+      repositorio,
+      motor: new MotorQueNaoTermina(),
+      execucoes,
+      publicador: { publicar: () => undefined, sinalizar: () => undefined },
+      anexos,
+      worktrees: {
+        preparar: async (_id, pastaDeTrabalho) => ({ cwd: pastaDeTrabalho, worktree: null }),
+        concluir: async () => false,
+      },
+      pastaDeArtefatos: (orquestradorId) => path.join(tmpdir(), "orquestrador-rotas-teste-artefatos", orquestradorId),
+      preferencias,
+      gerarId: () => `p${++ids}`,
+      agora: () => new Date("2026-11-18T12:00:00Z"),
+    });
+    const aplicacao = express();
+    aplicacao.use(express.json());
+    aplicacao.use(
+      "/api",
+      criarOrquestradoresRoutes({
+        servico,
+        repositorio,
+        canal: new CanalDeEventos(),
+        explorador: new ExploradorDePastas(raiz),
+        anexos,
+        preferencias,
+        pastaRaiz: raiz,
+      }),
+    );
+    servidor = aplicacao.listen(0, "127.0.0.1");
+    await once(servidor, "listening");
+    base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api`;
+  });
+
+  afterAll(async () => {
+    execucoes.cancelarTodas();
+    servidor.close();
+    await once(servidor, "close");
+  });
+
+  async function postar(caminho: string, corpo?: unknown): Promise<Response> {
+    return fetch(`${base}${caminho}`, {
+      method: "POST",
+      headers: corpo === undefined ? {} : { "Content-Type": "application/json" },
+      ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+    });
+  }
+
+  it("pausar e continuar respondem 202 com a pausa e o modo; fora de hora, 409", async () => {
+    const orquestrador = await servico.criarOrquestrador({
+      nome: "Painel",
+      pastaDeTrabalho: PastaDeTrabalho.dentroDe(raiz, "painel"),
+      configuracao: {
+        modeloDoOrquestrador: "opus",
+        modeloDosSubagentes: "sonnet",
+        quantidadeDeSubagentes: { modo: "automatica", limite: 2 },
+        nivelDePermissao: "edicao",
+      },
+    });
+    const id = orquestrador.id;
+    expect((await postar(`/orquestradores/${id}/pausar`)).status).toBe(409);
+    expect((await postar(`/orquestradores/${id}/continuar`)).status).toBe(409);
+
+    const mensagem = await postar(`/orquestradores/${id}/mensagens`, { texto: "faça" });
+    const { turnoId } = (await mensagem.json()) as { turnoId: string };
+
+    const pausar = await postar(`/orquestradores/${id}/pausar`);
+    expect(pausar.status).toBe(202);
+    expect(await pausar.json()).toEqual({ pausa: { desde: "2026-11-18T12:00:00.000Z", modo: "congelado" } });
+    expect((await postar(`/orquestradores/${id}/pausar`)).status).toBe(409);
+
+    const detalhe = (await (await fetch(`${base}/orquestradores/${id}`)).json()) as { situacao: string; pausa: unknown };
+    expect(detalhe).toMatchObject({ situacao: "pausado", pausa: { modo: "congelado" } });
+
+    const continuar = await postar(`/orquestradores/${id}/continuar`);
+    expect(continuar.status).toBe(202);
+    expect(await continuar.json()).toEqual({ modo: "congelado" });
+    expect((await postar(`/orquestradores/${id}/continuar`)).status).toBe(409);
+
+    // Mensagem com o orquestrador congelado: tira da pausa, entra na frente da fila e vem o pedidoId.
+    await postar(`/orquestradores/${id}/pausar`);
+    const durante = await postar(`/orquestradores/${id}/mensagens`, { texto: "e mais isto" });
+    expect(durante.status).toBe(202);
+    const corpo = (await durante.json()) as { turnoId: string; pedidoId: string };
+    expect(corpo.turnoId).toBe(turnoId);
+    expect(orquestrador.fila[0]?.id).toBe(corpo.pedidoId);
+    expect(orquestrador.situacao).toBe("trabalhando");
+  });
+});
+
+describe("rotas de orquestradores — motor padrão dos novos (ADR-55)", () => {
+  const raiz = path.resolve("/projetos");
+  let servidor: Server;
+  let base: string;
+  let repositorio: RepositorioEmMemoria;
+  let preferencias: PreferenciasEmMemoria;
+  let situacao: ProntidaoDoMotor[] = [];
+  const listar = vi.fn(async (): Promise<readonly ProntidaoDoMotor[]> => situacao);
+  const consultas: ConsultaDeEsforcoHerdado[] = [];
+  let ids = 0;
+
+  const pronto = (motor: string): ProntidaoDoMotor => ({ motor, instalado: true, logado: true });
+  const ausente = (motor: string): ProntidaoDoMotor => ({ motor, instalado: false, logado: null });
+
+  beforeAll(async () => {
+    repositorio = new RepositorioEmMemoria();
+    preferencias = new PreferenciasEmMemoria();
+    const explorador = new ExploradorDePastas(raiz);
+    vi.spyOn(explorador, "existe").mockResolvedValue(true);
+    const anexos = new ArmazemDeAnexosEmArquivo(path.join(tmpdir(), "orquestrador-rotas-motor-padrao-teste"));
+    const motorPadrao = new ServicoDoMotorPadrao({ preferencias, situacao: { listar } });
+    const servico = new ServicoDeOrquestracao({
+      repositorio,
+      motor: new MotorImediato(),
+      execucoes: new ControleDeExecucoesEmMemoria(),
+      publicador: { publicar: () => undefined, sinalizar: () => undefined },
+      anexos,
+      worktrees: {
+        preparar: async (_id, pastaDeTrabalho) => ({ cwd: pastaDeTrabalho, worktree: null }),
+        concluir: async () => false,
+      },
+      pastaDeArtefatos: (orquestradorId) => path.join(tmpdir(), "orquestrador-rotas-motor-padrao-artefatos", orquestradorId),
+      preferencias,
+      motorPadrao,
+      gerarId: () => `mp${++ids}`,
+      agora: () => new Date("2026-11-30T12:00:00Z"),
+      esforcoDaMaquina: {
+        herdadoPara: async (consulta: ConsultaDeEsforcoHerdado) => {
+          consultas.push(consulta);
+          return EsforcoHerdado.criar({ nivel: "maximo", origem: "CLAUDE_CODE_EFFORT_LEVEL", modelo: null });
+        },
+      },
+    });
+
+    const aplicacao = express();
+    aplicacao.use(express.json());
+    aplicacao.use(
+      "/api",
+      criarOrquestradoresRoutes({
+        servico,
+        repositorio,
+        canal: new CanalDeEventos(),
+        explorador,
+        anexos,
+        preferencias,
+        pastaRaiz: raiz,
+        motorExiste: (motor) => ehMotorEmbutido(motor) || motor === "qwen-code",
+        motorPadrao: () => motorPadrao.efetivo(),
+      }),
+    );
+    servidor = aplicacao.listen(0, "127.0.0.1");
+    await once(servidor, "listening");
+    base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}/api`;
+  });
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    servidor.close();
+    await once(servidor, "close");
+  });
+
+  beforeEach(() => {
+    repositorio.orquestradores.clear();
+    preferencias.preferencias = PreferenciasGlobais.vazias();
+    situacao = [pronto("claude-code"), pronto("codex"), pronto("copilot"), pronto("antigravity")];
+    listar.mockClear();
+    consultas.length = 0;
+  });
+
+  const criacao = {
+    nome: "Novo",
+    pastaDeTrabalho: raiz,
+    modeloDoOrquestrador: "opus",
+    modeloDosSubagentes: "haiku",
+    quantidadeDeSubagentes: { modo: "fixa", limite: 1 },
+    nivelDePermissao: "leitura",
+  };
+
+  async function requisitar(metodo: string, caminho: string, corpo?: unknown): Promise<Response> {
+    return fetch(`${base}${caminho}`, {
+      method: metodo,
+      headers: { "Content-Type": "application/json" },
+      ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
+    });
+  }
+
+  async function criar(extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const resposta = await requisitar("POST", "/orquestradores", { ...criacao, ...extra });
+    expect(resposta.status).toBe(201);
+    return ((await resposta.json()) as { configuracao: Record<string, unknown> }).configuracao;
+  }
+
+  it("PATCH /preferencias grava o motor padrão, volta ao Automático com null e recusa motor desconhecido ou mal formado", async () => {
+    expect(await (await requisitar("GET", "/preferencias")).json()).toMatchObject({ motorPadrao: null });
+
+    const codex = await requisitar("PATCH", "/preferencias", { motorPadrao: "codex" });
+    expect(codex.status).toBe(200);
+    expect(await codex.json()).toMatchObject({ motorPadrao: "codex" });
+    // Um agente ACP cadastrado também serve; mudar outro campo não mexe no motor padrão.
+    expect((await requisitar("PATCH", "/preferencias", { motorPadrao: "qwen-code" })).status).toBe(200);
+    await requisitar("PATCH", "/preferencias", { instrucoesPadrao: "Curto." });
+    expect(preferencias.atuais().motorPadrao).toBe("qwen-code");
+
+    for (const [motorPadrao, erro] of [
+      ["nao-existe", "Motor desconhecido: nao-existe."],
+      ["Não É Id", "Motor padrão inválido."],
+      [3, "Motor padrão inválido."],
+    ] as const) {
+      const recusada = await requisitar("PATCH", "/preferencias", { motorPadrao });
+      expect(recusada.status).toBe(400);
+      expect(await recusada.json()).toEqual({ erro });
+    }
+    expect(preferencias.atuais().motorPadrao).toBe("qwen-code");
+
+    const automatico = await requisitar("PATCH", "/preferencias", { motorPadrao: null });
+    expect(await automatico.json()).toMatchObject({ motorPadrao: null, instrucoesPadrao: "Curto." });
+  });
+
+  it("PATCH /preferencias aceita subagente pronto com motor próprio e recusa motor desconhecido ou mal formado", async () => {
+    const campos = { descricao: "Valida o cliente.", prompt: "Valide." };
+    const aceita = await requisitar("PATCH", "/preferencias", {
+      subagentesProntos: [
+        { ...campos, nome: "cliente-validador", motor: "codex", modelo: "gpt-6.2-sol" },
+        { ...campos, nome: "no-agente", motor: "qwen-code", modelo: "herdar" },
+        { ...campos, nome: "antigo", modelo: "haiku" },
+      ],
+    });
+    expect(aceita.status).toBe(200);
+    const prontos = ((await aceita.json()) as { subagentesProntos: Record<string, unknown>[] }).subagentesProntos;
+    expect(prontos.map(({ nome, motor, modelo }) => [nome, motor, modelo])).toEqual([
+      ["cliente-validador", "codex", "gpt-6.2-sol"],
+      ["no-agente", "qwen-code", "herdar"],
+      ["antigo", undefined, "haiku"],
+    ]);
+
+    for (const [subagente, erro] of [
+      [{ ...campos, nome: "x", motor: "grok" }, 'Motor desconhecido no subagente pronto "x": grok.'],
+      [{ ...campos, nome: "x", motor: "Não É Id" }, "Motor do subagente pronto inválido."],
+      [{ ...campos, nome: "x", motor: "qwen-code", modelo: "padrao" }, 'O subagente "x" roda no agente qwen-code, que usa o modelo configurado nele: o modelo deve ser "herdar".'],
+    ] as const) {
+      const recusada = await requisitar("PATCH", "/preferencias", { subagentesProntos: [subagente] });
+      expect(recusada.status).toBe(400);
+      expect(await recusada.json()).toEqual({ erro });
+    }
+    expect(preferencias.atuais().subagentesProntos.map((subagente) => subagente.nome)).toEqual([
+      "cliente-validador",
+      "no-agente",
+      "antigo",
+    ]);
+  });
+
+  it("o POST sem motor cria na preferência instalada, com os modelos do Claude trocados pelo padrão do CLI", async () => {
+    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "codex" });
+
+    expect(await criar()).toMatchObject({
+      motorDoOrquestrador: "codex",
+      modeloDoOrquestrador: "padrao",
+      motorDosSubagentes: "codex",
+      modeloDosSubagentes: "padrao",
+      ordemDeReserva: [],
+    });
+  });
+
+  it("sem preferência, ou com ela não instalada, o POST usa o primeiro motor pronto; sem nenhum, o Claude Code", async () => {
+    situacao = [ausente("claude-code"), { motor: "codex", instalado: true, logado: false }, pronto("copilot"), ausente("antigravity")];
+    expect(await criar()).toMatchObject({ motorDoOrquestrador: "copilot", motorDosSubagentes: "copilot" });
+
+    repositorio.orquestradores.clear();
+    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "antigravity" });
+    expect(await criar()).toMatchObject({ motorDoOrquestrador: "copilot", modeloDoOrquestrador: "padrao" });
+
+    repositorio.orquestradores.clear();
+    situacao = [ausente("claude-code"), ausente("codex"), ausente("copilot"), ausente("antigravity")];
+    expect(await criar()).toMatchObject({
+      motorDoOrquestrador: "claude-code",
+      modeloDoOrquestrador: "opus",
+      motorDosSubagentes: "claude-code",
+      modeloDosSubagentes: "haiku",
+    });
+  });
+
+  it("os motores informados valem sem consultar o padrão; só o papel sem motor o recebe", async () => {
+    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "codex" });
+
+    expect(await criar({ motorDoOrquestrador: "claude-code", motorDosSubagentes: "claude-code" })).toMatchObject({
+      motorDoOrquestrador: "claude-code",
+      motorDosSubagentes: "claude-code",
+    });
+    expect(listar).not.toHaveBeenCalled();
+
+    repositorio.orquestradores.clear();
+    expect(await criar({ motorDoOrquestrador: "claude-code" })).toMatchObject({
+      motorDoOrquestrador: "claude-code",
+      modeloDoOrquestrador: "opus",
+      motorDosSubagentes: "codex",
+      modeloDosSubagentes: "padrao",
+    });
+  });
+
+  it("o modelo de um papel sem motor é conferido com o motor padrão efetivo, com a mensagem de sempre", async () => {
+    const resposta = await requisitar("POST", "/orquestradores", { ...criacao, modeloDoOrquestrador: "gpt-5" });
+
+    expect(resposta.status).toBe(400);
+    expect(await resposta.json()).toEqual({ erro: "Modelo do orquestrador inválido." });
+    expect(repositorio.orquestradores.size).toBe(0);
+  });
+
+  it("a consulta de esforço do formulário sem motor usa o motor padrão efetivo", async () => {
+    preferencias.preferencias = PreferenciasGlobais.de({ motorPadrao: "codex" });
+    const consulta = "modeloDoOrquestrador=opus&modeloDosSubagentes=sonnet&pasta=painel";
+
+    // No Codex nada é herdado do Claude Code da máquina.
+    expect(await (await requisitar("GET", `/esforco-herdado?${consulta}`)).json()).toEqual({ orquestrador: null, subagentes: null });
+    expect(consultas).toHaveLength(0);
+
+    // Com os motores informados (o que a tela manda), vale o Claude Code.
+    const noClaude = await requisitar("GET", `/esforco-herdado?${consulta}&motorDoOrquestrador=claude-code&motorDosSubagentes=claude-code`);
+    expect(((await noClaude.json()) as { orquestrador: { nivel: string } }).orquestrador.nivel).toBe("maximo");
+    expect(consultas.map((item) => item.modelo)).toEqual(["opus", "sonnet"]);
   });
 });

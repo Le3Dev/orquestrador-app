@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { api, ErroDaApi } from "../api/cliente";
 import type { ClassificacaoDaEscuta, PedidoDeClassificacaoDaEscuta } from "../api/tipos";
 import {
@@ -53,7 +54,15 @@ export const MAXIMO_DE_TRECHOS_NA_TELA = 200;
  * provisório aparecer mais cedo, e como a passada só entra com o motor livre
  * (`passadasEmVoo === 0`) um motor lento apenas fica no ritmo dele, sem fila.
  */
-export const AUDIO_NOVO_PARA_PASSADA_MS = 700;
+export const AUDIO_NOVO_PARA_PASSADA_MS = 500;
+
+/**
+ * Passada parcial descartada (o motor estava ocupado, ex.: com o ditado): em
+ * vez de esperar outro `AUDIO_NOVO_PARA_PASSADA_MS` de áudio, tenta de novo
+ * com só isto de áudio novo. Sem isso, cada descarte atrasava o texto
+ * provisório em quase um segundo.
+ */
+export const REPETIR_PASSADA_DESCARTADA_MS = 200;
 
 /**
  * Ao sair do modo invisível, a captura espera isto antes de ser desligada (o
@@ -169,10 +178,10 @@ function mensagemDe(erro: unknown): string {
   return erro instanceof Error ? erro.message : String(erro);
 }
 
-function mensagemDoErroDeTranscricao(erro: unknown, prefixo = "A transcrição da escuta falhou"): string {
+function mensagemDoErroDeTranscricao(erro: unknown, prefixo = t("chatETelas.escuta.transcricaoFalhou")): string {
   const mensagem = mensagemDe(erro);
   if (/fetch|network|Failed to load|download/i.test(mensagem)) {
-    return "Não foi possível baixar o modelo de voz da escuta. Confira a internet; a escuta tenta de novo na próxima fala.";
+    return t("chatETelas.escuta.modeloNaoBaixou");
   }
   return `${prefixo}: ${mensagem}`;
 }
@@ -539,7 +548,7 @@ export class SessaoDaEscuta {
       (erro: unknown) => {
         // Parada, pausada ou já com erro (ex.: a captura falhou), a mensagem do motor não substitui a da tela.
         if (preparo !== this.preparo || (this.fase !== "iniciando" && this.fase !== "escutando")) return;
-        this.erro = mensagemDoErroDeTranscricao(erro, "O motor de transcrição da escuta não pôde ser preparado");
+        this.erro = mensagemDoErroDeTranscricao(erro, t("chatETelas.escuta.motorNaoPreparado"));
         this.emitir();
       },
     );
@@ -639,6 +648,12 @@ export class SessaoDaEscuta {
     const fala = this.fala;
     if (fala === null || !this.cortador.emAndamento) return;
     this.completarBuffer(fala, janelas.amostras, antesMs);
+    this.pedirPassadaParcialSePreciso(fala, geracao);
+  }
+
+  /** Dispara uma passada parcial se o motor está livre e já há áudio novo suficiente. */
+  private pedirPassadaParcialSePreciso(fala: FalaEmAndamento, geracao: number): void {
+    if (geracao !== this.geracao || this.fala !== fala || !this.cortador.emAndamento) return;
     if (this.passadasEmVoo === 0 && fala.buffer.fimMs - fala.fimDaUltimaPassadaMs >= AUDIO_NOVO_PARA_PASSADA_MS) {
       void this.passadaParcial(fala, geracao);
     }
@@ -703,6 +718,7 @@ export class SessaoDaEscuta {
     const audio = fala.buffer.audio();
     const inicioDoAudioMs = fala.buffer.inicioMs;
     const fimDoAudioMs = fala.buffer.fimMs;
+    const fimAnteriorMs = fala.fimDaUltimaPassadaMs;
     fala.fimDaUltimaPassadaMs = fimDoAudioMs;
     this.passadasEmVoo++;
     let resultado: ResultadoDaTranscricao | null = null;
@@ -713,17 +729,29 @@ export class SessaoDaEscuta {
         descartavel: true,
       });
     } catch (erro) {
-      // Descartada (chegou áudio mais novo na fila) é o esperado e fica quieta; falha de verdade
-      // é registrada. Em ambos os casos a passada final cuida do resto.
-      if (!(erro instanceof TranscricaoDescartada)) console.warn("Passada parcial da escuta falhou:", erro);
+      // Descartada (motor ocupado) é o esperado e fica quieta, e a próxima tentativa vem logo; falha
+      // de verdade é registrada. Em ambos os casos a passada final cuida do resto.
+      if (erro instanceof TranscricaoDescartada) {
+        const recuo = fimDoAudioMs - (AUDIO_NOVO_PARA_PASSADA_MS - REPETIR_PASSADA_DESCARTADA_MS);
+        fala.fimDaUltimaPassadaMs = Math.max(fimAnteriorMs, recuo);
+      } else {
+        console.warn("Passada parcial da escuta falhou:", erro);
+      }
     }
     if (geracao !== this.geracao) return;
     this.passadasEmVoo--;
     // Atrasada: a fala já fechou (a final vale por ela).
-    if (resultado === null || this.fala !== fala) return;
+    if (this.fala !== fala) return;
+    if (resultado === null) {
+      this.pedirPassadaParcialSePreciso(fala, geracao);
+      return;
+    }
 
     const texto = limparTexto(resultado.texto);
-    if (DetectorDePergunta.ehAlucinacaoConhecida(texto)) return;
+    if (DetectorDePergunta.ehAlucinacaoConhecida(texto)) {
+      this.pedirPassadaParcialSePreciso(fala, geracao);
+      return;
+    }
     this.lembrarIdioma(fala, resultado.idioma);
     const passada = fala.confirmador.comHipotese(texto);
     fala.confirmador = passada.confirmador;
@@ -738,6 +766,8 @@ export class SessaoDaEscuta {
     );
     this.aplicarNaLegenda(mudanca);
     this.emitir();
+    // O áudio que chegou enquanto o motor trabalhava já pode pedir a próxima passada, sem esperar o próximo lote.
+    this.pedirPassadaParcialSePreciso(fala, geracao);
   }
 
   /**
@@ -983,7 +1013,7 @@ export class SessaoDaEscuta {
       if (controlador.signal.aborted || geracao !== this.geracao) return;
       falhou = true;
       const detalhe = erro instanceof ErroDaApi ? erro.message : mensagemDe(erro);
-      this.erro = `A escuta não conseguiu avaliar a pergunta: ${detalhe}`;
+      this.erro = t("chatETelas.escuta.naoAvaliou", { detalhe });
       this.emitir();
     } finally {
       if (this.classificacao === controlador) {
@@ -1052,7 +1082,7 @@ export class SessaoDaEscuta {
       try {
         opcoes.preencherComposer(texto);
       } catch (erro) {
-        this.erro = `A pergunta da escuta não foi para o campo de mensagem: ${mensagemDe(erro)}`;
+        this.erro = t("chatETelas.escuta.naoFoiParaCampo", { detalhe: mensagemDe(erro) });
         this.emitir();
       }
       return;
@@ -1067,7 +1097,7 @@ export class SessaoDaEscuta {
         this.devolverAPendente(pergunta, enviadaEmMs);
         return;
       }
-      this.erro = `A pergunta da escuta não foi enviada: ${mensagemDe(erro)}`;
+      this.erro = t("chatETelas.escuta.naoEnviada", { detalhe: mensagemDe(erro) });
       this.emitir();
     }
   }

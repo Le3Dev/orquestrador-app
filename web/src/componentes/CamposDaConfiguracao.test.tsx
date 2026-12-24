@@ -8,7 +8,9 @@ import type {
   DadosDasPreferencias,
   DadosDoSubagentePronto,
   EsforcosHerdados,
+  SituacaoDoMotor,
 } from "../shared/api/tipos";
+import { restaurarCatalogoDosMotores } from "../shared/catalogoDosMotores";
 import { CamposDaConfiguracao } from "./CamposDaConfiguracao";
 
 const configuracao: DadosDaConfiguracao = {
@@ -63,6 +65,31 @@ function escolherEsforco(dono: Dono, nivel: string): void {
   fireEvent.keyDown(document, { key: "Escape" });
 }
 
+it.each([
+  ["codex", "GPT-6.3 Astra", "gpt-6.3-astra", 9],
+  ["copilot", "Claude Sonnet 5.5", "claude-sonnet-5.5", 10],
+] as const)("seleciona modelos do %s nas duas linhas sem digitar", (motor, nome, id, quantidade) => {
+  const { aoMudar } = renderizar({
+    motorDoOrquestrador: motor, modeloDoOrquestrador: "padrao",
+    motorDosSubagentes: motor, modeloDosSubagentes: "padrao",
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  });
+  for (const dono of ["do orquestrador", "dos subagentes"] as const) {
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(quantidade + 2);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: nome }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(menuDoModelo(dono)).toHaveTextContent(nome);
+    fireEvent.click(menuDoModelo(dono));
+    expect(screen.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName(nome);
+    fireEvent.keyDown(document, { key: "Escape" });
+  }
+  expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({
+    modeloDoOrquestrador: id, modeloDosSubagentes: id,
+    esforcoDoOrquestrador: "padrao", esforcoDosSubagentes: "padrao",
+  }));
+});
+
 const ECONOMICO: DadosDaPredefinicao = {
   nome: "economico",
   rotulo: "Modo econômico",
@@ -87,6 +114,8 @@ describe("CamposDaConfiguracao", () => {
     vi.spyOn(api, "listarPredefinicoes").mockReturnValue(new Promise<DadosDaPredefinicao[]>(() => undefined));
     // Idem as preferências: sem a biblioteca, a escolha dos subagentes prontos fica sem caixas.
     vi.spyOn(api, "lerPreferencias").mockReturnValue(new Promise<DadosDasPreferencias>(() => undefined));
+    // Idem os motores: sem a lista, nenhum motor é desabilitado.
+    vi.spyOn(api, "listarMotores").mockReturnValue(new Promise<SituacaoDoMotor[]>(() => undefined));
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -95,8 +124,8 @@ describe("CamposDaConfiguracao", () => {
     renderizar();
 
     expect(screen.getByRole("radiogroup", { name: "Permissão" })).toBeInTheDocument();
-    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Opus 4.8");
-    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.5");
+    expect(menuDoModelo("do orquestrador")).toHaveTextContent("Opus 5.6");
+    expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet 5.6");
     expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço padrão");
     expect(menuDoModelo("dos subagentes")).toHaveTextContent("esforço padrão");
     expect(screen.getByRole("radiogroup", { name: "Quantidade de subagentes" })).toBeInTheDocument();
@@ -105,8 +134,11 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.getByRole("textbox", { name: "Instruções" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Pasta de trabalho" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("switch")).toHaveLength(2);
+    // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
+    // artefatos online, o navegador do agente, o controle do computador e compactar conversas longas.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(screen.getAllByRole("switch")).toHaveLength(5);
   });
 
   describe("permissão", () => {
@@ -120,7 +152,7 @@ describe("CamposDaConfiguracao", () => {
         "edicao_e_comandos",
       ]);
       expect(within(grupo).getByRole("radio", { name: "Somente leitura" })).toBeChecked();
-      expect(screen.getByText(/Não altera nada/)).toHaveClass("text-secondary");
+      expect(screen.queryByText(/Não altera nada/)).toBeNull();
 
       fireEvent.click(within(grupo).getByRole("radio", { name: "Ler e editar arquivos" }));
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, nivelDePermissao: "edicao" });
@@ -308,9 +340,26 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenCalledWith({
         ...configuracao,
         ...ECONOMICO.configuracao,
-        // O que a predefinição não muda fica como estava.
+        // O que a predefinição não muda fica como estava, inclusive os motores (aqui, os de antes deles: o Claude Code).
         nivelDePermissao: "leitura",
       });
+    });
+
+    it("sem aplicarPredefinicao, num papel fora do Claude Code mantém o motor e põe o modelo no padrão do CLI", async () => {
+      vi.spyOn(api, "listarPredefinicoes").mockResolvedValue([ECONOMICO]);
+      const { aoMudar } = renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "gpt-5", ordemDeReserva: ["claude-code"] });
+
+      fireEvent.click(await screen.findByRole("button", { name: "Modo econômico" }));
+
+      expect(aoMudar).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          motorDoOrquestrador: "codex",
+          modeloDoOrquestrador: "padrao",
+          ordemDeReserva: ["claude-code"],
+          modeloDosSubagentes: ECONOMICO.configuracao.modeloDosSubagentes,
+          esforcoDoOrquestrador: "medio",
+        }),
+      );
     });
 
     it("no ⚙, aplica no servidor (\"Aplicando…\") e mostra a configuração devolvida", async () => {
@@ -375,7 +424,7 @@ describe("CamposDaConfiguracao", () => {
       ]);
       expect(within(grupo()).getByRole("radio", { name: "Todos" })).toBeChecked();
       await act(async () => Promise.resolve());
-      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Subagentes prontos escolhidos" })).not.toBeInTheDocument();
     });
 
     it("Nenhum envia \"nenhum\"", () => {
@@ -414,12 +463,436 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, subagentesProntos: ["revisor", "testador"] });
     });
 
+    it("desligado na biblioteca aparece cinza, sem marcar, e fica fora do Escolher", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({
+        instrucoesPadrao: "",
+        subagentesProntos: [pronto("revisor"), { ...pronto("testador"), ativo: false }],
+      });
+      const { aoMudar } = renderizar();
+      await act(async () => Promise.resolve());
+
+      fireEvent.click(within(grupo()).getByRole("radio", { name: "Escolher" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, subagentesProntos: ["revisor"] });
+    });
+
+    it("um desligado já escolhido fica desmarcado e desabilitado, com a dica", async () => {
+      vi.spyOn(api, "lerPreferencias").mockResolvedValue({
+        instrucoesPadrao: "",
+        subagentesProntos: [pronto("revisor"), { ...pronto("testador"), ativo: false }],
+      });
+      renderizar({ subagentesProntos: ["revisor", "testador"] });
+      await screen.findByRole("group", { name: "Subagentes prontos escolhidos" });
+
+      const testador = within(caixas()).getByRole("checkbox", { name: "testador" });
+      expect(testador).toBeDisabled();
+      expect(testador).not.toBeChecked();
+      expect(testador).toHaveAccessibleDescription("Desativado na biblioteca");
+      expect(within(caixas()).getByRole("checkbox", { name: "revisor" })).toBeEnabled();
+    });
+
     it("sem nenhum subagente pronto criado, avisa no lugar das caixas", async () => {
       comBiblioteca([]);
       renderizar({ subagentesProntos: [] });
 
       expect(await screen.findByText("Nenhum subagente pronto criado ainda.")).toBeInTheDocument();
-      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Subagentes prontos escolhidos" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("motores", () => {
+    const motorDe = (dono: Dono) => screen.getByRole("combobox", { name: `Motor ${dono}` });
+    const reserva = () => screen.getByRole("group", { name: "Ordem de reserva" });
+    const CODEX_FORA: SituacaoDoMotor = {
+      motor: "codex",
+      rotulo: "Codex",
+      nomeCurto: "Codex",
+      tipo: "embutido",
+      instalado: false,
+      versao: null,
+      caminho: null,
+      logado: null,
+      mensagem: "Codex não encontrado no PATH.",
+      comandoDeLogin: "codex login",
+      aceitaModelosClaude: false,
+    };
+    const MOTORES_DO_SERVIDOR: SituacaoDoMotor[] = [
+      {
+        motor: "claude-code",
+        rotulo: "Claude Code",
+        nomeCurto: "Claude",
+        tipo: "embutido",
+        instalado: true,
+        versao: "2.1.0",
+        caminho: "C:\\claude.exe",
+        logado: true,
+        mensagem: null,
+        comandoDeLogin: "claude",
+        aceitaModelosClaude: true,
+      },
+      CODEX_FORA,
+      {
+        motor: "copilot",
+        rotulo: "GitHub Copilot CLI",
+        nomeCurto: "Copilot",
+        tipo: "embutido",
+        instalado: true,
+        versao: "1.0.0",
+        caminho: "C:\\copilot.exe",
+        logado: false,
+        mensagem: "Entre no GitHub Copilot CLI antes de usar.",
+        comandoDeLogin: "copilot login",
+        aceitaModelosClaude: false,
+      },
+    ];
+    /** Um agente ACP cadastrado: vira um motor como os outros, depois dos embutidos. */
+    const QWEN: SituacaoDoMotor = {
+      motor: "agente-qwen",
+      rotulo: "Qwen Code",
+      nomeCurto: "Qwen Code",
+      tipo: "acp",
+      instalado: true,
+      versao: "0.4.0",
+      caminho: null,
+      logado: true,
+      mensagem: null,
+      comandoDeLogin: "qwen",
+      aceitaModelosClaude: false,
+    };
+
+    afterEach(() => {
+      restaurarCatalogoDosMotores();
+    });
+
+    it("um agente ACP cadastrado aparece nos Agentes ACP do seletor, usa o modelo do CLI e entra na reserva", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue([...MOTORES_DO_SERVIDOR, QWEN]);
+      const { aoMudar } = renderizar();
+
+      const qwen = await within(motorDe("do orquestrador")).findByRole("option", { name: "Qwen Code" });
+      expect(qwen.closest("optgroup")).toHaveAttribute("label", "Agentes ACP");
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "Claude Code" }).closest("optgroup")).toHaveAttribute(
+        "label",
+        "Embutidos",
+      );
+      expect(within(reserva()).getByRole("checkbox", { name: "Qwen Code" })).not.toBeChecked();
+
+      fireEvent.change(motorDe("do orquestrador"), { target: { value: "agente-qwen" } });
+
+      expect(aoMudar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ motorDoOrquestrador: "agente-qwen", modeloDoOrquestrador: "padrao" }),
+      );
+      expect(menuDoModelo("do orquestrador")).toHaveAccessibleName("Modelo do orquestrador: Padrão do CLI");
+    });
+
+    it("um motor salvo que o catálogo não conhece (agente removido) continua na lista, pelo id", () => {
+      renderizar({ motorDoOrquestrador: "agente-antigo", modeloDoOrquestrador: "padrao" });
+
+      expect(motorDe("do orquestrador")).toHaveValue("agente-antigo");
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "agente-antigo" })).toBeEnabled();
+    });
+
+    it("cada papel mostra o motor: no Claude Code por padrão (inclusive sem o campo), com os quatro para escolher", () => {
+      renderizar();
+
+      for (const dono of ["do orquestrador", "dos subagentes"] as const) {
+        expect(motorDe(dono)).toHaveValue("claude-code");
+        expect(within(motorDe(dono)).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
+          "Claude Code",
+          "Codex",
+          "GitHub Copilot CLI",
+          "Antigravity CLI",
+        ]);
+        expect(menuDoModelo(dono)).toBeInTheDocument();
+      }
+      // O esforço do Claude Code vem no menu dele: nem o seletor dos CLIs nem a dica do agente cadastrado.
+      expect(screen.queryByRole("combobox", { name: "Esforço do orquestrador" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/não recebe o esforço do app/)).not.toBeInTheDocument();
+    });
+
+    it("trocar o motor do orquestrador para o Codex leva o modelo ao padrão do CLI e mostra o esforço nos níveis dele", () => {
+      const { aoMudar } = renderizar({ esforcoDoOrquestrador: "alto" });
+
+      fireEvent.change(motorDe("do orquestrador"), { target: { value: "codex" } });
+
+      expect(aoMudar).toHaveBeenLastCalledWith({
+        ...configuracao,
+        esforcoDoOrquestrador: "alto",
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "padrao",
+        ordemDeReserva: [],
+      });
+      expect(motorDe("do orquestrador")).toHaveValue("codex");
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("Padrão do CLI· esforço alto");
+      fireEvent.click(menuDoModelo("do orquestrador"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Esforço/ }));
+      expect(screen.getAllByRole("menuitemradio").map((opcao) => opcao.textContent?.replace("✓", ""))).toEqual([
+        "Padrão do CLI", "Baixo", "Médio", "Alto", "Extra alto",
+      ]);
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Baixo" }));
+      expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ motorDoOrquestrador: "codex", esforcoDoOrquestrador: "baixo" }));
+      // O outro papel segue no Claude Code, com o menu dele.
+      expect(menuDoModelo("dos subagentes")).toBeInTheDocument();
+    });
+
+    it("um esforço que o CLI não tem aparece como o nível que vale lá, com a explicação", () => {
+      renderizar({ motorDoOrquestrador: "antigravity", modeloDoOrquestrador: "padrao", esforcoDoOrquestrador: "ultracode" });
+
+      expect(menuDoModelo("do orquestrador")).toHaveTextContent("esforço máximo");
+      expect(screen.getByText("Ultracode não existe no Antigravity CLI: vale máximo.")).toBeInTheDocument();
+    });
+
+    it("num agente cadastrado, sem seletor de esforço: a dica diz que vale o do agente", () => {
+      renderizar({ motorDoOrquestrador: "agente-antigo", modeloDoOrquestrador: "padrao" });
+
+      expect(screen.queryByRole("combobox", { name: "Esforço do orquestrador" })).not.toBeInTheDocument();
+      expect(screen.getByText(/Este agente não recebe o esforço do app/)).toBeInTheDocument();
+    });
+
+    it("os subagentes têm o motor deles, sem mexer no do orquestrador; voltar ao Claude Code põe o modelo de sempre", () => {
+      const { aoMudar } = renderizar();
+
+      fireEvent.change(motorDe("dos subagentes"), { target: { value: "copilot" } });
+      expect(aoMudar).toHaveBeenLastCalledWith({
+        ...configuracao,
+        motorDosSubagentes: "copilot",
+        modeloDosSubagentes: "padrao",
+      });
+      expect(menuDoModelo("do orquestrador")).toBeInTheDocument();
+      expect(menuDoModelo("dos subagentes")).toHaveTextContent("Padrão do CLI");
+
+      fireEvent.change(motorDe("dos subagentes"), { target: { value: "claude-code" } });
+      expect(aoMudar).toHaveBeenLastCalledWith({
+        ...configuracao,
+        motorDosSubagentes: "claude-code",
+        modeloDosSubagentes: "sonnet",
+      });
+      expect(menuDoModelo("dos subagentes")).toHaveTextContent("Sonnet");
+    });
+
+    it("fora do Claude Code, o modelo é o padrão do CLI ou um id digitado", () => {
+      const { aoMudar } = renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao" });
+      fireEvent.click(menuDoModelo("do orquestrador"));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
+      const campo = screen.getByRole("textbox", { name: "Id do modelo do orquestrador" });
+      expect(campo).toHaveValue("");
+      expect(campo).toHaveAttribute("aria-invalid", "true");
+
+      fireEvent.change(campo, { target: { value: "gpt-5.1:high" } });
+      expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ modeloDoOrquestrador: "gpt-5.1:high" }));
+      expect(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" })).toHaveAttribute("aria-invalid", "false");
+
+      // Um id com espaço o servidor recusaria: o campo marca.
+      fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" }), { target: { value: "gpt 5" } });
+      expect(screen.getByRole("textbox", { name: "Id do modelo do orquestrador" })).toHaveAttribute("aria-invalid", "true");
+
+      fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Padrão do CLI" }));
+      expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ modeloDoOrquestrador: "padrao" }));
+      expect(screen.queryByRole("textbox", { name: "Id do modelo do orquestrador" })).not.toBeInTheDocument();
+    });
+
+    it("motor que o servidor diz não estar instalado aparece desabilitado, com o motivo", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue(MOTORES_DO_SERVIDOR);
+      renderizar();
+
+      const codex = await screen.findAllByRole("option", { name: "Codex (não instalado)" });
+      // Um por papel.
+      expect(codex).toHaveLength(2);
+      for (const opcao of codex) {
+        expect(opcao).toBeDisabled();
+        expect(opcao).toHaveAttribute("title", "Codex não encontrado no PATH.");
+      }
+      expect(screen.getAllByRole("option", { name: "GitHub Copilot CLI" }).every((opcao) => !(opcao as HTMLOptionElement).disabled)).toBe(true);
+      // O motivo de um motor não escolhido fica só no title da opção: a linha não lista todos os não instalados.
+      expect(screen.queryByText(/Codex não encontrado no PATH\./)).not.toBeInTheDocument();
+    });
+
+    it("o motor já escolhido nunca é desabilitado, e o aviso diz o que falta", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue(MOTORES_DO_SERVIDOR);
+      renderizar({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao", motorDosSubagentes: "copilot", modeloDosSubagentes: "padrao" });
+
+      // O aviso do motor escolhido aparece uma vez só, sem a lista dos outros não instalados.
+      expect(await screen.findAllByText(/Codex não encontrado no PATH\./)).toHaveLength(1);
+      const escolhido = within(motorDe("do orquestrador")).getByRole("option", { name: "Codex (não instalado)" });
+      expect(escolhido).toBeEnabled();
+      // Instalado, mas sem login: avisa, sem bloquear.
+      expect(screen.getByText("Entre no GitHub Copilot CLI antes de usar.")).toBeInTheDocument();
+      expect(within(motorDe("dos subagentes")).getByRole("option", { name: "GitHub Copilot CLI" })).toBeEnabled();
+    });
+
+    it("sem a rota /motores (servidor antigo) ou com erro, segue sem desabilitar nada e avisa que não verificou", async () => {
+      vi.spyOn(api, "listarMotores").mockRejectedValue(new ErroDaApi("O servidor respondeu com erro 404.", 404));
+      renderizar();
+
+      expect(await screen.findByText("Não foi possível verificar quais motores estão instalados.")).toBeInTheDocument();
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "Codex" })).toBeEnabled();
+      expect(within(motorDe("do orquestrador")).getByRole("option", { name: "GitHub Copilot CLI" })).toBeEnabled();
+    });
+
+    describe("ordem de reserva", () => {
+      it("lista os outros motores, desmarcados, com a explicação de quando a reserva entra", () => {
+        renderizar();
+
+        expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
+          "Codex",
+          "GitHub Copilot CLI",
+          "Antigravity CLI",
+        ]);
+        expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
+        expect(
+          screen.getByText(
+            "Se o motor principal bater o limite de uso ou ficar sobrecarregado, o pedido continua no próximo da lista, sem perder a conversa.",
+          ),
+        ).toBeInTheDocument();
+      });
+
+      it("marcar põe o motor no fim da ordem, e desmarcar o tira", () => {
+        const { aoMudar } = renderizar();
+
+        fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
+        expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, ordemDeReserva: ["copilot"] });
+        fireEvent.click(within(reserva()).getByRole("checkbox", { name: "Codex" }));
+        expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, ordemDeReserva: ["copilot", "codex"] });
+        // Os marcados vêm primeiro, na ordem da reserva.
+        expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
+          "GitHub Copilot CLI",
+          "Codex",
+          "Antigravity CLI",
+        ]);
+
+        fireEvent.click(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" }));
+        expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, ordemDeReserva: ["codex"] });
+      });
+
+      it("as setas mudam a ordem dos marcados; o primeiro não sobe e o último não desce", () => {
+        const { aoMudar } = renderizar({ ordemDeReserva: ["codex", "copilot"] });
+
+        expect(screen.getByRole("button", { name: "Subir Codex na reserva" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" })).toBeDisabled();
+
+        fireEvent.click(screen.getByRole("button", { name: "Subir GitHub Copilot CLI na reserva" }));
+        expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, ordemDeReserva: ["copilot", "codex"] });
+        expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
+          "GitHub Copilot CLI",
+          "Codex",
+          "Antigravity CLI",
+        ]);
+
+        fireEvent.click(screen.getByRole("button", { name: "Descer GitHub Copilot CLI na reserva" }));
+        expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, ordemDeReserva: ["codex", "copilot"] });
+      });
+
+      it("o motor do orquestrador não entra na lista; o que vira o principal sai da reserva", () => {
+        const { aoMudar } = renderizar({ ordemDeReserva: ["codex", "copilot"] });
+
+        fireEvent.change(motorDe("do orquestrador"), { target: { value: "codex" } });
+
+        expect(aoMudar).toHaveBeenLastCalledWith(expect.objectContaining({ motorDoOrquestrador: "codex", ordemDeReserva: ["copilot"] }));
+        // O Codex virou o principal e saiu da lista; o Claude Code, que deixou de ser, aparece desmarcado.
+        expect(within(reserva()).getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
+          "GitHub Copilot CLI",
+          "Claude Code",
+          "Antigravity CLI",
+        ]);
+        expect(within(reserva()).getByRole("checkbox", { name: "GitHub Copilot CLI" })).toBeChecked();
+        expect(within(reserva()).getByRole("checkbox", { name: "Claude Code" })).not.toBeChecked();
+      });
+
+      it("um motor não instalado não pode ser marcado, mas, já na reserva, pode ser desmarcado", async () => {
+        vi.spyOn(api, "listarMotores").mockResolvedValue(MOTORES_DO_SERVIDOR);
+        const { aoMudar } = renderizar();
+
+        const codex = await within(reserva()).findByRole("checkbox", { name: "Codex (não instalado)" });
+        expect(codex).toBeDisabled();
+        expect(codex.closest("label")).toHaveAttribute("title", "Codex não encontrado no PATH.");
+        expect(aoMudar).not.toHaveBeenCalled();
+      });
+
+      it("sem a reserva salva (servidor antigo), parte de nenhum motor marcado", () => {
+        renderizar({ ordemDeReserva: undefined });
+        expect(within(reserva()).getAllByRole("checkbox").every((caixa) => !(caixa as HTMLInputElement).checked)).toBe(true);
+      });
+    });
+  });
+
+  describe("compactar conversas longas", () => {
+    it("começa desligada e liga e desliga só o próprio campo", () => {
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Compactar conversas longas" });
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, compactarConversasLongas: true });
+
+      fireEvent.click(screen.getByRole("switch", { name: "Compactar conversas longas" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, compactarConversasLongas: false });
+    });
+
+    it("carrega já ligada", () => {
+      renderizar({ compactarConversasLongas: true });
+      expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  describe("controle do computador", () => {
+    afterEach(() => {
+      delete (window as unknown as { electron?: unknown }).electron;
+    });
+    const comPlataforma = (plataforma: string) => {
+      (window as unknown as { electron?: unknown }).electron = { desktop: true, plataforma, janela: {} };
+    };
+
+    it("no Windows começa desligado e alterna só o próprio campo", () => {
+      comPlataforma("win32");
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeEnabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: true });
+      expect(screen.getByRole("switch", { name: "Controle do computador" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Controle do computador" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
+    });
+
+    it("fora do Windows fica desabilitado e explica o motivo", () => {
+      comPlataforma("darwin");
+      renderizar({ controleDoComputador: true });
+      const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+      expect(interruptor).toBeDisabled();
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByText("Disponível só no Windows nesta versão")).toBeInTheDocument();
+    });
+  });
+
+  describe("navegador do agente", () => {
+    it("começa desligado e liga e desliga só o próprio campo, mandando o nome exato da configuração", () => {
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Navegador do agente" });
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, navegadorDoAgente: true });
+      expect(screen.getByRole("switch", { name: "Navegador do agente" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Navegador do agente" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, navegadorDoAgente: false });
+    });
+
+    it("carrega já ligado", () => {
+      renderizar({ navegadorDoAgente: true });
+      expect(screen.getByRole("switch", { name: "Navegador do agente" })).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("avisa, sempre à vista, que o agente abre qualquer site sem aprovação e usa os logins feitos no navegador", () => {
+      renderizar();
+
+      // O mesmo aviso também está na explicação do ⓘ; o que fica sempre à vista é o do campo.
+      const aviso = screen.getByText(/O agente pode abrir qualquer site/, { selector: ".hint-warning" });
+      expect(aviso).toHaveTextContent("sem pedir aprovação");
+      expect(aviso).toHaveTextContent("usar os logins feitos neste navegador");
+      expect(aviso).toHaveClass("hint-warning");
     });
   });
 
@@ -559,13 +1032,13 @@ describe("CamposDaConfiguracao", () => {
       expect(screen.getByRole("button", { name: "Pré-visualizar prompt final" })).toHaveAttribute("aria-expanded", "false");
     });
 
-    it("dá a dica das variáveis e a prévia leva a pasta e o nome do orquestrador", async () => {
+    it("não mostra a dica das variáveis e a prévia leva a pasta e o nome do orquestrador", async () => {
       const previa = vi
         .spyOn(api, "previaDoPrompt")
         .mockResolvedValue({ instrucoesIniciais: "x", mensagem: "y", origemDasInstrucoes: null });
       renderizar({}, { pastaDeTrabalho: "/projetos/painel", nome: "Painel" });
 
-      expect(screen.getByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).toBeInTheDocument();
+      expect(screen.queryByText("Use {{pasta}} e {{nome}} para a pasta e o nome do orquestrador.")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Pré-visualizar prompt final" }));
 
       await waitFor(() => expect(previa).toHaveBeenCalledWith(configuracao, "/projetos/painel", "execucao", "Painel"));

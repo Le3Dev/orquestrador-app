@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ENTREGA_AO_VIVO_MS, prefereMovimentoReduzido } from "../canvas/entrega";
 import type { BixinhosLimpos } from "../canvas/layout";
+import { PAPEL_DO_COMANDO } from "../canvas/bixinhos";
 import { idDoBixinho, subagentesVisiveis } from "../canvas/nos";
 import type { EstadoDaConversa } from "../estado/aplicarEvento";
 
@@ -73,16 +74,18 @@ export function useSaidaDosBixinhos({ conversas, bixinhosLimpos, manter, limpar 
   useEffect(() => {
     const mapa = agendados.current;
     const candidatos = new Map<string, { orquestradorId: string; subagenteId: string; encerradoEm: string | null }>();
-    if (!manter) {
-      for (const [orquestradorId, conversa] of conversas) {
-        for (const subagente of subagentesVisiveis(conversa, bixinhosLimpos.get(orquestradorId))) {
-          if (subagente.situacao === "concluido" || subagente.situacao === "cancelado") {
-            candidatos.set(idDoBixinho(orquestradorId, subagente.id), {
-              orquestradorId,
-              subagenteId: subagente.id,
-              encerradoEm: subagente.encerradoEm,
-            });
-          }
+    for (const [orquestradorId, conversa] of conversas) {
+      for (const subagente of subagentesVisiveis(conversa, bixinhosLimpos.get(orquestradorId))) {
+        // Comando em segundo plano não é Subagente de verdade: sai sozinho mesmo com "manter".
+        if (manter && subagente.papel !== PAPEL_DO_COMANDO) {
+          continue;
+        }
+        if (subagente.situacao === "concluido" || subagente.situacao === "cancelado") {
+          candidatos.set(idDoBixinho(orquestradorId, subagente.id), {
+            orquestradorId,
+            subagenteId: subagente.id,
+            encerradoEm: subagente.encerradoEm,
+          });
         }
       }
     }

@@ -15,6 +15,8 @@ interface Opcoes {
   fila?: readonly DadosDoPedidoNaFila[];
   proximoDaFilaACaminho?: boolean;
   enfileiramentoAceito?: boolean;
+  pausado?: boolean;
+  enviados?: readonly string[];
 }
 
 const FILA: readonly DadosDoPedidoNaFila[] = [
@@ -65,6 +67,8 @@ function renderizar({
   fila = [],
   proximoDaFilaACaminho = false,
   enfileiramentoAceito = true,
+  pausado = false,
+  enviados = [],
 }: Opcoes = {}) {
   const aoAlternarModo = vi.fn();
   const aoRemoverAnexo = vi.fn();
@@ -74,6 +78,9 @@ function renderizar({
   const aoRemoverDaFila = vi.fn();
   const aoEnviarDaFila = vi.fn();
   const aoLimparConversa = vi.fn(async () => limpezaAceita);
+  const aoCancelar = vi.fn();
+  const aoPausar = vi.fn();
+  const aoContinuar = vi.fn();
   const controle = createRef<ControleDoPrompt>();
   const campo = createRef<HTMLTextAreaElement>();
   render(
@@ -96,7 +103,11 @@ function renderizar({
       aoRemoverDaFila={aoRemoverDaFila}
       aoEnviarDaFila={aoEnviarDaFila}
       aoLimparConversa={aoLimparConversa}
-      aoCancelar={vi.fn()}
+      aoCancelar={aoCancelar}
+      pausado={pausado}
+      aoPausar={aoPausar}
+      aoContinuar={aoContinuar}
+      enviados={enviados}
     />,
   );
   return {
@@ -108,6 +119,9 @@ function renderizar({
     aoRemoverDaFila,
     aoEnviarDaFila,
     aoLimparConversa,
+    aoCancelar,
+    aoPausar,
+    aoContinuar,
     controle,
     campo: screen.getByRole("textbox", { name: "Mensagem para o orquestrador" }),
   };
@@ -119,6 +133,56 @@ function digitarEEnviar(campo: HTMLElement, texto: string): void {
 }
 
 describe("PromptDoTerminal", () => {
+  it("volta à altura de uma linha (sem altura inline) quando o texto é limpo", async () => {
+    const { campo } = renderizar({ trabalhando: true });
+    fireEvent.change(campo, { target: { value: "uma\nmensagem\nlonga" } });
+    expect(campo.style.height).not.toBe("");
+
+    digitarEEnviar(campo, "uma\nmensagem\nlonga");
+
+    await waitFor(() => expect(campo).toHaveValue(""));
+    expect(campo.style.height).toBe("");
+  });
+
+  describe("pausa do orquestrador", () => {
+    it("pausado (congelado, o turno segue em andamento): o cancelar continua e o placeholder avisa", () => {
+      const { aoCancelar, campo } = renderizar({ trabalhando: true, pausado: true });
+
+      expect(campo).toHaveAttribute(
+        "placeholder",
+        "Orquestrador pausado: enviar continua e manda a mensagem junto · esc cancela",
+      );
+
+      fireEvent.keyDown(campo, { key: "Escape" });
+      expect(aoCancelar).toHaveBeenCalledTimes(1);
+    });
+
+    it("pausado, o Enter envia normalmente (não põe na fila): o servidor tira da pausa e manda junto", async () => {
+      const { aoEnviar, aoEnfileirar, campo } = renderizar({ trabalhando: true, pausado: true });
+
+      digitarEEnviar(campo, "siga, mas sem mexer no README");
+
+      await waitFor(() => expect(campo).toHaveValue(""));
+      expect(aoEnviar).toHaveBeenCalledWith("siga, mas sem mexer no README");
+      expect(aoEnfileirar).not.toHaveBeenCalled();
+    });
+
+    it("pausado na retomada (o turno já terminou): cancelar fica à mão e o enviar continua desabilitado", () => {
+      renderizar({ trabalhando: false, pausado: true });
+
+      expect(screen.getByRole("button", { name: "cancelar" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "enviar" })).toBeDisabled();
+    });
+
+    it("pausado, o /clear não limpa: ainda há um pedido pela metade", () => {
+      const { aoLimparConversa, campo } = renderizar({ pausado: true });
+
+      digitarEEnviar(campo, "/clear");
+
+      expect(aoLimparConversa).not.toHaveBeenCalled();
+    });
+  });
+
   it("Shift+Tab alterna o modo sem enviar nem tirar o foco do campo", () => {
     const { aoAlternarModo, aoEnviar, campo } = renderizar();
     fireEvent.change(campo, { target: { value: "planeje a migração" } });
@@ -177,7 +241,7 @@ describe("PromptDoTerminal", () => {
 
       expect(aoLimparConversa).not.toHaveBeenCalled();
       expect(aoEnviar).not.toHaveBeenCalled();
-      expect(screen.getByRole("status")).toHaveTextContent("/clear — indisponível durante um pedido · esc cancela");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · indisponível durante um pedido");
       expect(campo).toHaveValue("/clear");
     });
 
@@ -199,28 +263,48 @@ describe("PromptDoTerminal", () => {
       expect(screen.getByRole("img", { name: "tela.png" })).toBeInTheDocument();
     });
 
-    it("/clear com mais texto vai como pedido comum", async () => {
+    it("/clear com mais texto não envia nem limpa: avisa, e Alt+Enter manda como pedido comum", async () => {
       const { aoEnviar, aoLimparConversa, campo } = renderizar();
 
       digitarEEnviar(campo, "/clear algo");
 
+      expect(aoEnviar).not.toHaveBeenCalled();
+      expect(aoLimparConversa).not.toHaveBeenCalled();
+      expect(screen.getByRole("status")).toHaveTextContent("/clear não recebe texto depois · alt+enter envia como texto");
+
+      fireEvent.keyDown(campo, { key: "Enter", altKey: true });
       await waitFor(() => expect(aoEnviar).toHaveBeenCalledWith("/clear algo"));
       expect(aoLimparConversa).not.toHaveBeenCalled();
+    });
+
+    it("clicar no item do menu só completa o comando no campo (como o Tab), sem rodar nem enviar", () => {
+      const { aoEnviar, aoLimparConversa, campo } = renderizar();
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const item = within(screen.getByRole("listbox", { name: "Comandos" })).getByText("/clear");
+      fireEvent.mouseDown(item);
+      fireEvent.click(item);
+
+      expect(campo).toHaveValue("/clear");
+      expect(aoLimparConversa).not.toHaveBeenCalled();
+      expect(aoEnviar).not.toHaveBeenCalled();
+      expect(campo).toHaveFocus();
     });
 
     it("mostra a dica enquanto o texto é o começo do comando e o Tab completa", () => {
       const { campo } = renderizar();
 
+      // Nome incompleto: o Enter só completaria, então a dica oferece o Tab.
       fireEvent.change(campo, { target: { value: "/cl" } });
-      expect(screen.getByRole("status")).toHaveTextContent("/clear — começar uma conversa nova · tab completa");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · começar uma conversa nova · tab completa");
 
       const seguiuPadrao = fireEvent.keyDown(campo, { key: "Tab" });
       expect(seguiuPadrao).toBe(false);
       expect(campo).toHaveValue("/clear");
-      expect(screen.getByRole("status")).toHaveTextContent("/clear — começar uma conversa nova · enter");
+      expect(screen.getByRole("status")).toHaveTextContent("/clear · começar uma conversa nova · enter");
 
       fireEvent.change(campo, { target: { value: "/x" } });
-      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("/x não é um comando deste motor · alt+enter envia como texto");
     });
   });
 
@@ -269,28 +353,24 @@ describe("PromptDoTerminal", () => {
       expect(campo).toHaveValue("mais um");
     });
 
-    it("com imagens anexadas, avisa que elas não entram na fila e não envia nada", () => {
+    it("com imagens anexadas, enfileira o texto sem alerta (o terminal limpa os anexos)", async () => {
       const { aoEnviar, aoEnfileirar, campo } = renderizar({ trabalhando: true, anexos: [IMAGEM] });
 
       digitarEEnviar(campo, "veja a tela");
 
-      expect(screen.getByRole("alert")).toHaveTextContent("anexos não entram na fila");
-      expect(aoEnfileirar).not.toHaveBeenCalled();
+      await waitFor(() => expect(campo).toHaveValue(""));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(aoEnfileirar).toHaveBeenCalledWith("veja a tela");
       expect(aoEnviar).not.toHaveBeenCalled();
-      expect(campo).toHaveValue("veja a tela");
     });
 
-    it("com um documento anexado, o aviso é o mesmo: não entra na fila e nada é enviado", () => {
+    it("só com um documento anexado, sem texto, também enfileira", async () => {
       const { aoEnviar, aoEnfileirar, campo } = renderizar({ trabalhando: true, anexos: [DOCUMENTO] });
 
-      digitarEEnviar(campo, "resuma o relatório");
+      fireEvent.keyDown(campo, { key: "Enter" });
 
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "anexos não entram na fila — envie quando o orquestrador estiver livre, ou remova os anexos para pôr só o texto na fila",
-      );
-      expect(aoEnfileirar).not.toHaveBeenCalled();
+      await waitFor(() => expect(aoEnfileirar).toHaveBeenCalledWith(""));
       expect(aoEnviar).not.toHaveBeenCalled();
-      expect(campo).toHaveValue("resuma o relatório");
     });
 
     it("sem pedido rodando, Enter envia normalmente", async () => {
@@ -348,6 +428,14 @@ describe("PromptDoTerminal", () => {
       expect(screen.queryByRole("button", { name: "enviar agora" })).not.toBeInTheDocument();
     });
 
+    it("o primeiro da fila ganha o selo 'próximo' (só o primeiro) enquanto a fila anda sozinha", () => {
+      renderizar({ trabalhando: true, fila: FILA });
+      const itens = screen.getAllByRole("listitem");
+
+      expect(within(itens[0] as HTMLElement).getByText("próximo")).toBeInTheDocument();
+      expect(within(itens[1] as HTMLElement).queryByText("próximo")).not.toBeInTheDocument();
+    });
+
     it("sem pedidos à espera, a lista não aparece", () => {
       renderizar({ trabalhando: true });
 
@@ -397,7 +485,7 @@ describe("PromptDoTerminal", () => {
     it("só com anexos, o botão de enviar vale mesmo sem texto", async () => {
       const { aoEnviar } = renderizar({ anexos: [DOCUMENTO] });
 
-      fireEvent.click(screen.getByRole("button", { name: "enviar ⏎" }));
+      fireEvent.click(screen.getByRole("button", { name: "enviar" }));
 
       await waitFor(() => expect(aoEnviar).toHaveBeenCalledWith(""));
     });
@@ -538,7 +626,7 @@ describe("PromptDoTerminal", () => {
       fireEvent.click(screen.getByRole("button", { name: "Melhorar o pedido" }));
 
       expect(campo).toHaveAttribute("readonly");
-      expect(screen.getByRole("button", { name: "enviar ⏎" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "enviar" })).toBeDisabled();
       fireEvent.keyDown(campo, { key: "Enter" });
       expect(aoEnviar).not.toHaveBeenCalled();
 
@@ -560,5 +648,70 @@ describe("PromptDoTerminal", () => {
       );
       expect(campo).toHaveValue("roda os testes");
     });
+  });
+});
+
+describe("PromptDoTerminal: histórico de envios", () => {
+  function teclar(campo: HTMLElement, key: string, extra: Record<string, boolean> = {}): void {
+    fireEvent.keyDown(campo, { key, ...extra });
+  }
+
+  function escrever(campo: HTMLTextAreaElement, texto: string): void {
+    fireEvent.change(campo, { target: { value: texto } });
+    campo.setSelectionRange(texto.length, texto.length);
+  }
+
+  it("↑ traz os envios anteriores com o cursor no fim; ↓ volta até o rascunho", () => {
+    const { campo } = renderizar({ enviados: ["rode os testes", "corrija o lint"] });
+    const textarea = campo as HTMLTextAreaElement;
+    escrever(textarea, "rascunho");
+    teclar(campo, "ArrowUp");
+    expect(textarea.value).toBe("corrija o lint");
+    expect(textarea.selectionStart).toBe("corrija o lint".length);
+    teclar(campo, "ArrowUp");
+    expect(textarea.value).toBe("rode os testes");
+    teclar(campo, "ArrowDown");
+    teclar(campo, "ArrowDown");
+    expect(textarea.value).toBe("rascunho");
+  });
+
+  it("num texto de várias linhas, o ↑ fora da primeira linha move o cursor", () => {
+    const { campo } = renderizar({ enviados: ["antigo"] });
+    const textarea = campo as HTMLTextAreaElement;
+    escrever(textarea, "linha 1\nlinha 2");
+    teclar(campo, "ArrowUp");
+    expect(textarea.value).toBe("linha 1\nlinha 2");
+    teclar(campo, "ArrowUp", { altKey: true });
+    textarea.setSelectionRange(0, 0);
+    teclar(campo, "ArrowUp");
+    expect(textarea.value).toBe("antigo");
+  });
+
+  it("com o menu de / aberto, as setas são do menu", () => {
+    const { campo } = renderizar({ enviados: ["antigo"] });
+    escrever(campo as HTMLTextAreaElement, "/");
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    teclar(campo, "ArrowUp");
+    expect(campo).toHaveValue("/");
+  });
+
+  it("um envio com / volta sem abrir o menu, e o ↑ segue para o anterior", () => {
+    const { campo } = renderizar({ enviados: ["antigo", "/plan"] });
+    teclar(campo, "ArrowUp");
+    expect(campo).toHaveValue("/plan");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    teclar(campo, "ArrowUp");
+    expect(campo).toHaveValue("antigo");
+  });
+
+  it("o que acabou de ser enviado é o primeiro do ↑", async () => {
+    const { campo, aoEnviar } = renderizar({ enviados: ["antigo"] });
+    digitarEEnviar(campo, "novo pedido");
+    await waitFor(() => expect(aoEnviar).toHaveBeenCalledWith("novo pedido"));
+    await waitFor(() => expect(campo).toHaveValue(""));
+    teclar(campo, "ArrowUp");
+    expect(campo).toHaveValue("novo pedido");
+    teclar(campo, "ArrowUp");
+    expect(campo).toHaveValue("antigo");
   });
 });

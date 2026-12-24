@@ -95,6 +95,37 @@ describe("Orquestrador", () => {
     expect(orquestrador.sessaoIniciada).toBe(true);
   });
 
+  it("a origem do turno vai no evento e nos dados; ausente (turno antigo) lê como usuário", () => {
+    const orquestrador = novoOrquestrador();
+    const comum = orquestrador.iniciarTurno("t1", "oi", agora);
+    expect(comum).not.toHaveProperty("origem");
+    orquestrador.concluirTurno("t1", "pronto", uso, agora);
+    const evento = orquestrador.iniciarTurno("t2", "Retome", agora, [], "execucao", undefined, false, null, null, "continuacao");
+    expect(evento).toMatchObject({ tipo: "turno_iniciado", origem: "continuacao" });
+
+    const dados = orquestrador.paraDados();
+    expect(dados.turnos.map((turno) => turno.origem)).toEqual([undefined, "continuacao"]);
+    const reaberto = Orquestrador.reconstituir(dados);
+    expect(reaberto.ultimoTurno?.origem).toBe("continuacao");
+    expect(reaberto.paraDados().turnos[0]?.origem).toBeUndefined();
+  });
+
+  it("o turno guarda se o motor anunciou a sessão nele; a marca sobrevive à gravação e falta (null) nos antigos", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "oi", agora);
+    orquestrador.concluirTurno("t1", "pronto", uso, agora);
+    orquestrador.iniciarTurno("t2", "de novo", agora);
+    expect(orquestrador.ultimoTurno?.sessaoIniciada).toBe(false);
+
+    orquestrador.registrarDoMotor("t2", { tipo: "sessao_iniciada" });
+
+    const dados = orquestrador.paraDados();
+    expect(dados.turnos.map((turno) => turno.sessaoIniciada)).toEqual([false, true]);
+    expect(Orquestrador.reconstituir(dados).ultimoTurno?.sessaoIniciada).toBe(true);
+    const { sessaoIniciada: _semMarca, ...antigo } = dados.turnos[1] as NonNullable<(typeof dados.turnos)[1]>;
+    expect(Orquestrador.reconstituir({ ...dados, turnos: [antigo] }).ultimoTurno?.sessaoIniciada).toBeNull();
+  });
+
   it("ao cancelar, encerra o turno e os subagentes que ainda rodavam", () => {
     const orquestrador = novoOrquestrador();
     orquestrador.iniciarTurno("t1", "analise", agora);
@@ -233,6 +264,19 @@ describe("Orquestrador no modo de planejamento", () => {
     expect(orquestrador.paraDados().turnos[0]).toMatchObject({ modo: "planejamento", decisaoDoPlano: "pendente" });
   });
 
+  it("a falha por login expirado leva a causa no evento; as outras não", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "analise", agora);
+    expect(orquestrador.falharTurno("t1", "sessão expirou", agora, "login_expirado")).toEqual({
+      tipo: "turno_falhou",
+      turnoId: "t1",
+      motivo: "sessão expirou",
+      causa: "login_expirado",
+    });
+    orquestrador.iniciarTurno("t2", "de novo", agora);
+    expect(orquestrador.falharTurno("t2", "sem cota", agora, "limite_de_uso")).toEqual({ tipo: "turno_falhou", turnoId: "t2", motivo: "sem cota" });
+  });
+
   it("um planejamento que falha não deixa plano pendente", () => {
     const orquestrador = novoOrquestrador();
     orquestrador.iniciarTurno("t1", "planeje", agora, [], "planejamento");
@@ -283,6 +327,7 @@ describe("Orquestrador no modo de planejamento", () => {
       uso,
       planoPendente: true,
       perguntas: [],
+      permissoes: [],
     });
   });
 
@@ -325,6 +370,62 @@ describe("Orquestrador no modo de planejamento", () => {
     expect(orquestrador.paraDados().turnos[0]).toMatchObject({ decisaoDoPlano: "pendente", perguntas });
     expect(orquestrador.ultimoTurno?.perguntas).toEqual(perguntas);
     expect(Orquestrador.reconstituir(orquestrador.paraDados()).paraDados().turnos[0]?.perguntas).toEqual(perguntas);
+  });
+
+  describe("pedidos de permissão", () => {
+    const pedido = { id: "p1", integracao: "gmail", nomeDaIntegracao: "Gmail", motivo: "ler e-mails", estado: "pendente" as const };
+
+    function comPedido(): Orquestrador {
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "leia meus e-mails", agora);
+      orquestrador.concluirTurno("t1", "preciso de acesso", uso, agora, false, [], [], [pedido]);
+      return orquestrador;
+    }
+
+    it("vão ao evento e ao turno e sobrevivem a reabrir; dados antigos valem []", () => {
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "x", agora);
+      const evento = orquestrador.concluirTurno("t1", "ok", uso, agora, false, [], [], [pedido]);
+
+      expect(evento).toMatchObject({ tipo: "turno_concluido", permissoes: [pedido] });
+      const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+      expect(reaberto.ultimoTurno?.permissoes).toEqual([pedido]);
+
+      const dados = orquestrador.paraDados();
+      delete dados.turnos[0]?.permissoes;
+      expect(Orquestrador.reconstituir(dados).ultimoTurno?.permissoes).toEqual([]);
+    });
+
+    it("pedido de opção também é gravado, relido e resolvido; o de integração sem tipo continua lendo", () => {
+      const daOpcao = { id: "p2", tipo: "opcao" as const, opcao: "edicao" as const, nomeDaOpcao: "Edição de arquivos", motivo: "editar", estado: "pendente" as const };
+      const orquestrador = novoOrquestrador();
+      orquestrador.iniciarTurno("t1", "x", agora);
+      orquestrador.concluirTurno("t1", "ok", uso, agora, false, [], [], [pedido, daOpcao]);
+
+      const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+      expect(reaberto.ultimoTurno?.permissoes).toEqual([pedido, daOpcao]);
+      expect(reaberto.ultimoTurno?.permissoes[0]).not.toHaveProperty("tipo");
+      expect(reaberto.resolverPermissao("p2", "recusada")).toMatchObject({ pedido: { ...daOpcao, estado: "recusada" } });
+    });
+
+    it("resolver grava o estado, emite permissao_resolvida e repetir a mesma resolução vale", () => {
+      const orquestrador = comPedido();
+
+      const evento = orquestrador.resolverPermissao("p1", "permitida");
+
+      expect(evento).toEqual({
+        tipo: "permissao_resolvida",
+        orquestradorId: orquestrador.id,
+        pedido: { ...pedido, estado: "permitida" },
+      });
+      expect(orquestrador.ultimoTurno?.permissoes[0]?.estado).toBe("permitida");
+      expect(orquestrador.resolverPermissao("p1", "permitida")).toMatchObject({ pedido: { estado: "permitida" } });
+      expect(() => orquestrador.resolverPermissao("p1", "recusada")).toThrow("já foi permitido");
+    });
+
+    it("pedido inexistente é nao_encontrado", () => {
+      expect(() => comPedido().resolverPermissao("nada", "recusada")).toThrow("não encontrado");
+    });
   });
 
   it("um turno sem perguntas fica com perguntas vazias", () => {
@@ -770,5 +871,376 @@ describe("Orquestrador e a retomada pendente (ADR-36)", () => {
     orquestrador.agendarRetomada({ ...retomada, deTurnoId: "t2", tentativa: 2 });
     orquestrador.limparConversa("s2");
     expect(orquestrador.retomadaPendente).toBeNull();
+  });
+});
+
+describe("Orquestrador e os vários motores", () => {
+  const depois = (minutos: number) => new Date(agora.getTime() + minutos * 60_000);
+
+  function comReserva(motor: "claude-code" | "codex" = "claude-code"): Orquestrador {
+    return Orquestrador.criar({
+      id: "o1",
+      nome: "Painel",
+      pastaDeTrabalho: PastaDeTrabalho.dentroDe(raiz, "painel"),
+      sessaoId: "s1",
+      configuracao: ConfiguracaoDoOrquestrador.de({
+        modeloDoOrquestrador: motor === "codex" ? "padrao" : "opus",
+        modeloDosSubagentes: "sonnet",
+        quantidadeDeSubagentes: { modo: "automatica", limite: 3 },
+        nivelDePermissao: "leitura",
+        motorDoOrquestrador: motor,
+        ordemDeReserva: motor === "codex" ? ["claude-code", "copilot"] : ["codex", "copilot"],
+      }),
+      agora,
+    });
+  }
+
+  it("o turno nasce no motor do Orquestrador, ou no que o pedido escolher, e o evento o registra com a configuração desse motor", () => {
+    const orquestrador = comReserva();
+
+    const evento = orquestrador.iniciarTurno("t1", "oi", agora);
+    expect(evento).toMatchObject({ tipo: "turno_iniciado", motor: "claude-code" });
+    expect(orquestrador.ultimoTurno?.motor).toBe("claude-code");
+    orquestrador.concluirTurno("t1", "ok", uso, agora);
+
+    const naReserva = orquestrador.iniciarTurno("t2", "e agora", agora, [], "execucao", "codex");
+    expect(naReserva).toMatchObject({
+      motor: "codex",
+      configuracao: { motorDoOrquestrador: "codex", motorDosSubagentes: "codex", modeloDoOrquestrador: "padrao", ordemDeReserva: [] },
+    });
+    expect(orquestrador.paraDados().turnos.map((turno) => turno.motor)).toEqual(["claude-code", "codex"]);
+  });
+
+  it("um Orquestrador do Codex abre o turno no Codex sem ninguém pedir", () => {
+    const orquestrador = comReserva("codex");
+
+    expect(orquestrador.iniciarTurno("t1", "oi", agora)).toMatchObject({ motor: "codex" });
+  });
+
+  it("turnos gravados antes dos outros motores (sem o campo) reabrem como Claude Code", () => {
+    const orquestrador = comReserva();
+    orquestrador.iniciarTurno("t1", "oi", agora);
+    orquestrador.concluirTurno("t1", "ok", uso, agora);
+    const dados = orquestrador.paraDados();
+    const antigos = { ...dados, turnos: dados.turnos.map(({ motor: _motor, ...turno }) => turno) };
+
+    expect(Orquestrador.reconstituir(antigos).ultimoTurno?.motor).toBe("claude-code");
+  });
+
+  describe("sessão de cada motor", () => {
+    it("o Claude Code usa a sessão que o app gerou, e só passa a existir quando ele avisa", () => {
+      const orquestrador = comReserva();
+      expect(orquestrador.sessaoDoMotor("claude-code")).toEqual({ id: "s1", iniciada: false });
+
+      orquestrador.iniciarTurno("t1", "oi", agora);
+      orquestrador.registrarDoMotor("t1", { tipo: "sessao_iniciada" });
+
+      expect(orquestrador.sessaoDoMotor("claude-code")).toEqual({ id: "s1", iniciada: true });
+      expect(orquestrador.sessaoIniciada).toBe(true);
+    });
+
+    it("os outros motores não têm sessão até devolverem o id da que criaram", () => {
+      const orquestrador = comReserva();
+
+      expect(orquestrador.sessaoDoMotor("codex")).toEqual({ id: "", iniciada: false });
+      orquestrador.registrarSessaoDoMotor("codex", "  thread-123  ");
+
+      expect(orquestrador.sessaoDoMotor("codex")).toEqual({ id: "thread-123", iniciada: true });
+      // A sessão de um motor não aparece em outro, nem mexe na do Claude Code.
+      expect(orquestrador.sessaoDoMotor("copilot")).toEqual({ id: "", iniciada: false });
+      expect(orquestrador.sessaoDoMotor("claude-code")).toEqual({ id: "s1", iniciada: false });
+    });
+
+    it("ignora id vazio e nunca grava sessão do Claude Code por aqui", () => {
+      const orquestrador = comReserva();
+
+      orquestrador.registrarSessaoDoMotor("codex", "   ");
+      orquestrador.registrarSessaoDoMotor("claude-code", "outra");
+
+      expect(orquestrador.sessaoDoMotor("codex").iniciada).toBe(false);
+      expect(orquestrador.sessaoDoMotor("claude-code").id).toBe("s1");
+      expect(orquestrador.paraDados().sessoesDosMotores).toEqual({});
+    });
+
+    it("o `sessao_iniciada` de um turno do Codex grava o id que ele traz, sem marcar a sessão do Claude Code", () => {
+      const orquestrador = comReserva();
+      orquestrador.iniciarTurno("t1", "oi", agora, [], "execucao", "codex");
+
+      orquestrador.registrarDoMotor("t1", { tipo: "sessao_iniciada", sessaoDoMotor: "thread-9" });
+
+      expect(orquestrador.sessaoDoMotor("codex")).toEqual({ id: "thread-9", iniciada: true });
+      expect(orquestrador.sessaoIniciada).toBe(false);
+    });
+
+    it("um `sessao_iniciada` do Codex sem id não cria sessão", () => {
+      const orquestrador = comReserva();
+      orquestrador.iniciarTurno("t1", "oi", agora, [], "execucao", "codex");
+
+      orquestrador.registrarDoMotor("t1", { tipo: "sessao_iniciada" });
+
+      expect(orquestrador.sessaoDoMotor("codex").iniciada).toBe(false);
+    });
+
+    it("sobrevive a gravar e reabrir; dados antigos (sem o campo) reabrem sem sessões; entradas inválidas são descartadas", () => {
+      const orquestrador = comReserva();
+      orquestrador.registrarSessaoDoMotor("codex", "thread-1");
+      orquestrador.registrarSessaoDoMotor("copilot", "sessao-2");
+
+      const dados = orquestrador.paraDados();
+      expect(dados.sessoesDosMotores).toEqual({ codex: "thread-1", copilot: "sessao-2" });
+      expect(Orquestrador.reconstituir(dados).sessaoDoMotor("copilot")).toEqual({ id: "sessao-2", iniciada: true });
+
+      const { sessoesDosMotores: _semOCampo, ...antigos } = dados;
+      expect(Orquestrador.reconstituir(antigos).sessaoDoMotor("codex").iniciada).toBe(false);
+
+      const lixo = {
+        ...dados,
+        sessoesDosMotores: { "claude-code": "x", "Grok CLI!": "y", constructor: "z", codex: "  " } as unknown as Record<string, string>,
+      };
+      expect(Orquestrador.reconstituir(lixo).paraDados().sessoesDosMotores).toEqual({});
+      // Um agente cadastrado (qualquer id com a forma certa) guarda a sessão como os embutidos.
+      const doAgente = { ...dados, sessoesDosMotores: { "qwen-code": "sessao-q" } };
+      expect(Orquestrador.reconstituir(doAgente).sessaoDoMotor("qwen-code")).toEqual({ id: "sessao-q", iniciada: true });
+    });
+
+    it("a conversa limpa perde as sessões dos outros motores, e o app volta a gerar a do Claude Code", () => {
+      const orquestrador = comReserva();
+      orquestrador.registrarSessaoDoMotor("codex", "thread-1");
+      orquestrador.iniciarTurno("t1", "oi", agora);
+      orquestrador.registrarDoMotor("t1", { tipo: "sessao_iniciada" });
+      orquestrador.concluirTurno("t1", "ok", uso, agora);
+
+      orquestrador.limparConversa("s2");
+
+      expect(orquestrador.sessaoDoMotor("codex")).toEqual({ id: "", iniciada: false });
+      expect(orquestrador.sessaoDoMotor("claude-code")).toEqual({ id: "s2", iniciada: false });
+    });
+  });
+
+  describe("limite de uso de cada motor", () => {
+    it("guarda o liberaEm do motor, e só vale enquanto não passou", () => {
+      const orquestrador = comReserva();
+      expect(orquestrador.liberaEmDoMotor("claude-code")).toBeNull();
+
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(90).toISOString());
+
+      expect(orquestrador.liberaEmDoMotor("claude-code")).toBe(depois(90).toISOString());
+      expect(orquestrador.limiteAtivoDoMotor("claude-code", depois(10))).toBe(depois(90).toISOString());
+      expect(orquestrador.limiteAtivoDoMotor("claude-code", depois(90))).toBeNull();
+      expect(orquestrador.limiteAtivoDoMotor("claude-code", depois(120))).toBeNull();
+      expect(orquestrador.limiteAtivoDoMotor("codex", depois(10))).toBeNull();
+    });
+
+    it("sem horário, ou com horário ilegível, não há o que guardar", () => {
+      const orquestrador = comReserva();
+
+      orquestrador.registrarLimiteDoMotor("claude-code", null);
+      orquestrador.registrarLimiteDoMotor("claude-code", "amanhã de manhã");
+
+      expect(orquestrador.liberaEmDoMotor("claude-code")).toBeNull();
+    });
+
+    it("um novo liberaEm substitui o anterior, e o motor que responde bem o limpa", () => {
+      const orquestrador = comReserva();
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(30).toISOString());
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(60).toISOString());
+      expect(orquestrador.liberaEmDoMotor("claude-code")).toBe(depois(60).toISOString());
+
+      orquestrador.liberarLimiteDoMotor("claude-code");
+      orquestrador.liberarLimiteDoMotor("codex");
+
+      expect(orquestrador.liberaEmDoMotor("claude-code")).toBeNull();
+    });
+
+    it("sobrevive a gravar e reabrir, e a conversa limpa não o apaga (o limite é da assinatura)", () => {
+      const orquestrador = comReserva();
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(30).toISOString());
+
+      const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+      expect(reaberto.liberaEmDoMotor("claude-code")).toBe(depois(30).toISOString());
+
+      reaberto.limparConversa("s2");
+      expect(reaberto.liberaEmDoMotor("claude-code")).toBe(depois(30).toISOString());
+
+      const { liberaEmDosMotores: _semOCampo, ...antigos } = orquestrador.paraDados();
+      expect(Orquestrador.reconstituir(antigos).liberaEmDoMotor("claude-code")).toBeNull();
+    });
+  });
+
+  describe("motorParaComecar", () => {
+    it("o do Orquestrador, enquanto o limite dele não é conhecido ou já liberou", () => {
+      const orquestrador = comReserva();
+      expect(orquestrador.motorParaComecar(agora)).toBe("claude-code");
+
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(30).toISOString());
+      expect(orquestrador.motorParaComecar(depois(31))).toBe("claude-code");
+    });
+
+    it("com o limite do principal ainda de pé, começa direto no primeiro da reserva", () => {
+      const orquestrador = comReserva();
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(30).toISOString());
+
+      expect(orquestrador.motorParaComecar(depois(5))).toBe("codex");
+    });
+
+    it("pula na reserva também os motores no limite, e com todos no limite volta ao principal (a espera de sempre)", () => {
+      const orquestrador = comReserva();
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(30).toISOString());
+      orquestrador.registrarLimiteDoMotor("codex", depois(40).toISOString());
+      expect(orquestrador.motorParaComecar(depois(5))).toBe("copilot");
+
+      orquestrador.registrarLimiteDoMotor("copilot", depois(50).toISOString());
+      expect(orquestrador.motorParaComecar(depois(5))).toBe("claude-code");
+    });
+
+    it("sem reserva, sempre o principal, mesmo no limite", () => {
+      const orquestrador = novoOrquestrador();
+      orquestrador.registrarLimiteDoMotor("claude-code", depois(30).toISOString());
+
+      expect(orquestrador.motorParaComecar(depois(5))).toBe("claude-code");
+    });
+
+    it("o motor preferido (o que propôs o Plano) vale se está na ordem e fora do limite", () => {
+      const orquestrador = comReserva();
+      expect(orquestrador.motorParaComecar(agora, "codex")).toBe("codex");
+
+      orquestrador.registrarLimiteDoMotor("codex", depois(30).toISOString());
+      expect(orquestrador.motorParaComecar(depois(5), "codex")).toBe("claude-code");
+
+      const semantigravity = novoOrquestrador();
+      expect(semantigravity.motorParaComecar(agora, "codex")).toBe("claude-code");
+    });
+  });
+
+  describe("contextoDaTroca", () => {
+    function comHistorico(): Orquestrador {
+      const orquestrador = comReserva();
+      orquestrador.iniciarTurno("t1", "crie a tela", agora);
+      orquestrador.concluirTurno("t1", "Tela criada.", uso, agora);
+      orquestrador.iniciarTurno("t2", "ajuste a cor", agora, [], "execucao", "codex");
+      orquestrador.concluirTurno("t2", "Cor ajustada.", uso, agora);
+      return orquestrador;
+    }
+
+    it("traz os turnos que a sessão do motor não viu, e só depois da última participação dele", () => {
+      const orquestrador = comHistorico();
+
+      expect(orquestrador.contextoDaTroca("claude-code")).toContain("ajuste a cor");
+      expect(orquestrador.contextoDaTroca("claude-code")).not.toContain("crie a tela");
+      expect(orquestrador.contextoDaTroca("codex")).toBeNull();
+      const paraOCopilot = orquestrador.contextoDaTroca("copilot");
+      expect(paraOCopilot).toContain("crie a tela");
+      expect(paraOCopilot).toContain("Cor ajustada.");
+    });
+
+    it("o turno em andamento não entra, e conversa só do mesmo motor não tem contexto", () => {
+      const orquestrador = comHistorico();
+      orquestrador.iniciarTurno("t3", "pedido de agora", agora, [], "execucao", "copilot");
+
+      expect(orquestrador.contextoDaTroca("claude-code")).not.toContain("pedido de agora");
+      expect(novoOrquestrador().contextoDaTroca("claude-code")).toBeNull();
+    });
+
+    it("um turno que falhou entra, com o motivo, para o próximo motor saber que pode haver trabalho pela metade", () => {
+      const orquestrador = comReserva();
+      orquestrador.iniciarTurno("t1", "migre o banco", agora);
+      orquestrador.falharTurno("t1", "Limite de uso atingido", agora);
+
+      expect(orquestrador.contextoDaTroca("codex")).toContain("o turno falhou (Limite de uso atingido)");
+    });
+  });
+});
+
+describe("Orquestrador e a pausa (ADR-51)", () => {
+  it("pausa congelada: situação pausado, o turno segue em andamento e a pausa vai para os dados", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "faça", agora);
+
+    const evento = orquestrador.pausar("congelado", agora);
+
+    expect(evento).toEqual({
+      tipo: "orquestrador_pausado",
+      orquestradorId: "o1",
+      turnoId: "t1",
+      pausa: { desde: agora.toISOString(), modo: "congelado" },
+    });
+    expect(orquestrador.situacao).toBe("pausado");
+    expect(orquestrador.turnoEmAndamento?.id).toBe("t1");
+    const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+    expect(reaberto.pausa).toEqual({ desde: agora.toISOString(), modo: "congelado" });
+    expect(Orquestrador.reconstituir({ ...orquestrador.paraDados(), pausa: undefined }).pausa).toBeNull();
+  });
+
+  it("recusa pausar sem turno em andamento ou já pausado, e continuar sem pausa", () => {
+    const orquestrador = novoOrquestrador();
+    expect(capturarErro(() => orquestrador.pausar("congelado", agora)).motivo).toBe("sem_turno_em_andamento");
+    expect(capturarErro(() => orquestrador.continuar()).motivo).toBe("sem_pausa");
+
+    orquestrador.iniciarTurno("t1", "faça", agora);
+    orquestrador.pausar("congelado", agora);
+    expect(capturarErro(() => orquestrador.pausar("retomada", agora)).motivo).toBe("orquestrador_pausado");
+  });
+
+  it("o turno pausado sem processo termina pausado; vindo do congelado, a pausa vira retomada com evento", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "faça", agora);
+    orquestrador.pausar("congelado", agora);
+
+    const evento = orquestrador.encerrarTurnoPausado("t1", new Date("2026-10-28T12:05:00Z"));
+
+    expect(evento).toMatchObject({ tipo: "orquestrador_pausado", turnoId: "t1", pausa: { modo: "retomada", desde: agora.toISOString() } });
+    expect(orquestrador.ultimoTurno?.situacao).toBe("pausado");
+    expect(orquestrador.situacao).toBe("pausado");
+    expect(orquestrador.proximoDaFilaApos("t1")).toBeNull();
+  });
+
+  it("pausado, só o turno de continuação começa, e ele tira a pausa; limpar a conversa é recusado", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "faça", agora);
+    orquestrador.pausar("retomada", agora);
+    expect(orquestrador.encerrarTurnoPausado("t1", agora)).toBeNull();
+
+    expect(capturarErro(() => orquestrador.iniciarTurno("t2", "outro", agora)).motivo).toBe("orquestrador_pausado");
+    expect(capturarErro(() => orquestrador.limparConversa("s2")).motivo).toBe("orquestrador_pausado");
+
+    orquestrador.iniciarTurno("t2", "continue", agora, [], "execucao", "claude-code", true);
+    expect(orquestrador.pausa).toBeNull();
+    expect(orquestrador.situacao).toBe("trabalhando");
+  });
+
+  it("ao reabrir, o turno congelado não vira interrompido: termina pausado, com a pausa em retomada", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "faça", agora);
+    orquestrador.pausar("congelado", agora);
+    const reaberto = Orquestrador.reconstituir(orquestrador.paraDados());
+
+    const evento = reaberto.interromperTurnoEmAndamento(agora);
+
+    expect(evento).toMatchObject({ tipo: "orquestrador_pausado", pausa: { modo: "retomada" } });
+    expect(reaberto.ultimoTurno?.situacao).toBe("pausado");
+  });
+
+  it("cancelar durante a pausa: sai da pausa com o evento marcado como cancelado", () => {
+    const orquestrador = novoOrquestrador();
+    orquestrador.iniciarTurno("t1", "faça", agora);
+    orquestrador.pausar("congelado", agora);
+
+    expect(orquestrador.limparPausa(true)).toEqual({
+      tipo: "orquestrador_continuado",
+      orquestradorId: "o1",
+      modo: "congelado",
+      cancelado: true,
+    });
+    expect(orquestrador.limparPausa(true)).toBeNull();
+    expect(orquestrador.situacao).toBe("trabalhando");
+  });
+
+  it("um pedido pode entrar na frente da fila", () => {
+    const orquestrador = novoOrquestrador();
+    const pedido = (id: string): PedidoNaFila => PedidoNaFila.criar({ id, texto: id, modo: "execucao", enfileiradoEm: agora });
+    orquestrador.enfileirarPedido(pedido("p1"));
+
+    expect(orquestrador.enfileirarPedido(pedido("p2"), true)).toMatchObject({ tipo: "pedido_enfileirado", naFrente: true });
+    expect(orquestrador.fila.map((item) => item.id)).toEqual(["p2", "p1"]);
   });
 });

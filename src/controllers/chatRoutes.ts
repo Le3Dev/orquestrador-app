@@ -9,7 +9,7 @@ import { ID_DO_CHAT, ServicoDeChat } from "../chat/ServicoDeChat";
 import { ArmazemDeAnexosEmArquivo, ehNomeDeAnexoValido } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
 import { ESFORCOS_DE_RACIOCINIO } from "../orquestracao/EsforcoDeRaciocinio";
-import { MODELOS_CLAUDE } from "../orquestracao/ModeloClaude";
+import { ehMotor, ehMotorEmbutido, Motor } from "../orquestracao/Motor";
 import { esquemaDasPreviasAbertas } from "../previas/PreviaDoApp";
 import { enviarAnexo, esquemaDosAnexosDaMensagem } from "./anexosHttp";
 import { criarRota, responderErroGenerico } from "./respostasHttp";
@@ -55,6 +55,8 @@ interface Dependencias {
   servico: ServicoDeChat;
   canal: CanalDoChat;
   anexos: ArmazemDeAnexosEmArquivo;
+  /** Se o motor existe (embutido ou agente cadastrado); sem a função, só os embutidos. */
+  motorExiste?: (motor: Motor) => boolean;
 }
 
 const esquemaDaPergunta = z.object({
@@ -71,13 +73,30 @@ const esquemaDaPergunta = z.object({
   previasAbertas: esquemaDasPreviasAbertas,
 });
 
+/**
+ * O motor (id ou `null`, o Automático) e o modelo chegam como texto: quem
+ * confere se o modelo serve ao motor é o domínio (`PreferenciasDoChat`), e se o
+ * motor existe, a rota (`motorExiste`).
+ */
 const esquemaDasPreferencias = z.object({
-  modelo: z.enum(MODELOS_CLAUDE, { error: "Modelo inválido." }).optional(),
+  motor: z
+    .string({ error: "Motor inválido." })
+    .refine((valor) => ehMotor(valor), { error: "Motor inválido." })
+    .nullable()
+    .optional(),
+  modelo: z.string({ error: "Modelo inválido." }).trim().min(1, { error: "Modelo inválido." }).optional(),
   esforco: z.enum(ESFORCOS_DE_RACIOCINIO, { error: "Esforço inválido." }).optional(),
   permitirArtefatosOnline: z
     .boolean({ error: 'A opção "Publicar artefatos no claude.ai" deve ser verdadeira ou falsa.' })
     .optional(),
 });
+
+const MENSAGEM_DA_RESOLUCAO_INVALIDA = 'A resolução da ação deve ser "feita" ou "descartada".';
+
+const esquemaDaResolucao = z.object(
+  { resolucao: z.enum(["feita", "descartada"], { error: MENSAGEM_DA_RESOLUCAO_INVALIDA }) },
+  { error: MENSAGEM_DA_RESOLUCAO_INVALIDA },
+);
 
 const MENSAGEM_DA_AUTORIZACAO_INVALIDA = "A autorização deve ser verdadeira ou falsa.";
 
@@ -90,6 +109,9 @@ const STATUS_POR_MOTIVO: Readonly<Record<MotivoDoErroDoChat, number>> = {
   dados_invalidos: 400,
   em_andamento: 409,
   sem_resposta_em_andamento: 409,
+  ja_pausada: 409,
+  sem_pausa: 409,
+  pausa_indisponivel: 409,
 };
 
 function responderErro(resposta: Response, erro: unknown): void {
@@ -106,13 +128,29 @@ function responderErro(resposta: Response, erro: unknown): void {
 
 const rota = criarRota<Record<string, string>>(responderErro);
 
-export function criarChatRoutes({ servico, canal, anexos }: Dependencias): Router {
+export function criarChatRoutes({ servico, canal, anexos, motorExiste = ehMotorEmbutido }: Dependencias): Router {
   const rotas = Router();
 
   rotas.get(
     "/chat",
     rota((_requisicao, resposta) => {
       resposta.json(servico.estado());
+    }),
+  );
+
+  /** Quem responde agora: o motor do Automático, o do chat e o da melhoria de prompt e da escuta. */
+  rotas.get(
+    "/chat/motores",
+    rota(async (_requisicao, resposta) => {
+      resposta.json(await servico.motores());
+    }),
+  );
+
+  /** Os comandos de barra que rodam no chat rápido agora (o /clear e os do motor que vão crus, pela autorização). */
+  rotas.get(
+    "/chat/comandos",
+    rota(async (_requisicao, resposta) => {
+      resposta.json(await servico.comandos());
     }),
   );
 
@@ -140,8 +178,12 @@ export function criarChatRoutes({ servico, canal, anexos }: Dependencias): Route
   rotas.patch(
     "/chat/preferencias",
     rota(async (requisicao, resposta) => {
-      const { modelo, esforco, permitirArtefatosOnline } = esquemaDasPreferencias.parse(requisicao.body ?? {});
+      const { motor, modelo, esforco, permitirArtefatosOnline } = esquemaDasPreferencias.parse(requisicao.body ?? {});
+      if (typeof motor === "string" && !motorExiste(motor)) {
+        throw new ErroDoChat("dados_invalidos", `Motor desconhecido: ${motor}.`);
+      }
       const preferencias = await servico.alterarPreferencias({
+        ...(motor === undefined ? {} : { motor }),
         ...(modelo === undefined ? {} : { modelo }),
         ...(esforco === undefined ? {} : { esforco }),
         ...(permitirArtefatosOnline === undefined ? {} : { permitirArtefatosOnline }),
@@ -162,11 +204,37 @@ export function criarChatRoutes({ servico, canal, anexos }: Dependencias): Route
     }),
   );
 
+  /** Registra como o usuário resolveu o cartão de ação `indice` da mensagem (`feita` ou `descartada`). */
+  rotas.put(
+    "/chat/mensagens/:mensagemId/acoes/:indice",
+    rota<{ mensagemId: string; indice: string }>(async (requisicao, resposta) => {
+      const { resolucao } = esquemaDaResolucao.parse(requisicao.body ?? {});
+      await servico.resolverAcao(requisicao.params.mensagemId, Number(requisicao.params.indice), resolucao);
+      resposta.json({ resolucao });
+    }),
+  );
+
   rotas.post(
     "/chat/cancelar",
     rota(async (_requisicao, resposta) => {
       await servico.cancelar();
       resposta.status(202).json({ cancelando: true });
+    }),
+  );
+
+  /** Congela o processo da resposta em andamento; 409 se não há o que pausar (ou no Windows). */
+  rotas.post(
+    "/chat/pausar",
+    rota(async (_requisicao, resposta) => {
+      resposta.status(202).json(await servico.pausar());
+    }),
+  );
+
+  /** Descongela a resposta pausada, que segue de onde parou; 409 se não está pausada. */
+  rotas.post(
+    "/chat/continuar",
+    rota(async (_requisicao, resposta) => {
+      resposta.status(202).json(await servico.continuar());
     }),
   );
 

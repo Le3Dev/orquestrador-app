@@ -72,6 +72,7 @@ describe("PreferenciasGlobais.perfisDeInstrucoes", () => {
       subagentesProntos: [],
       perfisDeInstrucoes: [],
       autorrecuperacao: true,
+      motorPadrao: null,
     });
   });
 

@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { TracoDoDesenho } from "../canvas/layout";
 import { ErroDaApi } from "./cliente";
 
@@ -81,7 +82,7 @@ export const TIPOS_DE_EVENTO_DE_ARTEFATO: readonly TipoDeEventoDeArtefato[] = [
   "artefato_removido",
 ];
 
-const FALHA_DE_CONEXAO = "Não foi possível falar com o servidor. Feche e abra o Orquestrador de novo.";
+const FALHA_DE_CONEXAO = t("chatETelas.erro.semServidor");
 
 function mensagemDoCorpo(corpo: unknown): string | null {
   if (typeof corpo === "object" && corpo !== null && "erro" in corpo && typeof corpo.erro === "string") {

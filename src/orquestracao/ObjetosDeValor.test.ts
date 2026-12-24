@@ -117,6 +117,19 @@ describe("ConfiguracaoDoOrquestrador", () => {
   const semInstrucoes = { instrucoesPersonalizadas: "" } as const;
   // Sem a escolha dos subagentes prontos, recebe todos (como antes da opção).
   const todosOsProntos = { subagentesProntos: "todos" } as const;
+  // Sem escolher o motor, tudo roda no Claude Code e sem reserva (como antes dos outros motores).
+  const motoresPadrao = {
+    motorDoOrquestrador: "claude-code",
+    motorDosSubagentes: "claude-code",
+    ordemDeReserva: [],
+    // E sem o navegador do agente.
+    navegadorDoAgente: false,
+    controleDoComputador: false,
+    // E sem compactar as conversas longas.
+    compactarConversasLongas: false,
+    // E sem os modelos automáticos (só os orquestradores novos nascem no Automático, pela tela).
+    modelosAutomaticos: false,
+  } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
     const configuracao = ConfiguracaoDoOrquestrador.de(dados);
@@ -129,6 +142,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
       ...esforcosPadrao,
       ...semInstrucoes,
       ...todosOsProntos,
+      ...motoresPadrao,
     });
   });
 
@@ -148,6 +162,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
       ...esforcosPadrao,
       ...semInstrucoes,
       ...todosOsProntos,
+      ...motoresPadrao,
     });
     expect(ligada.com({ nivelDePermissao: "edicao" }).permitirCommitEPush).toBe(true);
     expect(ligada.com({ permitirCommitEPush: undefined }).permitirCommitEPush).toBe(true);
@@ -181,6 +196,92 @@ describe("ConfiguracaoDoOrquestrador", () => {
       const invalido = { ...dados, permitirArtefatosOnline: "sim" as unknown as boolean };
 
       expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
+    });
+  });
+
+  describe("compactar conversas longas", () => {
+    it("nasce desligada e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).compactarConversasLongas).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().compactarConversasLongas).toBe(false);
+    });
+
+    it("com() liga só ela e a ausência mantém o valor atual", () => {
+      const ligada = ConfiguracaoDoOrquestrador.de(dados).com({ compactarConversasLongas: true });
+
+      expect(ligada.compactarConversasLongas).toBe(true);
+      expect(ligada.com({ nivelDePermissao: "edicao" }).compactarConversasLongas).toBe(true);
+      expect(ligada.com({ compactarConversasLongas: false }).compactarConversasLongas).toBe(false);
+    });
+
+    it("recusa valor que não é verdadeiro ou falso", () => {
+      const invalido = { ...dados, compactarConversasLongas: "sim" as unknown as boolean };
+
+      expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
+    });
+  });
+
+  describe("navegador do agente", () => {
+    it("nasce desligado e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).navegadorDoAgente).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().navegadorDoAgente).toBe(false);
+    });
+
+    it("com() liga só ele, mantém o resto e a ausência mantém o valor atual", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, permitirCommitEPush: true }).com({
+        navegadorDoAgente: true,
+      });
+
+      expect(ligado.navegadorDoAgente).toBe(true);
+      expect(ligado.permitirCommitEPush).toBe(true);
+      expect(ligado.com({ nivelDePermissao: "edicao" }).navegadorDoAgente).toBe(true);
+      expect(ligado.com({ navegadorDoAgente: undefined }).navegadorDoAgente).toBe(true);
+      expect(ligado.com({ navegadorDoAgente: false }).navegadorDoAgente).toBe(false);
+    });
+
+    it("recusa valor que não é verdadeiro ou falso", () => {
+      const invalido = { ...dados, navegadorDoAgente: "sim" as unknown as boolean };
+
+      expect(() => ConfiguracaoDoOrquestrador.de(invalido)).toThrow(ErroDeOrquestracao);
+    });
+
+    it("um motor de reserva herda a opção", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: ["codex"], navegadorDoAgente: true });
+
+      expect(ligado.paraMotor("codex").navegadorDoAgente).toBe(true);
+    });
+
+    it("só libera as ferramentas com a opção ligada, em Editar e rodar comandos e num turno de execução", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, navegadorDoAgente: true });
+
+      expect(ligado.permiteNavegador("execucao")).toBe(true);
+      expect(ligado.permiteNavegador("planejamento")).toBe(false);
+      expect(ligado.com({ nivelDePermissao: "edicao" }).permiteNavegador("execucao")).toBe(false);
+      expect(ligado.com({ nivelDePermissao: "leitura" }).permiteNavegador("execucao")).toBe(false);
+      expect(ligado.com({ navegadorDoAgente: false }).permiteNavegador("execucao")).toBe(false);
+    });
+  });
+
+  describe("controle do computador", () => {
+    it("nasce desligado e dados antigos (sem o campo) valem false", () => {
+      expect(ConfiguracaoDoOrquestrador.de(dados).controleDoComputador).toBe(false);
+      expect(ConfiguracaoDoOrquestrador.de(dados).paraDados().controleDoComputador).toBe(false);
+    });
+
+    it("com() liga e desliga, e a ausência mantém o valor; recusa valor inválido", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de(dados).com({ controleDoComputador: true });
+      expect(ligado.controleDoComputador).toBe(true);
+      expect(ligado.com({ nivelDePermissao: "leitura" }).controleDoComputador).toBe(true);
+      expect(ligado.com({ controleDoComputador: false }).controleDoComputador).toBe(false);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, controleDoComputador: "sim" as unknown as boolean })).toThrow(
+        ErroDeOrquestracao,
+      );
+    });
+
+    it("permiteComputador: opção ligada e execução, independe do nível", () => {
+      const ligado = ConfiguracaoDoOrquestrador.de({ ...dados, nivelDePermissao: "leitura", controleDoComputador: true });
+      expect(ligado.permiteComputador("execucao")).toBe(true);
+      expect(ligado.permiteComputador("planejamento")).toBe(false);
+      expect(ligado.com({ controleDoComputador: false }).permiteComputador("execucao")).toBe(false);
     });
   });
 
@@ -293,6 +394,209 @@ describe("ConfiguracaoDoOrquestrador", () => {
     );
   });
 
+  describe("motor e modelo de cada papel, e a ordem de reserva", () => {
+    it("dados antigos, sem motor nem reserva, valem Claude Code nos dois papéis, com os mesmos modelos e sem reserva", () => {
+      const antiga = ConfiguracaoDoOrquestrador.de(JSON.parse(JSON.stringify(dados)) as typeof dados);
+
+      expect(antiga.motorDoOrquestrador).toBe("claude-code");
+      expect(antiga.motorDosSubagentes).toBe("claude-code");
+      expect(antiga.modeloDoOrquestrador).toBe("opus");
+      expect(antiga.modeloDosSubagentes).toBe("haiku");
+      expect(antiga.ordemDeReserva).toEqual([]);
+      expect(antiga.motoresEmOrdem).toEqual(["claude-code"]);
+    });
+
+    it("guarda e devolve o motor, o modelo e a reserva exatamente como vieram", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "gpt-5.1-codex",
+        motorDosSubagentes: "copilot",
+        modeloDosSubagentes: "padrao",
+        ordemDeReserva: ["claude-code", "copilot"],
+      });
+
+      expect(configuracao.paraDados()).toMatchObject({
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "gpt-5.1-codex",
+        motorDosSubagentes: "copilot",
+        modeloDosSubagentes: "padrao",
+        ordemDeReserva: ["claude-code", "copilot"],
+      });
+      expect(configuracao.motoresEmOrdem).toEqual(["codex", "claude-code", "copilot"]);
+      // Os dados que saem são cópia: mexer neles não muda a configuração.
+      (configuracao.paraDados().ordemDeReserva as unknown as string[]).push("codex");
+      expect(configuracao.ordemDeReserva).toEqual(["claude-code", "copilot"]);
+      expect(Object.isFrozen(configuracao.ordemDeReserva)).toBe(true);
+    });
+
+    it.each([
+      ["claude-code", "padrao"],
+      ["claude-code", "gpt-5"],
+      ["codex", ""],
+      ["codex", "gpt 5"],
+      ["copilot", "modelo/com/barra"],
+      ["codex", "a".repeat(65)],
+    ] as const)("recusa o modelo %s/%j: não serve ao motor", (motor, modelo) => {
+      expect(() =>
+        ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: motor, modeloDoOrquestrador: modelo }),
+      ).toThrow(ErroDeOrquestracao);
+      expect(() =>
+        ConfiguracaoDoOrquestrador.de({ ...dados, motorDosSubagentes: motor, modeloDosSubagentes: modelo }),
+      ).toThrow(ErroDeOrquestracao);
+    });
+
+    it("aceita 'padrao' e ids com letras, números, ponto, dois-pontos, sublinhado e hífen nos motores novos", () => {
+      for (const modelo of ["padrao", "gpt-5.1", "claude-sonnet-4.5", "o3_mini", "provedor:modelo"]) {
+        expect(
+          ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: "codex", modeloDoOrquestrador: modelo })
+            .modeloDoOrquestrador,
+        ).toBe(modelo);
+      }
+    });
+
+    it("recusa motor sem a forma de um id, em qualquer papel e na reserva", () => {
+      const invalido = "Grok CLI!";
+
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: invalido })).toThrow(
+        "Motor do orquestrador inválido.",
+      );
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDosSubagentes: invalido })).toThrow(/Motor/);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: [invalido] })).toThrow(
+        "Motor de reserva inválido.",
+      );
+    });
+
+    it("aceita o id de um agente cadastrado em qualquer papel e na reserva, com 'padrao' ou um id de modelo", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        motorDoOrquestrador: "qwen-code",
+        modeloDoOrquestrador: "padrao",
+        motorDosSubagentes: "opencode",
+        modeloDosSubagentes: "qwen3-coder",
+        ordemDeReserva: ["claude-code", "goose"],
+      });
+
+      expect(configuracao.motoresEmOrdem).toEqual(["qwen-code", "claude-code", "goose"]);
+      expect(configuracao.paraMotor("goose").modeloDoOrquestrador).toBe("padrao");
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: "qwen-code", modeloDoOrquestrador: "gpt 5" })).toThrow(
+        /qwen-code/,
+      );
+    });
+
+    it("recusa reserva que repete motor, que traz o motor do orquestrador ou que não é uma lista", () => {
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: ["codex", "codex"] })).toThrow(/repetir/);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: ["claude-code"] })).toThrow(
+        /motor do orquestrador/,
+      );
+      expect(() =>
+        ConfiguracaoDoOrquestrador.de({
+          ...dados,
+          motorDoOrquestrador: "codex",
+          modeloDoOrquestrador: "padrao",
+          ordemDeReserva: ["codex"],
+        }),
+      ).toThrow(ErroDeOrquestracao);
+      expect(() =>
+        ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: "codex" as unknown as readonly "codex"[] }),
+      ).toThrow(/lista/);
+    });
+
+    it("com(): trocar o motor sem escolher o modelo volta ao modelo padrão do motor novo", () => {
+      const base = ConfiguracaoDoOrquestrador.de(dados);
+
+      const noCodex = base.com({ motorDoOrquestrador: "codex" });
+      expect(noCodex.motorDoOrquestrador).toBe("codex");
+      expect(noCodex.modeloDoOrquestrador).toBe("padrao");
+      // O outro papel não muda.
+      expect(noCodex.motorDosSubagentes).toBe("claude-code");
+      expect(noCodex.modeloDosSubagentes).toBe("haiku");
+
+      // De volta ao Claude Code: o padrão do papel (Opus para o orquestrador, Sonnet para os subagentes).
+      expect(noCodex.com({ motorDoOrquestrador: "claude-code" }).modeloDoOrquestrador).toBe("opus");
+      expect(base.com({ motorDosSubagentes: "copilot" }).com({ motorDosSubagentes: "claude-code" }).modeloDosSubagentes).toBe("sonnet");
+
+      // Escolhendo o modelo junto, vale o escolhido.
+      expect(base.com({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "gpt-5" }).modeloDoOrquestrador).toBe("gpt-5");
+    });
+
+    it("com(): o modelo de um motor novo precisa servir a ele, e o motor atual é o que vale quando só o modelo muda", () => {
+      const noCodex = ConfiguracaoDoOrquestrador.de({ ...dados, motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao" });
+
+      expect(() => noCodex.com({ modeloDoOrquestrador: "gpt 5" })).toThrow(ErroDeOrquestracao);
+      expect(noCodex.com({ modeloDoOrquestrador: "gpt-5" }).modeloDoOrquestrador).toBe("gpt-5");
+      expect(() => ConfiguracaoDoOrquestrador.de(dados).com({ modeloDoOrquestrador: "gpt-5" })).toThrow(ErroDeOrquestracao);
+    });
+
+    it("com(): o motor que passa a ser o do orquestrador sai da reserva; sem informar a reserva, ela se mantém", () => {
+      const base = ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: ["codex", "copilot"] });
+
+      expect(base.com({ nivelDePermissao: "edicao" }).ordemDeReserva).toEqual(["codex", "copilot"]);
+      expect(base.com({ motorDoOrquestrador: "codex" }).ordemDeReserva).toEqual(["copilot"]);
+      expect(base.com({ ordemDeReserva: [] }).ordemDeReserva).toEqual([]);
+      expect(base.com({ ordemDeReserva: undefined }).ordemDeReserva).toEqual(["codex", "copilot"]);
+    });
+
+    it("proximoMotorDeReserva: o primeiro da reserva que ainda não foi tentado, ou nenhum", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({ ...dados, ordemDeReserva: ["codex", "copilot"] });
+
+      expect(configuracao.proximoMotorDeReserva(["claude-code"])).toBe("codex");
+      expect(configuracao.proximoMotorDeReserva(["claude-code", "codex"])).toBe("copilot");
+      expect(configuracao.proximoMotorDeReserva(["claude-code", "codex", "copilot"])).toBeNull();
+      expect(ConfiguracaoDoOrquestrador.de(dados).proximoMotorDeReserva(["claude-code"])).toBeNull();
+    });
+
+    it("paraMotor: no motor do orquestrador é a própria configuração; em outro, os dois papéis passam para ele com o modelo padrão", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        permitirCommitEPush: true,
+        esforcoDoOrquestrador: "alto",
+        ordemDeReserva: ["codex"],
+      });
+
+      expect(configuracao.paraMotor("claude-code")).toBe(configuracao);
+      const reserva = configuracao.paraMotor("codex");
+      expect(reserva.paraDados()).toMatchObject({
+        motorDoOrquestrador: "codex",
+        motorDosSubagentes: "codex",
+        modeloDoOrquestrador: "padrao",
+        modeloDosSubagentes: "padrao",
+        ordemDeReserva: [],
+        // O resto não muda.
+        nivelDePermissao: "edicao_e_comandos",
+        permitirCommitEPush: true,
+        quantidadeDeSubagentes: { modo: "fixa", limite: 2 },
+      });
+      // O Claude Code como reserva volta aos modelos de sempre de cada papel.
+      const noClaude = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "padrao",
+        ordemDeReserva: ["claude-code"],
+      }).paraMotor("claude-code");
+      expect([noClaude.modeloDoOrquestrador, noClaude.modeloDosSubagentes]).toEqual(["opus", "sonnet"]);
+    });
+
+    it("o esforço vale no Claude Code e nos CLIs embutidos; num agente cadastrado vale o padrão, e o valor guardado não se perde", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de({
+        ...dados,
+        esforcoDoOrquestrador: "alto",
+        esforcoDosSubagentes: "medio",
+      });
+
+      for (const motor of ["claude-code", "codex", "copilot", "antigravity"]) {
+        expect(configuracao.esforcoDoOrquestradorNo(motor)).toBe("alto");
+        expect(configuracao.esforcoDosSubagentesNo(motor)).toBe("medio");
+      }
+      expect(configuracao.esforcoDoOrquestradorNo("qwen-code")).toBe("padrao");
+      expect(configuracao.esforcoDosSubagentesNo("qwen-code")).toBe("padrao");
+      expect(configuracao.paraMotor("codex").paraDados()).toMatchObject({
+        esforcoDoOrquestrador: "alto",
+        esforcoDosSubagentes: "medio",
+      });
+    });
+  });
+
   describe("trivial e plano em pedidos grandes, sempre ligados (ADR-28)", () => {
     /** Configuração gravada quando as duas ainda eram opções da tela. */
     function gravadosComAsOpcoesAntigas(trivial: unknown, plano: unknown): DadosDaConfiguracao {
@@ -317,11 +621,18 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "instrucoesPersonalizadas",
           "modeloDoOrquestrador",
           "modeloDosSubagentes",
+          "motorDoOrquestrador",
+          "motorDosSubagentes",
+          "navegadorDoAgente",
+          "controleDoComputador",
           "nivelDePermissao",
+          "ordemDeReserva",
           "permitirArtefatosOnline",
           "permitirCommitEPush",
           "quantidadeDeSubagentes",
           "subagentesProntos",
+          "compactarConversasLongas",
+          "modelosAutomaticos",
         ].sort(),
       );
     });
@@ -341,6 +652,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
         ...esforcosPadrao,
         ...semInstrucoes,
         ...todosOsProntos,
+        ...motoresPadrao,
       });
       expect(configuracao.paraDados()).not.toHaveProperty("permitirTrabalhoDireto");
       expect(configuracao.paraDados()).not.toHaveProperty("proporPlanoEmPedidosGrandes");
@@ -399,9 +711,9 @@ describe("instrucoesDoOrquestrador", () => {
 
     expect(texto).not.toContain("não leia, edite nem execute nada diretamente");
     expect(texto).toContain("Faça você mesmo o trivial quando o bloco <configuracao-do-pedido> permitir");
-    expect(texto).toContain("Nunca edite arquivos você mesmo");
+    expect(texto).toContain("Toda alteração no projeto vai para um subagente, salvo a exceção de arquivo único");
     expect(texto).toContain("as regras de delegação, a quantidade de subagentes e as permissões");
-    expect(texto).toContain("Responda sempre em português.");
+    expect(texto).toContain("Responda em português, salvo se o usuário pedir explicitamente outro idioma.");
   });
 });
 
@@ -435,7 +747,7 @@ describe("mensagemParaOOrquestrador", () => {
       REGRA_DOS_SERVIDORES_UNIX,
     );
     expect(mensagemParaOOrquestrador("suba o site", soLeitura)).not.toContain(REGRA_DOS_SERVIDORES_UNIX);
-    expect(REGRA_DOS_SERVIDORES_UNIX).toContain("Não abra o navegador do computador");
+    expect(REGRA_DOS_SERVIDORES_UNIX).toContain("Não abra o navegador");
   });
 
   it("no Windows explica a subida pelo PowerShell, e não a do unix", () => {
@@ -470,7 +782,7 @@ describe("mensagemParaOOrquestrador", () => {
 
     expect(texto).toMatch(/^<configuracao-do-pedido>/);
     expect(texto).toContain(
-      "Ela substitui qualquer regra de delegação, quantidade de subagentes ou permissão mencionada antes nesta conversa, inclusive nas suas instruções iniciais.",
+      "substitui as regras anteriores de delegação, quantidade de subagentes e permissão.",
     );
     expect(texto).toContain("só podem ler arquivos");
     expect(texto).toContain("a única exceção é gravar artefatos na pasta de artefatos do pedido");
@@ -512,7 +824,7 @@ describe("mensagemParaOOrquestrador", () => {
   describe("regra de commit e push", () => {
     const PROIBIDOS = "Commits e push são sempre proibidos.";
     const POR_FEATURE =
-      "Commits e push: por feature. Ao terminar CADA feature ou correção (testada, com lint e build ok), faça um commit só dela e dê push da branch logo em seguida (git push -u no primeiro). Um commit por feature: não misture features e adicione só os arquivos dela, um a um (nunca git add -A nem git add . às cegas). Antes do primeiro commit, crie ou use uma branch feature/, fix/, hotfix/ ou refactor/ com nome descritivo. Nunca commitar na main, nunca push forçado, nunca a linha Co-authored-by. Mensagem em Conventional Commits, em português. Com subagentes em paralelo, só um faz os commits (você ou um subagente designado na subtarefa), uma feature de cada vez. Abrir PR e mergear continuam proibidos sem pedido explícito do usuário.";
+      "Commits e push: por feature. Ao fim de CADA feature ou correção (testada, com lint e build ok), um commit só dela, com os arquivos adicionados um a um (nunca git add -A nem git add .), e push da branch (git push -u no primeiro). Branch feature/, fix/, hotfix/ ou refactor/; nunca main, push forçado nem Co-authored-by. Conventional Commits. Em paralelo, só um commita. PR e merge: proibidos sem pedido explícito.";
 
     function bloco(permitirCommitEPush: boolean, modo: "execucao" | "planejamento"): string {
       const configuracao = ConfiguracaoDoOrquestrador.de({
@@ -543,25 +855,25 @@ describe("mensagemParaOOrquestrador", () => {
     it("com a opção ligada, um commit por feature, push em seguida e sem git add às cegas", () => {
       const texto = bloco(true, "execucao");
 
-      expect(texto).toContain("Ao terminar CADA feature ou correção (testada, com lint e build ok)");
-      expect(texto).toContain("um commit só dela e dê push da branch logo em seguida");
-      expect(texto).toContain("Um commit por feature: não misture features");
-      expect(texto).toContain("um a um (nunca git add -A nem git add . às cegas)");
+      expect(texto).toContain("Ao fim de CADA feature ou correção (testada, com lint e build ok)");
+      expect(texto).toContain("um commit só dela");
+      expect(texto).toContain("e push da branch (git push -u no primeiro)");
+      expect(texto).toContain("um a um (nunca git add -A nem git add .)");
     });
 
     it("com a opção ligada, só um commita com subagentes em paralelo", () => {
       const texto = bloco(true, "execucao");
 
-      expect(texto).toContain("Com subagentes em paralelo, só um faz os commits");
-      expect(texto).toContain("uma feature de cada vez");
+      expect(texto).toContain("Em paralelo, só um commita");
+
     });
 
     it("com a opção ligada, mantém branch, main, push forçado e Co-authored-by proibidos, e PR e merge só a pedido", () => {
       const texto = bloco(true, "execucao");
 
       expect(texto).toContain("feature/, fix/, hotfix/ ou refactor/");
-      expect(texto).toContain("Nunca commitar na main, nunca push forçado, nunca a linha Co-authored-by");
-      expect(texto).toContain("Abrir PR e mergear continuam proibidos sem pedido explícito do usuário");
+      expect(texto).toContain("nunca main, push forçado nem Co-authored-by");
+      expect(texto).toContain("PR e merge: proibidos sem pedido explícito");
     });
 
     it("com a opção ligada, no planejamento continua proibindo", () => {
@@ -599,12 +911,14 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.edicao_e_comandos}.`);
       expect(texto).toContain("rodar um comando curto (ex.: git status, listar pasta)");
-      expect(texto).toContain("Cada subagente custa dezenas de milhares de tokens só para começar.");
+      expect(texto).toContain("Cada subagente custa dezenas de milhares de tokens.");
       expect(texto).toContain(
-        '- Delegue a subagentes "executor" quando houver alteração de arquivos, quando o trabalho exigir ler muitos arquivos ou rodar comandos demorados (build, testes), ou quando der para dividir em partes paralelas.',
+        '- Delegue a "executor" para alterar arquivos, ler muitos, rodar comandos demorados ou partes paralelas; nunca para conferir seu trabalho.',
       );
-      expect(texto).toContain("Não use subagente para conferir o próprio trabalho.");
-      expect(texto).toContain("- Você não edita arquivos: toda alteração no projeto vai para um subagente");
+      expect(texto).toContain("Uma área ou feature por subagente: nunca várias features numa subtarefa só.");
+      expect(texto).toContain("- Confie nos relatórios dos subagentes: não releia arquivos nem refaça verificações já relatadas");
+
+      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
     });
 
@@ -620,7 +934,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       const texto = bloco("edicao_e_comandos", "planejamento");
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.leitura}.`);
-      expect(texto).toContain("  Investigue (você mesmo, se for rápido, ou delegando) e responda com um PLANO, sem executá-lo:");
+      expect(texto).toContain("  Investigue (você, se for rápido, ou delegando) e responda com um PLANO, sem executá-lo:");
       expect(texto).not.toContain("Delegue a investigação");
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
     });
@@ -637,9 +951,9 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       const texto = blocoDe(antiga);
 
       expect(texto).toContain(`- Faça você mesmo o trivial: ${TRABALHO_DIRETO_NO_NIVEL.edicao_e_comandos}.`);
-      expect(texto).toContain("- Você não edita arquivos:");
-      expect(texto).toContain("investigue só lendo (você ou subagentes com subtarefas só de leitura)");
-      expect(texto).toContain(`termine a resposta com a linha ${MARCADOR_DE_PLANO}.`);
+      expect(texto).toContain("Se a alteração inteira do pedido afetar UM ÚNICO arquivo do projeto");
+      expect(texto).toContain("Investigue só lendo e responda com um PLANO");
+      expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
       expect(texto).not.toContain(REGRA_ESTRITA_ANTIGA);
       expect(texto).toBe(bloco());
     });
@@ -655,27 +969,27 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       (nivel) => {
         const texto = bloco(nivel);
 
-        expect(texto).toContain("- Pedidos grandes: antes de alterar qualquer coisa, avalie o tamanho.");
-        expect(texto).toContain("investigue só lendo (você ou subagentes com subtarefas só de leitura)");
-        expect(texto).toContain(`termine a resposta com a linha ${MARCADOR_DE_PLANO}.`);
+        expect(texto).toContain("- Pedidos com contratos (");
+        expect(texto).toContain("Investigue só lendo e responda com um PLANO");
+        expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
       },
     );
 
     it("o texto da regra: limiar, investigação só lendo, marcador e pedido pequeno", () => {
       const texto = bloco();
 
-      expect(texto).toContain("- Pedidos grandes: antes de alterar qualquer coisa, avalie o tamanho.");
-      expect(texto).toContain("mais de cerca de 3 arquivos, mudar contratos, dados ou arquitetura");
-      expect(texto).toContain("investigue só lendo (você ou subagentes com subtarefas só de leitura)");
-      expect(texto).toContain(`termine a resposta com a linha ${MARCADOR_DE_PLANO}.`);
-      expect(texto).toContain("- Pedido pequeno, ou plano já aprovado");
-      expect(texto).toContain("execute direto, sem o marcador.");
+      expect(texto).toContain("- Pedidos com contratos (APIs públicas), dados (migração, esquema, produção), arquitetura ou ambiguidade real: NÃO execute.");
+      expect(texto).not.toContain("~3 arquivos");
+      expect(texto).toContain("Investigue só lendo e responda com um PLANO");
+      expect(texto).toContain(`terminando com a linha ${MARCADOR_DE_PLANO};`);
+      expect(texto).toContain("Pedido claro (mesmo com vários arquivos");
+      expect(texto).toContain("execute direto, delegando, sem o marcador.");
     });
 
     it("deixa executar sem novo marcador a mensagem que aprova o plano", () => {
       const aprovacao = mensagemDeAprovacaoDoPlano("");
 
-      expect(bloco()).toContain(`(mensagem que começa com "${aprovacao.slice(0, aprovacao.indexOf(".") + 1)}")`);
+      expect(bloco()).toContain(`mensagem iniciada por "${aprovacao.slice(0, aprovacao.indexOf(".") + 1)}"`);
     });
 
     it("a investigação nunca fica só com subagentes", () => {
@@ -687,7 +1001,7 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
       (nivel) => {
         const texto = bloco(nivel, "planejamento");
 
-        expect(texto).not.toContain("Pedidos grandes");
+        expect(texto).not.toContain("Pedidos com contratos");
         expect(texto).not.toContain(MARCADOR_DE_PLANO);
       },
     );
@@ -696,9 +1010,8 @@ describe("mensagemParaOOrquestrador: delegação e pedidos grandes", () => {
 
 describe("regraDosServidores", () => {
   it("no unix é o texto de sempre, com nohup e /tmp", () => {
-    expect(regraDosServidores("unix")).toBe(
-      "Servidor que deve continuar no ar (npm run dev, vite, next dev e afins): não use a execução em segundo plano da ferramenta (run_in_background), que prende o pedido até o servidor parar. Suba desacoplado, com a saída num log fora do projeto, e mostre o começo do log para o endereço aparecer, por exemplo: `nohup npm run dev > /tmp/servidor-<nome>.log 2>&1 & sleep 4; tail -n 20 /tmp/servidor-<nome>.log`. Ele continua rodando depois do pedido; para parar, use kill no processo. Não abra o navegador do computador (open, xdg-open, start): o aplicativo mostra a página numa prévia ao vivo só quando a resposta final cita o endereço; para conferir, use curl e não cite o endereço na resposta, a não ser que o usuário deva ver a página.",
-    );
+    expect(regraDosServidores("unix")).toContain("nohup npm run dev > /tmp/servidor-<nome>.log 2>&1 & sleep 4; tail -n 20 /tmp/servidor-<nome>.log");
+    expect(regraDosServidores("unix")).toContain("nunca com run_in_background");
     expect(regraDosServidores("unix")).toBe(REGRA_DOS_SERVIDORES_UNIX);
   });
 
@@ -710,9 +1023,9 @@ describe("regraDosServidores", () => {
     expect(regra).toContain(String.raw`$env:TEMP\servidor-<nome>.log`);
     expect(regra).toContain("taskkill /PID <PID> /T /F");
     expect(regra).toContain("-NoNewWindow");
-    expect(regra).toContain("curl.exe e não cite o endereço na resposta, a não ser que o usuário deva ver a página");
+    expect(regra).toContain("curl.exe e cite o endereço só se o usuário deva ver a página");
     expect(regra).not.toContain("cite o endereço completo");
-    expect(regra).toContain("Não abra o navegador do computador");
+    expect(regra).toContain("Não abra o navegador");
     expect(regra).not.toContain("nohup");
     expect(regra).not.toContain("/tmp");
   });

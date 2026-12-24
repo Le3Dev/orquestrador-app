@@ -1,6 +1,7 @@
 import { AlteracoesDaConfiguracao, ConfiguracaoDoOrquestrador, DadosDaConfiguracao } from "./ConfiguracaoDoOrquestrador";
+import { modeloPadraoDoMotor } from "./ModeloDoMotor";
 
-export type NomeDaPredefinicao = "economico";
+export type NomeDaPredefinicao = "automatico" | "economico";
 
 export interface DadosDaPredefinicao {
   nome: NomeDaPredefinicao;
@@ -35,15 +36,39 @@ export class PredefinicaoDeConfiguracao {
     Object.freeze(this);
   }
 
-  aplicarEm(configuracao: ConfiguracaoDoOrquestrador): ConfiguracaoDoOrquestrador {
-    return configuracao.com(this.alteracoes);
+  /**
+   * O que ela muda nesta configuração (ver ADR-55): os motores ficam como
+   * estão. As predefinições falam em modelos do Claude (Opus, Sonnet), então
+   * um papel fora do Claude Code fica no modelo do próprio CLI (`padrao`); o
+   * resto (esforço, quantidade de Subagentes) vale em qualquer motor.
+   */
+  alteracoesPara(configuracao: ConfiguracaoDoOrquestrador): AlteracoesDaConfiguracao {
+    const alteracoes: AlteracoesDaConfiguracao = { ...this.alteracoes };
+    const { motorDoOrquestrador, motorDosSubagentes } = configuracao;
+    if (alteracoes.modeloDoOrquestrador !== undefined && motorDoOrquestrador !== "claude-code") {
+      alteracoes.modeloDoOrquestrador = modeloPadraoDoMotor(motorDoOrquestrador, "orquestrador");
+    }
+    if (alteracoes.modeloDosSubagentes !== undefined && motorDosSubagentes !== "claude-code") {
+      alteracoes.modeloDosSubagentes = modeloPadraoDoMotor(motorDosSubagentes, "subagentes");
+    }
+    return alteracoes;
   }
 
-  /** Se todos os campos da predefinição estão com o valor dela nesta configuração. */
+  /** Aplica mantendo o motor de cada papel (`alteracoesPara`). */
+  aplicarEm(configuracao: ConfiguracaoDoOrquestrador): ConfiguracaoDoOrquestrador {
+    return configuracao.com(this.alteracoesPara(configuracao));
+  }
+
+  /**
+   * Se todos os campos da predefinição estão com o valor dela nesta
+   * configuração, no motor de cada papel: fora do Claude Code, o modelo dela é
+   * o padrão do CLI.
+   */
   correspondeA(configuracao: ConfiguracaoDoOrquestrador): boolean {
     const atual = configuracao.paraDados();
-    return (Object.keys(this.alteracoes) as Array<keyof DadosDaConfiguracao>).every((campo) => {
-      const esperado = this.alteracoes[campo];
+    const esperadas = this.alteracoesPara(configuracao);
+    return (Object.keys(esperadas) as Array<keyof DadosDaConfiguracao>).every((campo) => {
+      const esperado = esperadas[campo];
       return esperado === undefined || JSON.stringify(esperado) === JSON.stringify(atual[campo]);
     });
   }
@@ -68,6 +93,7 @@ const ECONOMICO = new PredefinicaoDeConfiguracao(
   "economico",
   "Modo econômico",
   "Orquestrador no Opus e subagentes no Sonnet, os dois com esforço médio; no máximo 1 subagente. " +
+    "O motor de cada papel não muda: fora do Claude Code, o modelo fica no padrão do CLI. " +
     "Permissões e commit/push não mudam.",
   {
     modeloDoOrquestrador: "opus",
@@ -75,10 +101,35 @@ const ECONOMICO = new PredefinicaoDeConfiguracao(
     modeloDosSubagentes: "sonnet",
     esforcoDosSubagentes: "medio",
     quantidadeDeSubagentes: { modo: "automatica", limite: 1 },
+    // Opus fixo no orquestrador: sem a escolha por tarefa do Automático.
+    modelosAutomaticos: false,
   },
 );
 
-export const PREDEFINICOES: readonly PredefinicaoDeConfiguracao[] = Object.freeze([ECONOMICO]);
+/**
+ * "Automático": o modelo e o esforço seguem o tipo de tarefa (ver
+ * `EscolhaDeModelo`). É o padrão dos Orquestradores novos; os existentes não
+ * mudam. Os campos de modelo e esforço guardam o que vale na execução; o
+ * planejamento sobe para Opus/alto por turno.
+ */
+const AUTOMATICO = new PredefinicaoDeConfiguracao(
+  "automatico",
+  "Automático",
+  "O modelo segue a tarefa: Opus com esforço alto no planejamento e Sonnet com esforço médio na execução; " +
+    "o executor roda no Sonnet e um agente explorador (Haiku, só leitura) cuida das buscas amplas. " +
+    "O orquestrador pode pedir outro modelo para um subagente pontual. " +
+    "Trocar o modelo entre turnos invalida o cache do histórico naquele turno. " +
+    "Só vale no Claude Code; permissões e commit/push não mudam.",
+  {
+    modelosAutomaticos: true,
+    modeloDoOrquestrador: "sonnet",
+    esforcoDoOrquestrador: "medio",
+    modeloDosSubagentes: "sonnet",
+    esforcoDosSubagentes: "medio",
+  },
+);
+
+export const PREDEFINICOES: readonly PredefinicaoDeConfiguracao[] = Object.freeze([AUTOMATICO, ECONOMICO]);
 
 export function predefinicaoPorNome(nome: string): PredefinicaoDeConfiguracao | null {
   return PREDEFINICOES.find((predefinicao) => predefinicao.nome === nome) ?? null;

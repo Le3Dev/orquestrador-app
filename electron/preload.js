@@ -4,23 +4,39 @@
 // contextIsolation ligado, a página só enxerga o que for exposto aqui.
 // Exposto em window.electron:
 //   - janela: controles min/max/fechar (barra de título customizada).
-//   - licenca: pedirCodigo/entrar/sair/status e links (assinar/portal) da tela de entrada.
+//   - licenca: ativar/iniciarTeste/sair/status e links (assinar/portal) da tela de entrada.
 //   - configuracao: ler a configuração local e abrir a janela de ajustes.
 //   - atualizacao: estado da atualização automática (obter/verificar), instalar
 //     a versão já baixada (instalarAgora, só da janela principal e só na
-//     situação "pronta") e aoMudar (canal "atualizacao:estado"). Fora do app
-//     instalado a situação é sempre "indisponivel".
+//     situação "pronta"), esperar os orquestradores terminarem
+//     (instalarQuandoLivre/cancelarEspera) e aoMudar (canal
+//     "atualizacao:estado"). Fora do app instalado a situação é sempre
+//     "indisponivel".
 //   - previa: vista nativa da Prévia para endereços externos (sessão própria
 //     `persist:previa`); o main só aceita da janela principal e valida tudo.
+//   - rotinas: a bandeja do Windows (electron/bandeja.js). informarSituacao conta
+//     ao app as rotinas ativas e as execuções aguardando aprovação; aoPedirPainel
+//     avisa quando o usuário clica na notificação de aprovação. O main só aceita
+//     da janela principal.
+//   - notificacoes: notificação do sistema quando um pedido termina, pergunta ou
+//     falha (electron/notificacaoDoPedido.js); o clique pede o Orquestrador à tela.
 //   - primeiraAbertura: usado só pela tela electron/primeiraAbertura.html; o
 //     main recusa essas chamadas vindas de qualquer outra janela.
 
 const { contextBridge, ipcRenderer } = require("electron");
 
+// Cópia de teste: o nome da instância de desenvolvimento, que o main passa
+// como argumento da janela (--copia-de-teste=<nome>, nunca no app instalado).
+const ARGUMENTO_DA_COPIA_DE_TESTE = "--copia-de-teste=";
+const argumentoDaCopiaDeTeste = process.argv.find((argumento) => argumento.startsWith(ARGUMENTO_DA_COPIA_DE_TESTE));
+const copiaDeTeste = argumentoDaCopiaDeTeste ? argumentoDaCopiaDeTeste.slice(ARGUMENTO_DA_COPIA_DE_TESTE.length) || null : null;
+
 contextBridge.exposeInMainWorld("electron", {
   // Marca para a SPA detectar que está rodando dentro do app desktop.
   desktop: true,
   plataforma: process.platform,
+  // Cópia de teste: string com o nome da cópia, ou null (sempre null no app instalado).
+  copiaDeTeste,
 
   janela: {
     minimizar: () => ipcRenderer.invoke("janela:minimizar"),
@@ -37,16 +53,37 @@ contextBridge.exposeInMainWorld("electron", {
     },
   },
 
+  integracoes: {
+    // { url, prefixoDeRetorno }: abre o login numa janela do app e devolve a URL de retorno
+    // (com ?code=&state=), para a tela entregar a POST /api/integracoes/:id/concluir.
+    loginPopup: (dados) => ipcRenderer.invoke("integracoes:login-popup", dados),
+  },
+
   licenca: {
+    // { email, codigo (ORQ-XXXX-XXXX-XXXX), substituirOutraMaquina? }: cliente que pagou.
+    ativar: (dados) => ipcRenderer.invoke("licenca:ativar", dados),
+    // Teste grátis de 7 dias, só com o e-mail. Desligado por config.testeGratis
+    // (recusa com motivo "teste-desativado", sem chamar a rede).
+    iniciarTeste: (email) => ipcRenderer.invoke("licenca:iniciar-teste", email),
+    // Entrada por código enviado ao e-mail: DESLIGADA (ENTRADA_POR_EMAIL em licenca.js).
     pedirCodigo: (email) => ipcRenderer.invoke("licenca:pedir-codigo", email),
     // { email, codigo, substituirOutraMaquina? }
     entrar: (dados) => ipcRenderer.invoke("licenca:entrar", dados),
     sair: () => ipcRenderer.invoke("licenca:sair"),
     status: () => ipcRenderer.invoke("licenca:status"),
+    revalidar: () => ipcRenderer.invoke("licenca:revalidar"),
     bloqueio: () => ipcRenderer.invoke("licenca:bloqueio"),
     links: () => ipcRenderer.invoke("licenca:links"),
     abrirLink: (qual) => ipcRenderer.invoke("licenca:abrir-link", qual),
   },
+
+  // Idioma do sistema (ex.: "pt-BR"), de forma síncrona: o idioma inicial do app.
+  idiomaDoSistema: () => ipcRenderer.sendSync("idioma:sistema"),
+  // Informa o idioma escolhido no app ("pt-BR" | "en" | "sistema") para os textos do Electron (menus, bandeja, diálogos).
+  definirIdioma: (idioma) => ipcRenderer.send("idioma:definir", idioma),
+
+  // Informa o tema efetivo ("claro" | "escuro") para a barra e o fundo das janelas.
+  definirTema: (tema) => ipcRenderer.send("tema:definir", tema),
 
   configuracao: {
     // { pastaRaizDosProjetos, caminhoDoClaudeCode }
@@ -55,14 +92,23 @@ contextBridge.exposeInMainWorld("electron", {
   },
 
   // EstadoDaAtualizacao: { situacao: "indisponivel" | "verificando" | "em-dia" |
-  // "baixando" | "pronta" | "erro", versaoAtual, versaoNova, progresso,
-  // mensagemDeErro }
+  // "baixando" | "pronta" | "aguardando" | "erro", versaoAtual, versaoNova,
+  // progresso (no Mac, null em "baixando"), mensagemDeErro, etapa (texto da
+  // etapa no Mac; null no Windows), orquestradoresTrabalhando (só em
+  // "aguardando") }
   atualizacao: {
     obter: () => ipcRenderer.invoke("atualizacao:obter"),
     // Dispara a verificação e devolve o estado logo em seguida.
     verificar: () => ipcRenderer.invoke("atualizacao:verificar"),
-    // Reinicia o app instalando a versão baixada (só em "pronta").
-    instalarAgora: () => ipcRenderer.invoke("atualizacao:instalar-agora").then(() => undefined),
+    // Reinicia o app instalando a versão baixada (só em "pronta"). Sem
+    // `{ forcar: true }` e com orquestradores trabalhando, não reinicia.
+    // Resolve { iniciou, orquestradoresTrabalhando }.
+    instalarAgora: (opcoes) =>
+      ipcRenderer.invoke("atualizacao:instalar-agora", { forcar: Boolean(opcoes && opcoes.forcar === true) }),
+    // "aguardando": instala sozinho quando nenhum orquestrador estiver trabalhando.
+    instalarQuandoLivre: () => ipcRenderer.invoke("atualizacao:instalar-quando-livre"),
+    // Desiste da espera: volta para "pronta".
+    cancelarEspera: () => ipcRenderer.invoke("atualizacao:cancelar-espera"),
     // Chama `callback(estado)` a cada mudança; devolve a função que cancela.
     aoMudar: (callback) => {
       const ouvinte = (_evento, estado) => callback(estado);
@@ -160,10 +206,117 @@ contextBridge.exposeInMainWorld("electron", {
     },
   },
 
+  // Navegador do agente (electron/navegadorDoAgente.js): um Chromium por Orquestrador, que os agentes
+  // controlam por ferramentas MCP. A tela (próxima onda) mostra um nó do canvas por Orquestrador; `orquestradorId`
+  // identifica o navegador. A vista nativa fica POR BAIXO da tela, pintando, até o nó pedir `mostrar`.
+  //
+  // Fluxo da tela: `aoAtivar` avisa que o agente usou o navegador pela primeira vez (abra o nó); com o nó
+  // aberto, `mostrar` com o retângulo do corpo do nó e `posicionar` a cada mudança dele; ao fechar o nó,
+  // `ocultar` (a vista desce, o agente segue usando); "assumir" = `pausar` (o agente é recusado com "O usuário
+  // assumiu o navegador; tente depois." e a vista recebe o teclado) e "devolver" = `retomar`; ao excluir o
+  // Orquestrador, `fechar(id, true)`. Ao carregar, `estados()` devolve os navegadores já abertos.
+  navegadorDoAgente: {
+    // { x, y, largura, altura, zoom }: onde o corpo do nó está na tela (pixels CSS; zoom = escala do canvas).
+    // Só vale com a vista mostrada; enviar a cada quadro em que muda.
+    posicionar: (orquestradorId, retangulo) => ipcRenderer.send("navegador-do-agente:posicionar", { orquestradorId, retangulo }),
+    // Põe a vista sobre o nó (acima da tela). Resolve false se recusou (sem navegador aberto, modo invisível).
+    mostrar: (orquestradorId, retangulo) => ipcRenderer.invoke("navegador-do-agente:mostrar", { orquestradorId, retangulo }),
+    // Devolve a vista para baixo da tela; ela continua viva e o agente segue usando.
+    ocultar: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:ocultar", { orquestradorId }),
+    // O usuário assume: comandos do agente são recusados e o que está rodando é cancelado.
+    pausar: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:pausar", { orquestradorId }),
+    // O usuário devolve o navegador ao agente.
+    retomar: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:retomar", { orquestradorId }),
+    // Navegação do usuário (botões do nó, com o agente pausado); resolvem false se não há navegador aberto ou,
+    // no voltar e no avançar, não há para onde ir.
+    voltar: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:voltar", { orquestradorId }),
+    avancar: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:avancar", { orquestradorId }),
+    recarregar: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:recarregar", { orquestradorId }),
+    // Fecha o navegador do Orquestrador; `apagarDados` (true ao excluir o Orquestrador) apaga também login e cookies.
+    fechar: (orquestradorId, apagarDados = false) =>
+      ipcRenderer.invoke("navegador-do-agente:fechar", { orquestradorId, apagarDados: apagarDados === true }),
+    // Os navegadores abertos: [{ orquestradorId, url, titulo, carregando, ultimaAcao, emUsoPeloAgente, pausado, podeVoltar, podeAvancar }].
+    estados: () => ipcRenderer.invoke("navegador-do-agente:estados"),
+    // Data URI (JPEG, até 1000 px) da página, para o nó mostrar enquanto a vista nativa está por baixo; null se falhou.
+    foto: (orquestradorId) => ipcRenderer.invoke("navegador-do-agente:foto", { orquestradorId }),
+    // Mudanças: { orquestradorId, url, titulo, carregando, ultimaAcao, emUsoPeloAgente, pausado, podeVoltar, podeAvancar }
+    // (url e titulo atuais; ultimaAcao: texto curto do que o agente está fazendo ou fez, sem o texto digitado;
+    // emUsoPeloAgente: um comando está rodando). Só vem quando algo muda. Devolve a função que cancela a inscrição.
+    aoMudar: (callback) => {
+      const ouvinte = (_evento, estado) => callback(estado);
+      ipcRenderer.on("navegador-do-agente:mudou", ouvinte);
+      return () => ipcRenderer.removeListener("navegador-do-agente:mudou", ouvinte);
+    },
+    // O agente usou o navegador de um Orquestrador pela primeira vez (ou de novo, depois de fechado): { orquestradorId }.
+    // A tela abre o nó. Devolve a função que cancela a inscrição.
+    aoAtivar: (callback) => {
+      const ouvinte = (_evento, dados) => callback(dados);
+      ipcRenderer.on("navegador-do-agente:ativado", ouvinte);
+      return () => ipcRenderer.removeListener("navegador-do-agente:ativado", ouvinte);
+    },
+  },
+
+  // Rotinas e a bandeja do Windows (electron/bandeja.js). Só a janela principal fala com o app.
+  rotinas: {
+    // { ativas, aguardandoAprovacao, pendentes: [{ id, rotina }] }: `ativas` = rotinas ligadas (com pelo
+    // menos uma, fechar a janela esconde o app na bandeja); `pendentes` = execuções aguardando aprovação,
+    // com o id da execução e o nome da rotina (o app avisa uma vez por execução, com notificação do
+    // Windows). Reenviar a cada mudança; resolve depois que o app registrou.
+    informarSituacao: (situacao) => {
+      const dados = situacao !== null && typeof situacao === "object" ? situacao : {};
+      return ipcRenderer
+        .invoke("rotinas:informar-situacao", {
+          ativas: Number(dados.ativas),
+          aguardandoAprovacao: Number(dados.aguardandoAprovacao),
+          pendentes: Array.isArray(dados.pendentes)
+            ? dados.pendentes
+                .filter((pendente) => pendente !== null && typeof pendente === "object" && typeof pendente.id === "string")
+                .map((pendente) => ({ id: pendente.id, rotina: typeof pendente.rotina === "string" ? pendente.rotina : "" }))
+            : [],
+        })
+        .then(() => undefined);
+    },
+    // O usuário clicou na notificação de aprovação: a tela deve abrir o painel das rotinas. Devolve o cancelamento.
+    aoPedirPainel: (callback) => {
+      const ouvinte = () => callback();
+      ipcRenderer.on("rotinas:abrir-painel", ouvinte);
+      return () => ipcRenderer.removeListener("rotinas:abrir-painel", ouvinte);
+    },
+  },
+
+  // Notificação do fim do pedido (electron/notificacaoDoPedido.js). Só a janela principal fala com o app.
+  notificacoes: {
+    // { chave (id do pedido), orquestradorId, tipo: "termino" | "pergunta" | "erro", nome, trecho }: o app
+    // notifica só com a janela fora de foco, uma vez por chave. Resolve true se a notificação apareceu.
+    avisarFimDoPedido: (aviso) => {
+      const dados = aviso !== null && typeof aviso === "object" ? aviso : {};
+      const texto = (valor) => (typeof valor === "string" ? valor : "");
+      return ipcRenderer
+        .invoke("notificacoes:fim-do-pedido", {
+          chave: texto(dados.chave),
+          orquestradorId: texto(dados.orquestradorId),
+          tipo: texto(dados.tipo),
+          nome: texto(dados.nome),
+          trecho: texto(dados.trecho),
+        })
+        .then(Boolean);
+    },
+    // O usuário clicou na notificação: { orquestradorId } para a tela enquadrar. Devolve o cancelamento.
+    aoAbrirOrquestrador: (callback) => {
+      const ouvinte = (_evento, dados) =>
+        callback({ orquestradorId: dados !== null && typeof dados === "object" ? String(dados.orquestradorId) : "" });
+      ipcRenderer.on("notificacoes:abrir-orquestrador", ouvinte);
+      return () => ipcRenderer.removeListener("notificacoes:abrir-orquestrador", ouvinte);
+    },
+  },
+
   primeiraAbertura: {
     carregar: () => ipcRenderer.invoke("primeira-abertura:carregar"),
     escolherPasta: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-pasta", atual),
     escolherClaudeCode: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-claude-code", atual),
+    escolherCodex: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-codex", atual),
+    escolherCopilot: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-copilot", atual),
+    escolherAntigravity: (atual) => ipcRenderer.invoke("primeira-abertura:escolher-antigravity", atual),
     salvar: (dados) => ipcRenderer.invoke("primeira-abertura:salvar", dados),
   },
 });

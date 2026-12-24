@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { api } from "../../shared/api/cliente";
 import type { DadosDoSubagentePronto } from "../../shared/api/tipos";
+import { MOTORES_EMBUTIDOS, registrarMotores, restaurarCatalogoDosMotores } from "../../shared/catalogoDosMotores";
+import { modelosDoCli } from "../../shared/modelos";
 import { PainelDeSubagentes } from "./PainelDeSubagentes";
 
 describe("PainelDeSubagentes", () => {
@@ -55,12 +57,191 @@ describe("PainelDeSubagentes", () => {
     expect(salvar()).toBeDisabled();
   });
 
+  it("oferece Fable entre os modelos do Claude e o chip mostra o modelo, com o texto todo no title", async () => {
+    await abrir([{ ...revisor, modelo: "fable" }, { ...testador, motor: "codex", modelo: "gpt-6.2-sol" }]);
+
+    const modelo = screen.getByRole("combobox", { name: "Modelo" });
+    expect(within(modelo).getAllByRole("option").map((opcao) => opcao.textContent)).toEqual([
+      "Herdar do orquestrador",
+      "Fable",
+      "Opus",
+      "Sonnet",
+      "Haiku",
+    ]);
+    expect(modelo).toHaveValue("fable");
+    expect(within(item(/revisor/)).getByText("fable")).toHaveAttribute("title", "fable");
+    const chipLongo = within(item(/testador/)).getByText("Codex · GPT-6.2 Sol");
+    expect(chipLongo).toHaveClass("chip-de-modelo");
+    expect(chipLongo).toHaveAttribute("title", "Codex · GPT-6.2 Sol");
+  });
+
+  it("o interruptor desliga o subagente: cartão apagado, selo Desativado, aviso de cancelamento e salva ativo false", async () => {
+    const alterar = vi
+      .spyOn(api, "alterarPreferencias")
+      .mockResolvedValue({ instrucoesPadrao: "Use pt-BR.", subagentesProntos: [] });
+    const { aoFechar } = await abrir();
+    const interruptor = within(lista()).getByRole("switch", { name: "Desativar revisor" });
+
+    expect(interruptor).toHaveAttribute("aria-checked", "true");
+    expect(salvar()).toBeDisabled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    fireEvent.click(interruptor);
+
+    expect(interruptor).toHaveAttribute("aria-checked", "false");
+    expect(interruptor).toHaveAccessibleName("Ativar revisor");
+    expect(item(/revisor/)).toHaveClass("item-subagente-desativado");
+    expect(item(/revisor/)).toHaveTextContent("Desativado");
+    expect(item(/revisor/)).not.toHaveTextContent("sonnet");
+    expect(screen.getByRole("status")).toHaveTextContent("Ao salvar, o que o revisor estiver rodando agora será cancelado.");
+
+    fireEvent.click(within(lista()).getByRole("switch", { name: "Desativar testador" }));
+    expect(screen.getByRole("status")).toHaveTextContent("o que o revisor e o testador estiverem rodando");
+
+    fireEvent.click(salvar());
+    await waitFor(() => expect(aoFechar).toHaveBeenCalled());
+    expect(alterar).toHaveBeenCalledWith({
+      subagentesProntos: [
+        { ...revisor, ativo: false },
+        { ...testador, ativo: false },
+      ],
+    });
+  });
+
+  it("um desligado salvo abre desligado, sem aviso, e religar salva ativo true", async () => {
+    const alterar = vi
+      .spyOn(api, "alterarPreferencias")
+      .mockResolvedValue({ instrucoesPadrao: "Use pt-BR.", subagentesProntos: [] });
+    await abrir([{ ...revisor, ativo: false }, testador]);
+    const interruptor = within(lista()).getByRole("switch", { name: "Ativar revisor" });
+
+    expect(interruptor).toHaveAttribute("aria-checked", "false");
+    expect(item(/revisor/)).toHaveTextContent("Desativado");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(salvar()).toBeDisabled();
+
+    fireEvent.click(interruptor);
+    fireEvent.click(salvar());
+
+    await waitFor(() =>
+      expect(alterar).toHaveBeenCalledWith({
+        subagentesProntos: [
+          { ...revisor, ativo: true },
+          { ...testador, ativo: true },
+        ],
+      }),
+    );
+  });
+
   it("cada campo tem a sua dica", async () => {
     await abrir();
 
-    for (const rotulo of ["Nome", "Modelo", "Quando usar", "Prompt"]) {
+    for (const rotulo of ["Nome", "Motor", "Modelo", "Quando usar", "Prompt"]) {
       expect(screen.getByRole("button", { name: `O que é ${rotulo}` })).toBeInTheDocument();
     }
+  });
+
+  describe("motor", () => {
+    const motor = () => screen.getByRole("combobox", { name: "Motor" });
+    const modelo = () => screen.getByRole("combobox", { name: "Modelo" });
+    const opcoes = (select: HTMLElement) => within(select).getAllByRole("option").map((opcao) => opcao.textContent);
+
+    afterEach(() => {
+      cleanup();
+      restaurarCatalogoDosMotores();
+    });
+
+    it("um subagente antigo, sem motor, herda o motor e mantém os modelos do Claude e o chip de hoje", async () => {
+      await abrir();
+
+      expect(motor()).toHaveValue("herdar");
+      expect(modelo()).toHaveValue("sonnet");
+      expect(item(/revisor/)).toHaveTextContent("sonnet");
+      expect(item(/testador/)).toHaveTextContent("herda");
+    });
+
+    it("trocar para o Codex mostra os modelos dele, zera o modelo para herdar e salva motor e modelo", async () => {
+      const alterar = vi
+        .spyOn(api, "alterarPreferencias")
+        .mockResolvedValue({ instrucoesPadrao: "Use pt-BR.", subagentesProntos: [] });
+      await abrir([revisor]);
+
+      fireEvent.change(motor(), { target: { value: "codex" } });
+
+      expect(modelo()).toHaveValue("herdar");
+      expect(item(/revisor/)).toHaveTextContent("Codex · herda");
+      expect(opcoes(modelo())).toEqual([
+        "Herdar do orquestrador",
+        "Padrão do CLI",
+        ...modelosDoCli("codex").map((item) => item.nome),
+        "Outro modelo…",
+      ]);
+
+      fireEvent.change(modelo(), { target: { value: "gpt-6.2-sol" } });
+      expect(item(/revisor/)).toHaveTextContent("Codex · GPT-6.2 Sol");
+      fireEvent.click(salvar());
+
+      await waitFor(() =>
+        expect(alterar).toHaveBeenCalledWith({
+          subagentesProntos: [{ ...revisor, motor: "codex", modelo: "gpt-6.2-sol", ativo: true }],
+        }),
+      );
+    });
+
+    it("Outro modelo abre o campo do id, que valida e bloqueia salvar enquanto inválido", async () => {
+      await abrir([{ ...revisor, motor: "codex", modelo: "padrao" }]);
+
+      fireEvent.change(modelo(), { target: { value: "__outro__" } });
+      const id = screen.getByRole("textbox", { name: "Id do modelo" });
+      expect(id).toHaveFocus();
+      expect(id).toHaveAttribute("aria-invalid", "true");
+      expect(salvar()).toBeDisabled();
+
+      fireEvent.change(id, { target: { value: "gpt/7" } });
+      expect(id).toHaveAttribute("aria-invalid", "true");
+      fireEvent.change(id, { target: { value: "gpt-7-nova" } });
+      expect(id).toHaveAttribute("aria-invalid", "false");
+      expect(item(/revisor/)).toHaveTextContent("Codex · gpt-7-nova");
+      expect(salvar()).toBeEnabled();
+    });
+
+    it("um id salvo fora da lista abre no Outro modelo com o id", async () => {
+      await abrir([{ ...revisor, motor: "codex", modelo: "gpt-7-nova" }]);
+
+      expect(modelo()).toHaveValue("__outro__");
+      expect(screen.getByRole("textbox", { name: "Id do modelo" })).toHaveValue("gpt-7-nova");
+    });
+
+    it("um agente ACP só herda o modelo e explica", async () => {
+      registrarMotores([
+        ...MOTORES_EMBUTIDOS,
+        { motor: "agente-qwen", rotulo: "Qwen Code", nomeCurto: "Qwen", tipo: "acp", aceitaModelosClaude: false },
+      ]);
+      await abrir([revisor]);
+
+      fireEvent.change(motor(), { target: { value: "agente-qwen" } });
+
+      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador"]);
+      expect(modelo()).toBeDisabled();
+      expect(screen.getByText("Vale o modelo configurado no agente.")).toBeInTheDocument();
+      expect(item(/revisor/)).toHaveTextContent("Qwen · herda");
+    });
+
+    it("voltar a herdar o motor volta aos modelos do Claude, com o modelo em herdar", async () => {
+      await abrir([{ ...revisor, motor: "antigravity", modelo: "padrao" }]);
+
+      expect(item(/revisor/)).toHaveTextContent("Antigravity · Padrão do CLI");
+      fireEvent.change(motor(), { target: { value: "herdar" } });
+
+      expect(modelo()).toHaveValue("herdar");
+      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador", "Fable", "Opus", "Sonnet", "Haiku"]);
+      expect(item(/revisor/)).toHaveTextContent("herda");
+
+      fireEvent.change(motor(), { target: { value: "claude-code" } });
+      expect(opcoes(modelo())).toEqual(["Herdar do orquestrador", "Fable", "Opus", "Sonnet", "Haiku"]);
+      fireEvent.change(modelo(), { target: { value: "opus" } });
+      expect(item(/revisor/)).toHaveTextContent("Claude · Opus");
+    });
   });
 
   it("cria um novo, normaliza o nome e salva só a lista de subagentes", async () => {
@@ -84,8 +265,8 @@ describe("PainelDeSubagentes", () => {
     await waitFor(() => expect(aoFechar).toHaveBeenCalled());
     expect(alterar).toHaveBeenCalledWith({
       subagentesProntos: [
-        revisor,
-        { nome: "testador-de-acao", descricao: "Rodar testes.", prompt: "Rode npm test.", modelo: "haiku" },
+        { ...revisor, ativo: true },
+        { nome: "testador-de-acao", descricao: "Rodar testes.", prompt: "Rode npm test.", modelo: "haiku", ativo: true },
       ],
     });
     expect(aoSalvar).toHaveBeenCalled();

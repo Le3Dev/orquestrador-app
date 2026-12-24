@@ -1,15 +1,22 @@
+import { copiarPedidoDePermissao, PedidoDePermissao } from "../integracoes/PermissaoDoApp";
 import { copiarPergunta, PerguntaDoApp } from "../perguntas/PerguntaDoApp";
 import { Anexo, problemaDosAnexosDaMensagem } from "./Anexo";
+import { EstadoDoBloco, estadoDoBlocoDosDados } from "./BlocoDeConfiguracaoIncremental";
 import {
   AlteracoesDaConfiguracao,
   ConfiguracaoDoOrquestrador,
   DadosDaConfiguracao,
 } from "./ConfiguracaoDoOrquestrador";
 import { ConsumoDoTurno } from "./ConsumoDoTurno";
+import { ContaDoClaude } from "../contas-do-claude/ContaDoClaude";
+import { contextoDaTroca as montarContextoDaTroca } from "./ContextoDaConversa";
 import { ErroDeOrquestracao } from "./ErroDeOrquestracao";
 import { CausaDaRecuperacao, EventoDeOrquestracao, EventoDoMotor, UsoDoTurno } from "./EventoDeOrquestracao";
 import { ModoDoTurno } from "./ModoDoTurno";
+import type { CausaDaFalha } from "./MotorDeAgentes";
+import { ehMotor, Motor, MOTOR_PADRAO } from "./Motor";
 import { PastaDeTrabalho } from "./PastaDeTrabalho";
+import { DadosDaPausa, ehDadosDaPausa, ModoDaPausa } from "./Pausa";
 import {
   DadosDoPedidoNaFila,
   MotivoDaRetiradaDaFila,
@@ -21,7 +28,7 @@ import {
   PredefinicaoDeConfiguracao,
   predefinicaoCorrespondente,
 } from "./PredefinicaoDeConfiguracao";
-import { DadosDoTurno, Turno } from "./Turno";
+import { DadosDoTurno, OrigemDoTurno, Turno } from "./Turno";
 
 export { TAMANHO_MAXIMO_DA_MENSAGEM } from "./PedidoNaFila";
 
@@ -29,7 +36,8 @@ export const TAMANHO_MAXIMO_DO_NOME = 60;
 /** Quantos pedidos cabem na fila de um Orquestrador. */
 export const LIMITE_DA_FILA = 10;
 
-export type SituacaoDoOrquestrador = "ocioso" | "trabalhando";
+/** `pausado`: sempre que há uma pausa (ver ADR-51), com o turno congelado ou já encerrado como `pausado`. */
+export type SituacaoDoOrquestrador = "ocioso" | "trabalhando" | "pausado";
 
 /** O nome aparado, de 1 a `TAMANHO_MAXIMO_DO_NOME` caracteres: vale ao criar e ao renomear. */
 function nomeValido(nome: string): string {
@@ -44,6 +52,23 @@ function nomeValido(nome: string): string {
     );
   }
   return aparado;
+}
+
+/**
+ * Os textos gravados por motor, só os de motor conhecido (`serve`) e com
+ * conteúdo: um `orquestrador.json` editado à mão não pode derrubar a leitura.
+ */
+function textosPorMotor(
+  gravados: Partial<Record<Motor, string>> | undefined,
+  serve: (motor: Motor) => boolean,
+): Partial<Record<Motor, string>> {
+  const validos: Partial<Record<Motor, string>> = {};
+  for (const [motor, texto] of Object.entries(gravados ?? {})) {
+    if (ehMotor(motor) && serve(motor) && typeof texto === "string" && texto.trim() !== "") {
+      validos[motor] = texto;
+    }
+  }
+  return validos;
 }
 
 /**
@@ -90,7 +115,9 @@ export interface DadosDoOrquestrador {
   id: string;
   nome: string;
   pastaDeTrabalho: string;
+  /** A sessão do Claude Code: o id gerado pelo app. As dos outros motores ficam em `sessoesDosMotores`. */
   sessaoId: string;
+  /** Se a sessão do Claude Code já existe. */
   sessaoIniciada: boolean;
   criadoEm: string;
   configuracao: DadosDaConfiguracao;
@@ -105,6 +132,25 @@ export interface DadosDoOrquestrador {
   instrucoesNaConversa?: boolean | undefined;
   /** Ausente nos dados gravados antes de a retomada ser gravada: vale nenhuma. */
   retomadaPendente?: DadosDaRetomadaPendente | null | undefined;
+  /**
+   * As sessões que os motores diferentes do Claude Code criaram nesta
+   * conversa: o id que cada um devolveu. Ausente nos dados gravados antes dos
+   * outros motores: vale nenhuma.
+   */
+  sessoesDosMotores?: Partial<Record<Motor, string>> | undefined;
+  /**
+   * O último bloco `<configuracao-do-pedido>` completo enviado à sessão do
+   * Claude Code (hash, linhas e contador de pedidos). Ausente: o próximo vai completo.
+   */
+  blocoDaSessao?: EstadoDoBloco | null | undefined;
+  /**
+   * O último `liberaEm` conhecido do limite de uso de cada motor (ISO): enquanto
+   * não passa, um pedido novo não começa nesse motor. Ausente nos dados gravados
+   * antes dos outros motores: vale nenhum.
+   */
+  liberaEmDosMotores?: Partial<Record<Motor, string>> | undefined;
+  /** A pausa pedida pelo usuário (ver ADR-51). Ausente nos dados gravados antes dela: vale nenhuma. */
+  pausa?: DadosDaPausa | null | undefined;
 }
 
 export interface NovoOrquestrador {
@@ -145,7 +191,21 @@ export class Orquestrador {
     private filaAtual: PedidoNaFila[],
     private instrucoesJaEnviadas: boolean,
     private retomadaAtual: DadosDaRetomadaPendente | null,
+    /** As sessões criadas pelos motores que não são o Claude Code (o Claude usa `sessaoAtual`). */
+    private sessoesDosOutrosMotores: Partial<Record<Motor, string>>,
+    private liberaEmPorMotor: Partial<Record<Motor, string>>,
+    private pausaAtual: DadosDaPausa | null,
+    private blocoEnviado: EstadoDoBloco | null = null,
   ) {}
+
+  /** O último bloco de configuração completo enviado à sessão do Claude Code, ou `null`. */
+  get blocoDaSessao(): EstadoDoBloco | null {
+    return this.blocoEnviado;
+  }
+
+  registrarBlocoDaSessao(estado: EstadoDoBloco | null): void {
+    this.blocoEnviado = estado;
+  }
 
   static criar(novo: NovoOrquestrador): Orquestrador {
     return new Orquestrador(
@@ -160,6 +220,9 @@ export class Orquestrador {
       null,
       [],
       false,
+      null,
+      {},
+      {},
       null,
     );
   }
@@ -180,6 +243,11 @@ export class Orquestrador {
       (dados.fila ?? []).map((pedido) => PedidoNaFila.reconstituir(pedido)),
       dados.instrucoesNaConversa ?? false,
       dados.retomadaPendente === undefined || dados.retomadaPendente === null ? null : { ...dados.retomadaPendente },
+      // A sessão do Claude Code vive em `sessaoId`: uma entrada dele aqui não vale.
+      textosPorMotor(dados.sessoesDosMotores, (motor) => motor !== MOTOR_PADRAO),
+      textosPorMotor(dados.liberaEmDosMotores, () => true),
+      ehDadosDaPausa(dados.pausa) ? { desde: dados.pausa.desde, modo: dados.pausa.modo } : null,
+      estadoDoBlocoDosDados(dados.blocoDaSessao),
     );
   }
 
@@ -240,6 +308,119 @@ export class Orquestrador {
     return this.sessaoJaIniciada;
   }
 
+  /**
+   * A sessão que `motor` guarda da conversa atual. No Claude Code, o id
+   * gerado pelo app. Nos outros, o que o próprio motor criou; sem sessão ainda,
+   * `id` vazio e `iniciada` falsa: o próximo turno dele cria uma.
+   */
+  sessaoDoMotor(motor: Motor, conta: ContaDoClaude | null = null): { id: string; iniciada: boolean } {
+    if (motor === "claude-code") {
+      // Cada conta do Claude tem a própria pasta de configuração: a sessão de uma não abre na outra. A conta
+      // só tem a sessão se algum turno dela chegou a anunciá-la; o login padrão segue a marca de sempre.
+      const iniciada =
+        conta === null
+          ? this.sessaoJaIniciada
+          : this.turnos.some((turno) => turno.conta === conta && turno.sessaoIniciada === true);
+      return { id: this.sessaoAtual, iniciada };
+    }
+    const id = this.sessoesDosOutrosMotores[motor];
+    return id === undefined ? { id: "", iniciada: false } : { id, iniciada: true };
+  }
+
+  /**
+   * Guarda a sessão que um motor criou (o id que ele devolveu). Vazio não vale,
+   * e o Claude Code não entra aqui: a sessão dele é a que o app gerou.
+   */
+  registrarSessaoDoMotor(motor: Motor, sessaoId: string): void {
+    const id = sessaoId.trim();
+    if (motor === "claude-code" || id === "") {
+      return;
+    }
+    this.sessoesDosOutrosMotores = { ...this.sessoesDosOutrosMotores, [motor]: id };
+  }
+
+  /** O último `liberaEm` conhecido do limite de uso do motor (ISO), ou `null`. */
+  liberaEmDoMotor(motor: Motor): string | null {
+    return this.liberaEmPorMotor[motor] ?? null;
+  }
+
+  /**
+   * Guarda quando o limite de uso do motor libera. Sem horário (ou ilegível),
+   * não há o que guardar: o pedido seguinte tenta o motor de novo.
+   */
+  registrarLimiteDoMotor(motor: Motor, liberaEm: string | null): void {
+    if (liberaEm === null || Number.isNaN(Date.parse(liberaEm))) {
+      return;
+    }
+    this.liberaEmPorMotor = { ...this.liberaEmPorMotor, [motor]: liberaEm };
+  }
+
+  /** O motor respondeu bem: o limite que se conhecia dele já não vale. */
+  liberarLimiteDoMotor(motor: Motor): void {
+    if (this.liberaEmPorMotor[motor] === undefined) {
+      return;
+    }
+    const restantes = { ...this.liberaEmPorMotor };
+    delete restantes[motor];
+    this.liberaEmPorMotor = restantes;
+  }
+
+  /**
+   * O motor com que um pedido novo começa: o do Orquestrador, salvo se o
+   * limite de uso dele ainda não liberou — então o primeiro da reserva cujo
+   * limite já liberou. Com todos no limite, o principal: o pedido tenta e entra
+   * na espera de sempre.
+   *
+   * `preferido`: o motor que o pedido pede para continuar (a execução de um
+   * Plano segue no motor que o propôs, que guarda a conversa dele); vale se
+   * está na ordem do Orquestrador e fora do limite.
+   */
+  motorParaComecar(agora: Date, preferido?: Motor): Motor {
+    const ordem = this.configuracaoAtual.motoresEmOrdem;
+    const livre = (motor: Motor): boolean => this.limiteAtivoDoMotor(motor, agora) === null;
+    if (preferido !== undefined && ordem.includes(preferido) && livre(preferido)) {
+      return preferido;
+    }
+    return ordem.find(livre) ?? this.configuracaoAtual.motorDoOrquestrador;
+  }
+
+  /** Quando o limite de uso do motor libera (ISO), se ainda não liberou em `agora`; senão `null`. */
+  limiteAtivoDoMotor(motor: Motor, agora: Date): string | null {
+    const liberaEm = this.liberaEmPorMotor[motor];
+    return liberaEm !== undefined && Date.parse(liberaEm) > agora.getTime() ? liberaEm : null;
+  }
+
+  /**
+   * O que a sessão de `motor` não viu da conversa, para ele assumir o pedido
+   * sem perder o fio (ver `contextoDaTroca`). Um turno em andamento não entra:
+   * é o pedido que vai rodar agora.
+   */
+  contextoDaTroca(motor: Motor, conta: ContaDoClaude | null = null): string | null {
+    // Os turnos de comando de barra não são conversa: nem entram no contexto, nem contam como participação.
+    return montarContextoDaTroca(
+      this.turnos.filter((turno) => turno.comando === null).map((turno) => ({
+        texto: turno.texto,
+        resposta: turno.resposta,
+        situacao: turno.situacao,
+        motivoDaFalha: turno.motivoDaFalha,
+        motor: turno.motor,
+        conta: turno.conta,
+      })),
+      motor,
+      conta,
+    );
+  }
+
+  /** A conta do Claude do último turno que rodou no Claude Code; `null` se foi o login padrão ou não houve. */
+  get contaDoUltimoTurnoDoClaude(): ContaDoClaude | null {
+    return [...this.turnos].reverse().find((turno) => turno.motor === "claude-code")?.conta ?? null;
+  }
+
+  /** A conta do Claude que atendeu o turno; `null` no login padrão, em outro motor ou sem o turno. */
+  contaDoTurno(turnoId: string): ContaDoClaude | null {
+    return this.turnos.find((turno) => turno.id === turnoId)?.conta ?? null;
+  }
+
   get criadoEm(): Date {
     return new Date(this.criadoEmMs);
   }
@@ -249,7 +430,79 @@ export class Orquestrador {
   }
 
   get situacao(): SituacaoDoOrquestrador {
+    if (this.pausaAtual !== null) {
+      return "pausado";
+    }
     return this.turnoEmAndamento === null ? "ocioso" : "trabalhando";
+  }
+
+  /** A pausa pedida pelo usuário, ou `null` sem nenhuma (ver ADR-51). */
+  get pausa(): DadosDaPausa | null {
+    return this.pausaAtual === null ? null : { ...this.pausaAtual };
+  }
+
+  /**
+   * Confere se dá para pausar agora: só com um turno em andamento e sem outra
+   * pausa. Vem antes de congelar os processos, para não parar nada à toa.
+   */
+  conferirPausa(): void {
+    if (this.pausaAtual !== null) {
+      throw new ErroDeOrquestracao("orquestrador_pausado", `"${this.nome}" já está pausado.`);
+    }
+    if (this.turnoEmAndamento === null) {
+      throw new ErroDeOrquestracao("sem_turno_em_andamento", `"${this.nome}" não está trabalhando em nenhum pedido.`);
+    }
+  }
+
+  /**
+   * Pausa o turno em andamento. `congelado`: os processos já estão parados e
+   * o turno segue em andamento. `retomada`: o processo vai ser encerrado, e o
+   * turno termina `pausado` (`encerrarTurnoPausado`).
+   */
+  pausar(modo: ModoDaPausa, agora: Date): EventoDeOrquestracao {
+    this.conferirPausa();
+    const turno = this.turnoEmAndamento as Turno;
+    this.pausaAtual = { desde: agora.toISOString(), modo };
+    return { tipo: "orquestrador_pausado", orquestradorId: this.id, turnoId: turno.id, pausa: { ...this.pausaAtual } };
+  }
+
+  /**
+   * O turno pausado terminou sem processo para continuar: fica `pausado`, e a
+   * pausa passa a `retomada`. Se ela estava `congelado` (o processo morreu ou
+   * o app fechou), devolve o `orquestrador_pausado` do modo novo; senão `null`.
+   */
+  encerrarTurnoPausado(turnoId: string, agora: Date): EventoDeOrquestracao | null {
+    const turno = this.turnoAtivo(turnoId);
+    turno.pausar(agora);
+    const anterior = this.pausaAtual;
+    this.pausaAtual = { desde: anterior?.desde ?? agora.toISOString(), modo: "retomada" };
+    if (anterior !== null && anterior.modo === "retomada") {
+      return null;
+    }
+    return { tipo: "orquestrador_pausado", orquestradorId: this.id, turnoId, pausa: { ...this.pausaAtual } };
+  }
+
+  /** Sai da pausa; `sem_pausa` se não havia uma. */
+  continuar(): EventoDeOrquestracao {
+    if (this.pausaAtual === null) {
+      throw new ErroDeOrquestracao("sem_pausa", `"${this.nome}" não está pausado.`);
+    }
+    const { modo } = this.pausaAtual;
+    this.pausaAtual = null;
+    return { tipo: "orquestrador_continuado", orquestradorId: this.id, modo };
+  }
+
+  /**
+   * Sai da pausa porque o usuário cancelou, ou porque o turno concluiu antes
+   * de a pausa valer. Sem pausa, `null`.
+   */
+  limparPausa(cancelado: boolean): EventoDeOrquestracao | null {
+    if (this.pausaAtual === null) {
+      return null;
+    }
+    const { modo } = this.pausaAtual;
+    this.pausaAtual = null;
+    return { tipo: "orquestrador_continuado", orquestradorId: this.id, modo, ...(cancelado ? { cancelado: true as const } : {}) };
   }
 
   get ultimoTurno(): Turno | null {
@@ -295,9 +548,14 @@ export class Orquestrador {
    * Guarda um pedido no fim da fila. Vale com ou sem turno em andamento: sem
    * turno, o pedido espera até o usuário mandar enviar.
    */
-  enfileirarPedido(pedido: PedidoNaFila): EventoDeOrquestracao {
+  enfileirarPedido(pedido: PedidoNaFila, naFrente = false): EventoDeOrquestracao {
     if (this.filaAtual.length >= LIMITE_DA_FILA) {
       throw new ErroDeFilaCheia(`A fila de "${this.nome}" está cheia (máximo ${LIMITE_DA_FILA} pedidos).`);
+    }
+    if (naFrente) {
+      // A mensagem mandada com o Orquestrador congelado (ver ADR-51): sai antes das outras.
+      this.filaAtual.unshift(pedido);
+      return { tipo: "pedido_enfileirado", pedido: pedido.paraDados(), naFrente: true };
     }
     this.filaAtual.push(pedido);
     return { tipo: "pedido_enfileirado", pedido: pedido.paraDados() };
@@ -335,9 +593,28 @@ export class Orquestrador {
     return this.filaAtual[0] ?? null;
   }
 
+  /** Aplicativos liberados ao controle do computador até o fim do pedido: só em memória, nunca gravados. */
+  private readonly aplicativosLiberados = new Set<string>();
+
+  liberarAplicativo(aplicativo: string): void {
+    this.aplicativosLiberados.add(aplicativo);
+  }
+
+  aplicativoLiberado(aplicativo: string): boolean {
+    return this.aplicativosLiberados.has(aplicativo);
+  }
+
+  /** Esquece os aplicativos liberados (nova mensagem do usuário ou controle do computador desligado). */
+  limparAplicativosLiberados(): void {
+    this.aplicativosLiberados.clear();
+  }
+
   /** Vale a partir do próximo turno; um turno em andamento segue com a configuração com que começou. */
   alterarConfiguracao(alteracoes: AlteracoesDaConfiguracao): EventoDeOrquestracao {
     this.configuracaoAtual = this.configuracaoAtual.com(alteracoes);
+    if (!this.configuracaoAtual.controleDoComputador) {
+      this.aplicativosLiberados.clear();
+    }
     return { tipo: "configuracao_alterada", configuracao: this.configuracaoAtual.paraDados() };
   }
 
@@ -347,6 +624,9 @@ export class Orquestrador {
    */
   aplicarPredefinicao(predefinicao: PredefinicaoDeConfiguracao): EventoDeOrquestracao {
     this.configuracaoAtual = predefinicao.aplicarEm(this.configuracaoAtual);
+    if (!this.configuracaoAtual.controleDoComputador) {
+      this.aplicativosLiberados.clear();
+    }
     return {
       tipo: "configuracao_alterada",
       configuracao: this.configuracaoAtual.paraDados(),
@@ -381,13 +661,21 @@ export class Orquestrador {
    * do agregado (o histórico anterior é arquivado pelo repositório) e o
    * próximo turno abre outra sessão do Claude Code, sem memória da anterior.
    * Nome, pasta, configuração, worktree e a fila de pedidos continuam os mesmos;
-   * uma retomada marcada sai junto com o turno que ela retomaria.
+   * uma retomada marcada sai junto com o turno que ela retomaria. As sessões
+   * dos outros motores também se perdem (cada um abre outra); o limite de uso
+   * de cada motor é da assinatura, não da conversa, e fica.
    *
    * Um Plano pendente é descartado junto. `worktreeComAlteracoes` avisa que o
    * worktree segue com trabalho: worktrees sem alterações são removidos ao
    * fim de cada turno, então um worktree registrado aqui é um que ficou.
    */
   limparConversa(novaSessaoId: string): EventoDeOrquestracao {
+    if (this.pausaAtual !== null) {
+      throw new ErroDeOrquestracao(
+        "orquestrador_pausado",
+        `"${this.nome}" está pausado. Continue ou cancele o pedido pausado antes de limpar a conversa.`,
+      );
+    }
     if (this.turnoEmAndamento !== null) {
       throw new ErroDeOrquestracao(
         "turno_em_andamento",
@@ -403,16 +691,32 @@ export class Orquestrador {
     this.retomadaAtual = null;
     this.sessaoAtual = novaSessaoId;
     this.sessaoJaIniciada = false;
+    this.sessoesDosOutrosMotores = {};
+    this.blocoEnviado = null;
     this.instrucoesJaEnviadas = false;
     return { tipo: "conversa_limpa", turnosAnteriores, planoDescartado, worktreeComAlteracoes };
   }
 
+  /**
+   * `motor`: quem executa o turno; sem ele, o motor do Orquestrador. Num motor
+   * de reserva, o turno roda com a configuração dele (`paraMotor`), e é essa a
+   * que o evento registra.
+   */
   iniciarTurno(
     turnoId: string,
     texto: string,
     agora: Date,
     anexos: readonly Anexo[] = [],
     modo: ModoDoTurno = "execucao",
+    motor: Motor = this.configuracaoAtual.motorDoOrquestrador,
+    /** O turno continua a pausa (ver ADR-51): só ele começa com o Orquestrador pausado, e a pausa sai. */
+    continuandoPausa = false,
+    /** A conta do Claude que atende o turno (só vale no Claude Code); `null`: o login padrão da máquina. */
+    conta: ContaDoClaude | null = null,
+    /** O comando de barra que o turno executa (nome sem a barra); nulo nos pedidos normais. */
+    comando: string | null = null,
+    /** "continuacao": mensagem automática do app (retomada após um cartão de permissão). */
+    origem: OrigemDoTurno = "usuario",
   ): EventoDeOrquestracao {
     const mensagem = texto.trim();
     if (mensagem === "") {
@@ -434,18 +738,32 @@ export class Orquestrador {
         `"${this.nome}" ainda está trabalhando no pedido anterior. Aguarde terminar ou cancele.`,
       );
     }
+    if (this.pausaAtual !== null && !continuandoPausa) {
+      throw new ErroDeOrquestracao(
+        "orquestrador_pausado",
+        `"${this.nome}" está pausado. Continue, mande uma mensagem ou cancele o pedido pausado.`,
+      );
+    }
 
+    if (continuandoPausa) {
+      this.pausaAtual = null;
+    }
     const dadosDosAnexos = anexos.map((anexo) => anexo.paraDados());
-    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo));
+    const contaDoTurno = motor === "claude-code" ? conta : null;
+    this.turnos.push(Turno.iniciar(turnoId, mensagem, agora, dadosDosAnexos, modo, motor, contaDoTurno, origem, comando));
     // Seja a própria retomada ou um pedido do usuário, a marcada deixa de valer.
     this.retomadaAtual = null;
     return {
       tipo: "turno_iniciado",
       turnoId,
       texto: mensagem,
-      configuracao: this.configuracaoAtual.paraDados(),
+      configuracao: this.configuracaoAtual.paraMotor(motor).paraDados(),
       anexos: dadosDosAnexos,
       modo,
+      motor,
+      ...(contaDoTurno === null ? {} : { contaDoClaude: contaDoTurno }),
+      ...(origem === "continuacao" ? { origem } : {}),
+      ...(comando === null ? {} : { comando }),
     };
   }
 
@@ -476,9 +794,23 @@ export class Orquestrador {
     return { tipo: "plano_descartado", turnoId: turno.id };
   }
 
+  /**
+   * A sessão que o turno anuncia (`sessao_iniciada`) é a do motor que o
+   * executa: no Claude Code, a que o app gerou passa a existir; nos outros, o
+   * id que o evento traz, se trouxer.
+   */
   registrarDoMotor(turnoId: string, evento: EventoDoMotor): EventoDeOrquestracao {
     if (evento.tipo === "sessao_iniciada") {
-      this.sessaoJaIniciada = true;
+      const turnoDoEvento = this.turnos.find((turno) => turno.id === turnoId);
+      const motor = turnoDoEvento?.motor ?? MOTOR_PADRAO;
+      if (motor === "claude-code") {
+        // Numa conta do Claude a sessão nasce na pasta da conta (marcada no próprio turno), não no login padrão.
+        if (turnoDoEvento?.conta === null || turnoDoEvento?.conta === undefined) {
+          this.sessaoJaIniciada = true;
+        }
+      } else if (evento.sessaoDoMotor !== undefined) {
+        this.registrarSessaoDoMotor(motor, evento.sessaoDoMotor);
+      }
     }
     this.turnoAtivo(turnoId).registrar(evento);
     return { ...evento, turnoId };
@@ -505,9 +837,10 @@ export class Orquestrador {
     planoProposto = false,
     perguntas: readonly PerguntaDoApp[] = [],
     previasParaFechar: readonly string[] = [],
+    permissoes: readonly PedidoDePermissao[] = [],
   ): EventoDeOrquestracao {
     const turno = this.turnoAtivo(turnoId);
-    turno.concluir(resposta, uso, agora, planoProposto, perguntas);
+    turno.concluir(resposta, uso, agora, planoProposto, perguntas, permissoes);
     return {
       tipo: "turno_concluido",
       turnoId,
@@ -515,8 +848,52 @@ export class Orquestrador {
       uso,
       planoPendente: turno.planoPendente,
       perguntas: turno.perguntas.map(copiarPergunta),
+      permissoes: turno.permissoes.map(copiarPedidoDePermissao),
       ...(previasParaFechar.length === 0 ? {} : { previasParaFechar: [...previasParaFechar] }),
     };
+  }
+
+  /** O pedido de permissão com esse id, em qualquer turno; nulo se não existe. */
+  buscarPedidoDePermissao(pedidoId: string): PedidoDePermissao | null {
+    for (const turno of this.turnos) {
+      const pedido = turno.buscarPermissao(pedidoId);
+      if (pedido !== null) {
+        return copiarPedidoDePermissao(pedido);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * O último pedido do usuário que originou o pedido de permissão: o texto do
+   * turno dele ou, se foi uma continuação automática, o do turno do usuário
+   * anterior. Nulo se o pedido não existe.
+   */
+  textoDoPedidoDoUsuario(pedidoId: string): string | null {
+    let indice = this.turnos.findIndex((turno) => turno.buscarPermissao(pedidoId) !== null);
+    if (indice < 0) {
+      return null;
+    }
+    while (indice > 0 && this.turnos[indice]?.origem === "continuacao") {
+      indice -= 1;
+    }
+    return this.turnos[indice]?.texto ?? null;
+  }
+
+  /**
+   * Registra a decisão do usuário sobre um pedido de permissão. Idempotente
+   * para a mesma resolução; resolver de outro jeito um pedido já resolvido é erro.
+   */
+  resolverPermissao(pedidoId: string, resolucao: "permitida" | "recusada"): EventoDeOrquestracao {
+    const atual = this.buscarPedidoDePermissao(pedidoId);
+    if (atual === null) {
+      throw new ErroDeOrquestracao("nao_encontrado", "Pedido de permissão não encontrado.");
+    }
+    if (atual.estado !== "pendente" && atual.estado !== resolucao) {
+      throw new ErroDeOrquestracao("dados_invalidos", `Este pedido já foi ${atual.estado === "permitida" ? "permitido" : "recusado"}.`);
+    }
+    const pedido = this.turnos.map((turno) => turno.resolverPermissao(pedidoId, resolucao)).find((p) => p !== null);
+    return { tipo: "permissao_resolvida", orquestradorId: this.id, pedido: pedido ?? { ...atual, estado: resolucao } };
   }
 
   cancelarTurno(turnoId: string, agora: Date): EventoDeOrquestracao {
@@ -524,16 +901,30 @@ export class Orquestrador {
     return { tipo: "turno_cancelado", turnoId };
   }
 
-  falharTurno(turnoId: string, motivo: string, agora: Date): EventoDeOrquestracao {
+  /** `causa`: a da falha classificada; só "login_expirado" vai no evento (a tela oferece entrar de novo). */
+  falharTurno(turnoId: string, motivo: string, agora: Date, causa?: CausaDaFalha): EventoDeOrquestracao {
     this.turnoAtivo(turnoId).falhar(motivo, agora);
-    return { tipo: "turno_falhou", turnoId, motivo };
+    return causa === "login_expirado"
+      ? { tipo: "turno_falhou", turnoId, motivo, causa }
+      : { tipo: "turno_falhou", turnoId, motivo };
   }
 
-  /** Usado ao reabrir o histórico: um turno que estava rodando quando o servidor parou. */
+  /**
+   * Usado ao reabrir o histórico: um turno que estava rodando quando o servidor parou.
+   * Pausado, ele não é interrompido: termina `pausado` e a pausa passa a
+   * `retomada` (o processo congelado morreu junto com o servidor; ver ADR-51).
+   */
   interromperTurnoEmAndamento(agora: Date): EventoDeOrquestracao | null {
     const turno = this.turnoEmAndamento;
     if (turno === null) {
+      if (this.pausaAtual?.modo === "congelado") {
+        // Pausa congelada sem turno: nada a seguir no mesmo processo.
+        this.pausaAtual = { ...this.pausaAtual, modo: "retomada" };
+      }
       return null;
+    }
+    if (this.pausaAtual !== null) {
+      return this.encerrarTurnoPausado(turno.id, agora);
     }
     turno.interromper(agora);
     return { tipo: "turno_interrompido", turnoId: turno.id };
@@ -553,6 +944,10 @@ export class Orquestrador {
       fila: this.filaAtual.map((pedido) => pedido.paraDados()),
       instrucoesNaConversa: this.instrucoesJaEnviadas,
       retomadaPendente: this.retomadaAtual === null ? null : { ...this.retomadaAtual },
+      sessoesDosMotores: { ...this.sessoesDosOutrosMotores },
+      liberaEmDosMotores: { ...this.liberaEmPorMotor },
+      pausa: this.pausaAtual === null ? null : { ...this.pausaAtual },
+      ...(this.blocoEnviado === null ? {} : { blocoDaSessao: { ...this.blocoEnviado, linhas: [...this.blocoEnviado.linhas] } }),
     };
   }
 

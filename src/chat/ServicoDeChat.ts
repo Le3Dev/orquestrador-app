@@ -3,17 +3,22 @@ import type { ArmazemDeAnexos } from "../orquestracao/ArmazemDeAnexos";
 import type { ControleDeExecucoes } from "../orquestracao/ControleDeExecucoes";
 import { ErroDeOrquestracao } from "../orquestracao/ErroDeOrquestracao";
 import type { JanelaDaCota } from "../orquestracao/EventoDeOrquestracao";
+import { lerComando, type ComandoDoPrompt, type ListaDeComandos } from "../orquestracao/ComandosDoMotor";
+import { Motor, MOTOR_PADRAO } from "../orquestracao/Motor";
+import type { FonteDeComandos } from "../orquestracao/ServicoDeComandos";
 import { separarPerguntasDoApp } from "../perguntas/PerguntaDoApp";
 import { separarPreviasDoApp } from "../previas/PreviaDoApp";
+import { COMANDO_CLEAR_DO_CHAT, comandosDoChatRapido } from "./ComandosDoChat";
 import { ConversaDoChat, SituacaoDaConversa } from "./ConversaDoChat";
 import { ErroDoChat } from "./ErroDoChat";
 import type { EventoDoChat, EventoDoChatRegistrado, PublicadorDoChat } from "./EventoDoChat";
 import { instrucoesDoChat, mensagemParaOChat, separarAcoesDoApp } from "./InstrucoesDoChat";
-import type { DadosDaMensagemDoChat } from "./MensagemDoChat";
+import type { DadosDaMensagemDoChat, ResolucaoDaAcao } from "./MensagemDoChat";
 import type { AnexoDaPergunta, EventoDoMotorDeChat, MotorDeChat, ResultadoDaResposta } from "./MotorDeChat";
+import { motorDaPergunta, motorDasChamadasCurtas, MotorEModelo } from "./MotorDoChat";
 import type { OrigemDaPergunta } from "./OrigemDaPergunta";
 import { AlteracoesDasPreferenciasDoChat, DadosDasPreferenciasDoChat, PreferenciasDoChat } from "./PreferenciasDoChat";
-import type { OrquestradorExistente, ProjetoDoChat, ProjetosDoChat } from "./ProjetosDoChat";
+import { projetoDaPergunta, type OrquestradorExistente, type ProjetoDoChat, type ProjetosDoChat } from "./ProjetosDoChat";
 import type { RepositorioDoChat } from "./RepositorioDoChat";
 import type { SubagenteDoChat, SubagentesDoChat } from "./SubagentesDoChat";
 
@@ -22,7 +27,17 @@ export const ID_DO_CHAT = "chat";
 
 export interface DependenciasDoServicoDeChat {
   repositorio: RepositorioDoChat;
+  /** Quem responde: um roteador que escolhe a implementação pelo `pergunta.motor`. */
   motor: MotorDeChat;
+  /**
+   * O motor padrão efetivo (`ServicoDoMotorPadrao.efetivo`), para o chat no
+   * Automático; lido a cada pergunta. Sem ele, o Automático é o Claude Code.
+   */
+  motorPadrao?: () => Promise<Motor>;
+  /** Se o CLI do motor está instalado (nulo sem como saber), para o motor das chamadas curtas em `motores`. */
+  motorInstalado?: (motor: Motor) => Promise<boolean | null>;
+  /** Os comandos de barra do Claude Code (embutidos, skills, personalizados); sem ela, o chat só tem o /clear. */
+  comandos?: Pick<FonteDeComandos, "listar">;
   projetos: ProjetosDoChat;
   subagentes: SubagentesDoChat;
   anexos: ArmazemDeAnexos;
@@ -40,6 +55,11 @@ export interface DependenciasDoServicoDeChat {
   pastaDeArtefatos: string;
   gerarId: () => string;
   agora: () => Date;
+  /**
+   * Se a resposta pode ser pausada (congelando o processo). Sem o campo, vale
+   * fora do Windows: lá não há como congelar.
+   */
+  podePausar?: boolean;
 }
 
 /** Arquivo (imagem ou documento) como chega do usuário, antes de ser guardado. */
@@ -65,6 +85,16 @@ export interface PerguntaEnviada {
   conclusao: Promise<void>;
 }
 
+/** Os motores do chat agora, para a tela dizer quem responde. */
+export interface MotoresDoChat {
+  /** O motor padrão efetivo: o que o Automático usa. */
+  automatico: Motor;
+  /** Quem responde a próxima pergunta: o escolhido ou o do Automático. */
+  chat: Motor;
+  /** Quem faz a melhoria de prompt e a escuta: o do chat, se instalado; senão o padrão efetivo. */
+  chamadasCurtas: Motor;
+}
+
 export interface EstadoDoChat {
   sessaoId: string;
   situacao: SituacaoDaConversa;
@@ -74,6 +104,8 @@ export interface EstadoDoChat {
   mensagens: DadosDaMensagemDoChat[];
   ultimaSequencia: number;
   cota: JanelaDaCota[] | null;
+  /** Se a tela oferece pausar a resposta: falso no Windows, onde não há como congelar o processo. */
+  podePausar: boolean;
 }
 
 function descreverErro(erro: unknown): string {
@@ -101,7 +133,65 @@ export class ServicoDeChat {
       mensagens: conversa.mensagens,
       ultimaSequencia: repositorio.ultimaSequencia(),
       cota: repositorio.ultimaCota(),
+      podePausar: this.podePausar,
     };
+  }
+
+  private get podePausar(): boolean {
+    return this.dependencias.podePausar ?? process.platform !== "win32";
+  }
+
+  /** Lê a preferência e a situação dos motores agora (a consulta do catálogo é guardada por um tempo). */
+  async motores(): Promise<MotoresDoChat> {
+    const { repositorio, motorPadrao, motorInstalado } = this.dependencias;
+    const preferencias = repositorio.preferencias();
+    const padrao = motorPadrao ?? (async () => MOTOR_PADRAO);
+    const [automatico, curtas] = await Promise.all([
+      motorDaPergunta(PreferenciasDoChat.padrao(), padrao),
+      motorDasChamadasCurtas(preferencias, { instalado: motorInstalado ?? (async () => null), motorPadrao: padrao }),
+    ]);
+    return { automatico: automatico.motor, chat: preferencias.motor ?? automatico.motor, chamadasCurtas: curtas.motor };
+  }
+
+  /**
+   * Os comandos de barra que rodam no chat rápido agora: o /clear e, no Claude Code, os que vão crus ao CLI com a
+   * autorização atual (sem ela, nada de skills, personalizados nem /init). Outro motor: só o /clear.
+   */
+  async comandos(): Promise<ListaDeComandos> {
+    const { chat: motor } = await this.motores();
+    return { motor, comandos: await this.comandosDoMotor(motor, this.dependencias.repositorio.conversa().alteracoesAutorizadas) };
+  }
+
+  private async comandosDoMotor(motor: Motor, alteracoesAutorizadas: boolean): Promise<ComandoDoPrompt[]> {
+    const { comandos, pastaDaSessao } = this.dependencias;
+    if (motor !== MOTOR_PADRAO || comandos === undefined) {
+      return [COMANDO_CLEAR_DO_CHAT];
+    }
+    const lista = await comandos.listar({
+      orquestradorId: ID_DO_CHAT,
+      motor,
+      pastaDoProjeto: pastaDaSessao,
+      modo: "execucao",
+      nivelDePermissao: alteracoesAutorizadas ? "edicao_e_comandos" : "leitura",
+    });
+    return comandosDoChatRapido(lista, alteracoesAutorizadas);
+  }
+
+  /**
+   * Se o texto é um comando da lista do chat rápido que vai ao motor (não o /clear, que é da tela). O Claude Code só
+   * roda como comando a mensagem que começa com "/": um comando assim vai cru, sem o contexto do app nem o histórico.
+   */
+  private async ehComandoDoMotor(texto: string, motor: Motor, alteracoesAutorizadas: boolean): Promise<boolean> {
+    const lido = lerComando(texto);
+    if (lido === null || lido.nome === COMANDO_CLEAR_DO_CHAT.nome) {
+      return false;
+    }
+    try {
+      return (await this.comandosDoMotor(motor, alteracoesAutorizadas)).some((comando) => comando.nome === lido.nome);
+    } catch (erro) {
+      console.warn("[chat] Não foi possível listar os comandos do motor:", descreverErro(erro));
+      return false;
+    }
   }
 
   eventosDepoisDe(sequencia: number): readonly EventoDoChatRegistrado[] {
@@ -148,6 +238,7 @@ export class ServicoDeChat {
       }
       await repositorio.salvar(conversa);
     } catch (erro) {
+      execucoes.descongelar(ID_DO_CHAT);
       execucoes.encerrar(ID_DO_CHAT);
       this.publicar(conversa.falhar(`Não foi possível gravar a pergunta: ${descreverErro(erro)}`, null));
       await repositorio.salvar(conversa).catch(() => undefined);
@@ -162,10 +253,50 @@ export class ServicoDeChat {
       alteracoesAutorizadas,
       sinal,
       pergunta.previasAbertas ?? [],
-    ).finally(() => execucoes.encerrar(ID_DO_CHAT));
+    ).finally(() => {
+      // Sempre: um dono ainda congelado congelaria na hora o processo da próxima pergunta.
+      execucoes.descongelar(ID_DO_CHAT);
+      execucoes.encerrar(ID_DO_CHAT);
+    });
     return { mensagemId, conclusao };
   }
 
+  /**
+   * Pausa a resposta em andamento congelando o processo do Claude Code
+   * (SIGSTOP); numa pausa curta, continuar segue exatamente de onde parou.
+   * Numa pausa longa (mais de ~2 min; no QA de 22/11, 90 s seguiu e 180 s não)
+   * a conexão com a API cai e, ao continuar, o Claude Code refaz a chamada em
+   * andamento: a resposta pode recomeçar do zero (a tela avisa). Sem processo
+   * para congelar (ainda abrindo, já terminando, ou Windows), é recusado: não
+   * há plano B.
+   */
+  async pausar(): Promise<{ pausada: true }> {
+    const { repositorio, execucoes, agora } = this.dependencias;
+    const conversa = repositorio.conversa();
+    if (conversa.respostaEmAndamento === null) {
+      throw new ErroDoChat("sem_resposta_em_andamento", "Não há resposta em andamento.");
+    }
+    conversa.conferirPausa();
+    if (!this.podePausar || !execucoes.congelar(ID_DO_CHAT)) {
+      throw new ErroDoChat("pausa_indisponivel", "Não dá para pausar a resposta agora.");
+    }
+    this.publicar(conversa.pausar(agora()));
+    await repositorio.salvar(conversa);
+    return { pausada: true };
+  }
+
+  /** Descongela o processo (SIGCONT) e a resposta segue de onde parou. */
+  async continuar(): Promise<{ continuada: true }> {
+    const { repositorio, execucoes } = this.dependencias;
+    const conversa = repositorio.conversa();
+    const evento = conversa.continuar();
+    execucoes.descongelar(ID_DO_CHAT);
+    this.publicar(evento);
+    await repositorio.salvar(conversa);
+    return { continuada: true };
+  }
+
+  /** Também com a resposta pausada: o controle descongela antes de pedir a parada. */
   async cancelar(): Promise<void> {
     const { repositorio, execucoes } = this.dependencias;
     const conversa = repositorio.conversa();
@@ -225,6 +356,17 @@ export class ServicoDeChat {
     return { autorizado: conversa.alteracoesAutorizadas };
   }
 
+  /** Grava como o usuário resolveu um cartão de ação (criada/descartada), para valer depois de recarregar. */
+  async resolverAcao(mensagemId: string, indice: number, resolucao: ResolucaoDaAcao): Promise<void> {
+    const { repositorio } = this.dependencias;
+    const conversa = repositorio.conversa();
+    const evento = conversa.resolverAcao(mensagemId, indice, resolucao);
+    if (evento !== null) {
+      this.publicar(evento);
+      await repositorio.salvar(conversa);
+    }
+  }
+
   /**
    * Ao subir o servidor, nenhuma resposta pode estar de fato rodando: o
    * processo morreu junto com o servidor anterior. Devolve se havia uma.
@@ -269,14 +411,24 @@ export class ServicoDeChat {
     let erro: unknown = null;
 
     try {
-      const contexto = await this.lerContexto();
+      const [{ motor: motorDaResposta, modelo }, contexto] = await Promise.all([this.motorDaPergunta(preferencias), this.lerContexto()]);
+      conversa.responderCom(motorDaResposta);
       projetos = contexto.projetos;
       orquestradores = contexto.orquestradores;
+      // Os artefatos online (a ferramenta `Artifact`) são do Claude Code.
+      const permitirArtefatosOnline = preferencias.permitirArtefatosOnline && motorDaResposta === MOTOR_PADRAO;
+      // Um comando de barra vai cru (o CLI só o reconhece no começo da mensagem); as trocas que a sessão não viu
+      // continuam pendentes e vão na próxima pergunta comum.
+      const comandoCru = anexosDoMotor.length === 0 && (await this.ehComandoDoMotor(textoDaPergunta, motorDaResposta, alteracoesAutorizadas));
+      const historico = conversa.historicoPara(motorDaResposta);
       resultado = await motor.responder(
         {
+          motor: motorDaResposta,
           sessaoId: conversa.sessaoId,
           sessaoIniciada: conversa.sessaoIniciada,
-          mensagem: mensagemParaOChat(
+          sessaoDoMotor: conversa.sessaoDoMotor(motorDaResposta),
+          historico: comandoCru ? { trocas: [], vistasPelaSessao: 0 } : historico,
+          mensagem: comandoCru ? textoDaPergunta : mensagemParaOChat(
             textoDaPergunta,
             {
               agora: agora(),
@@ -286,28 +438,33 @@ export class ServicoDeChat {
               subagentesProntos: contexto.subagentesProntos,
               alteracoesAutorizadas,
               pastaDeArtefatos,
-              permitirArtefatosOnline: preferencias.permitirArtefatosOnline,
+              permitirArtefatosOnline,
               previasAbertas,
+              motor: motorDaResposta,
             },
             anexosDoMotor,
           ),
-          instrucoes: instrucoesDoChat(),
+          instrucoes: instrucoesDoChat(motorDaResposta),
           anexos: anexosDoMotor,
           pastaDosAnexos: anexosDoMotor.length > 0 ? anexos.pastaDe(ID_DO_CHAT) : null,
           pastaDaSessao,
           pastaDosProjetos,
+          pastaDoProjeto: projetoDaPergunta(textoDaPergunta, contexto.projetos)?.caminho ?? null,
           pastaDeArtefatos,
-          modelo: preferencias.modelo,
+          modelo,
           esforco: preferencias.esforco,
-          permitirArtefatosOnline: preferencias.permitirArtefatosOnline,
+          permitirArtefatosOnline,
           alteracoesAutorizadas,
         },
-        (evento) => this.observar(conversa, mensagemId, evento),
+        (evento) => this.observar(conversa, mensagemId, motorDaResposta, evento, comandoCru ? historico.vistasPelaSessao : null),
         sinal,
       );
     } catch (falha) {
       erro = falha;
     }
+
+    // O processo terminou (ou nem abriu): nada pode ficar congelado em nome do chat.
+    this.dependencias.execucoes.descongelar(ID_DO_CHAT);
 
     try {
       if (sinal.aborted) {
@@ -328,13 +485,19 @@ export class ServicoDeChat {
           ),
         );
       } else {
-        const motivo = resultado !== null && !resultado.sucesso ? resultado.motivo : descreverErro(erro);
-        this.publicar(conversa.falhar(motivo, resultado !== null && !resultado.sucesso ? resultado.uso : null));
+        const falha = resultado !== null && !resultado.sucesso ? resultado : null;
+        this.publicar(conversa.falhar(falha?.motivo ?? descreverErro(erro), falha?.uso ?? null, falha?.causa));
       }
       await repositorio.salvar(conversa);
     } catch (falha) {
       console.error(`[chat] Não foi possível encerrar a resposta ${mensagemId}:`, falha);
     }
+  }
+
+  /** O motor e o modelo desta pergunta: o escolhido no chat ou, no Automático, o motor padrão efetivo. */
+  private motorDaPergunta(preferencias: PreferenciasDoChat): Promise<MotorEModelo> {
+    const { motorPadrao } = this.dependencias;
+    return motorDaPergunta(preferencias, motorPadrao ?? (async () => MOTOR_PADRAO));
   }
 
   /** Sem a lista, o chat ainda responde — só não consegue validar ações. */
@@ -361,10 +524,18 @@ export class ServicoDeChat {
     return { projetos: listaDeProjetos, orquestradores, subagentesProntos };
   }
 
-  private observar(conversa: ConversaDoChat, mensagemId: string, evento: EventoDoMotorDeChat): void {
+  private observar(
+    conversa: ConversaDoChat,
+    mensagemId: string,
+    motor: Motor,
+    evento: EventoDoMotorDeChat,
+    trocasVistasMantidas: number | null = null,
+  ): void {
     const { publicador, repositorio } = this.dependencias;
     try {
-      if (conversa.registrarSessaoIniciada()) {
+      // A sessão aberta (no Claude Code, a `sessaoId`; nos outros, o id que o motor deu) e as trocas que ela já viu.
+      const sessaoAberta = evento.tipo === "sessao_aberta" && conversa.registrarSessaoDoMotor(motor, evento.sessaoDoMotor ?? conversa.sessaoId, trocasVistasMantidas);
+      if (conversa.registrarSessaoIniciada() || sessaoAberta) {
         // Gravado já: se o servidor cair no meio, a próxima pergunta precisa
         // retomar a sessão, não criar outra com o mesmo id.
         repositorio
@@ -389,7 +560,7 @@ export class ServicoDeChat {
           });
           return;
         case "uso_da_cota":
-          this.publicar({ tipo: "uso_da_cota", janelas: evento.janelas });
+          this.registrarUsoDaCota(evento.janelas, motor);
           return;
         default:
           return;
@@ -414,6 +585,15 @@ export class ServicoDeChat {
       }
       throw erro;
     }
+  }
+
+  /** Publica (e grava no histórico) o uso da assinatura consultado fora de um turno. */
+  registrarUsoDaCota(janelas: JanelaDaCota[], motor: Motor = MOTOR_PADRAO): void {
+    const lidaEm = this.dependencias.agora().toISOString();
+    this.publicar({
+      tipo: "uso_da_cota",
+      janelas: janelas.map((janela) => ({ ...janela, motor: janela.motor ?? motor, lidaEm: janela.lidaEm ?? lidaEm })),
+    });
   }
 
   private publicar(evento: EventoDoChat): void {

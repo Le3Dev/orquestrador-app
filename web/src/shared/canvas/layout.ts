@@ -83,6 +83,16 @@ export interface RetanguloDoShell extends Retangulo {
   terminalId: string;
   pasta: string;
   orquestradorId: string | null;
+  /** Só existe minimizado (layouts antigos não o têm): `altura` continua a do shell aberto. */
+  minimizada?: boolean;
+}
+
+/**
+ * Onde fica a janela de um artefato ou do navegador do agente. `minimizada` só existe com a janela minimizada
+ * (layouts antigos não a têm): `altura` continua a da janela aberta.
+ */
+export interface RetanguloDaJanela extends Retangulo {
+  minimizada?: boolean;
 }
 
 /** O que cada traço do desenho é: mão livre (caneta, marca-texto), forma de dois pontos ou texto solto. */
@@ -124,11 +134,17 @@ export interface LayoutDoCanvas {
    * daqui; layouts gravados antes dos artefatos não têm o campo: valem como
    * nenhum aberto.
    */
-  artefatos: Record<string, Retangulo>;
+  artefatos: Record<string, RetanguloDaJanela>;
   /** Prévias no canvas, pelo id criado na tela. Layouts gravados antes delas não têm o campo: valem como sem prévias. */
   previas: Record<string, RetanguloDaPrevia>;
   /** Terminais de shell no canvas, pelo id criado na tela. Layouts gravados antes deles não têm o campo: valem como nenhum. */
   shells: Record<string, RetanguloDoShell>;
+  /**
+   * Os navegadores do agente abertos no canvas, por id do Orquestrador (há um por Orquestrador). Só guarda onde
+   * a janela fica e o tamanho dela: a página vive no app desktop. Sem o campo ao ler, nenhum (layouts antigos); ao
+   * gravar sem navegadores, o campo nem vai.
+   */
+  navegadores?: Record<string, RetanguloDaJanela>;
   viewport: Viewport | null;
   /**
    * Os traços do desenho, na ordem em que foram feitos. Sem o campo ao ler,
@@ -157,14 +173,17 @@ export const TAMANHO_DO_RASCUNHO = { largura: 760, altura: 720 } as const;
 export const TAMANHO_DO_BIXINHO = { largura: 150, altura: 170 } as const;
 export const TAMANHO_DA_NOTA = { largura: 320, altura: 280 } as const;
 export const TAMANHO_MINIMO_DA_NOTA = { largura: 220, altura: 140 } as const;
-/** Altura da nota minimizada: só a barra de título (38px) e a borda. */
-export const ALTURA_DA_NOTA_MINIMIZADA = 40;
+/** Altura da nota minimizada: só a barra de título (44px) e a borda. */
+export const ALTURA_DA_NOTA_MINIMIZADA = 46;
 export const TAMANHO_DA_PREVIA = { largura: 720, altura: 520 } as const;
 export const TAMANHO_MINIMO_DA_PREVIA = { largura: 360, altura: 240 } as const;
 /** A prévia minimizada também fica só com a barra de título, da mesma altura da nota. */
 export const ALTURA_DA_PREVIA_MINIMIZADA = ALTURA_DA_NOTA_MINIMIZADA;
 export const TAMANHO_DO_SHELL = { largura: 640, altura: 400 } as const;
 export const TAMANHO_MINIMO_DO_SHELL = { largura: 320, altura: 180 } as const;
+/** O navegador do agente: a barra, a faixa de controle, a página e a última ação (as faixas ficam fora do corpo). */
+export const TAMANHO_DO_NAVEGADOR = { largura: 760, altura: 560 } as const;
+export const TAMANHO_MINIMO_DO_NAVEGADOR = { largura: 380, altura: 300 } as const;
 export const TAMANHO_DO_ARTEFATO = { largura: 640, altura: 480 } as const;
 export const TAMANHO_MINIMO_DO_ARTEFATO = { largura: 320, altura: 200 } as const;
 
@@ -180,6 +199,9 @@ const ESPACO_ATE_A_PREVIA = 60;
 const NOTAS_POR_COLUNA = 4;
 /** Folga mínima entre o grupo de bixinhos e as outras janelas (e bixinhos) do canvas. */
 export const MARGEM_DOS_BIXINHOS = 24;
+
+/** De quanto em quanto o grupo de bixinhos desliza ao procurar um lugar perto do terminal. */
+const PASSO_DE_BUSCA = 40;
 /** Quantas vezes, no máximo, o grupo desce procurando um lugar livre abaixo do terminal. */
 const TENTATIVAS_DESCENDO = 50;
 /** Folga entre uma janela aberta numa área livre e o que já está no canvas (`posicaoLivrePerto`). */
@@ -286,10 +308,11 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
       continue;
     }
     const { x, y, largura, altura } = retangulo;
-    const { terminalId, pasta, orquestradorId } = retangulo as {
+    const { terminalId, pasta, orquestradorId, minimizada } = retangulo as {
       terminalId?: unknown;
       pasta?: unknown;
       orquestradorId?: unknown;
+      minimizada?: unknown;
     };
     if (typeof terminalId === "string" && terminalId !== "" && typeof pasta === "string" && pasta !== "") {
       validos[id] = {
@@ -300,22 +323,27 @@ function interpretarShells(shells: unknown): Record<string, RetanguloDoShell> {
         terminalId,
         pasta,
         orquestradorId: typeof orquestradorId === "string" ? orquestradorId : null,
+        ...(minimizada === true ? { minimizada: true } : {}),
       };
     }
   }
   return validos;
 }
 
-/** Os retângulos válidos de um grupo do layout salvo (os artefatos); só os campos do retângulo. */
-function interpretarRetangulos(grupo: unknown): Record<string, Retangulo> {
-  const validos: Record<string, Retangulo> = {};
+/**
+ * As janelas válidas de um grupo do layout salvo (os artefatos e os navegadores): só os campos do retângulo e,
+ * minimizada, `minimizada: true` (sem ele, aberta).
+ */
+function interpretarRetangulos(grupo: unknown): Record<string, RetanguloDaJanela> {
+  const validos: Record<string, RetanguloDaJanela> = {};
   if (typeof grupo !== "object" || grupo === null) {
     return validos;
   }
   for (const [id, retangulo] of Object.entries(grupo)) {
     if (ehRetangulo(retangulo)) {
       const { x, y, largura, altura } = retangulo;
-      validos[id] = { x, y, largura, altura };
+      const minimizada = (retangulo as { minimizada?: unknown }).minimizada === true;
+      validos[id] = { x, y, largura, altura, ...(minimizada ? { minimizada: true } : {}) };
     }
   }
   return validos;
@@ -444,14 +472,17 @@ export function interpretarLayout(texto: string | null): LayoutDoCanvas {
     if (typeof salvo !== "object" || salvo === null) {
       return layoutVazio();
     }
-    const { terminais, notas, artefatos, previas, shells, viewport, desenho } = salvo as Record<string, unknown>;
+    const { terminais, notas, artefatos, previas, shells, navegadores, viewport, desenho } = salvo as Record<string, unknown>;
     const tracos = interpretarDesenho(desenho);
+    const navegadoresValidos = interpretarRetangulos(navegadores);
     return {
       terminais: interpretarTerminais(terminais),
       notas: interpretarNotas(notas),
       artefatos: interpretarRetangulos(artefatos),
       previas: interpretarPrevias(previas),
       shells: interpretarShells(shells),
+      // Sem navegadores, sem o campo, como nos layouts antigos.
+      ...(Object.keys(navegadoresValidos).length > 0 ? { navegadores: navegadoresValidos } : {}),
       viewport: ehViewport(viewport) ? viewport : null,
       // Sem traços, sem o campo, como nos layouts antigos.
       ...(tracos.length > 0 ? { desenho: tracos } : {}),
@@ -461,10 +492,46 @@ export function interpretarLayout(texto: string | null): LayoutDoCanvas {
   }
 }
 
+/**
+ * O último layout lido ou gravado por esta janela: o texto que está no
+ * armazenamento e os traços dele (com o JSON dos traços, feito uma vez só).
+ * Assim gravar as janelas (todo fim de pan) não relê nem revalida o layout
+ * inteiro para achar o desenho, e não regrava o mesmo texto. Nulo: não se
+ * sabe (nada lido ainda, ou outra janela mexeu no layout).
+ */
+interface LayoutGuardado {
+  texto: string | null;
+  desenho: TracoDoDesenho[];
+  desenhoEmJson: string | null;
+}
+let guardado: LayoutGuardado | null = null;
+
+// Outra janela ou aba (mesma origem) gravou ou limpou o layout: o guardado vale menos que o armazenamento.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (evento) => {
+    if (evento.key === CHAVE || evento.key === null) {
+      guardado = null;
+    }
+  });
+}
+
+/** O layout guardado; sem ele, lê o armazenamento uma vez. */
+function layoutGuardado(): LayoutGuardado {
+  if (guardado === null) {
+    const texto = localStorage.getItem(CHAVE);
+    guardado = { texto, desenho: interpretarLayout(texto).desenho ?? [], desenhoEmJson: null };
+  }
+  return guardado;
+}
+
 export function lerLayout(): LayoutDoCanvas {
   try {
-    return interpretarLayout(localStorage.getItem(CHAVE));
+    const texto = localStorage.getItem(CHAVE);
+    const layout = interpretarLayout(texto);
+    guardado = { texto, desenho: layout.desenho ?? [], desenhoEmJson: null };
+    return layout;
   } catch {
+    guardado = null;
     return layoutVazio();
   }
 }
@@ -472,23 +539,34 @@ export function lerLayout(): LayoutDoCanvas {
 /**
  * Grava o layout. Sem o campo `desenho` (o layout das janelas, gravado a cada
  * arraste), mantém os traços que já estavam salvos; sem traços, o campo nem vai.
+ * O mesmo texto já gravado não é gravado de novo.
  */
 export function salvarLayout(layout: LayoutDoCanvas): void {
   try {
-    const { terminais, notas, artefatos, previas, shells, viewport } = layout;
-    const desenho = layout.desenho ?? interpretarLayout(localStorage.getItem(CHAVE)).desenho ?? [];
-    localStorage.setItem(
-      CHAVE,
-      JSON.stringify({
-        terminais,
-        notas,
-        artefatos,
-        previas,
-        shells,
-        viewport,
-        ...(desenho.length > 0 ? { desenho } : {}),
-      }),
-    );
+    const { terminais, notas, artefatos, previas, shells, navegadores, viewport } = layout;
+    const anterior = layout.desenho === undefined ? layoutGuardado() : null;
+    const desenho = layout.desenho ?? anterior?.desenho ?? [];
+    const janelas = JSON.stringify({
+      terminais,
+      notas,
+      artefatos,
+      previas,
+      shells,
+      ...(navegadores !== undefined && Object.keys(navegadores).length > 0 ? { navegadores } : {}),
+      viewport,
+    });
+    // O desenho vai por último, como `desenho` no fim do objeto: o mesmo texto do JSON.stringify do layout todo.
+    const desenhoEmJson =
+      desenho.length === 0 ? null : (anterior?.desenhoEmJson ?? JSON.stringify(desenho));
+    if (anterior !== null) {
+      anterior.desenhoEmJson = desenhoEmJson;
+    }
+    const texto = desenhoEmJson === null ? janelas : `${janelas.slice(0, -1)},"desenho":${desenhoEmJson}}`;
+    if (guardado !== null && guardado.texto === texto) {
+      return;
+    }
+    localStorage.setItem(CHAVE, texto);
+    guardado = { texto, desenho, desenhoEmJson };
   } catch {
     // Sem armazenamento: o canvas só não é lembrado no próximo acesso.
   }
@@ -717,9 +795,12 @@ function contornoDosBixinhos(posicoes: readonly Ponto[]): Retangulo {
  * fileiras de `posicoesDosBixinhos`, mas num lugar em que o grupo (com a
  * folga de `MARGEM_DOS_BIXINHOS`) não fique por cima de nenhum obstáculo
  * (`terminal` e `obstaculos` em coordenadas absolutas). Tenta, nesta ordem:
- * abaixo e centralizado (o padrão); à direita do terminal; à esquerda; acima;
- * e abaixo, descendo em passos até passar dos obstáculos. Se nada servir,
- * fica o padrão. Sem conflito, o resultado é exatamente o padrão.
+ * abaixo e centralizado (o padrão, que vence sempre que estiver livre);
+ * depois, perto do terminal: à direita e à esquerda (alinhado ao topo e
+ * deslizando para baixo, até a base e um pouco além) e abaixo e acima
+ * (deslizando na horizontal, até a largura do terminal), escolhendo o livre
+ * mais próximo do terminal; por último, abaixo, descendo em passos até passar
+ * dos obstáculos. Se nada servir, fica o padrão.
  */
 export function posicoesLivresDosBixinhos(
   quantidade: number,
@@ -741,7 +822,7 @@ export function posicoesLivresDosBixinhos(
   const noCaminho = (deslocamento: Ponto): Retangulo[] =>
     obstaculos.filter((obstaculo) => sobrepoe(ocupado(deslocamento), obstaculo));
 
-  const candidatos: Ponto[] = [
+  const preferidos: Ponto[] = [
     // Abaixo, centralizado: o padrão.
     { x: 0, y: 0 },
     // À direita, com o topo do grupo alinhado ao do terminal.
@@ -751,7 +832,41 @@ export function posicoesLivresDosBixinhos(
     // Acima, centralizado.
     { x: 0, y: -DISTANCIA_DO_TERMINAL - bloco.altura - bloco.y },
   ];
-  let escolhido = candidatos.find((candidato) => noCaminho(candidato).length === 0);
+  // Os quatro preferidos valem na ordem; só se todos estiverem ocupados entra a busca pelo livre mais próximo.
+  const preferido = preferidos.find((candidato) => noCaminho(candidato).length === 0);
+  if (preferido !== undefined) {
+    return padrao.map((posicao) => ({ x: posicao.x + preferido.x, y: posicao.y + preferido.y }));
+  }
+  const candidatos: Ponto[] = [];
+  // Perto do terminal: nos lados, deslizando o grupo na vertical (do topo à base do terminal, e um pouco além);
+  // abaixo e acima, deslizando na horizontal (até a largura do terminal para cada lado).
+  const aDireita = terminal.largura + DISTANCIA_DO_TERMINAL - bloco.x;
+  const aEsquerda = -DISTANCIA_DO_TERMINAL - bloco.largura - bloco.x;
+  const embaixo = 0;
+  const emCima = -DISTANCIA_DO_TERMINAL - bloco.altura - bloco.y;
+  const alturaDoDeslize = terminal.altura + bloco.altura / 2;
+  for (let passo = PASSO_DE_BUSCA; passo <= alturaDoDeslize; passo += PASSO_DE_BUSCA) {
+    candidatos.push({ x: aDireita, y: -bloco.y + passo }, { x: aEsquerda, y: -bloco.y + passo });
+  }
+  for (let passo = PASSO_DE_BUSCA; passo <= terminal.largura; passo += PASSO_DE_BUSCA) {
+    candidatos.push(
+      { x: passo, y: embaixo },
+      { x: -passo, y: embaixo },
+      { x: passo, y: emCima },
+      { x: -passo, y: emCima },
+    );
+  }
+  // O livre mais próximo do terminal (centro a centro); a ordem acima desempata.
+  const centroX = terminal.x + terminal.largura / 2;
+  const centroY = terminal.y + terminal.altura / 2;
+  const distancia = (d: Ponto): number =>
+    Math.hypot(terminal.x + bloco.x + d.x + bloco.largura / 2 - centroX, terminal.y + bloco.y + d.y + bloco.altura / 2 - centroY);
+  let escolhido: Ponto | undefined;
+  for (const candidato of candidatos) {
+    if (noCaminho(candidato).length === 0 && (escolhido === undefined || distancia(candidato) < distancia(escolhido) - 0.001)) {
+      escolhido = candidato;
+    }
+  }
 
   // Abaixo, descendo: cada passo leva o grupo até logo abaixo do obstáculo mais baixo no caminho.
   let descendo: Ponto = { x: 0, y: 0 };

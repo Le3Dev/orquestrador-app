@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type NodeProps, ReactFlowProvider } from "@xyflow/react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, Profiler } from "react";
 
+import { publicarBtw } from "../../shared/api/btw";
 import { api, ErroDaApi } from "../../shared/api/cliente";
 import type {
   DadosDaConfiguracao,
@@ -11,21 +12,40 @@ import type {
   ResumoDoOrquestrador,
 } from "../../shared/api/tipos";
 import { criarLojaDosArtefatos, type AcoesDosArtefatos, ProvedorDosArtefatos } from "../../shared/canvas/artefatos";
-import { ContextoDoCanvas, type ValorDoCanvas } from "../../shared/canvas/contexto";
+import { ProvedorDoCanvas, type ValorDoCanvas } from "../../shared/canvas/contexto";
 import { DURACAO_DA_ENTREGA_MS, DURACAO_DO_PISCAR_MS } from "../../shared/canvas/entrega";
-import { novaPrevia, type NoTerminal as TipoDoNo } from "../../shared/canvas/nos";
+import { novaPrevia, SAIDA_DA_LIGACAO_DO_TERMINAL, type NoTerminal as TipoDoNo } from "../../shared/canvas/nos";
 import { type AcoesDasNotas, criarLojaDasNotas, ProvedorDasNotas } from "../../shared/canvas/notas";
 import { TIPO_DO_PEDIDO_ARRASTADO } from "../../shared/canvas/pedidoArrastado";
+import { ProvedorDosVinculos } from "../../shared/canvas/vinculos";
 import { aplicarEvento, ESTADO_INICIAL, type EstadoDaConversa } from "../../shared/estado/aplicarEvento";
+import { esquecerComandosGuardados } from "../../shared/hooks/useComandosDoPrompt";
 import { NoTerminal, PainelDeConfiguracao } from "./NoTerminal";
 
-const contagem = vi.hoisted(() => ({ analises: 0, transcricoes: 0 }));
+const contagem = vi.hoisted(() => ({ analises: 0, transcricoes: 0, leiturasDoCanvas: 0 }));
 // Fora do app desktop do Mac por padrão; os testes das bolinhas ligam.
 const ponte = vi.hoisted(() => ({ noMac: false }));
 
 vi.mock("../../shared/ponteDoDesktop", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../shared/ponteDoDesktop")>();
   return { ...original, rodandoNoMac: () => ponte.noMac };
+});
+
+// Conta as leituras do canvas feitas pelos componentes (cada hook roda uma vez por render de quem o usa),
+// sem mudar o que elas devolvem: zero leituras é zero renders de quem lê o canvas.
+vi.mock("../../shared/canvas/contexto", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../shared/canvas/contexto")>();
+  type Seletor = Parameters<typeof original.useSeletorDoCanvas>[0];
+  const contar = () => {
+    contagem.leiturasDoCanvas += 1;
+  };
+  return {
+    ...original,
+    useCanvas: () => (contar(), original.useCanvas()),
+    useSeletorDoCanvas: (selecionar: Seletor) => (contar(), original.useSeletorDoCanvas(selecionar)),
+    useAcoesDoCanvas: () => (contar(), original.useAcoesDoCanvas()),
+    useConversaDoCanvas: (id: string) => (contar(), original.useConversaDoCanvas(id)),
+  };
 });
 
 // O botão de alterações tem testes próprios; aqui basta saber que ele está na barra, com o id certo.
@@ -116,7 +136,7 @@ function renderizar(resumo: ResumoDoOrquestrador, { trabalhando = false, convers
     },
   };
   render(
-    <ContextoDoCanvas.Provider value={canvas}>
+    <ProvedorDoCanvas valor={canvas}>
       <PainelDeConfiguracao
         orquestrador={resumo}
         trabalhando={trabalhando}
@@ -124,7 +144,7 @@ function renderizar(resumo: ResumoDoOrquestrador, { trabalhando = false, convers
         aoFechar={aoFechar}
         aoLimparConversa={aoLimparConversa}
       />
-    </ContextoDoCanvas.Provider>,
+    </ProvedorDoCanvas>,
   );
   return {
     aoFechar,
@@ -151,6 +171,8 @@ describe("PainelDeConfiguracao", () => {
     vi.spyOn(api, "lerEsforcoHerdadoDoOrquestrador").mockReturnValue(new Promise(() => undefined));
     vi.spyOn(api, "lerEsforcoHerdado").mockReturnValue(new Promise(() => undefined));
     vi.spyOn(api, "lerPreferencias").mockReturnValue(new Promise(() => undefined));
+    // Idem os motores: sem a lista, nenhum é desabilitado.
+    vi.spyOn(api, "listarMotores").mockReturnValue(new Promise(() => undefined));
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -407,7 +429,7 @@ describe("PainelDeConfiguracao", () => {
     fireEvent.click(opcao);
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("✗ Opção de commit e push inválida.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Opção de commit e push inválida.");
     expect(screen.queryByText(/com até 3 subagentes/)).not.toBeInTheDocument();
     expect(aoFechar).not.toHaveBeenCalled();
     expect(opcao).toBeChecked();
@@ -488,7 +510,7 @@ describe("PainelDeConfiguracao", () => {
       fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "✗ Não foi possível renomear: O nome deve ter até 60 caracteres.",
+        "Não foi possível renomear: O nome deve ter até 60 caracteres.",
       );
       expect(alterar).not.toHaveBeenCalled();
       expect(aoFechar).not.toHaveBeenCalled();
@@ -551,6 +573,136 @@ describe("PainelDeConfiguracao", () => {
     const alterar = vi.spyOn(api, "alterarConfiguracao");
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     expect(alterar).not.toHaveBeenCalled();
+  });
+
+  describe("motores e navegador do agente", () => {
+    it("trocar o motor do orquestrador manda o motor e o modelo do motor novo, e só isso", async () => {
+      const alterar = vi.spyOn(api, "alterarConfiguracao").mockResolvedValue(orquestrador());
+      const { aoFechar } = renderizar(orquestrador());
+
+      fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "codex" } });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() => expect(aoFechar).toHaveBeenCalledTimes(1));
+      expect(alterar).toHaveBeenCalledWith("o1", { motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao" });
+    });
+
+    it("carrega o motor, o modelo e a reserva salvos; a reserva só vai quando muda de verdade", async () => {
+      const alterar = vi.spyOn(api, "alterarConfiguracao").mockResolvedValue(orquestrador());
+      const { aoFechar } = renderizar(
+        orquestrador({
+          motorDoOrquestrador: "codex",
+          modeloDoOrquestrador: "gpt-5",
+          ordemDeReserva: ["claude-code", "copilot"],
+        }),
+      );
+
+      expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("codex");
+      expect(screen.getByRole("button", { name: /^Modelo do orquestrador: gpt-5/ })).toBeInTheDocument();
+      const reserva = within(screen.getByRole("group", { name: "Ordem de reserva" }));
+      expect(reserva.getAllByRole("checkbox").map((caixa) => caixa.closest("label")?.textContent)).toEqual([
+        "Claude Code",
+        "GitHub Copilot CLI",
+        "Antigravity CLI",
+      ]);
+
+      // Marcar e desmarcar de volta não manda nada (o conteúdo é o mesmo).
+      fireEvent.click(reserva.getByRole("checkbox", { name: "GitHub Copilot CLI" }));
+      fireEvent.click(reserva.getByRole("checkbox", { name: "GitHub Copilot CLI" }));
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(aoFechar).toHaveBeenCalledTimes(1));
+      expect(alterar).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Subir GitHub Copilot CLI na reserva" }));
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await waitFor(() => expect(alterar).toHaveBeenCalledWith("o1", { ordemDeReserva: ["copilot", "claude-code"] }));
+    });
+
+    it("a configuração sem os campos novos (servidor antigo) vale Claude Code, e o motor padrão não vai ao salvar", async () => {
+      const alterar = vi.spyOn(api, "alterarConfiguracao").mockResolvedValue(orquestrador());
+      const { aoFechar } = renderizar(orquestrador());
+
+      expect(screen.getByRole("combobox", { name: "Motor do orquestrador" })).toHaveValue("claude-code");
+      // Escolher de novo o Claude Code não muda nada.
+      fireEvent.change(screen.getByRole("combobox", { name: "Motor do orquestrador" }), { target: { value: "claude-code" } });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() => expect(aoFechar).toHaveBeenCalledTimes(1));
+      expect(alterar).not.toHaveBeenCalled();
+    });
+
+    it("o navegador do agente vai sozinho no PATCH, com o nome exato da configuração", async () => {
+      const alterar = vi.spyOn(api, "alterarConfiguracao").mockResolvedValue(orquestrador());
+      const { aoFechar } = renderizar(orquestrador());
+
+      const interruptor = screen.getByRole("switch", { name: "Navegador do agente" });
+      expect(interruptor).toHaveAttribute("aria-checked", "false");
+      fireEvent.click(interruptor);
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+      await waitFor(() => expect(aoFechar).toHaveBeenCalledTimes(1));
+      expect(alterar).toHaveBeenCalledWith("o1", { navegadorDoAgente: true });
+    });
+
+    it("sem o id do modelo de outro motor, o Salvar fica desabilitado e o rodapé diz o que falta", () => {
+      renderizar(orquestrador({ motorDosSubagentes: "copilot", modeloDosSubagentes: "padrao" }));
+
+      fireEvent.click(screen.getByRole("button", { name: /^Modelo dos subagentes:/ }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Outro modelo…" }));
+
+      expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+      expect(screen.getByText("Informe o modelo dos subagentes (ou escolha o padrão do CLI).")).toBeInTheDocument();
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Id do modelo dos subagentes" }), { target: { value: "gpt-5" } });
+      expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    });
+
+    it("o resumo do rodapé mostra o motor (quando não é o Claude Code) e a reserva", () => {
+      renderizar(orquestrador({ motorDoOrquestrador: "codex", modeloDoOrquestrador: "padrao", ordemDeReserva: ["claude-code"] }));
+
+      expect(screen.getByText(/Codex com até 3 subagentes Sonnet\. Reserva: Claude Code\./)).toBeInTheDocument();
+    });
+
+    it("excluir o orquestrador fecha o navegador do agente dele e apaga os logins guardados", async () => {
+      const fechar = vi.fn(async () => true);
+      const janela = window as unknown as { electron?: unknown };
+      janela.electron = { desktop: true, navegadorDoAgente: { fechar } };
+      try {
+        vi.spyOn(api, "removerOrquestrador").mockResolvedValue(null);
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+        const { acoes } = renderizar(orquestrador());
+
+        fireEvent.click(screen.getByRole("button", { name: "Excluir orquestrador" }));
+
+        await waitFor(() => expect(acoes.fecharTerminal).toHaveBeenCalledWith("o1"));
+        expect(fechar).toHaveBeenCalledWith("o1", true);
+      } finally {
+        delete janela.electron;
+      }
+    });
+
+    it("excluir segue normalmente quando o app falha ao fechar o navegador", async () => {
+      const janela = window as unknown as { electron?: unknown };
+      janela.electron = {
+        desktop: true,
+        navegadorDoAgente: {
+          fechar: vi.fn(async () => {
+            throw new Error("sem resposta");
+          }),
+        },
+      };
+      try {
+        vi.spyOn(api, "removerOrquestrador").mockResolvedValue(null);
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+        const { acoes } = renderizar(orquestrador());
+
+        fireEvent.click(screen.getByRole("button", { name: "Excluir orquestrador" }));
+
+        await waitFor(() => expect(acoes.fecharTerminal).toHaveBeenCalledWith("o1"));
+      } finally {
+        delete janela.electron;
+      }
+    });
   });
 });
 
@@ -647,9 +799,9 @@ function propsDoNo(alteracoes: Partial<NodeProps<TipoDoNo>> = {}): NodeProps<Tip
 function Terminal({ canvas, no }: { canvas: ValorDoCanvas; no: NodeProps<TipoDoNo> }) {
   return (
     <ReactFlowProvider>
-      <ContextoDoCanvas.Provider value={canvas}>
+      <ProvedorDoCanvas valor={canvas}>
         <NoTerminal {...no} />
-      </ContextoDoCanvas.Provider>
+      </ProvedorDoCanvas>
     </ReactFlowProvider>
   );
 }
@@ -716,6 +868,53 @@ describe("NoTerminal", () => {
     expect(contagem.analises).toBe(1);
   });
 
+  it("a janela (barra, chips, controles e botões) não re-renderiza com eventos de outro orquestrador", async () => {
+    let commits = 0;
+    // O mesmo elemento a cada troca do valor: só re-renderiza o que a própria janela pedir.
+    const terminal = (
+      <Profiler id="terminal" onRender={() => (commits += 1)}>
+        <NoTerminal {...propsDoNo()} />
+      </Profiler>
+    );
+    const arvore = (valor: ValorDoCanvas) => (
+      <ReactFlowProvider>
+        <ProvedorDoCanvas valor={valor}>{terminal}</ProvedorDoCanvas>
+      </ReactFlowProvider>
+    );
+    const canvas = canvasDoTerminal(conversaDoTerminal());
+    const { rerender } = render(arvore(canvas));
+    // As medidas e leituras da montagem assentam antes de contar.
+    await act(async () => undefined);
+    commits = 0;
+    contagem.leiturasDoCanvas = 0;
+
+    const doOutro = aplicar(ESTADO_INICIAL, { tipo: "turno_iniciado", turnoId: "x1", texto: "outro", configuracao });
+    const comOutro: ValorDoCanvas = {
+      ...canvas,
+      conversas: new Map([...canvas.conversas, ["o2", doOutro]]),
+      conexoes: new Map([...canvas.conexoes, ["o2", "reconectando"]]),
+      sinais: new Map([["o2", { turnoId: "x1", em: "2026-10-28T12:00:05Z", tokensPensando: 10 }]]),
+      bixinhosLimpos: new Map([["o2", { turnoId: "x1", subagentes: [] }]]),
+      bixinhosSaindo: new Set(["o2:s1"]),
+      // A memória de outro Orquestrador mudou: o objeto do servidor é novo, a conexão é a mesma.
+      servidor: { ...canvas.servidor },
+    };
+    rerender(arvore(comOutro));
+    await act(async () => undefined);
+    expect(commits).toBe(0);
+    expect(contagem.leiturasDoCanvas).toBe(0);
+
+    // Um evento do próprio o1 re-renderiza, como antes.
+    const doProprio: ValorDoCanvas = {
+      ...comOutro,
+      conversas: new Map([...comOutro.conversas, ["o1", conversaOciosa()]]),
+    };
+    rerender(arvore(doProprio));
+    await act(async () => undefined);
+    expect(commits).toBeGreaterThan(0);
+    expect(contagem.leiturasDoCanvas).toBeGreaterThan(0);
+  });
+
   it("novidade do próprio orquestrador re-renderiza a transcrição sem re-analisar a resposta antiga", () => {
     const conversa = conversaDoTerminal();
     const canvas = canvasDoTerminal(conversa);
@@ -726,7 +925,8 @@ describe("NoTerminal", () => {
 
     expect(screen.getByText("lendo o código")).toBeInTheDocument();
     expect(contagem.transcricoes).toBe(2);
-    expect(contagem.analises).toBe(1);
+    // Uma análise é da resposta antiga (no mount); a outra, da fala nova, que o fio mostra em Markdown.
+    expect(contagem.analises).toBe(2);
   });
 
   it("conversa_limpa do próprio orquestrador esvazia a transcrição e mostra o separador", () => {
@@ -781,7 +981,8 @@ describe("NoTerminal", () => {
     ];
 
     const { container, unmount } = render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal())} no={propsDoNo()} />);
-    expect(ancoras(container)).toEqual(esperadas);
+    // Com o terminal pronto, a bolinha única de onde o usuário puxa uma ligação.
+    expect(ancoras(container)).toEqual([...esperadas, ["ligacao-do-terminal", "right", true]]);
     unmount();
 
     const carregando = render(
@@ -822,7 +1023,8 @@ describe("NoTerminal", () => {
     const barra = container.querySelector<HTMLElement>(".barra-do-terminal");
     expect(barra).not.toBeNull();
     expect(barra).not.toHaveTextContent(/RAM/);
-    expect(barra).not.toHaveTextContent(/trabalhando|ocioso/i);
+    expect(barra).not.toHaveTextContent(/ocioso/i);
+    expect(container.querySelector(".estado-pilula")).toBeNull();
     expect(container.querySelector(".janela-terminal")).toHaveClass("janela-terminal-ativa");
   });
 });
@@ -857,7 +1059,7 @@ describe("NoTerminal · conversa nova", () => {
 
       fireEvent.paste(campo, { clipboardData: { files: [new File(["pdf"], "contrato.pdf", { type: "application/pdf" })] } });
       await screen.findByRole("button", { name: "Remover contrato.pdf" });
-      fireEvent.click(screen.getByRole("button", { name: "enviar ⏎" }));
+      fireEvent.click(screen.getByRole("button", { name: "enviar" }));
 
       // "cGRm" é o base64 de "pdf".
       await waitFor(() =>
@@ -902,17 +1104,17 @@ describe("NoTerminal · conversa nova", () => {
       const imagens = Array.from({ length: 6 }, (_, i) => new File(["x"], `foto${i}.png`, { type: "image/png" }));
 
       fireEvent.paste(campo, { clipboardData: { files: imagens } });
-      expect(await screen.findByText("✗ Dá para anexar até 5 imagens por mensagem.")).toBeInTheDocument();
+      expect(await screen.findByText("Dá para anexar até 5 imagens por mensagem.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Remover foto4.png" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Remover foto5.png" })).not.toBeInTheDocument();
 
       fireEvent.paste(campo, { clipboardData: { files: [new File(["x"], "app.exe", { type: "" })], getData: () => "" } });
-      expect(await screen.findByText(/✗ "app.exe" tem um formato que não dá para anexar/)).toBeInTheDocument();
+      expect(await screen.findByText(/"app.exe" tem um formato que não dá para anexar/)).toBeInTheDocument();
 
       const grande = new File(["x"], "grande.pdf", { type: "application/pdf" });
       Object.defineProperty(grande, "size", { value: 32 * 1024 * 1024 + 1 });
       fireEvent.paste(campo, { clipboardData: { files: [grande] } });
-      expect(await screen.findByText('✗ "grande.pdf" passa de 32 MB, o limite por documento.')).toBeInTheDocument();
+      expect(await screen.findByText('"grande.pdf" passa de 32 MB, o limite por documento.')).toBeInTheDocument();
     });
 
     it("guarda o arquivo com miniatura blob: e libera a URL ao remover", async () => {
@@ -988,7 +1190,7 @@ describe("NoTerminal · conversa nova", () => {
     fireEvent.change(campo, { target: { value: "/clear" } });
     fireEvent.keyDown(campo, { key: "Enter" });
 
-    expect(await screen.findByText(/✗ Cancele o pedido em andamento de "Painel de salas"/)).toBeInTheDocument();
+    expect(await screen.findByText(/Cancele o pedido em andamento de "Painel de salas"/)).toBeInTheDocument();
     expect(campo).toHaveValue("/clear");
   });
 
@@ -1017,7 +1219,7 @@ describe("NoTerminal · conversa nova", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Nova conversa" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("✗ Orquestrador não encontrado.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Orquestrador não encontrado.");
     expect(screen.getByRole("button", { name: "Nova conversa" })).toBeInTheDocument();
   });
 
@@ -1091,7 +1293,7 @@ describe("NoTerminal · renomear pelo nome na barra", () => {
     fireEvent.change(campoDoNome(), { target: { value: "Novo" } });
     fireEvent.keyDown(campoDoNome(), { key: "Enter" });
 
-    expect(await screen.findByText("✗ Não foi possível renomear: O nome deve ter até 60 caracteres.")).toBeInTheDocument();
+    expect(await screen.findByText("Não foi possível renomear: O nome deve ter até 60 caracteres.")).toBeInTheDocument();
     expect(nomeNaBarra("Painel de salas")).toBeInTheDocument();
   });
 
@@ -1130,6 +1332,66 @@ describe("NoTerminal · servidor no ar", () => {
     render(<Terminal canvas={canvasDoTerminal(ESTADO_INICIAL)} no={propsDoNo()} />);
 
     expect(screen.queryByText("Servidores")).not.toBeInTheDocument();
+  });
+});
+
+describe("NoTerminal · pausa do orquestrador", () => {
+  const DESDE = "2026-10-28T12:00:00Z";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-28T12:03:10Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function conversaPausada(modo: "congelado" | "retomada"): EstadoDaConversa {
+    return aplicar(conversaDoTerminal(), { tipo: "orquestrador_pausado", orquestradorId: "o1", pausa: { desde: DESDE, modo } });
+  }
+
+  it("trabalhando, o pausar chama a rota e ainda não há chip de pausa", () => {
+    const pausar = vi.spyOn(api, "pausar").mockResolvedValue({ pausa: { desde: DESDE, modo: "congelado" } });
+    render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal())} no={propsDoNo()} />);
+
+    expect(screen.queryByText(/pausado há/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pausar orquestrador" }));
+
+    expect(pausar).toHaveBeenCalledWith("o1");
+  });
+
+  it("congelado: chip com o tempo da pausa (atualiza por minuto), continuar e faixa parada", async () => {
+    const continuar = vi.spyOn(api, "continuar").mockResolvedValue({ modo: "congelado" });
+    const { container } = render(<Terminal canvas={canvasDoTerminal(conversaPausada("congelado"))} no={propsDoNo()} />);
+
+    // Congelado há mais de 2 min: o chip leva o aviso da pausa longa.
+    const chip = screen.getByText("pausado há 3 min · ao continuar, o passo atual pode ser refeito");
+    expect(chip).toHaveAttribute("title", expect.stringContaining("congelado há mais de 2 min") as string);
+    expect(container.querySelector(".janela-terminal-pausada")).not.toBeNull();
+    expect(container.querySelector(".janela-terminal-ativa")).toBeNull();
+    expect(container.querySelector(".faixa-de-progresso-pausada")).not.toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(screen.getByText("pausado há 4 min · ao continuar, o passo atual pode ser refeito")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continuar orquestrador" }));
+    expect(continuar).toHaveBeenCalledWith("o1");
+    expect(screen.getByRole("button", { name: "cancelar" })).toBeEnabled();
+  });
+
+  it("retomada vinda só do resumo: o tooltip explica que continua pela conversa", () => {
+    const resumo: ResumoDoOrquestrador = { ...orquestrador(), situacao: "pausado", pausa: { desde: DESDE, modo: "retomada" } };
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa(), resumo)} no={propsDoNo()} />);
+
+    expect(screen.getByText("pausado há 3 min")).toHaveAttribute(
+      "title",
+      expect.stringContaining("o Continuar segue pela conversa") as string,
+    );
+    expect(screen.getByRole("button", { name: "Continuar orquestrador" })).toBeEnabled();
   });
 });
 
@@ -1191,9 +1453,46 @@ describe("NoTerminal · fila de pedidos", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
     await concluirPromessas();
 
-    expect(enfileirar).toHaveBeenCalledWith("o1", "depois planeje a migração", "planejamento");
+    expect(enfileirar).toHaveBeenCalledWith("o1", "depois planeje a migração", "planejamento", []);
     expect(enviar).not.toHaveBeenCalled();
     expect(campo).toHaveValue("");
+  });
+
+  it("enfileirar só com documento manda o base64 e o texto padrão, e limpa o anexo", async () => {
+    // A leitura do arquivo usa temporizadores reais.
+    vi.useRealTimers();
+    const enfileirar = vi.spyOn(api, "enfileirarPedido").mockResolvedValue({ pedidoId: "p9" });
+    render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal())} no={propsDoNo()} />);
+    const campo = campoDoPrompt();
+
+    fireEvent.paste(campo, { clipboardData: { files: [new File(["pdf"], "contrato.pdf", { type: "application/pdf" })] } });
+    await screen.findByRole("button", { name: "Remover contrato.pdf" });
+    fireEvent.keyDown(campo, { key: "Enter" });
+
+    // "cGRm" é o base64 de "pdf".
+    await waitFor(() =>
+      expect(enfileirar).toHaveBeenCalledWith(
+        "o1",
+        "Analise os anexos.",
+        "execucao",
+        [{ nome: "contrato.pdf", tipoDeMidia: "application/pdf", base64: "cGRm" }],
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remover contrato.pdf" })).not.toBeInTheDocument());
+  });
+
+  it("o item da fila com anexos mostra 📎 N; sem anexos, nada", () => {
+    const comAnexos: DadosDoPedidoNaFila = {
+      ...PEDIDO_B,
+      anexos: [
+        { id: "a1", nome: "tela.png", tipoDeMidia: "image/png", tamanhoEmBytes: 10 },
+        { id: "a2", nome: "x.pdf", tipoDeMidia: "application/pdf", tamanhoEmBytes: 20 },
+      ],
+    };
+    render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal(), comFila(PEDIDO_A, comAnexos))} no={propsDoNo()} />);
+
+    expect(screen.getAllByText("📎 2")).toHaveLength(1);
+    expect(screen.queryByText("📎 1")).not.toBeInTheDocument();
   });
 
   it("com a fila cheia, o erro do servidor aparece no terminal e o texto fica no prompt", async () => {
@@ -1207,7 +1506,7 @@ describe("NoTerminal · fila de pedidos", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
     await concluirPromessas();
 
-    expect(screen.getByText(/✗ A fila de "Painel de salas" está cheia/)).toBeInTheDocument();
+    expect(screen.getByText(/A fila de "Painel de salas" está cheia/)).toBeInTheDocument();
     expect(campo).toHaveValue("mais um");
   });
 
@@ -1220,7 +1519,35 @@ describe("NoTerminal · fila de pedidos", () => {
     render(<Terminal canvas={canvasDoTerminal(conversa, comFila(PEDIDO_A, PEDIDO_B))} no={propsDoNo()} />);
 
     const itens = within(screen.getByRole("region", { name: "Fila de pedidos" })).getAllByRole("listitem");
-    expect(itens.map((item) => item.textContent)).toEqual(["1plan modeatualize o README", "2revise o PR"]);
+    expect(itens.map((item) => item.textContent)).toEqual(["1plan modeatualize o READMEpróximo", "2revise o PR"]);
+  });
+
+  it("pergunta pendente do Claude: selo 'pergunta pendente' na barra e a borda do terminal marcada; respondida, some", () => {
+    const comPergunta = aplicar(
+      ESTADO_INICIAL,
+      { tipo: "turno_iniciado", turnoId: "t1", texto: "decida", configuracao },
+      {
+        tipo: "turno_concluido",
+        turnoId: "t1",
+        resposta: "Qual caminho?",
+        uso: USO,
+        perguntas: [{ pergunta: "Qual?", opcoes: [{ rotulo: "A", descricao: null }, { rotulo: "B", descricao: null }], multipla: false }],
+      },
+    );
+    const { container, unmount } = render(<Terminal canvas={canvasDoTerminal(comPergunta)} no={propsDoNo()} />);
+
+    expect(screen.getByText("pergunta pendente")).toBeInTheDocument();
+    expect(container.querySelector(".janela-terminal-pergunta")).not.toBeNull();
+    unmount();
+
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(screen.queryByText("pergunta pendente")).not.toBeInTheDocument();
+  });
+
+  it("a barra do terminal conta os pedidos: '2 na fila'", () => {
+    render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal(), comFila(PEDIDO_A, PEDIDO_B))} no={propsDoNo()} />);
+
+    expect(screen.getByText("2 na fila")).toBeInTheDocument();
   });
 
   it("o X tira o pedido da fila no servidor", async () => {
@@ -1685,6 +2012,39 @@ describe("NoTerminal · bolinhas da barra", () => {
     expect(screen.getByRole("button", { name: "Ampliar o terminal" })).toBeInTheDocument();
   });
 
+  it("a tela cheia é um modal como a do artefato: fundo na janela inteira, painel abaixo da faixa e clique no fundo volta", () => {
+    ponte.noMac = true;
+    const faixa = document.createElement("div");
+    faixa.className = "faixa-de-arrasto";
+    faixa.getBoundingClientRect = () => ({ bottom: 36 }) as DOMRect;
+    document.body.append(faixa);
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    const fundo = screen.getByTestId("fundo-do-terminal-em-tela-cheia");
+    // No <body> (fora do canvas e das ilhas), sem arrastar a janela; o painel, 36 + 16 abaixo do topo.
+    expect(fundo.parentElement).toBe(document.body);
+    expect(fundo).toHaveClass("no-drag");
+    expect(fundo).toHaveStyle({ paddingTop: "52px" });
+
+    // Clicar dentro do painel não volta; no fundo (o topo escurecido é dele), sim.
+    fireEvent.mouseDown(screen.getByRole("dialog", { name: "Painel de salas em tela cheia" }));
+    expect(screen.getByRole("dialog", { name: "Painel de salas em tela cheia" })).toBeInTheDocument();
+    fireEvent.mouseDown(fundo);
+    expect(screen.queryByRole("dialog", { name: "Painel de salas em tela cheia" })).not.toBeInTheDocument();
+    faixa.remove();
+  });
+
+  it("no navegador (sem faixa de arraste), o painel do terminal em tela cheia fica só com a margem", () => {
+    ponte.noMac = true;
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+
+    expect(screen.getByTestId("fundo-do-terminal-em-tela-cheia")).toHaveStyle({ paddingTop: "16px" });
+  });
+
   it("em tela cheia, a verde também volta, e o Esc que cancela o pedido no prompt não sai dela", () => {
     ponte.noMac = true;
     const cancelar = vi.spyOn(api, "cancelar").mockResolvedValue({ cancelando: true });
@@ -1831,6 +2191,110 @@ describe("NoTerminal · borda piscando na entrega do relatório", () => {
   });
 });
 
+describe("NoTerminal · bolinha de ligação", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const NOME = "Ligar a outro orquestrador, nota ou artefato";
+  const OUTRO = { ...orquestrador(), id: "o2", nome: "Segundo", nomeDaPasta: "segundo" };
+  const ITENS = [
+    { id: "nota:n1", tipo: "nota" as const, titulo: "Ideias" },
+    { id: "artefato:a1", tipo: "artefato" as const, titulo: "Relatório" },
+  ];
+
+  /** A região viva da bolinha (aria-live, sem o papel "status"). */
+  function anuncioDaBolinha(): HTMLElement {
+    const regiao = document.querySelector<HTMLElement>(".bolinha-de-ligacao-anuncio[aria-live='polite']");
+    if (regiao === null) {
+      throw new Error("a região viva da bolinha não está na tela");
+    }
+    return regiao;
+  }
+
+  function montar({ comOutro = true, itens = ITENS } = {}) {
+    const canvas = canvasDoTerminal(conversaOciosa());
+    if (comOutro) {
+      canvas.orquestradores = new Map([...canvas.orquestradores, ["o2", OUTRO]]);
+    }
+    const ligarItem = vi.fn();
+    canvas.acoes = { ...canvas.acoes, ligarItem, listarItensLigaveis: vi.fn(() => itens) };
+    const criar = vi.fn(async () => undefined);
+    render(
+      <ReactFlowProvider>
+        <ProvedorDoCanvas valor={canvas}>
+          <ProvedorDosVinculos valor={{ vinculos: [], criar }}>
+            <NoTerminal {...propsDoNo()} />
+          </ProvedorDosVinculos>
+        </ProvedorDoCanvas>
+      </ReactFlowProvider>,
+    );
+    return { bolinha: screen.getByRole("button", { name: NOME }), ligarItem, criar };
+  }
+
+  it("é uma só, um botão com nome em português, que não arrasta o nó nem o move", () => {
+    const { bolinha } = montar();
+
+    expect(screen.getAllByRole("button", { name: NOME })).toHaveLength(1);
+    expect(bolinha).toHaveAttribute("tabindex", "0");
+    expect(bolinha).toHaveClass("nodrag", "nopan", "alca-de-ligacao", "bolinha-de-ligacao");
+    // A saída de sempre do terminal: as ligações que o canvas já entende continuam valendo.
+    expect(bolinha).toHaveAttribute("data-handleid", SAIDA_DA_LIGACAO_DO_TERMINAL);
+    expect(bolinha).toHaveClass("source");
+  });
+
+  it("Enter abre a escolha, as setas percorrem com destaque e anunciam, Enter no orquestrador vincula", () => {
+    const { bolinha, criar, ligarItem } = montar();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    const opcoes = screen.getAllByRole("option");
+    expect(opcoes.map((opcao) => opcao.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(anuncioDaBolinha()).toHaveTextContent("orquestrador Segundo");
+
+    fireEvent.keyDown(bolinha, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+    expect(anuncioDaBolinha()).toHaveTextContent("nota Ideias");
+    fireEvent.keyDown(bolinha, { key: "ArrowUp" });
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(criar).toHaveBeenCalledWith("o1", "o2");
+    expect(ligarItem).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("Enter numa nota ou artefato liga o item; a seta para cima volta ao fim da lista", () => {
+    const { bolinha, criar, ligarItem } = montar();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    fireEvent.keyDown(bolinha, { key: "ArrowUp" });
+    expect(screen.getAllByRole("option")[2]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(ligarItem).toHaveBeenCalledWith("o1", "artefato:a1");
+    expect(criar).not.toHaveBeenCalled();
+    expect(anuncioDaBolinha()).toHaveTextContent("Ligado a artefato Relatório");
+  });
+
+  it("Esc cancela sem ligar nada", () => {
+    const { bolinha, criar, ligarItem } = montar();
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+    fireEvent.keyDown(bolinha, { key: "Escape" });
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(anuncioDaBolinha()).toHaveTextContent("Ligação cancelada");
+    expect(criar).not.toHaveBeenCalled();
+    expect(ligarItem).not.toHaveBeenCalled();
+  });
+
+  it("sem destinos possíveis, anuncia e não abre a lista", () => {
+    const { bolinha } = montar({ comOutro: false, itens: [] });
+
+    fireEvent.keyDown(bolinha, { key: "Enter" });
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(anuncioDaBolinha()).toHaveTextContent("Nenhum destino disponível");
+  });
+});
+
 describe("NoTerminal · itens ligados", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -1870,13 +2334,13 @@ describe("NoTerminal · itens ligados", () => {
     const previa = novaPrevia("p1", { x: 0, y: 600 }, { url: "http://localhost:5173/", orquestradorId: null });
     render(
       <ReactFlowProvider initialNodes={[previa]}>
-        <ContextoDoCanvas.Provider value={canvas}>
+        <ProvedorDoCanvas valor={canvas}>
           <ProvedorDasNotas valor={{ loja: lojaDasNotas, acoes: {} as AcoesDasNotas }}>
             <ProvedorDosArtefatos valor={{ loja: lojaDosArtefatos, acoes: {} as AcoesDosArtefatos }}>
               <NoTerminal {...propsDoNo({ data: { orquestradorId: "o1", ligados } })} />
             </ProvedorDosArtefatos>
           </ProvedorDasNotas>
-        </ContextoDoCanvas.Provider>
+        </ProvedorDoCanvas>
       </ReactFlowProvider>,
     );
     return { desligarItem, lerItensLigados };
@@ -1922,7 +2386,7 @@ describe("NoTerminal · itens ligados", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     await waitFor(() =>
-      expect(enfileirar).toHaveBeenCalledWith("o1", "depois veja a prévia", "execucao", ITENS_PARA_ENVIO),
+      expect(enfileirar).toHaveBeenCalledWith("o1", "depois veja a prévia", "execucao", [], ITENS_PARA_ENVIO),
     );
   });
 });
@@ -2069,7 +2533,7 @@ describe("NoTerminal · previasAbertas no pedido", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     await waitFor(() =>
-      expect(enfileirar).toHaveBeenCalledWith("o1", "depois ajuste o botão", "execucao", [], [
+      expect(enfileirar).toHaveBeenCalledWith("o1", "depois ajuste o botão", "execucao", [], [], [
         "http://localhost:5173",
         "http://localhost:3000",
       ]),
@@ -2085,5 +2549,388 @@ describe("NoTerminal · previasAbertas no pedido", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     await waitFor(() => expect(enviar).toHaveBeenCalledWith("o1", "oi", [], "execucao"));
+  });
+});
+
+describe("NoTerminal · navegador do agente", () => {
+  function renderizarComNavegador(alteracoes: Partial<DadosDaConfiguracao>) {
+    const canvas = canvasDoTerminal(conversaOciosa(), orquestrador(alteracoes));
+    const abrirNavegador = vi.fn();
+    canvas.acoes = { ...canvas.acoes, abrirNavegador };
+    render(<Terminal canvas={canvas} no={propsDoNo()} />);
+    return { abrirNavegador };
+  }
+
+  it("com o navegador ligado, a barra tem o botão que abre ou leva até o bloco dele", () => {
+    const { abrirNavegador } = renderizarComNavegador({ navegadorDoAgente: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir o navegador do agente" }));
+
+    expect(abrirNavegador).toHaveBeenCalledTimes(1);
+    expect(abrirNavegador).toHaveBeenCalledWith("o1");
+  });
+
+  it("desligado (ou sem o campo, num servidor antigo), não há o botão", () => {
+    const { rerender } = (() => {
+      const canvas = canvasDoTerminal(conversaOciosa(), orquestrador({ navegadorDoAgente: false }));
+      return render(<Terminal canvas={canvas} no={propsDoNo()} />);
+    })();
+    expect(screen.queryByRole("button", { name: "Abrir o navegador do agente" })).not.toBeInTheDocument();
+
+    rerender(<Terminal canvas={canvasDoTerminal(conversaOciosa(), orquestrador())} no={propsDoNo()} />);
+    expect(screen.queryByRole("button", { name: "Abrir o navegador do agente" })).not.toBeInTheDocument();
+  });
+});
+
+describe("NoTerminal · rolagem da conversa", () => {
+  /** Medidas simuladas da caixa da conversa (o jsdom não tem layout). */
+  const medidas = { altura: 300, conteudo: 1000 };
+  const topos = new WeakMap<HTMLElement, number>();
+  const avisos: (() => void)[] = [];
+  class ObservadorDeTamanhoSimulado {
+    constructor(aviso: () => void) {
+      avisos.push(aviso);
+    }
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  const originais = ["scrollTop", "scrollHeight", "clientHeight"].map(
+    (nome) => [nome, Object.getOwnPropertyDescriptor(HTMLElement.prototype, nome)] as const,
+  );
+  const ehCaixa = (elemento: HTMLElement) => elemento.classList.contains("corpo-do-terminal");
+  const maximo = () => Math.max(0, medidas.conteudo - medidas.altura);
+
+  beforeEach(() => {
+    medidas.altura = 300;
+    medidas.conteudo = 1000;
+    avisos.length = 0;
+    vi.stubGlobal("ResizeObserver", ObservadorDeTamanhoSimulado);
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return ehCaixa(this) ? medidas.altura : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return ehCaixa(this) ? medidas.conteudo : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return topos.get(this) ?? 0;
+      },
+      set(this: HTMLElement, valor: number) {
+        topos.set(this, Math.min(Math.max(0, valor), maximo()));
+      },
+    });
+    // Começa sem posição guardada: abrir com a conversa vazia a esquece.
+    render(<Terminal canvas={canvasDoTerminal(ESTADO_INICIAL)} no={propsDoNo()} />).unmount();
+  });
+
+  afterEach(() => {
+    for (const [nome, descritor] of originais) {
+      if (descritor === undefined) {
+        Reflect.deleteProperty(HTMLElement.prototype, nome);
+      } else {
+        Object.defineProperty(HTMLElement.prototype, nome, descritor);
+      }
+    }
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const caixa = (): HTMLElement => {
+    const elementos = document.querySelectorAll<HTMLElement>(".corpo-do-terminal");
+    expect(elementos).toHaveLength(1);
+    return elementos[0] as HTMLElement;
+  };
+  /** O usuário (ou o navegador) rola a caixa para `topo`. */
+  const rolarPara = (topo: number) => {
+    const elemento = caixa();
+    topos.set(elemento, topo);
+    fireEvent.scroll(elemento);
+  };
+  const avisarMudancaDeTamanho = () =>
+    act(() => {
+      for (const aviso of avisos) {
+        aviso();
+      }
+    });
+
+  it("abre mostrando as mensagens mais recentes", () => {
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(700);
+  });
+
+  it("rolada ao meio, continua no mesmo ponto ao entrar e sair da tela cheia e ao reabrir", () => {
+    const { unmount } = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+    const tela = screen.getByRole("dialog", { name: "Painel de salas em tela cheia" });
+    expect(caixa().scrollTop).toBe(250);
+
+    fireEvent.keyDown(within(tela).getByRole("textbox", { name: "Mensagem para o orquestrador" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Painel de salas em tela cheia" })).not.toBeInTheDocument();
+    expect(caixa().scrollTop).toBe(250);
+
+    unmount();
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(250);
+  });
+
+  it("a rolagem da caixa sem altura é ignorada e a posição volta quando ela reaparece", () => {
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+
+    // Encolhida a zero, o navegador a leva ao topo sozinho.
+    medidas.altura = 0;
+    rolarPara(0);
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(0);
+
+    medidas.altura = 300;
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(250);
+  });
+
+  it("no fim, continua no fim quando a caixa ou o conteúdo mudam de tamanho e com mensagem nova", () => {
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(700);
+
+    medidas.conteudo = 1500;
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(1200);
+
+    medidas.altura = 500;
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(1000);
+
+    medidas.conteudo = 1800;
+    rerender(
+      <Terminal
+        canvas={canvasDoTerminal(aplicar(conversaOciosa(), { tipo: "turno_iniciado", turnoId: "t2", texto: "mais", configuracao }))}
+        no={propsDoNo()}
+      />,
+    );
+    expect(caixa().scrollTop).toBe(1300);
+  });
+
+  it("no meio, mensagem nova não arrasta a rolagem", () => {
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+
+    medidas.conteudo = 1800;
+    rerender(
+      <Terminal
+        canvas={canvasDoTerminal(aplicar(conversaOciosa(), { tipo: "turno_iniciado", turnoId: "t2", texto: "mais", configuracao }))}
+        no={propsDoNo()}
+      />,
+    );
+    avisarMudancaDeTamanho();
+    expect(caixa().scrollTop).toBe(250);
+  });
+
+  it("aberta com a conversa vazia, termina no fim quando ela carrega", () => {
+    const primeira = render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    rolarPara(250);
+    primeira.unmount();
+
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(ESTADO_INICIAL)} no={propsDoNo()} />);
+    rerender(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    expect(caixa().scrollTop).toBe(700);
+  });
+});
+
+describe("NoTerminal · comandos de barra e pergunta de lado", () => {
+  const PERGUNTA = "o que muda no menu?";
+
+  beforeEach(() => {
+    esquecerComandosGuardados();
+    // O contrato do `GET /comandos` (mock: o servidor real não entra nos testes).
+    vi.spyOn(api, "listarComandos").mockResolvedValue({
+      motor: "claude-code",
+      comandos: [
+        { nome: "btw", descricao: "pergunta de lado", grupo: "app", acao: "btw", disponivel: true, dicaDeArgumento: "pergunta" },
+        { nome: "review", descricao: "revisar as alterações", grupo: "motor", acao: "turno", disponivel: true },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    ponte.noMac = false;
+  });
+
+  function perguntar(campo: HTMLElement, pergunta = PERGUNTA): void {
+    fireEvent.change(campo, { target: { value: `/btw ${pergunta}` } });
+    fireEvent.keyDown(campo, { key: "Enter" });
+  }
+
+  const cartao = () => screen.getByRole("region", { name: "Pergunta de lado" });
+
+  it("/btw abre o cartão ao lado da janela, recebe o parcial e o concluído, e nada entra na transcrição", async () => {
+    const perguntarDeLado = vi.spyOn(api, "perguntarDeLado").mockResolvedValue({ btwId: "b1" });
+    const enfileirar = vi.spyOn(api, "enfileirarPedido");
+    const { container } = render(<Terminal canvas={canvasDoTerminal(conversaDoTerminal())} no={propsDoNo()} />);
+
+    perguntar(campoDoPrompt());
+
+    await screen.findByRole("region", { name: "Pergunta de lado" });
+    expect(perguntarDeLado).toHaveBeenCalledWith("o1", PERGUNTA);
+    expect(enfileirar).not.toHaveBeenCalled();
+    expect(cartao()).toHaveClass("cartao-do-lado");
+    // Fora da janela: irmão dela, não dentro.
+    expect(container.querySelector(".janela-terminal .cartao-do-lado")).toBeNull();
+    expect(within(cartao()).getByText(/pensando/)).toBeInTheDocument();
+
+    act(() => publicarBtw({ tipo: "btw_parcial", btwId: "b1", texto: "O menu", orquestradorId: "o1" }));
+    expect(within(cartao()).getByText("O menu")).toBeInTheDocument();
+
+    act(() => publicarBtw({ tipo: "btw_concluido", btwId: "b1", texto: "O menu ganhou grupos.", orquestradorId: "o1" }));
+    expect(within(cartao()).queryByText(/pensando/)).not.toBeInTheDocument();
+    // Evento de outro orquestrador não mexe no cartão.
+    act(() => publicarBtw({ tipo: "btw_falhou", btwId: "b1", motivo: "x", orquestradorId: "o2" }));
+    expect(within(cartao()).getByText("O menu ganhou grupos.")).toBeInTheDocument();
+    expect(container.querySelector(".corpo-do-terminal")).not.toHaveTextContent("O menu ganhou grupos.");
+
+    fireEvent.click(within(cartao()).getByRole("button", { name: "Fechar pergunta de lado" }));
+    expect(screen.queryByRole("region", { name: "Pergunta de lado" })).not.toBeInTheDocument();
+  });
+
+  it("falhou mostra o erro com Tentar de novo; a nova pergunta substitui a anterior", async () => {
+    const perguntarDeLado = vi
+      .spyOn(api, "perguntarDeLado")
+      .mockResolvedValueOnce({ btwId: "b1" })
+      .mockResolvedValueOnce({ btwId: "b2" });
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    perguntar(campoDoPrompt());
+    await screen.findByRole("region", { name: "Pergunta de lado" });
+
+    act(() => publicarBtw({ tipo: "btw_falhou", btwId: "b1", motivo: "A cópia da sessão não abriu.", orquestradorId: "o1" }));
+    expect(within(cartao()).getByText("Não deu para responder.")).toBeInTheDocument();
+    expect(within(cartao()).getByText(/A cópia da sessão não abriu/)).toBeInTheDocument();
+
+    fireEvent.click(within(cartao()).getByRole("button", { name: "Tentar de novo" }));
+
+    await waitFor(() => expect(perguntarDeLado).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(cartao()).getByText(/pensando/)).toBeInTheDocument());
+    expect(screen.getAllByRole("region", { name: "Pergunta de lado" })).toHaveLength(1);
+    // O evento da pergunta antiga não volta a aparecer.
+    act(() => publicarBtw({ tipo: "btw_concluido", btwId: "b1", texto: "velha", orquestradorId: "o1" }));
+    expect(within(cartao()).queryByText("velha")).not.toBeInTheDocument();
+  });
+
+  it("um evento que chega antes da resposta do POST não se perde", async () => {
+    let responder: (valor: { btwId: string }) => void = () => undefined;
+    vi.spyOn(api, "perguntarDeLado").mockReturnValue(new Promise((resolver) => (responder = resolver)));
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    perguntar(campoDoPrompt());
+
+    publicarBtw({ tipo: "btw_parcial", btwId: "b9", texto: "já veio", orquestradorId: "o1" });
+    await act(async () => responder({ btwId: "b9" }));
+
+    expect(within(cartao()).getByText("já veio")).toBeInTheDocument();
+  });
+
+  it("Levar para a conversa manda a pergunta como pedido comum e fecha o cartão", async () => {
+    vi.spyOn(api, "perguntarDeLado").mockResolvedValue({ btwId: "b1" });
+    const enviar = vi.spyOn(api, "enviarMensagem").mockResolvedValue({ turnoId: "t9" });
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    perguntar(campoDoPrompt());
+    await screen.findByRole("region", { name: "Pergunta de lado" });
+    act(() => publicarBtw({ tipo: "btw_concluido", btwId: "b1", texto: "Resposta.", orquestradorId: "o1" }));
+
+    fireEvent.click(within(cartao()).getByRole("button", { name: /Levar para a conversa/ }));
+
+    await waitFor(() => expect(enviar).toHaveBeenCalledWith("o1", PERGUNTA, [], "execucao"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Pergunta de lado" })).not.toBeInTheDocument());
+  });
+
+  it("em tela cheia vira a gaveta acima do prompt: recolhe numa linha e some no próximo pedido", async () => {
+    ponte.noMac = true;
+    vi.spyOn(api, "perguntarDeLado").mockResolvedValue({ btwId: "b1" });
+    const conversa = conversaOciosa();
+    const { rerender } = render(<Terminal canvas={canvasDoTerminal(conversa)} no={propsDoNo()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ampliar o terminal" }));
+    const tela = screen.getByRole("dialog", { name: "Painel de salas em tela cheia" });
+
+    perguntar(within(tela).getByRole("textbox", { name: "Mensagem para o orquestrador" }));
+
+    const gaveta = await within(tela).findByRole("region", { name: "Pergunta de lado" });
+    expect(gaveta).toHaveClass("gaveta-do-lado");
+    expect(document.querySelector(".cartao-do-lado")).toBeNull();
+    act(() => publicarBtw({ tipo: "btw_concluido", btwId: "b1", texto: "Resposta pronta.", orquestradorId: "o1" }));
+
+    fireEvent.click(within(gaveta).getByRole("button", { name: "Recolher pergunta de lado" }));
+    expect(within(gaveta).queryByText("Resposta pronta.")).not.toBeInTheDocument();
+    expect(within(gaveta).getByText("pronta")).toBeInTheDocument();
+    expect(within(gaveta).getByText(PERGUNTA)).toBeInTheDocument();
+
+    const comPedidoNovo = aplicar(conversa, { tipo: "turno_iniciado", turnoId: "t2", texto: "próximo", configuracao });
+    rerender(<Terminal canvas={canvasDoTerminal(comPedidoNovo)} no={propsDoNo()} />);
+
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Pergunta de lado" })).not.toBeInTheDocument());
+  });
+
+  it("o pedido de um turno aberto por comando aparece como chip de comando", () => {
+    const conversa = aplicar(ESTADO_INICIAL, {
+      tipo: "turno_iniciado",
+      turnoId: "t1",
+      texto: "/review src/app.ts",
+      configuracao,
+      comando: "review",
+    });
+    const { container } = render(<Terminal canvas={canvasDoTerminal(conversa)} no={propsDoNo()} />);
+
+    const chip = container.querySelector(".prompt-registrado .chip-de-comando");
+    expect(chip).toHaveTextContent("/review");
+    expect(chip?.parentElement).toHaveTextContent("/review src/app.ts");
+  });
+
+  it("comando do motor vai ao servidor; recusado, mostra o erro com o motivo e o texto fica", async () => {
+    const enviarComando = vi
+      .spyOn(api, "enviarComando")
+      .mockRejectedValue(new ErroDaApi("Comando recusado.", 400, "o motor não aceita argumento"));
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    const campo = campoDoPrompt();
+    fireEvent.change(campo, { target: { value: "/review agora" } });
+    await screen.findByText(/revisar as alterações/);
+
+    fireEvent.keyDown(campo, { key: "Enter" });
+
+    await waitFor(() => expect(enviarComando).toHaveBeenCalledWith("o1", "/review agora"));
+    expect(await screen.findByText("Comando recusado. (o motor não aceita argumento)")).toBeInTheDocument();
+    expect(campo).toHaveValue("/review agora");
+  });
+
+  it("/model e /effort abrem o menu de modelo junto do prompt e a escolha é salva ao fechar", async () => {
+    const alterar = vi.spyOn(api, "alterarConfiguracao").mockResolvedValue(orquestrador());
+    render(<Terminal canvas={canvasDoTerminal(conversaOciosa())} no={propsDoNo()} />);
+    const campo = campoDoPrompt();
+
+    fireEvent.change(campo, { target: { value: "/model" } });
+    fireEvent.keyDown(campo, { key: "Enter" });
+    const menu = await screen.findByRole("menu", { name: "Modelo do orquestrador" });
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /Sonnet/ }));
+
+    await waitFor(() => expect(alterar).toHaveBeenCalledWith("o1", { modeloDoOrquestrador: "sonnet" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: "/effort" } });
+    fireEvent.keyDown(campo, { key: "Enter" });
+    const esforco = await screen.findByRole("menu", { name: "Esforço" });
+    const outro = within(esforco)
+      .getAllByRole("menuitemradio")
+      .find((item) => item.getAttribute("aria-checked") === "false");
+    fireEvent.click(outro as HTMLElement);
+
+    await waitFor(() => expect(alterar).toHaveBeenCalledTimes(2));
+    expect(alterar.mock.calls[1]?.[1]).toHaveProperty("esforcoDoOrquestrador");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

@@ -9,8 +9,17 @@ import {
   useState,
 } from "react";
 
+import { t, type ChaveDeTexto } from "../../i18n";
 import type { DadosDaSkill, DadosDoSubagentePronto, ResumoDoOrquestrador } from "../../shared/api/tipos";
-import { IconeEngrenagem, IconeNavegador, IconeOrquestrador, IconePessoas, IconeShell, IconeSkills } from "../Icones";
+import {
+  IconeEngrenagem,
+  IconeNavegador,
+  IconeOrquestrador,
+  IconePessoas,
+  IconeRelogio,
+  IconeShell,
+  IconeSkills,
+} from "../Icones";
 import {
   IconeLista,
   IconeLupa,
@@ -19,6 +28,7 @@ import {
   IconeSetaDireita,
   IconeTrabalhando,
 } from "./IconesDasIlhas";
+import { subagenteAtivo } from "../../shared/subagentesProntos";
 import { nomeAmigavel } from "./dadosDoPlugin";
 import { IconeExplorar } from "./IconesDoMarketplace";
 import "../../theme/ilhas.css";
@@ -36,6 +46,8 @@ interface ItemDeAcao {
   /** O mesmo atalho no formato do `aria-keyshortcuts`. */
   teclas?: string;
   dica: string;
+  /** Execuções de rotinas esperando o usuário aprovar ou recusar: com mais de zero, vira o selo à direita. */
+  aguardandoAprovacao?: number;
   executar: () => void;
 }
 
@@ -71,6 +83,13 @@ export interface PropsDoMenuNovo {
   subagentes: readonly DadosDoSubagentePronto[] | null;
   /** "Novo subagente", "Gerenciar subagentes" e um subagente da lista: todos abrem o painel de subagentes prontos. */
   aoAbrirSubagentes: () => void;
+  /** "Rotinas": abre o painel das rotinas agendadas (um painel da barra por vez, como os outros). */
+  aoAbrirRotinas: () => void;
+  /**
+   * Execuções de rotinas aguardando aprovação: o número vira um selo no item "Rotinas" e, com mais de zero,
+   * também no botão `+ Novo`, para a pendência não passar batido com o menu fechado.
+   */
+  rotinasAguardandoAprovacao: number;
   /** As skills do Claude Code (do usuário e de plugins). Nulo enquanto a lista não chegou. */
   skills: readonly DadosDaSkill[] | null;
   erroDasSkills: string | null;
@@ -82,12 +101,43 @@ export interface PropsDoMenuNovo {
 
 /** O texto de um orquestrador para o leitor de tela. */
 function descreverOrquestrador(orquestrador: ResumoDoOrquestrador, noCanvas: boolean): string {
-  const situacao = orquestrador.situacao === "trabalhando" ? "trabalhando" : "parado";
-  return `${orquestrador.nome}, ${situacao}, pasta ${orquestrador.nomeDaPasta}, ${noCanvas ? "aberto no canvas" : "fechado, abre ao escolher"}`;
+  const situacao = textoDaSituacao(orquestrador.situacao);
+  return `${orquestrador.nome}, ${situacao}, ${t("canvasConfiguracoes.menuNovo.pasta", { pasta: orquestrador.nomeDaPasta })}, ${noCanvas ? t("canvasConfiguracoes.menuNovo.abertoNoCanvas") : t("canvasConfiguracoes.menuNovo.fechadoAbre")}`;
 }
 
-function plural(total: number, singular: string, pluralDoTermo: string): string {
-  return `${total} ${total === 1 ? singular : pluralDoTermo}`;
+function textoDaSituacao(situacao: string): string {
+  if (situacao === "ocioso") return t("canvasConfiguracoes.menuNovo.parado");
+  if (situacao === "trabalhando") return t("canvasConfiguracoes.menuNovo.trabalhando");
+  return situacao;
+}
+
+function plural(total: number, chaveUm: ChaveDeTexto, chaveVarios: ChaveDeTexto): string {
+  return t(total === 1 ? chaveUm : chaveVarios, { total });
+}
+
+/** "2 rotinas aguardando aprovação": o texto do selo para o leitor de tela e para a dica. */
+function descreverAprovacoes(total: number): string {
+  return plural(total, "canvasConfiguracoes.menuNovo.aprovUm", "canvasConfiguracoes.menuNovo.aprovVarios");
+}
+
+interface PropsDoSeloDeAprovacoes {
+  total: number;
+  /** Só o posicionamento de quem usa o selo. */
+  className?: string;
+  testId: string;
+}
+
+/** O selo amarelo com o número de execuções aguardando aprovação; o texto acessível fica no botão que o carrega. */
+function SeloDeAprovacoes({ total, className = "", testId }: PropsDoSeloDeAprovacoes) {
+  return (
+    <span
+      className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-semibold leading-none text-surface ${className}`}
+      data-testid={testId}
+      aria-hidden="true"
+    >
+      {total}
+    </span>
+  );
 }
 
 /**
@@ -96,7 +146,9 @@ function plural(total: number, singular: string, pluralDoTermo: string): string 
  * e divisores entre os grupos. Grupo 1: o que criar. Grupo 2: "Orquestradores ›",
  * "Subagentes ›" e "Skills ›", cada um com a quantidade à direita, que abrem um segundo
  * painel à direita (ao passar o mouse, clicar ou com →); escolher uma skill ou
- * "Ver todas as skills" abre o painel das skills, e "Explorar marketplace" o abre no catálogo de plugins. Grupo 3: busca e configurações.
+ * "Ver todas as skills" abre o painel das skills, e "Explorar marketplace" o abre no catálogo de plugins.
+ * "Rotinas" (entre Subagentes e Skills) não tem submenu: abre o painel das rotinas e leva o selo das execuções
+ * aguardando aprovação, que também aparece no `+ Novo` enquanto houver pendência. Grupo 3: busca e configurações.
  *
  * Teclado: ↓ ou Enter no botão abrem; ↑/↓ (e Home/End) navegam; → entra no
  * submenu e ← (ou Esc) volta dele; Enter ativa; Esc, Tab e clique fora fecham.
@@ -114,6 +166,8 @@ export function MenuNovo({
   aoEscolherOrquestrador,
   subagentes,
   aoAbrirSubagentes,
+  aoAbrirRotinas,
+  rotinasAguardandoAprovacao,
   skills,
   erroDasSkills,
   aoAbrirSkills,
@@ -144,21 +198,21 @@ export function MenuNovo({
       {
         tipo: "acao",
         id: "orquestrador",
-        rotulo: "Novo orquestrador",
+        rotulo: t("canvasConfiguracoes.menuNovo.novoOrquestrador"),
         icone: <IconeOrquestrador tamanho={18} />,
         atalho: "Ctrl+N",
         teclas: "Control+N",
-        dica: "Abre o formulário de um terminal novo",
+        dica: t("canvasConfiguracoes.menuNovo.dicaNovoOrquestrador"),
         executar: aoCriar,
       },
       {
         tipo: "acao",
         id: "nota",
-        rotulo: "Nota",
+        rotulo: t("canvasConfiguracoes.menuNovo.nota"),
         icone: <span className="glifo-do-menu">✎</span>,
         atalho: "Ctrl+Shift+N",
         teclas: "Control+Shift+N",
-        dica: "Cria uma nota no centro da tela (bloco de notas, salvo automaticamente)",
+        dica: t("canvasConfiguracoes.menuNovo.dicaNota"),
         executar: aoCriarNota,
       },
       ...(aoCriarShell === undefined
@@ -167,18 +221,18 @@ export function MenuNovo({
             {
               tipo: "acao" as const,
               id: "terminal",
-              rotulo: "Terminal",
+              rotulo: t("canvasConfiguracoes.menuNovo.terminal"),
               icone: <IconeShell tamanho={18} />,
-              dica: "Abre um terminal de verdade (o shell do computador) numa pasta escolhida",
+              dica: t("canvasConfiguracoes.menuNovo.dicaTerminal"),
               executar: aoCriarShell,
             },
           ]),
       {
         tipo: "acao",
         id: "previa",
-        rotulo: "Prévia",
+        rotulo: t("canvasConfiguracoes.menuNovo.previa"),
         icone: <IconeNavegador tamanho={18} />,
-        dica: "Abre uma prévia ao vivo: um navegador no canvas para ver o site que os agentes estão fazendo",
+        dica: t("canvasConfiguracoes.menuNovo.dicaPrevia"),
         executar: aoCriarPrevia,
       },
     ];
@@ -186,45 +240,58 @@ export function MenuNovo({
       {
         tipo: "submenu",
         id: "orquestradores",
-        rotulo: "Orquestradores",
+        rotulo: t("canvasConfiguracoes.menuNovo.orquestradores"),
         icone: <IconeLista tamanho={18} />,
         contagem: orquestradores?.length ?? null,
-        dica: "Os orquestradores: escolher um leva até a janela dele",
+        dica: t("canvasConfiguracoes.menuNovo.dicaOrquestradores"),
       },
       {
         tipo: "submenu",
         id: "subagentes",
-        rotulo: "Subagentes",
+        rotulo: t("canvasConfiguracoes.menuNovo.subagentes"),
         icone: <IconePessoas tamanho={18} />,
-        contagem: subagentes?.length ?? null,
-        dica: "Ajudantes prontos que todo orquestrador pode chamar",
+        // Só os ligados: são os que os orquestradores podem chamar.
+        contagem: subagentes?.filter(subagenteAtivo).length ?? null,
+        dica: t("canvasConfiguracoes.menuNovo.dicaSubagentes"),
+      },
+      {
+        tipo: "acao",
+        id: "rotinas",
+        rotulo: t("canvasConfiguracoes.menuNovo.rotinas"),
+        icone: <IconeRelogio tamanho={18} />,
+        dica:
+          rotinasAguardandoAprovacao > 0
+            ? t("canvasConfiguracoes.menuNovo.dicaRotinasAprovacao")
+            : t("canvasConfiguracoes.menuNovo.dicaRotinas"),
+        aguardandoAprovacao: rotinasAguardandoAprovacao,
+        executar: aoAbrirRotinas,
       },
       {
         tipo: "submenu",
         id: "skills",
-        rotulo: "Skills",
+        rotulo: t("canvasConfiguracoes.menuNovo.skills"),
         icone: <IconeSkills tamanho={18} />,
         contagem: skills?.length ?? null,
-        dica: "As skills do Claude Code e o marketplace de plugins",
+        dica: t("canvasConfiguracoes.menuNovo.dicaSkills"),
       },
     ];
     const outros: ItemDoMenu[] = [
       {
         tipo: "acao",
         id: "buscar",
-        rotulo: "Buscar",
+        rotulo: t("canvasConfiguracoes.menuNovo.buscar"),
         icone: <IconeLupa tamanho={18} />,
         atalho: "Ctrl+K",
         teclas: "Control+K",
-        dica: "Paleta de comandos: ações, orquestradores, notas e pedidos",
+        dica: t("canvasConfiguracoes.menuNovo.dicaBuscar"),
         executar: aoBuscar,
       },
       {
         tipo: "acao",
         id: "configuracoes",
-        rotulo: "Configurações",
+        rotulo: t("canvasConfiguracoes.menuNovo.configuracoes"),
         icone: <IconeEngrenagem tamanho={18} />,
-        dica: "Padrões, sistema, conta, atualização e aparência",
+        dica: t("canvasConfiguracoes.menuNovo.dicaConfiguracoes"),
         executar: aoAbrirConfiguracoes,
       },
     ];
@@ -238,6 +305,8 @@ export function MenuNovo({
     aoAbrirConfiguracoes,
     orquestradores,
     subagentes,
+    aoAbrirRotinas,
+    rotinasAguardandoAprovacao,
     skills,
   ]);
   const itens = useMemo(() => grupos.flat(), [grupos]);
@@ -422,8 +491,8 @@ export function MenuNovo({
         <>
           <div className="titulo-do-submenu">
             {orquestradores === null
-              ? "carregando…"
-              : `${plural(orquestradores.length, "orquestrador", "orquestradores")}${trabalhando > 0 ? `, ${trabalhando} trabalhando` : ""}`}
+              ? t("canvasConfiguracoes.menuNovo.carregando")
+              : `${plural(orquestradores.length, "canvasConfiguracoes.menuNovo.orqUm", "canvasConfiguracoes.menuNovo.orqVarios")}${trabalhando > 0 ? t("canvasConfiguracoes.menuNovo.trabalhandoN", { total: trabalhando }) : ""}`}
           </div>
           <div className="lista-do-submenu custom-scrollbar">
             {erroDosOrquestradores !== null && (
@@ -432,7 +501,7 @@ export function MenuNovo({
               </div>
             )}
             {orquestradores !== null && orquestradores.length === 0 && (
-              <p className="texto-do-submenu">Nenhum orquestrador ainda.</p>
+              <p className="texto-do-submenu">{t("canvasConfiguracoes.menuNovo.nenhumOrquestrador")}</p>
             )}
             {(orquestradores ?? []).map((orquestrador) => {
               const trabalhandoAgora = orquestrador.situacao === "trabalhando";
@@ -447,16 +516,20 @@ export function MenuNovo({
                   className="item-de-lista-do-menu"
                   data-orquestrador={orquestrador.id}
                   aria-label={descreverOrquestrador(orquestrador, abertoNoCanvas)}
-                  title={abertoNoCanvas ? "Ir até a janela dele" : "Abrir o terminal no canvas"}
+                  title={abertoNoCanvas ? t("canvasConfiguracoes.menuNovo.irAteJanela") : t("canvasConfiguracoes.menuNovo.abrirTerminal")}
                   onClick={() => escolherOrquestrador(orquestrador.id)}
                 >
                   <span className={`selo-do-item ${trabalhandoAgora ? "selo-do-item-ativo" : ""}`} aria-hidden="true">
-                    {trabalhandoAgora ? <IconeTrabalhando tamanho={16} /> : <IconeParado tamanho={12} />}
+                    {trabalhandoAgora ? (
+                      <span className="giro-do-contador">
+                        <IconeTrabalhando tamanho={16} />
+                      </span>
+                    ) : <IconeParado tamanho={12} />}
                   </span>
                   <span className="texto-do-item" aria-hidden="true">
                     <strong>{orquestrador.nome}</strong>
                     <span>
-                      {trabalhandoAgora ? "trabalhando" : "parado"}
+                      {textoDaSituacao(orquestrador.situacao)}
                       <span className="mono">· {orquestrador.nomeDaPasta}</span>
                     </span>
                   </span>
@@ -464,13 +537,13 @@ export function MenuNovo({
                     className={`situacao-no-canvas ${abertoNoCanvas ? "situacao-no-canvas-aberto" : ""}`}
                     aria-hidden="true"
                   >
-                    {abertoNoCanvas ? "no canvas" : "abrir"}
+                    {abertoNoCanvas ? t("canvasConfiguracoes.menuNovo.noCanvas") : t("canvasConfiguracoes.menuNovo.abrir")}
                   </span>
                 </button>
               );
             })}
           </div>
-          <p className="rodape-do-submenu">Escolher leva até a janela dele no canvas.</p>
+          <p className="rodape-do-submenu">{t("canvasConfiguracoes.menuNovo.escolherLeva")}</p>
         </>
       );
     }
@@ -478,7 +551,7 @@ export function MenuNovo({
       return (
         <>
           <div className="titulo-do-submenu">
-            {skills === null ? "carregando…" : plural(skills.length, "skill", "skills")}
+            {skills === null ? t("canvasConfiguracoes.menuNovo.carregando") : plural(skills.length, "canvasConfiguracoes.menuNovo.skillUm", "canvasConfiguracoes.menuNovo.skillVarios")}
           </div>
           <div className="lista-do-submenu custom-scrollbar">
             {erroDasSkills !== null && (
@@ -487,7 +560,7 @@ export function MenuNovo({
               </div>
             )}
             {skills !== null && skills.length === 0 && erroDasSkills === null && (
-              <p className="texto-do-submenu">Nenhuma skill encontrada.</p>
+              <p className="texto-do-submenu">{t("canvasConfiguracoes.menuNovo.nenhumaSkill")}</p>
             )}
             {(skills ?? []).map((skill) => (
               <button
@@ -498,7 +571,7 @@ export function MenuNovo({
                 tabIndex={-1}
                 className="item-de-lista-do-menu"
                 aria-label={skill.descricao === "" ? skill.nome : `${skill.nome}: ${skill.descricao}`}
-                title={skill.descricao === "" ? "Abrir o painel de skills" : skill.descricao}
+                title={skill.descricao === "" ? t("canvasConfiguracoes.menuNovo.abrirPainelSkills") : skill.descricao}
                 onClick={abrirSkills}
               >
                 <span className="selo-do-item" aria-hidden="true">
@@ -508,7 +581,7 @@ export function MenuNovo({
                   <strong>{nomeAmigavel(skill)}</strong>
                   <span>
                     <span className="descricao-do-subagente">
-                      {skill.descricao === "" ? "Sem descrição." : skill.descricao}
+                      {skill.descricao === "" ? t("canvasConfiguracoes.menuNovo.semDescricao") : skill.descricao}
                     </span>
                     {skill.origem === "plugin" && skill.plugin !== null && (
                       <span className="mono plugin-da-skill">· {skill.plugin}</span>
@@ -525,13 +598,13 @@ export function MenuNovo({
               role="menuitem"
               tabIndex={-1}
               className="item-do-menu-novo is-explorar"
-              title="Procurar e instalar plugins do Claude Code"
+              title={t("canvasConfiguracoes.menuNovo.procurarPlugins")}
               onClick={explorarMarketplace}
             >
               <span className="icone-do-menu-novo" aria-hidden="true">
                 <IconeExplorar tamanho={18} />
               </span>
-              <span className="rotulo-do-menu-novo">Explorar marketplace</span>
+              <span className="rotulo-do-menu-novo">{t("canvasConfiguracoes.menuNovo.explorar")}</span>
             </button>
             <button
               ref={refDoItem()}
@@ -544,7 +617,7 @@ export function MenuNovo({
               <span className="icone-do-menu-novo" aria-hidden="true">
                 <IconeLista tamanho={18} />
               </span>
-              <span className="rotulo-do-menu-novo">Ver todas as skills</span>
+              <span className="rotulo-do-menu-novo">{t("canvasConfiguracoes.menuNovo.verTodas")}</span>
             </button>
           </div>
         </>
@@ -553,13 +626,15 @@ export function MenuNovo({
     return (
       <>
         <div className="titulo-do-submenu">
-          {subagentes === null ? "carregando…" : plural(subagentes.length, "subagente pronto", "subagentes prontos")}
+          {subagentes === null ? t("canvasConfiguracoes.menuNovo.carregando") : plural(subagentes.filter(subagenteAtivo).length, "canvasConfiguracoes.menuNovo.subUm", "canvasConfiguracoes.menuNovo.subVarios")}
         </div>
         <div className="lista-do-submenu custom-scrollbar">
           {subagentes !== null && subagentes.length === 0 && (
-            <p className="texto-do-submenu">Nenhum subagente pronto ainda.</p>
+            <p className="texto-do-submenu">{t("canvasConfiguracoes.menuNovo.nenhumSubagente")}</p>
           )}
-          {(subagentes ?? []).map((subagente) => (
+          {(subagentes ?? []).map((subagente) => {
+            const ativo = subagenteAtivo(subagente);
+            return (
             <button
               key={subagente.nome}
               ref={refDoItem()}
@@ -567,21 +642,27 @@ export function MenuNovo({
               role="menuitem"
               tabIndex={-1}
               className="item-de-lista-do-menu"
-              aria-label={`${subagente.nome}: ${subagente.descricao}`}
-              title="Abrir o painel de subagentes prontos"
+              aria-label={`${subagente.nome}${ativo ? "" : t("canvasConfiguracoes.menuNovo.desativadoParen")}: ${subagente.descricao}`}
+              title={t("canvasConfiguracoes.menuNovo.abrirPainelSub")}
               onClick={abrirSubagentes}
             >
               <span className="selo-do-item" aria-hidden="true">
                 <IconePessoas tamanho={16} />
               </span>
-              <span className="texto-do-item" aria-hidden="true">
+              <span className={`texto-do-item ${ativo ? "" : "opacity-50"}`} aria-hidden="true">
                 <strong>{subagente.nome}</strong>
                 <span>
                   <span className="descricao-do-subagente">{subagente.descricao}</span>
                 </span>
               </span>
+              {!ativo && (
+                <span className="chip-de-modelo chip-desativado ml-auto" aria-hidden="true">
+                  {t("canvasConfiguracoes.menuNovo.desativado")}
+                </span>
+              )}
             </button>
-          ))}
+            );
+          })}
         </div>
         <div className="acoes-do-submenu">
           <button
@@ -595,7 +676,7 @@ export function MenuNovo({
             <span className="icone-do-menu-novo" aria-hidden="true">
               <IconeMais tamanho={18} />
             </span>
-            <span className="rotulo-do-menu-novo">Novo subagente</span>
+            <span className="rotulo-do-menu-novo">{t("canvasConfiguracoes.menuNovo.novoSubagente")}</span>
           </button>
           <button
             ref={refDoItem()}
@@ -608,7 +689,7 @@ export function MenuNovo({
             <span className="icone-do-menu-novo" aria-hidden="true">
               <IconeEngrenagem tamanho={18} />
             </span>
-            <span className="rotulo-do-menu-novo">Gerenciar subagentes</span>
+            <span className="rotulo-do-menu-novo">{t("canvasConfiguracoes.menuNovo.gerenciarSub")}</span>
           </button>
         </div>
       </>
@@ -617,6 +698,7 @@ export function MenuNovo({
 
   itensPrincipais.current = [];
   let posicao = 0;
+  const temAprovacoes = rotinasAguardandoAprovacao > 0;
 
   return (
     <div ref={ancora} className="ancora-do-menu-novo no-drag">
@@ -624,22 +706,29 @@ export function MenuNovo({
         ref={botao}
         type="button"
         className="botao-novo"
-        aria-label="Novo"
+        aria-label={temAprovacoes ? `${t("canvasConfiguracoes.menuNovo.novo")}, ${descreverAprovacoes(rotinasAguardandoAprovacao)}` : t("canvasConfiguracoes.menuNovo.novo")}
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idDoMenu : undefined}
-        title="Novo orquestrador (Ctrl+N), nota (Ctrl+Shift+N), terminal ou prévia"
+        title={
+          temAprovacoes
+            ? t("canvasConfiguracoes.menuNovo.abraEscolhaRotinas", { aprov: descreverAprovacoes(rotinasAguardandoAprovacao) })
+            : t("canvasConfiguracoes.menuNovo.dicaBotao")
+        }
         onClick={() => (aberto ? fechar(false) : abrir(0))}
         onKeyDown={aoTeclarNoBotao}
       >
         <IconeMais tamanho={14} className="icone-do-botao-novo" />
-        Novo
+        {t("canvasConfiguracoes.menuNovo.novo")}
+        {temAprovacoes && (
+          <SeloDeAprovacoes total={rotinasAguardandoAprovacao} className="ring-2 ring-surface" testId="selo-do-botao-novo" />
+        )}
       </button>
       {aberto && (
         <div
           id={idDoMenu}
           role="menu"
-          aria-label="Novo"
+          aria-label={t("canvasConfiguracoes.menuNovo.novo")}
           className="menu-novo nodrag nopan nowheel"
           onKeyDown={aoTeclarNoMenu}
         >
@@ -656,6 +745,7 @@ export function MenuNovo({
                   }
                 };
                 if (item.tipo === "acao") {
+                  const aguardando = item.aguardandoAprovacao ?? 0;
                   return (
                     <button
                       key={item.id}
@@ -667,6 +757,7 @@ export function MenuNovo({
                       tabIndex={-1}
                       className="item-do-menu-novo"
                       aria-keyshortcuts={item.teclas}
+                      aria-label={aguardando > 0 ? `${item.rotulo}, ${descreverAprovacoes(aguardando)}` : undefined}
                       title={item.dica}
                       onMouseEnter={aoPassarOMouse}
                       onClick={() => executar(item)}
@@ -675,6 +766,7 @@ export function MenuNovo({
                         {item.icone}
                       </span>
                       <span className="rotulo-do-menu-novo">{item.rotulo}</span>
+                      {aguardando > 0 && <SeloDeAprovacoes total={aguardando} testId="selo-das-rotinas" />}
                       {item.atalho !== undefined && (
                         <kbd className="atalho-do-menu-novo" aria-hidden="true">
                           {item.atalho}

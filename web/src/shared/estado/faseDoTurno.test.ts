@@ -67,8 +67,13 @@ describe("faseDoTurno", () => {
   it("executa enquanto algum subagente roda, dizendo quantos", () => {
     expect(faseDoTurno(turno("em_andamento", ["executando", "concluido", "executando"]))).toMatchObject({
       atual: "executar",
-      descricao: "2 de 3 agentes em execução",
+      descricao: "2 agentes em execução",
     });
+  });
+
+  it("conta só os que estão executando, não os já concluídos", () => {
+    const situacoes: SituacaoDoSubagente[] = [...Array<SituacaoDoSubagente>(68).fill("concluido"), "executando"];
+    expect(faseDoTurno(turno("em_andamento", situacoes)).descricao).toBe("1 agente em execução");
   });
 
   it("sintetiza quando todos terminaram e o turno segue aberto", () => {
@@ -109,7 +114,7 @@ describe("faseDoTurno", () => {
   });
 
   it("no plan mode mantém as demais frases", () => {
-    expect(faseDoTurno(turno("em_andamento", ["executando"], "planejamento")).descricao).toBe("1 de 1 agente em execução");
+    expect(faseDoTurno(turno("em_andamento", ["executando"], "planejamento")).descricao).toBe("1 agente em execução");
     expect(faseDoTurno(turno("cancelado", [], "planejamento")).descricao).toBe("Cancelado");
   });
 });

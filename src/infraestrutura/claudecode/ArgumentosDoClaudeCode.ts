@@ -1,8 +1,26 @@
 import { EsforcoDeRaciocinio } from "../../orquestracao/EsforcoDeRaciocinio";
-import { instrucoesDoSubagente, NOME_DO_SUBAGENTE, Plataforma } from "../../orquestracao/InstrucoesDoOrquestrador";
+import {
+  FERRAMENTA_DE_DELEGACAO,
+  instrucoesDoSubagente,
+  NOME_DO_SUBAGENTE,
+  Plataforma,
+} from "../../orquestracao/InstrucoesDoOrquestrador";
+import { comoModeloClaude } from "../../orquestracao/ModeloDoMotor";
 import { PedidoDeTurno } from "../../orquestracao/MotorDeAgentes";
 import { NivelDePermissao } from "../../orquestracao/NivelDePermissao";
-import { modeloDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import { modeloDoSubagentePronto, motorDoSubagentePronto } from "../../orquestracao/SubagentesProntos";
+import {
+  escolhaDoOrquestrador,
+  ESFORCO_DO_EXPLORADOR,
+  FERRAMENTAS_DO_EXPLORADOR,
+  MODELO_DO_EXPLORADOR,
+  NOME_DO_EXPLORADOR,
+  temExplorador,
+} from "../../orquestracao/EscolhaDeModelo";
+import { NOME_DO_GRUPO_DO_COMPUTADOR, NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR } from "../mcp/FerramentasDoComputador";
+import { NOME_DO_GRUPO_DO_NAVEGADOR, NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR } from "../mcp/FerramentasDoNavegador";
+import { integracoesDoTurno, nomesDasFerramentasDaIntegracao } from "../mcp/integracoes/registro";
+import { FerramentasDoTurno, nomeDaFerramentaNoClaudeCode } from "../mcp/ServidorMcpDoApp";
 
 /** Ferramenta do Claude Code que lança subagentes (aparece como `Task` em versões antigas). */
 export const FERRAMENTA_DE_SUBAGENTES = "Agent";
@@ -279,6 +297,62 @@ export const COMANDOS_DE_PUSH_FORCADO: readonly string[] = ["PowerShell", "Bash"
   PADROES_DE_PUSH_FORCADO.map((padrao) => `${ferramenta}(${padrao})`),
 );
 
+/**
+ * As ferramentas do navegador do agente, com os nomes que o Claude Code lhes dá
+ * (`mcp__orquestrador__navegador_*`), se o turno ligou esse grupo do servidor
+ * MCP do app. Valem para o Orquestrador e para o executor e os subagentes
+ * prontos: o `tools` de um agente é uma lista fechada.
+ */
+export function ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return ferramentasDoApp[NOME_DO_GRUPO_DO_NAVEGADOR] === true
+    ? NOMES_DAS_FERRAMENTAS_DO_NAVEGADOR.map(nomeDaFerramentaNoClaudeCode)
+    : [];
+}
+
+/**
+ * As ferramentas do controle do computador (`mcp__orquestrador__computador_*`), se o turno ligou o grupo.
+ * Só a sessão do Orquestrador as recebe: não entram no `tools` dos subagentes.
+ */
+export function ferramentasDoComputadorNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return ferramentasDoApp[NOME_DO_GRUPO_DO_COMPUTADOR] === true
+    ? NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR.map(nomeDaFerramentaNoClaudeCode)
+    : [];
+}
+
+/**
+ * As ferramentas das integrações (`mcp__orquestrador__gmail_*` etc.) dos grupos
+ * que o turno ligou: só as integrações ligadas ao Orquestrador. Valem também
+ * para os subagentes, que têm uma lista fechada de ferramentas.
+ */
+export function ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return integracoesDoTurno(ferramentasDoApp).flatMap((id) =>
+    nomesDasFerramentasDaIntegracao(id).map(nomeDaFerramentaNoClaudeCode),
+  );
+}
+
+/**
+ * O Orquestrador delega pela ferramenta `delegar_subtarefas` do app (servidor
+ * MCP) em vez de lançar subagentes do Claude Code: o turno ligou esse grupo
+ * (`precisaDeDelegacaoPeloApp`: os subagentes são do Codex ou do Copilot).
+ */
+export function delegaPeloApp(ferramentasDoApp: FerramentasDoTurno): boolean {
+  return ferramentasDoApp[FERRAMENTA_DE_DELEGACAO] === true;
+}
+
+/**
+ * Todas as ferramentas do servidor MCP do app que o turno liga, com os nomes
+ * do Claude Code: as do navegador e a `delegar_subtarefas`. Sem nenhuma, o
+ * turno roda sem `--mcp-config`.
+ */
+export function ferramentasDoAppNoClaudeCode(ferramentasDoApp: FerramentasDoTurno): readonly string[] {
+  return [
+    ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDoComputadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp),
+    ...(delegaPeloApp(ferramentasDoApp) ? [nomeDaFerramentaNoClaudeCode(FERRAMENTA_DE_DELEGACAO)] : []),
+  ];
+}
+
 /** O que vai em `--disallowedTools` neste turno. */
 export function comandosProibidosDoTurno(pedido: PedidoDeTurno): readonly string[] {
   return pedido.configuracao.permiteCommitEPush(pedido.modo) ? COMANDOS_DE_PUSH_FORCADO : COMANDOS_DE_COMMIT_E_PUSH;
@@ -351,8 +425,15 @@ export function ambienteSemSessaoPai(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 }
 
 export interface ArquivosDoTurno {
+  /** Gravado só quando o Orquestrador lança subagentes do Claude Code (sem a delegação pelo app); vai em `--agents`. */
   agentes: string;
   instrucoes: string;
+  /**
+   * Gravado só quando o turno liga ferramentas do servidor MCP do app
+   * (`ferramentasDoAppNoClaudeCode` não vazio); vai em `--mcp-config`. Leva o
+   * token do turno: só o dono lê.
+   */
+  mcp: string;
   /** Gravado só quando `configuracoesDaSessao` não é nulo; vai em `--settings`. */
   configuracoes: string;
 }
@@ -394,11 +475,17 @@ export function ferramentasDoTurno(pedido: PedidoDeTurno): readonly string[] {
  * precisam estar aqui porque o `tools` de um agente definido em `--agents` é
  * uma lista fechada: o subagente não herda as ferramentas da sessão.
  */
-function ferramentasDoSubagente(pedido: PedidoDeTurno, podePublicarOnline: boolean): string[] {
+function ferramentasDoSubagente(
+  pedido: PedidoDeTurno,
+  podePublicarOnline: boolean,
+  ferramentasDoApp: FerramentasDoTurno,
+): string[] {
   return [
     ...comFerramentasDeArtefato(ferramentasDoTurno(pedido)),
     ...ferramentasDeSkill(pedido),
     ...ferramentasDeArtefatoOnline(podePublicarOnline && publicaOnlineNoTurno(pedido)),
+    ...ferramentasDoNavegadorNoClaudeCode(ferramentasDoApp),
+    ...ferramentasDasIntegracoesNoClaudeCode(ferramentasDoApp),
   ];
 }
 
@@ -409,18 +496,25 @@ function ferramentasDoSubagente(pedido: PedidoDeTurno, podePublicarOnline: boole
  * O `Workflow` do `ultracode` nunca entra no `tools` deles. Só o `executor`
  * publica artefato online; os prontos não (nem ferramenta, nem instrução).
  * A `plataforma` decide a sintaxe da regra dos servidores de todos eles.
+ * Com o navegador do agente ligado no turno (`ferramentasDoApp`), o executor e
+ * os prontos recebem as ferramentas `mcp__orquestrador__navegador_*`.
  */
 export function definicaoDosAgentes(
   pedido: PedidoDeTurno,
   plataforma: Plataforma = "unix",
+  ferramentasDoApp: FerramentasDoTurno = {},
 ): Record<string, DefinicaoDeAgente> {
   const esforco = nivelDeEsforcoDosSubagentes(
     pedido.configuracao.esforcoDosSubagentes,
     pedido.configuracao.esforcoDoOrquestrador,
   );
   const permiteCommitEPush = pedido.configuracao.permiteCommitEPush(pedido.modo);
+  // Só os prontos que rodam no Claude Code viram agentes nativos; os outros rodam pela delegação do app.
+  const prontosNoClaudeCode = pedido.subagentesProntos.filter(
+    (subagente) => motorDoSubagentePronto(subagente, pedido.configuracao) === "claude-code",
+  );
   const prontos = Object.fromEntries(
-    pedido.subagentesProntos.map((subagente): [string, DefinicaoDeAgente] => [
+    prontosNoClaudeCode.map((subagente): [string, DefinicaoDeAgente] => [
       subagente.nome,
       {
         description: subagente.descricao,
@@ -431,14 +525,36 @@ export function definicaoDosAgentes(
           subagente,
           plataforma,
         ),
-        tools: ferramentasDoSubagente(pedido, false),
-        model: modeloDoSubagentePronto(subagente, pedido.configuracao.modeloDosSubagentes),
+        tools: ferramentasDoSubagente(pedido, false, ferramentasDoApp),
+        model: comoModeloClaude(
+          modeloDoSubagentePronto(subagente, pedido.configuracao),
+          comoModeloClaude(pedido.configuracao.modeloDosSubagentes),
+        ),
         ...(esforco === null ? {} : { effort: esforco }),
       },
     ]),
   );
+  // O explorador só lê: nada de escrita, artefato, navegador ou commit, em nenhum nível.
+  const explorador: Record<string, DefinicaoDeAgente> = temExplorador(pedido.configuracao)
+    ? {
+        [NOME_DO_EXPLORADOR]: {
+          description:
+            "Busca ampla só de leitura: acha arquivos, símbolos e usos e devolve um resumo curto com caminhos e linhas.",
+          prompt:
+            `Você é um explorador só de leitura. A pasta de trabalho é ${pedido.pastaDeTrabalho}. ` +
+            "Use apenas Read, Glob e Grep. Não edite nada nem proponha mudanças. " +
+            "Responda curto: caminhos, linhas e o que há em cada um.",
+          tools: [...FERRAMENTAS_DO_EXPLORADOR],
+          model: MODELO_DO_EXPLORADOR,
+          ...(nivelDeEsforcoDoClaudeCode(ESFORCO_DO_EXPLORADOR) === null
+            ? {}
+            : { effort: nivelDeEsforcoDoClaudeCode(ESFORCO_DO_EXPLORADOR) as NivelDeEsforcoDoAgente }),
+        },
+      }
+    : {};
   return {
     ...prontos,
+    ...explorador,
     [NOME_DO_SUBAGENTE]: {
       description:
         "Executa uma subtarefa delegada pelo orquestrador e devolve um resultado objetivo.",
@@ -450,8 +566,8 @@ export function definicaoDosAgentes(
         plataforma,
         publicaOnlineNoTurno(pedido),
       ),
-      tools: ferramentasDoSubagente(pedido, true),
-      model: pedido.configuracao.modeloDosSubagentes,
+      tools: ferramentasDoSubagente(pedido, true, ferramentasDoApp),
+      model: comoModeloClaude(pedido.configuracao.modeloDosSubagentes),
       ...(esforco === null ? {} : { effort: esforco }),
     },
   };
@@ -495,19 +611,39 @@ export function definicaoDosAgentes(
  * Com a opção de artefatos online ligada, `Artifact`, `ArtifactCheck` e
  * `ArtifactData` entram nas duas listas (`ferramentasDeArtefatoOnline`), menos
  * no planejamento (`publicaOnlineNoTurno`).
+ *
+ * Com ferramentas do servidor MCP do app ligadas no turno (`ferramentasDoApp`:
+ * o navegador do agente e a `delegar_subtarefas`), `--mcp-config` aponta para
+ * o arquivo com a URL e o token do turno, e as ferramentas
+ * `mcp__orquestrador__*` entram só em `--allowedTools` (não são ferramentas
+ * embutidas, que `--tools` define). O `--strict-mcp-config` segue valendo:
+ * nenhum outro servidor MCP é carregado.
+ *
+ * Com a delegação pelo app (`delegaPeloApp`: os subagentes são do Codex ou do
+ * Copilot), o Orquestrador não lança subagentes do Claude Code: sem a
+ * ferramenta `Agent` (nem o `Workflow`, que lança agentes) e sem `--agents`.
  */
-export function montarArgumentos(pedido: PedidoDeTurno, arquivos: ArquivosDoTurno): string[] {
+export function montarArgumentos(
+  pedido: PedidoDeTurno,
+  arquivos: ArquivosDoTurno,
+  ferramentasDoApp: FerramentasDoTurno = {},
+): string[] {
+  const doApp = ferramentasDoAppNoClaudeCode(ferramentasDoApp);
+  const delegacao = delegaPeloApp(ferramentasDoApp);
   const doNivel = [
     ...ferramentasDoTurno(pedido),
-    FERRAMENTA_DE_SUBAGENTES,
-    ...ferramentasDoEsforco(pedido.configuracao.esforcoDoOrquestrador),
+    ...(delegacao ? [] : [FERRAMENTA_DE_SUBAGENTES]),
+    ...(delegacao ? [] : ferramentasDoEsforco(escolhaDoOrquestrador(pedido.configuracao, pedido.modo).esforco)),
     ...ferramentasDeSkill(pedido),
     ...ferramentasDeArtefatoOnline(publicaOnlineNoTurno(pedido)),
   ];
   const ferramentas = comFerramentasDeArtefato(doNivel);
-  const liberadas = liberadasComArtefatos(doNivel, pedido.pastaDeArtefatos);
+  const liberadas = [...liberadasComArtefatos(doNivel, pedido.pastaDeArtefatos), ...doApp];
   const configuracoes = configuracoesDaSessao(pedido) === null ? [] : ["--settings", arquivos.configuracoes];
-  const esforco = nivelDeEsforcoDoClaudeCode(pedido.configuracao.esforcoDoOrquestrador);
+  const mcp = doApp.length === 0 ? [] : ["--mcp-config", arquivos.mcp];
+  // No Automático, o modelo e o esforço variam com o modo do turno (`EscolhaDeModelo`).
+  const escolha = escolhaDoOrquestrador(pedido.configuracao, pedido.modo);
+  const esforco = nivelDeEsforcoDoClaudeCode(escolha.esforco);
 
   return [
     "-p",
@@ -521,12 +657,12 @@ export function montarArgumentos(pedido: PedidoDeTurno, arquivos: ArquivosDoTurn
     ...(pedido.pastaDosAnexos === null ? [] : ["--add-dir", pedido.pastaDosAnexos]),
     ...(pedido.sessaoIniciada ? ["--resume", pedido.sessaoId] : ["--session-id", pedido.sessaoId]),
     "--model",
-    pedido.configuracao.modeloDoOrquestrador,
+    comoModeloClaude(escolha.modelo, "opus"),
     ...(esforco === null ? [] : ["--effort", esforco]),
-    "--agents",
-    arquivos.agentes,
+    ...(delegacao ? [] : ["--agents", arquivos.agentes]),
     "--append-system-prompt-file",
     arquivos.instrucoes,
+    ...mcp,
     "--strict-mcp-config",
     ...configuracoes,
     "--permission-mode",
@@ -561,6 +697,37 @@ export function linhaDeEntrada(texto: string, imagens: readonly ImagemEmBase64[]
   return `${JSON.stringify({ type: "user", message: { role: "user", content: conteudo } })}\n`;
 }
 
+export const VARIAVEL_DO_LIMITE_DA_SAIDA_DO_BASH = "BASH_MAX_OUTPUT_LENGTH";
+export const LIMITE_DA_SAIDA_DO_BASH = "15000";
+
+/**
+ * Com "Compactar conversas longas" ligada, o Claude Code resume o histórico ao
+ * chegar a ~400 mil tokens, em vez de esperar o milhão (ADR-47). Desligada, a
+ * variável não é gravada.
+ */
+export const VARIAVEL_DA_JANELA_DE_COMPACTACAO = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+export const JANELA_DE_COMPACTACAO = "400000";
+
+/**
+ * Limita a saída do Bash a 15 mil caracteres, salvo se o ambiente já define o
+ * limite (ADR-44). Os subagentes rodam no mesmo processo e herdam o ambiente.
+ */
+export function limitarSaidaDoBash(ambiente: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (!ambiente[VARIAVEL_DO_LIMITE_DA_SAIDA_DO_BASH]) {
+    ambiente[VARIAVEL_DO_LIMITE_DA_SAIDA_DO_BASH] = LIMITE_DA_SAIDA_DO_BASH;
+  }
+  return ambiente;
+}
+
+/**
+ * No `-p`, o Claude Code só espera as tarefas em segundo plano (subagentes
+ * lançados sem `run_in_background: false`) até este teto (10 min no 2.1.327) e
+ * depois as para. `0` espera sem teto; o cancelar do usuário e a vigia do turno
+ * continuam valendo. Um valor herdado do ambiente é respeitado.
+ */
+export const VARIAVEL_DO_TETO_DE_ESPERA_EM_SEGUNDO_PLANO = "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS";
+export const TETO_DE_ESPERA_EM_SEGUNDO_PLANO = "0";
+
 /**
  * Ambiente do processo do turno. Uma `CLAUDE_CODE_EFFORT_LEVEL` herdada do
  * servidor venceria o `--effort` e o `effort` do executor e anularia o esforço
@@ -569,12 +736,24 @@ export function linhaDeEntrada(texto: string, imagens: readonly ImagemEmBase64[]
  */
 export function montarAmbiente(base: NodeJS.ProcessEnv, pedido: PedidoDeTurno): NodeJS.ProcessEnv {
   const ambiente = ambienteSemSessaoPai(base);
+  // A conta do Claude do turno (principal ou secundária): o login e as sessões dela ficam nesta pasta.
+  const pastaDaConta = pedido.pastaDeConfiguracaoDoClaude;
+  if (pastaDaConta !== undefined && pastaDaConta !== null && pastaDaConta !== "") {
+    ambiente.CLAUDE_CONFIG_DIR = pastaDaConta;
+  }
   const { esforcoDoOrquestrador, esforcoDosSubagentes } = pedido.configuracao;
-  if (esforcoDoOrquestrador !== "padrao" || esforcoDosSubagentes !== "padrao") {
+  if (esforcoDoOrquestrador !== "padrao" || esforcoDosSubagentes !== "padrao" || pedido.configuracao.modelosAutomaticos) {
     delete ambiente[VARIAVEL_DE_ESFORCO];
   }
   ambiente.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = String(
     pedido.configuracao.quantidadeDeSubagentes.limite,
   );
+  limitarSaidaDoBash(ambiente);
+  if (!ambiente[VARIAVEL_DO_TETO_DE_ESPERA_EM_SEGUNDO_PLANO]) {
+    ambiente[VARIAVEL_DO_TETO_DE_ESPERA_EM_SEGUNDO_PLANO] = TETO_DE_ESPERA_EM_SEGUNDO_PLANO;
+  }
+  if (pedido.configuracao.compactarConversasLongas) {
+    ambiente[VARIAVEL_DA_JANELA_DE_COMPACTACAO] = JANELA_DE_COMPACTACAO;
+  }
   return comVariaveisDeArtefatoOnline(ambiente, publicaOnlineNoTurno(pedido));
 }

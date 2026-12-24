@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 
+import { formatarNumero, t } from "../../i18n";
 import { api, mensagemDeErro } from "../../shared/api/cliente";
 import {
   MAXIMO_DE_PERFIS_DE_INSTRUCOES,
@@ -7,7 +8,7 @@ import {
   TAMANHO_MAXIMO_DAS_INSTRUCOES,
   TAMANHO_MAXIMO_DO_NOME_DO_PERFIL,
 } from "../../shared/api/tipos";
-import { DICA_DAS_VARIAVEIS, tamanhoDasInstrucoes } from "../../shared/instrucoes";
+import { tamanhoDasInstrucoes } from "../../shared/instrucoes";
 import { CampoDeInstrucoes } from "../CampoDeInstrucoes";
 import { Dica } from "../Dica";
 
@@ -32,17 +33,17 @@ function chaveDoNome(nome: string): string {
 function problemaDo(perfil: PerfilEmEdicao, todos: readonly PerfilEmEdicao[]): string | null {
   const nome = chaveDoNome(perfil.nome);
   if (nome === "") {
-    return "dê um nome.";
+    return t("canvasConfiguracoes.padroes.deUmNome");
   }
   if (todos.some((outro) => outro.chave !== perfil.chave && chaveDoNome(outro.nome) === nome)) {
-    return `troque o nome: já existe um "${perfil.nome.trim()}".`;
+    return t("canvasConfiguracoes.padroes.troqueONome", { nome: perfil.nome.trim() });
   }
   const tamanho = tamanhoDasInstrucoes(perfil.texto);
   if (tamanho === 0) {
-    return "escreva o texto.";
+    return t("canvasConfiguracoes.padroes.escrevaOTexto");
   }
   if (tamanho > TAMANHO_MAXIMO_DAS_INSTRUCOES) {
-    return `encurte o texto para até ${TAMANHO_MAXIMO_DAS_INSTRUCOES.toLocaleString("pt-BR")} caracteres.`;
+    return t("canvasConfiguracoes.padroes.encurte", { max: formatarNumero(TAMANHO_MAXIMO_DAS_INSTRUCOES) });
   }
   return null;
 }
@@ -159,41 +160,34 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
   }
 
   return (
-    <section ref={painel} className="painel-flutuante painel-da-barra mt-2 w-[40rem]" aria-label="Instruções gerais">
+    <section ref={painel} className="painel-flutuante vidro-modal painel-da-barra mt-2 w-[40rem]" aria-label={t("canvasConfiguracoes.padroes.instrucoesGerais")}>
       <div className="painel-da-barra-corpo custom-scrollbar">
         {salvas === null && erro === null ? (
-          <span className="hint">carregando…</span>
+          <span className="hint">{t("canvasConfiguracoes.menuNovo.carregando")}</span>
         ) : (
           <>
             <CampoDeInstrucoes
-              rotulo="Instruções gerais"
-              ajuda={`Valem a partir do próximo pedido de cada orquestrador. ${DICA_DAS_VARIAVEIS}`}
-              placeholder="Ex.: Responda sempre em português, com tópicos curtos."
+              rotulo={t("canvasConfiguracoes.padroes.instrucoesGerais")}
+              placeholder={t("canvasConfiguracoes.padroes.instrucoesExemplo")}
               valor={instrucoes}
               aoMudar={setInstrucoes}
               linhas={10}
               dica={
-                <Dica sobre="Instruções gerais" titulo="Valem para todos os orquestradores.">
-                  Entram no prompt de todo orquestrador que não tem instruções próprias. As instruções de um orquestrador
-                  substituem estas. Valem a partir do próximo pedido.
+                <Dica sobre={t("canvasConfiguracoes.padroes.instrucoesGerais")} titulo={t("canvasConfiguracoes.painelInstrucoes.valemParaTodos")}>
+                  {t("canvasConfiguracoes.painelInstrucoes.explicacao")}
                 </Dica>
               }
             />
 
             <section className="flex flex-col gap-3 border-t border-border pt-3" aria-labelledby={idDosPerfis}>
-              <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5">
-                  <h3 id={idDosPerfis} className="label">
-                    Perfis de instruções
-                  </h3>
-                  <Dica sobre="Perfis de instruções" titulo="Textos prontos para reaproveitar.">
-                    Aparecem em &quot;Aplicar perfil…&quot;, junto das instruções de cada orquestrador (na engrenagem do
-                    terminal e na criação). Aplicar copia o texto para as instruções dele: editar ou apagar o perfil
-                    depois não muda quem já o usou.
-                  </Dica>
-                </span>
-                <span className="text-support">Instruções que você usa em mais de um orquestrador, para aplicar sem copiar.</span>
-              </div>
+              <span className="flex items-center gap-1.5">
+                <h3 id={idDosPerfis} className="label">
+                  {t("canvasConfiguracoes.padroes.perfis")}
+                </h3>
+                <Dica sobre={t("canvasConfiguracoes.padroes.perfis")} titulo={t("canvasConfiguracoes.padroes.textosProntos")}>
+                  {t("canvasConfiguracoes.painelInstrucoes.perfisExplicacao")}
+                </Dica>
+              </span>
 
               {perfis.map((perfil, indice) => {
                 const problema = problemas.get(perfil.chave) ?? null;
@@ -201,38 +195,37 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
                   <fieldset
                     key={perfil.chave}
                     className="flex flex-col gap-2 rounded-md border border-border p-3"
-                    aria-label={`Perfil ${indice + 1}`}
+                    aria-label={t("canvasConfiguracoes.padroes.perfilN", { n: indice + 1 })}
                   >
                     <div className="flex items-center gap-2">
                       <input
                         data-perfil={perfil.chave}
                         className="input campo-escuro min-w-0 flex-1"
-                        aria-label="Nome do perfil"
+                        aria-label={t("canvasConfiguracoes.padroes.nomeDoPerfil")}
                         value={perfil.nome}
-                        placeholder="Ex.: Backend com testes"
+                        placeholder={t("canvasConfiguracoes.padroes.nomeExemplo")}
                         maxLength={TAMANHO_MAXIMO_DO_NOME_DO_PERFIL}
                         onChange={(evento) => alterarPerfil(perfil.chave, { nome: evento.target.value })}
                       />
                       <button type="button" className="btn btn-sm btn-danger shrink-0" onClick={() => removerPerfil(perfil.chave)}>
-                        Apagar
+                        {t("canvasConfiguracoes.padroes.apagar")}
                       </button>
                     </div>
                     <CampoDeInstrucoes
-                      rotulo="Texto do perfil"
-                      ajuda={DICA_DAS_VARIAVEIS}
-                      placeholder="Ex.: Use Jest nos testes e rode o lint antes de concluir."
+                      rotulo={t("canvasConfiguracoes.padroes.textoDoPerfil")}
+                      placeholder={t("canvasConfiguracoes.padroes.textoExemplo")}
                       valor={perfil.texto}
                       aoMudar={(texto) => alterarPerfil(perfil.chave, { texto })}
                       linhas={5}
                     />
-                    {problema !== null && <span className="text-[11px] text-warning">Para salvar, {problema}</span>}
+                    {problema !== null && <span className="text-[11px] text-warning">{t("canvasConfiguracoes.padroes.paraSalvar", { problema })}</span>}
                   </fieldset>
                 );
               })}
 
               <div className="flex items-center gap-2">
                 <button type="button" className="btn btn-sm btn-outline" disabled={cheia} onClick={novoPerfil}>
-                  + Novo perfil
+                  {t("canvasConfiguracoes.padroes.novoPerfil")}
                 </button>
                 <span className={`mono ${cheia ? "text-warning" : "text-muted"}`}>
                   {perfis.length} / {MAXIMO_DE_PERFIS_DE_INSTRUCOES}
@@ -245,7 +238,7 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
       </div>
       <div className="painel-da-barra-rodape">
         <button type="button" className="btn btn-sm btn-ghost" onClick={aoFechar}>
-          Cancelar
+          {t("canvasConfiguracoes.integracoes.cancelar")}
         </button>
         <button
           type="button"
@@ -253,7 +246,7 @@ export function PainelDeInstrucoesGerais({ aoFechar, aoSalvar }: Props) {
           onClick={() => void salvar()}
           disabled={salvando || !(instrucoesAlteradas || perfisAlterados) || algumProblema}
         >
-          {salvando ? "Salvando…" : "Salvar"}
+          {salvando ? t("canvasConfiguracoes.padroes.salvando") : t("canvasConfiguracoes.padroes.salvar")}
         </button>
       </div>
     </section>

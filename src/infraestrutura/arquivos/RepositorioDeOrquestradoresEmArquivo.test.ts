@@ -206,18 +206,250 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
           instrucoesPersonalizadas: "",
           // Gravado antes da escolha dos subagentes prontos: recebe todos, como antes.
           subagentesProntos: "todos",
+          // Gravado antes dos outros motores: tudo no Claude Code, com os mesmos modelos e sem reserva.
+          motorDoOrquestrador: "claude-code",
+          motorDosSubagentes: "claude-code",
+          modeloDoOrquestrador: "opus",
+          modeloDosSubagentes: "sonnet",
+          ordemDeReserva: [],
         },
       });
+      // A sessão do Claude Code é a gravada; os outros motores não têm nenhuma, nem limite de uso.
+      expect(dados).toMatchObject({ sessaoId: "sessao-antiga", sessoesDosMotores: {}, liberaEmDosMotores: {} });
       expect(dados?.turnos[0]).toMatchObject({
         anexos: [],
         modo: "execucao",
+        // Rodou antes dos outros motores: foi no Claude Code.
+        motor: "claude-code",
         decisaoDoPlano: null,
+        // Gravado antes da marca da sessão do turno: não se sabe.
+        sessaoIniciada: null,
         perguntas: [],
         subagentes: [{ id: "s1", resumo: "lido" }],
       });
       expect(dados).not.toHaveProperty("campoQueNaoExisteMais");
       expect(dados?.configuracao).not.toHaveProperty("proporPlanoEmPedidosGrandes");
       expect(existsSync(path.join(pastaDo("antigo"), "orquestrador.ilegivel.json"))).toBe(false);
+    });
+
+    it("reabre a fila com os itens ligados de antes e os novos (shell e navegador do agente)", async () => {
+      const antigos = [
+        { tipo: "nota", titulo: "Ideias", conteudo: "usar cache" },
+        { tipo: "previa", titulo: "localhost:5173", url: "http://localhost:5173/" },
+        { tipo: "artefato", titulo: "Relatório", caminho: "/dados/relatorio.html" },
+      ];
+      const novos = [
+        { tipo: "shell", titulo: "zsh", caminho: "/projeto", conteudo: "$ npm test\n3 passed" },
+        { tipo: "navegador", titulo: "Exemplo", url: "https://exemplo.com/" },
+      ];
+      const pedido = (id: string, itensLigados: unknown[]) => ({
+        id,
+        texto: id,
+        modo: "execucao",
+        enfileiradoEm: "2026-10-01T10:00:00.000Z",
+        itensLigados,
+      });
+      await gravarArquivo("antigo", JSON.stringify({ ...arquivoAntigo(), fila: [pedido("p1", antigos), pedido("p2", novos)] }));
+
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(repositorio.buscarPorId("antigo")?.fila.map((item) => item.itensLigados)).toEqual([antigos, novos]);
+      expect(existsSync(path.join(pastaDo("antigo"), "orquestrador.ilegivel.json"))).toBe(false);
+    });
+
+    it("um arquivo antigo, ao ser gravado de novo, ganha os campos dos motores e continua abrindo igual", async () => {
+      await gravarArquivo("antigo", JSON.stringify(arquivoAntigo()));
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const antigo = repositorio.buscarPorId("antigo");
+      if (antigo === null) {
+        throw new Error("o orquestrador antigo deveria ter aberto");
+      }
+
+      await repositorio.salvar(antigo);
+      await repositorio.aguardarGravacoes();
+
+      const gravado = JSON.parse(await readFile(path.join(pastaDo("antigo"), "orquestrador.json"), "utf8")) as {
+        configuracao: Record<string, unknown>;
+        turnos: Array<Record<string, unknown>>;
+      };
+      expect(gravado.configuracao).toMatchObject({
+        motorDoOrquestrador: "claude-code",
+        motorDosSubagentes: "claude-code",
+        modeloDoOrquestrador: "opus",
+        modeloDosSubagentes: "sonnet",
+        ordemDeReserva: [],
+      });
+      expect(gravado.turnos[0]).toMatchObject({ motor: "claude-code" });
+      const reaberto = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      expect(reaberto.buscarPorId("antigo")?.paraDados()).toEqual(antigo.paraDados());
+    });
+
+    it("reabre o motor de cada papel, os modelos, a reserva, as sessões, os limites e o motor de cada turno", async () => {
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const orquestrador = Orquestrador.criar({
+        id: "multi",
+        nome: "Multi",
+        pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "multi"),
+        sessaoId: "sessao-claude",
+        configuracao: ConfiguracaoDoOrquestrador.de({
+          motorDoOrquestrador: "codex",
+          modeloDoOrquestrador: "gpt-5.1-codex",
+          motorDosSubagentes: "copilot",
+          modeloDosSubagentes: "padrao",
+          ordemDeReserva: ["claude-code", "copilot"],
+          quantidadeDeSubagentes: { modo: "fixa", limite: 2 },
+          nivelDePermissao: "edicao",
+        }),
+        agora,
+      });
+      orquestrador.iniciarTurno("t1", "no codex", agora);
+      orquestrador.concluirTurno("t1", "feito", { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 0 }, agora);
+      orquestrador.iniciarTurno("t2", "no claude", agora, [], "execucao", "claude-code");
+      orquestrador.falharTurno("t2", "Limite de uso atingido", agora);
+      orquestrador.registrarSessaoDoMotor("codex", "thread-1");
+      orquestrador.registrarSessaoDoMotor("copilot", "sessao-copilot");
+      orquestrador.registrarLimiteDoMotor("claude-code", "2026-10-28T15:00:00.000Z");
+      await repositorio.salvar(orquestrador);
+      await repositorio.aguardarGravacoes();
+
+      const reaberto = (await RepositorioDeOrquestradoresEmArquivo.abrir(pasta)).buscarPorId("multi");
+
+      expect(reaberto?.paraDados()).toEqual(orquestrador.paraDados());
+      expect(reaberto?.configuracao.paraDados()).toMatchObject({
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "gpt-5.1-codex",
+        motorDosSubagentes: "copilot",
+        modeloDosSubagentes: "padrao",
+        ordemDeReserva: ["claude-code", "copilot"],
+      });
+      expect(reaberto?.paraDados().turnos.map((turno) => turno.motor)).toEqual(["codex", "claude-code"]);
+      expect(reaberto?.sessaoDoMotor("codex")).toEqual({ id: "thread-1", iniciada: true });
+      expect(reaberto?.sessaoDoMotor("copilot")).toEqual({ id: "sessao-copilot", iniciada: true });
+      expect(reaberto?.sessaoDoMotor("claude-code")).toEqual({ id: "sessao-claude", iniciada: false });
+      expect(reaberto?.liberaEmDoMotor("claude-code")).toBe("2026-10-28T15:00:00.000Z");
+      // O que a sessão do Claude não viu: o turno do Codex.
+      expect(reaberto?.contextoDaTroca("claude-code")).toBeNull();
+      expect(reaberto?.contextoDaTroca("copilot")).toContain("no codex");
+    });
+
+    it("reabre um agente ACP cadastrado como motor, na reserva, nas sessões e no turno", async () => {
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const orquestrador = Orquestrador.criar({
+        id: "agente",
+        nome: "Agente",
+        pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "agente"),
+        sessaoId: "sessao-claude",
+        configuracao: ConfiguracaoDoOrquestrador.de({
+          motorDoOrquestrador: "qwen-code",
+          modeloDoOrquestrador: "padrao",
+          motorDosSubagentes: "opencode",
+          modeloDosSubagentes: "padrao",
+          ordemDeReserva: ["claude-code", "goose"],
+          quantidadeDeSubagentes: { modo: "fixa", limite: 2 },
+          nivelDePermissao: "edicao",
+        }),
+        agora,
+      });
+      orquestrador.iniciarTurno("t1", "no qwen", agora, [], "execucao", "qwen-code");
+      orquestrador.concluirTurno("t1", "feito", { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, subagentesLancados: 0 }, agora);
+      orquestrador.registrarSessaoDoMotor("qwen-code", "sessao-q");
+      orquestrador.registrarLimiteDoMotor("qwen-code", "2026-10-28T15:00:00.000Z");
+      await repositorio.salvar(orquestrador);
+      await repositorio.aguardarGravacoes();
+
+      const reaberto = (await RepositorioDeOrquestradoresEmArquivo.abrir(pasta)).buscarPorId("agente");
+
+      expect(reaberto?.paraDados()).toEqual(orquestrador.paraDados());
+      expect(reaberto?.configuracao.motoresEmOrdem).toEqual(["qwen-code", "claude-code", "goose"]);
+      expect(reaberto?.paraDados().turnos.map((turno) => turno.motor)).toEqual(["qwen-code"]);
+      expect(reaberto?.sessaoDoMotor("qwen-code")).toEqual({ id: "sessao-q", iniciada: true });
+      expect(reaberto?.liberaEmDoMotor("qwen-code")).toBe("2026-10-28T15:00:00.000Z");
+    });
+
+    it("um arquivo gravado só com o motor de um papel completa o outro com o Claude Code", async () => {
+      const antigo = arquivoAntigo();
+      await gravarArquivo(
+        "meio",
+        JSON.stringify({
+          ...antigo,
+          id: "meio",
+          configuracao: {
+            ...(antigo.configuracao as object),
+            motorDoOrquestrador: "codex",
+            modeloDoOrquestrador: "padrao",
+          },
+        }),
+      );
+
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(repositorio.buscarPorId("meio")?.configuracao.paraDados()).toMatchObject({
+        motorDoOrquestrador: "codex",
+        modeloDoOrquestrador: "padrao",
+        motorDosSubagentes: "claude-code",
+        modeloDosSubagentes: "sonnet",
+        ordemDeReserva: [],
+      });
+    });
+
+    it("reabre Compactar conversas longas como foi gravada; sem o campo vale desligada e a chave tetoDeContexto é ignorada", async () => {
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const orquestrador = Orquestrador.criar({
+        id: "compacta",
+        nome: "Compacta",
+        pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "compacta"),
+        sessaoId: "sessao-compacta",
+        configuracao: ConfiguracaoDoOrquestrador.de({
+          modeloDoOrquestrador: "opus",
+          modeloDosSubagentes: "sonnet",
+          quantidadeDeSubagentes: { modo: "fixa", limite: 1 },
+          nivelDePermissao: "leitura",
+          compactarConversasLongas: true,
+        }),
+        agora,
+      });
+      await repositorio.salvar(orquestrador);
+      await repositorio.aguardarGravacoes();
+      const antigo = arquivoAntigo();
+      await gravarArquivo(
+        "antigo-sem-compactar",
+        JSON.stringify({
+          ...antigo,
+          id: "antigo-sem-compactar",
+          configuracao: { ...(antigo.configuracao as object), tetoDeContexto: "estendido" },
+        }),
+      );
+
+      const reaberto = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(reaberto.buscarPorId("compacta")?.configuracao.compactarConversasLongas).toBe(true);
+      expect(reaberto.buscarPorId("antigo-sem-compactar")?.configuracao.compactarConversasLongas).toBe(false);
+    });
+
+    it("reabre o navegador do agente como foi gravado; um arquivo antigo (sem o campo) vale desligado", async () => {
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+      const orquestrador = Orquestrador.criar({
+        id: "navegador",
+        nome: "Com navegador",
+        pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "navegador"),
+        sessaoId: "sessao-navegador",
+        configuracao: ConfiguracaoDoOrquestrador.de({
+          modeloDoOrquestrador: "opus",
+          modeloDosSubagentes: "sonnet",
+          quantidadeDeSubagentes: { modo: "fixa", limite: 1 },
+          nivelDePermissao: "edicao_e_comandos",
+          navegadorDoAgente: true,
+        }),
+        agora,
+      });
+      await repositorio.salvar(orquestrador);
+      await repositorio.aguardarGravacoes();
+      await gravarArquivo("antigo-sem-navegador", JSON.stringify({ ...arquivoAntigo(), id: "antigo-sem-navegador" }));
+
+      const reaberto = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(reaberto.buscarPorId("navegador")?.configuracao.navegadorDoAgente).toBe(true);
+      expect(reaberto.buscarPorId("antigo-sem-navegador")?.configuracao.navegadorDoAgente).toBe(false);
     });
 
     it("reabre turnos com anexos: a imagem gravada sem categoria vale imagem; o documento mantém a dele", async () => {
@@ -267,6 +499,19 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
       const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
 
       expect(repositorio.buscarPorId("antigo")?.paraDados().configuracao.permitirArtefatosOnline).toBe(true);
+    });
+
+    it("reabre sem erro um arquivo gravado com o campo tetoDeContexto, já retirado", async () => {
+      const antigo = arquivoAntigo();
+      await gravarArquivo(
+        "antigo",
+        JSON.stringify({ ...antigo, configuracao: { ...(antigo.configuracao as object), tetoDeContexto: "economico" } }),
+      );
+
+      const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
+
+      expect(repositorio.buscarPorId("antigo")).toBeDefined();
+      expect(repositorio.buscarPorId("antigo")?.paraDados().configuracao).not.toHaveProperty("tetoDeContexto");
     });
 
     it("reabre a retomada automática pendente gravada antes do reinício", async () => {
@@ -345,14 +590,40 @@ describe("RepositorioDeOrquestradoresEmArquivo", () => {
         }),
       );
 
+      const comConfiguracao = (extra: Record<string, unknown>) =>
+        JSON.stringify({ ...arquivoAntigo(), configuracao: { ...(arquivoAntigo().configuracao as object), ...extra } });
+      await gravarArquivo("motor-desconhecido", comConfiguracao({ motorDoOrquestrador: "Grok CLI!" }));
+      await gravarArquivo("modelo-sem-motor", comConfiguracao({ modeloDoOrquestrador: "gpt-5" }));
+      await gravarArquivo("modelo-invalido", comConfiguracao({ motorDosSubagentes: "codex", modeloDosSubagentes: "gpt 5" }));
+      await gravarArquivo("reserva-repetida", comConfiguracao({ ordemDeReserva: ["codex", "codex"] }));
+      await gravarArquivo("reserva-com-o-principal", comConfiguracao({ ordemDeReserva: ["claude-code"] }));
+      await gravarArquivo(
+        "turno-com-motor-errado",
+        JSON.stringify({
+          ...arquivoAntigo(),
+          turnos: [{ ...(arquivoAntigo().turnos as Record<string, unknown>[])[0], motor: "Grok CLI!" }],
+        }),
+      );
+
       const repositorio = await RepositorioDeOrquestradoresEmArquivo.abrir(pasta);
 
       expect(repositorio.listar()).toEqual([]);
-      for (const id of ["sem-turnos", "tipo-errado", "prontos-errados", "limite-errado"]) {
+      for (const id of [
+        "sem-turnos",
+        "tipo-errado",
+        "prontos-errados",
+        "limite-errado",
+        "motor-desconhecido",
+        "modelo-sem-motor",
+        "modelo-invalido",
+        "reserva-repetida",
+        "reserva-com-o-principal",
+        "turno-com-motor-errado",
+      ]) {
         expect(existsSync(path.join(pastaDo(id), "orquestrador.json"))).toBe(false);
         expect(existsSync(path.join(pastaDo(id), "orquestrador.ilegivel.json"))).toBe(true);
       }
-      expect(avisos).toHaveBeenCalledTimes(4);
+      expect(avisos).toHaveBeenCalledTimes(10);
       avisos.mockRestore();
 
       // O arquivo renomeado não é lido de novo: reabrir não repete o aviso.

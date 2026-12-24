@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
 import { RepositorioDeVinculos } from "../vinculos/RepositorioDeVinculos";
@@ -51,6 +51,13 @@ class RepositorioEmMemoria implements RepositorioDeOrquestradores {
   avisosDe(orquestradorId: string): string[] {
     return this.eventos.flatMap((e) => (e.orquestradorId === orquestradorId && e.tipo === "aviso_de_vinculo" ? [e.mensagem] : []));
   }
+  comunicacoesDe(orquestradorId: string): string[] {
+    return this.eventos.flatMap((e) =>
+      e.orquestradorId === orquestradorId && e.tipo === "comunicacao_do_vinculo"
+        ? [`${e.vinculoId} ${e.deId}->${e.paraId} ${e.natureza} ${e.quando}`]
+        : [],
+    );
+  }
 }
 
 class RepositorioDeVinculosEmMemoria implements RepositorioDeVinculos {
@@ -86,6 +93,20 @@ class MotorQueResponde implements MotorDeAgentes {
   }
 }
 
+/**
+ * Como o `MotorQueResponde`, mas o Claude Code bate no limite de uso nos pedidos
+ * que vieram de um vínculo: só o motor da reserva (Codex) os atende.
+ */
+class MotorComLimiteNoClaudeCodeParaVinculados extends MotorQueResponde {
+  override async executarTurno(pedido: PedidoDeTurno, aoObservar: (evento: EventoDoMotor) => void): Promise<ResultadoDoTurno> {
+    const resultado = await super.executarTurno(pedido, aoObservar);
+    if (pedido.motor === "claude-code" && pedido.origemDaMensagem != null) {
+      return { sucesso: false, motivo: "limite de uso atingido", uso: null, causa: "limite_de_uso", liberaEm: null };
+    }
+    return resultado;
+  }
+}
+
 class ArmazemFalso implements ArmazemDeAnexos {
   async guardar(_o: string, _a: Anexo, _c: Uint8Array): Promise<void> {}
   caminhoDe(o: string, arquivo: string): string {
@@ -97,6 +118,7 @@ class ArmazemFalso implements ArmazemDeAnexos {
   pastaDe(o: string): string {
     return `/anexos/${o}`;
   }
+  async remover(): Promise<void> {}
   async removerTodos(): Promise<void> {}
 }
 
@@ -167,6 +189,7 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
       repositorio: repositorioDeVinculos,
       orquestradores: { nomeDe: (id) => repositorio.buscarPorId(id)?.nome ?? null },
       entregar: (destinoId, texto, origem) => servicoAtual.receberDeVinculado(destinoId, texto, origem),
+      avisarComunicacao: (comunicacao) => servicoAtual.registrarComunicacaoDeVinculo(comunicacao),
       gerarId: () => `v${++ids}`,
       agora: () => new Date("2026-11-14T10:00:00Z"),
     });
@@ -196,6 +219,58 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
     // O bloco saiu do texto exibido do remetente.
     expect(api.ultimoTurno?.resposta).toBe("Pronto.");
     expect(front.fila).toEqual([]);
+    // Uma comunicação no histórico de cada lado; as notas editadas pelo painel não contam.
+    const esperada = `${vinculo.id} ${api.id}->${front.id} mensagem 2026-11-14T10:00:00.000Z`;
+    expect(repositorio.comunicacoesDe(api.id)).toEqual([esperada]);
+    expect(repositorio.comunicacoesDe(front.id)).toEqual([esperada]);
+  });
+
+  it("a mensagem escrita pelo painel registra a comunicação nos dois lados", async () => {
+    servicoAtual = montar(new MotorQueResponde(() => "ok"));
+    const api = await criar(servicoAtual, "API");
+    const front = await criar(servicoAtual, "Front");
+    const vinculo = await vinculos.vincular(api.id, front.id);
+
+    await vinculos.enviarMensagem(vinculo.id, front.id, "suba o servidor");
+
+    const esperada = `${vinculo.id} ${front.id}->${api.id} mensagem 2026-11-14T10:00:00.000Z`;
+    expect(repositorio.comunicacoesDe(api.id)).toEqual([esperada]);
+    expect(repositorio.comunicacoesDe(front.id)).toEqual([esperada]);
+  });
+
+  it("a reserva de motor reenvia a mensagem de vínculo com a mesma origem, nos saltos e no contexto de vínculo", async () => {
+    const motor = new MotorComLimiteNoClaudeCodeParaVinculados((pedido) =>
+      pedido.orquestradorId === "id1" ? `Pronto.\n${BLOCO("Front", "A API está em /v1")}` : "Recebido.",
+    );
+    servicoAtual = montar(motor);
+    const comReserva = { ...configuracao, ordemDeReserva: ["codex" as const] };
+    const api = await servicoAtual.criarOrquestrador({
+      nome: "API",
+      pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "api"),
+      configuracao: comReserva,
+    });
+    const front = await servicoAtual.criarOrquestrador({
+      nome: "Front",
+      pastaDeTrabalho: PastaDeTrabalho.dentroDe(path.resolve("/projetos"), "front"),
+      configuracao: comReserva,
+    });
+    await vinculos.vincular(api.id, front.id);
+
+    await (await servicoAtual.enviarMensagem(api.id, "publique a API")).conclusao;
+    await vi.waitFor(() => {
+      expect(motor.pedidos).toHaveLength(3);
+      expect(front.turnoEmAndamento).toBeNull();
+    });
+
+    const [doApi, doFrontNoClaude, doFrontNoCodex] = motor.pedidos;
+    expect(doApi?.motor).toBe("claude-code");
+    expect(doFrontNoClaude).toMatchObject({ motor: "claude-code", texto: "A API está em /v1" });
+    expect(doFrontNoCodex).toMatchObject({ motor: "codex", orquestradorId: front.id, texto: "A API está em /v1" });
+    expect(doFrontNoCodex?.origemDaMensagem).toEqual({ orquestradorId: api.id, nome: "API", saltos: 0 });
+    expect(doFrontNoCodex?.vinculados).toEqual([
+      { id: api.id, nome: "API", pasta: api.pastaDeTrabalho.caminho, notas: "" },
+    ]);
+    expect(front.ultimoTurno?.resposta).toBe("Recebido.");
   });
 
   it("com o destino ocupado, a mensagem espera na fila com a origem gravada", async () => {
@@ -230,6 +305,9 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
     const avisos = [...repositorio.avisosDe(api.id), ...repositorio.avisosDe(front.id)];
     expect(avisos).toHaveLength(1);
     expect(avisos[0]).toContain("limite de 6");
+    // Só as 7 entregues viram comunicação (em cada lado); a descartada não.
+    expect(repositorio.comunicacoesDe(api.id)).toHaveLength(7);
+    expect(repositorio.comunicacoesDe(front.id)).toHaveLength(7);
   });
 
   it("registra aviso no histórico para bloco inválido e para quem não é vinculado", async () => {
@@ -274,6 +352,9 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
     await conclusao;
 
     expect(repositorioDeVinculos.buscar(vinculo.id)?.notas).toBe("decisão X");
+    const esperada = `${vinculo.id} ${api.id}->${front.id} notas 2026-11-14T10:00:00.000Z`;
+    expect(repositorio.comunicacoesDe(api.id)).toEqual([esperada]);
+    expect(repositorio.comunicacoesDe(front.id)).toEqual([esperada]);
   });
 
   it("remover o orquestrador apaga os vínculos dele", async () => {
@@ -293,7 +374,7 @@ describe("ServicoDeOrquestracao e os vínculos", () => {
 describe("mensagemParaOOrquestrador e os vínculos", () => {
   const config = ConfiguracaoDoOrquestrador.de(configuracao);
   const montarMensagem = (...args: Partial<Parameters<typeof mensagemParaOOrquestrador>>): string =>
-    mensagemParaOOrquestrador("faça isso", config, [], "execucao", null, null, false, [], "unix", [], [], ...(args as []));
+    mensagemParaOOrquestrador("faça isso", config, [], "execucao", null, null, false, [], "unix", [], [], null, false, ...(args as []));
 
   it("sem vínculos a mensagem fica como antes", () => {
     const mensagem = montarMensagem();
@@ -304,7 +385,7 @@ describe("mensagemParaOOrquestrador e os vínculos", () => {
 
   it("injeta a seção de vínculos com parceiro, pasta, notas e os dois blocos", () => {
     const mensagem = mensagemParaOOrquestrador(
-      "faça isso", config, [], "execucao", null, null, false, [], "unix", [], [],
+      "faça isso", config, [], "execucao", null, null, false, [], "unix", [], [], null, false,
       [{ id: "o2", nome: "Front", pasta: "C:\\projetos\\front", notas: "API em /v1" }],
     );
 
@@ -319,7 +400,7 @@ describe("mensagemParaOOrquestrador e os vínculos", () => {
 
   it("abre o pedido com a linha de quem enviou e o salto", () => {
     const mensagem = mensagemParaOOrquestrador(
-      "rode os testes", config, [], "execucao", null, null, false, [], "unix", [], [], [],
+      "rode os testes", config, [], "execucao", null, null, false, [], "unix", [], [], null, false, [],
       { orquestradorId: "o1", nome: "API", saltos: 3 },
     );
 

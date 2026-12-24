@@ -1,19 +1,30 @@
+import { t } from "../../i18n";
 import type {
+  ResolucaoDaAcao,
+  AgenteAcp,
   ClassificacaoDaEscuta,
   ConsumoDoOrquestrador,
   ConteudoDoArquivo,
   DadosDaConfiguracao,
   DadosDaNota,
+  DadosDaPausa,
   DadosDaPredefinicao,
   DadosDasPreferencias,
+  DadosDoAgenteAcp,
   DadosDoShell,
   EsforcosHerdados,
   EstadoDoChat,
   ListagemDaPasta,
+  ListaDeComandos,
+  ContaDoClaude,
+  ListagemDeAgentes,
+  ListagemDeContasDoClaude,
   ListagemDeSkills,
   ListagemDoCatalogo,
   ModeloClaude,
+  ModoDaPausa,
   ModoDoTurno,
+  MotoresDoChat,
   NavegacaoDePastas,
   NomeDaPredefinicao,
   NovoShell,
@@ -22,6 +33,7 @@ import type {
   PastaDeProjeto,
   PedidoDeClassificacaoDaEscuta,
   PedidoDeMelhoria,
+  PedidoDePermissao,
   PluginInstalado,
   PreferenciasDoChat,
   PreviaDoPrompt,
@@ -29,6 +41,8 @@ import type {
   ResultadoDaInstalacao,
   ResumoDoOrquestrador,
   SaudeDoServidor,
+  SituacaoDaContaDoClaude,
+  SituacaoDoMotor,
   SituacaoDoServidorLocal,
   VinculoDto,
 } from "./tipos";
@@ -40,11 +54,20 @@ function extrairMensagem(corpo: unknown): string | null {
   return null;
 }
 
-/** O servidor respondeu com erro: a mensagem preparada para o usuário e o status HTTP. */
+/** O `motivo` que algumas rotas mandam junto do `erro` (ex.: um comando de barra recusado). */
+function extrairMotivo(corpo: unknown): string | undefined {
+  if (typeof corpo === "object" && corpo !== null && "motivo" in corpo && typeof corpo.motivo === "string") {
+    return corpo.motivo;
+  }
+  return undefined;
+}
+
+/** O servidor respondeu com erro: a mensagem preparada para o usuário, o status HTTP e, se veio, o motivo. */
 export class ErroDaApi extends Error {
   constructor(
     mensagem: string,
     readonly status: number,
+    readonly motivo?: string,
   ) {
     super(mensagem);
     this.name = "ErroDaApi";
@@ -55,7 +78,7 @@ export class ErroDaApi extends Error {
  * Chama a API e devolve o corpo já decodificado. Em caso de erro, lança um
  * `ErroDaApi` com a mensagem que o servidor preparou para o usuário.
  */
-async function requisitar<Resposta>(caminho: string, opcoes: RequestInit = {}): Promise<Resposta> {
+export async function requisitar<Resposta>(caminho: string, opcoes: RequestInit = {}): Promise<Resposta> {
   let resposta: Response;
   try {
     resposta = await fetch(`/api${caminho}`, {
@@ -63,12 +86,16 @@ async function requisitar<Resposta>(caminho: string, opcoes: RequestInit = {}): 
       headers: { "Content-Type": "application/json", ...opcoes.headers },
     });
   } catch {
-    throw new Error("Não foi possível falar com o servidor. Feche e abra o Orquestrador de novo.");
+    throw new Error(t("chatETelas.erro.semServidor"));
   }
 
   const corpo: unknown = resposta.status === 204 ? null : await resposta.json().catch(() => null);
   if (!resposta.ok) {
-    throw new ErroDaApi(extrairMensagem(corpo) ?? `O servidor respondeu com erro ${resposta.status}.`, resposta.status);
+    throw new ErroDaApi(
+      extrairMensagem(corpo) ?? `O servidor respondeu com erro ${resposta.status}.`,
+      resposta.status,
+      extrairMotivo(corpo),
+    );
   }
   return corpo as Resposta;
 }
@@ -91,10 +118,12 @@ export interface AnexoParaEnvio {
  * Uma nota, prévia ou artefato que o usuário ligou ao terminal no canvas: vai
  * no próximo pedido como contexto. Nota leva o texto (cortado); prévia, o
  * endereço; artefato, o arquivo na pasta de entrada (`chat/<arquivo>` ou
- * `orquestradores/<id>/<arquivo>`), que o servidor troca pelo caminho no disco.
+ * `orquestradores/<id>/<arquivo>`), que o servidor troca pelo caminho no disco;
+ * shell, a pasta (`caminho`) e as últimas linhas da saída (`conteudo`);
+ * navegador do agente, o endereço atual.
  */
 export interface ItemLigadoParaEnvio {
-  tipo: "nota" | "previa" | "artefato";
+  tipo: "nota" | "previa" | "artefato" | "shell" | "navegador";
   titulo: string;
   conteudo?: string;
   url?: string;
@@ -189,6 +218,41 @@ export const api = {
 
   listarPredefinicoes: () => requisitar<DadosDaPredefinicao[]>("/predefinicoes"),
 
+  /**
+   * Os motores que o app conhece (os embutidos, na ordem, e depois os agentes ACP cadastrados) e se cada CLI está
+   * instalado, com a versão e o login. Servidor antigo (404) ou falha: quem chama trata como "não foi possível verificar".
+   */
+  listarMotores: () => requisitar<SituacaoDoMotor[]>("/motores"),
+
+  /** Verifica de novo um motor só, sem cache e sem gastar cota. 404: o motor não existe (mais). */
+  testarMotor: (motor: string) =>
+    requisitar<SituacaoDoMotor>(`/motores/${encodeURIComponent(motor)}/testar`, { method: "POST" }),
+
+  /** As duas contas do Claude Code (principal e secundária): login, plano e até quando o limite de uso as esgota. */
+  listarContasDoClaude: () => requisitar<ListagemDeContasDoClaude>("/contas-do-claude"),
+
+  /** Abre o login da conta no navegador (202); a conexão se confirma consultando `listarContasDoClaude`. */
+  entrarNaContaDoClaude: (conta: ContaDoClaude) =>
+    requisitar<{ conta: ContaDoClaude; iniciado: boolean }>(`/contas-do-claude/${conta}/entrar`, { method: "POST" }),
+
+  /** Desconecta a conta (logout) e devolve a situação dela. */
+  sairDaContaDoClaude: (conta: ContaDoClaude) =>
+    requisitar<{ conta: SituacaoDaContaDoClaude }>(`/contas-do-claude/${conta}/sair`, { method: "POST" }),
+
+  /** Os agentes ACP cadastrados e os modelos prontos para cadastrar. */
+  listarAgentes: () => requisitar<ListagemDeAgentes>("/agentes"),
+
+  /** Cadastra um agente ACP; 400 com a mensagem do servidor se algum campo não serve. */
+  cadastrarAgente: (dados: DadosDoAgenteAcp) =>
+    requisitar<AgenteAcp>("/agentes", { method: "POST", body: JSON.stringify(dados) }),
+
+  /** Troca tudo de um agente cadastrado (o que fica de fora deixa de valer); 404 se ele não existe mais. */
+  alterarAgente: (id: string, dados: DadosDoAgenteAcp) =>
+    requisitar<AgenteAcp>(`/agentes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(dados) }),
+
+  /** Remove um agente cadastrado; 409 (com a mensagem de quais Orquestradores o usam) se algum ainda o usa. */
+  removerAgente: (id: string) => requisitar<null>(`/agentes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   /** Aplica uma predefinição (ex.: modo econômico) à configuração; devolve o resumo atualizado. */
   aplicarPredefinicao: (id: string, predefinicao: NomeDaPredefinicao) =>
     requisitar<ResumoDoOrquestrador>(`/orquestradores/${encodeURIComponent(id)}/configuracao/predefinicao`, {
@@ -202,7 +266,13 @@ export const api = {
 
   /** O esforço que o Claude Code usaria em "padrao" para estes modelos, nesta pasta (formulário de criação). */
   lerEsforcoHerdado: (modeloDoOrquestrador: ModeloClaude, modeloDosSubagentes: ModeloClaude, pasta: string) => {
-    const parametros = new URLSearchParams({ modeloDoOrquestrador, modeloDosSubagentes });
+    // Os motores vão explícitos: sem eles, o servidor usaria o motor padrão dos novos, que pode não ser o Claude Code.
+    const parametros = new URLSearchParams({
+      motorDoOrquestrador: "claude-code",
+      motorDosSubagentes: "claude-code",
+      modeloDoOrquestrador,
+      modeloDosSubagentes,
+    });
     if (pasta !== "") {
       parametros.set("pasta", pasta);
     }
@@ -223,20 +293,25 @@ export const api = {
     }),
 
   /**
-   * Guarda um pedido na fila do Orquestrador (texto, modo e os itens ligados
-   * agora e as prévias abertas: anexos não entram). Ele sai sozinho quando o turno atual terminar
+   * Guarda um pedido na fila do Orquestrador (texto, modo, anexos e os itens ligados
+   * agora e as prévias abertas). Ele sai sozinho quando o turno atual terminar
    * concluído, ou com `enviarDaFila`. Recusado (409) com a fila cheia.
    */
   enfileirarPedido: (
     id: string,
     texto: string,
     modo: ModoDoTurno = "execucao",
+    anexos: readonly AnexoParaEnvio[] = [],
     itensLigados?: readonly ItemLigadoParaEnvio[],
     previasAbertas?: readonly string[],
   ) =>
     requisitar<{ pedidoId: string }>(`/orquestradores/${encodeURIComponent(id)}/fila`, {
       method: "POST",
-      body: JSON.stringify({ texto, modo, ...comItensLigados(itensLigados), ...comPreviasAbertas(previasAbertas) }),
+      body: JSON.stringify({
+        texto,
+        modo,
+        ...(anexos.length > 0 ? { anexos } : {}),
+        ...comItensLigados(itensLigados), ...comPreviasAbertas(previasAbertas) }),
     }),
 
   removerDaFila: (id: string, pedidoId: string) =>
@@ -271,8 +346,40 @@ export const api = {
   limparConversa: (id: string) =>
     requisitar<ResumoDoOrquestrador>(`/orquestradores/${encodeURIComponent(id)}/conversa/limpar`, { method: "POST" }),
 
+  /** Os comandos de barra do prompt deste Orquestrador, para o motor dele (o do app, o do motor, skills e plugins). */
+  listarComandos: (id: string) => requisitar<ListaDeComandos>(`/orquestradores/${encodeURIComponent(id)}/comandos`),
+
+  /** Roda um comando de barra do motor (`texto` inteiro, com a barra). 400 com o motivo; 409 com um pedido rodando. */
+  enviarComando: (id: string, texto: string) =>
+    requisitar<{ aceito: true }>(`/orquestradores/${encodeURIComponent(id)}/comando`, {
+      method: "POST",
+      body: JSON.stringify({ texto }),
+    }),
+
+  /** Pergunta de lado (/btw): a resposta chega pelos eventos `btw_*` e não entra na conversa. */
+  perguntarDeLado: (id: string, pergunta: string) =>
+    requisitar<{ btwId: string }>(`/orquestradores/${encodeURIComponent(id)}/btw`, {
+      method: "POST",
+      body: JSON.stringify({ pergunta }),
+    }),
+
   cancelar: (id: string) =>
     requisitar<{ cancelando: boolean }>(`/orquestradores/${encodeURIComponent(id)}/cancelar`, { method: "POST" }),
+
+  /** Permite ou recusa o pedido de permissão para usar uma integração; ao permitir, o servidor retoma o Orquestrador. */
+  resolverPermissao: (orquestradorId: string, pedidoId: string, resolucao: "permitida" | "recusada") =>
+    requisitar<{ pedido: PedidoDePermissao }>(
+      `/orquestradores/${encodeURIComponent(orquestradorId)}/permissoes/${encodeURIComponent(pedidoId)}`,
+      { method: "POST", body: JSON.stringify({ resolucao }) },
+    ),
+
+  /** Pausa o pedido em andamento sem perder onde estava. Recusado (409) sem pedido rodando ou já pausado. */
+  pausar: (id: string) =>
+    requisitar<{ pausa: DadosDaPausa }>(`/orquestradores/${encodeURIComponent(id)}/pausar`, { method: "POST" }),
+
+  /** Tira da pausa: congelado, segue de onde parou; na retomada, abre um turno novo na mesma conversa. 409 sem pausa. */
+  continuar: (id: string) =>
+    requisitar<{ modo: ModoDaPausa }>(`/orquestradores/${encodeURIComponent(id)}/continuar`, { method: "POST" }),
 
   removerOrquestrador: (id: string) =>
     requisitar<null>(`/orquestradores/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -402,6 +509,9 @@ export const api = {
   /** O chat inteiro; a resposta em andamento já vem com o texto acumulado. */
   lerChat: () => requisitar<EstadoDoChat>("/chat"),
 
+  /** Quem responde agora: o motor do Automático, o do chat e o da melhoria do pedido e da escuta. */
+  lerMotoresDoChat: () => requisitar<MotoresDoChat>("/chat/motores"),
+
   /**
    * Pergunta nova; a resposta chega pelos eventos. Recusada (409) durante outra resposta.
    * `origem`: só nas perguntas que não foram digitadas (ex.: "escuta"); a mensagem a guarda.
@@ -423,8 +533,8 @@ export const api = {
   /**
    * Diz se o trecho transcrito pela escuta é uma pergunta e, sendo, devolve a
    * pergunta pronta para o chat. Não envia nada ao chat. Recusado com 400
-   * (trecho inválido); 502 e 503 quando o Claude Code falha ou não está
-   * disponível. Abortar o `sinal` cancela.
+   * (trecho inválido); 502 e 503 quando o motor (o do chat, ou o padrão) falha
+   * ou não está disponível. Abortar o `sinal` cancela.
    */
   classificarNaEscuta: (pedido: PedidoDeClassificacaoDaEscuta, sinal?: AbortSignal) =>
     requisitar<ClassificacaoDaEscuta>("/escuta/classificar", {
@@ -436,7 +546,11 @@ export const api = {
       ...(sinal ? { signal: sinal } : {}),
     }),
 
-  /** Modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas. */
+  /**
+   * Motor (`null` = Automático), modelo e/ou esforço do chat; a escolha vira o padrão das próximas perguntas.
+   * Trocar o motor sem o modelo leva o modelo para o do motor novo. 400 para motor desconhecido ou modelo que não
+   * serve ao motor.
+   */
   alterarPreferenciasDoChat: (alteracao: Partial<PreferenciasDoChat>) =>
     requisitar<PreferenciasDoChat>("/chat/preferencias", { method: "PATCH", body: JSON.stringify(alteracao) }),
 
@@ -448,10 +562,26 @@ export const api = {
   autorizarAlteracoesDoChat: (autorizado: boolean) =>
     requisitar<{ autorizado: boolean }>("/chat/autorizacao", { method: "PATCH", body: JSON.stringify({ autorizado }) }),
 
+  /** Grava no servidor como o usuário resolveu o cartão de ação `indice` da mensagem. */
+  resolverAcaoDoChat: (mensagemId: string, indice: number, resolucao: ResolucaoDaAcao) =>
+    requisitar<{ resolucao: ResolucaoDaAcao }>(`/chat/mensagens/${encodeURIComponent(mensagemId)}/acoes/${indice}`, {
+      method: "PUT",
+      body: JSON.stringify({ resolucao }),
+    }),
+
   cancelarRespostaDoChat: () => requisitar<{ cancelando: boolean }>("/chat/cancelar", { method: "POST" }),
+
+  /** Congela a resposta em andamento; o servidor confirma com `resposta_pausada`. 409 sem o que pausar (ou no Windows). */
+  pausarRespostaDoChat: () => requisitar<{ pausada: boolean }>("/chat/pausar", { method: "POST" }),
+
+  /** A resposta pausada segue de onde parou; o servidor confirma com `resposta_continuada`. */
+  continuarRespostaDoChat: () => requisitar<{ continuada: boolean }>("/chat/continuar", { method: "POST" }),
 
   /** Conversa nova ("/clear"): o servidor confirma com o evento `conversa_limpa`. Recusado (409) durante a resposta. */
   limparChat: () => requisitar<unknown>("/chat/limpar", { method: "POST" }),
+
+  /** Os comandos de barra que rodam no chat rápido agora (o /clear e os do motor que vão crus, pela autorização). */
+  listarComandosDoChat: () => requisitar<ListaDeComandos>("/chat/comandos"),
 
   enderecoDoAnexoDoChat: (arquivo: string) => `/api/chat/anexos/${encodeURIComponent(arquivo)}`,
 

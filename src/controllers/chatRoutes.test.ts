@@ -18,6 +18,7 @@ import { ServicoDeChat } from "../chat/ServicoDeChat";
 import { ArmazemDeAnexosEmArquivo } from "../infraestrutura/arquivos/ArmazemDeAnexosEmArquivo";
 import { RepositorioDoChatEmArquivo } from "../infraestrutura/arquivos/RepositorioDoChatEmArquivo";
 import { ControleDeExecucoesEmMemoria } from "../infraestrutura/execucoes/ControleDeExecucoesEmMemoria";
+import { listaDoClaude } from "../orquestracao/ComandosDoMotor";
 import { CanalDoChat, criarChatRoutes } from "./chatRoutes";
 
 const uso = { duracaoMs: 1, tokensDeEntrada: 1, tokensDeSaida: 1, modeloUsado: null };
@@ -54,8 +55,11 @@ describe("rotas do chat", () => {
   let motor: MotorDoTeste;
   let repositorio: RepositorioDoChatEmArquivo;
   let ids: number;
+  /** O congelador do teste congela só enquanto isto for verdadeiro (há processo vivo, fora do Windows). */
+  let podeCongelar: boolean;
 
   beforeEach(async () => {
+    podeCongelar = true;
     pasta = await mkdtemp(path.join(tmpdir(), "rotas-chat-teste-"));
     ids = 0;
     motor = new MotorDoTeste();
@@ -65,16 +69,29 @@ describe("rotas do chat", () => {
     const servico = new ServicoDeChat({
       repositorio,
       motor,
+      comandos: {
+        listar: async ({ modo, nivelDePermissao }) =>
+          listaDoClaude({
+            init: null,
+            descobertos: [
+              { nome: "revisar", descricao: "Skill de revisão", tipo: "skill" },
+              { nome: "deploy", descricao: "Comando personalizado", tipo: "comando" },
+            ],
+            modo,
+            nivelDePermissao,
+          }),
+      },
       projetos: { listarProjetos: async () => [], listarOrquestradores: async () => [] },
       subagentes: { listarSubagentesProntos: async () => [] },
       anexos,
       publicador: canal,
-      execucoes: new ControleDeExecucoesEmMemoria(),
+      execucoes: new ControleDeExecucoesEmMemoria({ congelar: () => podeCongelar, descongelar: () => true }),
       pastaDaSessao: repositorio.pastaDaSessao,
       pastaDosProjetos: pasta,
       pastaDeArtefatos: path.join(pasta, "artefatos", "entrada", "chat"),
       gerarId: () => `id${++ids}`,
       agora: () => new Date("2026-11-04T12:00:00Z"),
+      podePausar: true,
     });
 
     const aplicacao = express();
@@ -130,10 +147,11 @@ describe("rotas do chat", () => {
       sessaoId: "sessao-1",
       situacao: "ocioso",
       alteracoesAutorizadas: false,
-      preferencias: { modelo: "opus", esforco: "alto", permitirArtefatosOnline: false },
+      preferencias: { motor: null, modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: false },
       mensagens: [],
       ultimaSequencia: 0,
       cota: null,
+      podePausar: true,
     });
   });
 
@@ -334,27 +352,69 @@ describe("rotas do chat", () => {
   it("PATCH /chat/preferencias altera e valida", async () => {
     const ok = await enviar("/chat/preferencias", "PATCH", { modelo: "fable" });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ modelo: "fable", esforco: "alto", permitirArtefatosOnline: false });
+    expect(await ok.json()).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
 
     const modelo = await enviar("/chat/preferencias", "PATCH", { modelo: "gpt" });
     expect(modelo.status).toBe(400);
-    expect(await modelo.json()).toEqual({ erro: "Modelo inválido." });
+    expect(await modelo.json()).toEqual({ erro: "Modelo inválido. Use fable, opus, sonnet ou haiku." });
 
     const esforco = await enviar("/chat/preferencias", "PATCH", { esforco: "enorme" });
     expect(esforco.status).toBe(400);
     expect(await esforco.json()).toEqual({ erro: "Esforço inválido." });
   });
 
+  it("PATCH /chat/preferencias escolhe o motor: o modelo vai para o do CLI, e o Automático volta ao do Claude", async () => {
+    const codex = await enviar("/chat/preferencias", "PATCH", { motor: "codex" });
+    expect(codex.status).toBe(200);
+    expect(await codex.json()).toEqual({ motor: "codex", modelo: "padrao", esforco: "medio", permitirArtefatosOnline: false });
+
+    const comModelo = await enviar("/chat/preferencias", "PATCH", { modelo: "gpt-5-codex" });
+    expect(await comModelo.json()).toMatchObject({ motor: "codex", modelo: "gpt-5-codex" });
+
+    const automatico = await enviar("/chat/preferencias", "PATCH", { motor: null });
+    expect(await automatico.json()).toEqual({ motor: null, modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: false });
+    expect(((await (await fetch(`${base}/chat`)).json()) as { preferencias: unknown }).preferencias).toMatchObject({ motor: null });
+  });
+
+  it("GET /chat/motores diz quem responde: o Automático, o chat e as chamadas curtas", async () => {
+    const lerMotores = async () => (await fetch(`${base}/chat/motores`)).json();
+    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "claude-code", chamadasCurtas: "claude-code" });
+
+    await enviar("/chat/preferencias", "PATCH", { motor: "antigravity" });
+    expect(await lerMotores()).toEqual({ automatico: "claude-code", chat: "antigravity", chamadasCurtas: "antigravity" });
+  });
+
+  it("PATCH /chat/preferencias recusa com 400 o motor desconhecido e o modelo que não serve ao motor", async () => {
+    const desconhecido = await enviar("/chat/preferencias", "PATCH", { motor: "qwen-code" });
+    expect(desconhecido.status).toBe(400);
+    expect(await desconhecido.json()).toEqual({ erro: "Motor desconhecido: qwen-code." });
+
+    const malFormado = await enviar("/chat/preferencias", "PATCH", { motor: "Codex!" });
+    expect(malFormado.status).toBe(400);
+    expect(await malFormado.json()).toEqual({ erro: "Motor inválido." });
+
+    const claudeNoCodex = await enviar("/chat/preferencias", "PATCH", { motor: "codex", modelo: "opus" });
+    expect(claudeNoCodex.status).toBe(400);
+    expect(((await claudeNoCodex.json()) as { erro: string }).erro).toMatch(/^Modelo inválido para o Codex\. Use "padrao"/);
+
+    const idNoClaude = await enviar("/chat/preferencias", "PATCH", { motor: "claude-code", modelo: "gpt-5" });
+    expect(idNoClaude.status).toBe(400);
+    expect(await idNoClaude.json()).toEqual({ erro: "Modelo inválido. Use fable, opus, sonnet ou haiku." });
+
+    // Nada mudou com as recusas.
+    expect(((await (await fetch(`${base}/chat`)).json()) as { preferencias: unknown }).preferencias).toMatchObject({ motor: null, modelo: "sonnet" });
+  });
+
   it("PATCH /chat/preferencias liga e desliga os artefatos online, mantém o resto e recusa o que não é booleano", async () => {
     const ligar = await enviar("/chat/preferencias", "PATCH", { permitirArtefatosOnline: true });
     expect(ligar.status).toBe(200);
-    expect(await ligar.json()).toEqual({ modelo: "opus", esforco: "alto", permitirArtefatosOnline: true });
+    expect(await ligar.json()).toEqual({ motor: null, modelo: "sonnet", esforco: "medio", permitirArtefatosOnline: true });
 
     const outroCampo = await enviar("/chat/preferencias", "PATCH", { modelo: "fable" });
-    expect(await outroCampo.json()).toEqual({ modelo: "fable", esforco: "alto", permitirArtefatosOnline: true });
+    expect(await outroCampo.json()).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: true });
 
     const desligar = await enviar("/chat/preferencias", "PATCH", { permitirArtefatosOnline: false });
-    expect(await desligar.json()).toEqual({ modelo: "fable", esforco: "alto", permitirArtefatosOnline: false });
+    expect(await desligar.json()).toEqual({ motor: null, modelo: "fable", esforco: "medio", permitirArtefatosOnline: false });
 
     for (const valor of ["sim", 1, null]) {
       const invalido = await enviar("/chat/preferencias", "PATCH", { permitirArtefatosOnline: valor });
@@ -375,6 +435,25 @@ describe("rotas do chat", () => {
     expect(revogar.status).toBe(200);
     expect(await revogar.json()).toEqual({ autorizado: false });
     expect(((await (await fetch(`${base}/chat`)).json()) as { alteracoesAutorizadas: boolean }).alteracoesAutorizadas).toBe(false);
+  });
+
+  it("GET /chat/comandos lista só o que roda: skills, personalizados e /init só com as alterações autorizadas", async () => {
+    const nomes = async (): Promise<string[]> => {
+      const resposta = await fetch(`${base}/chat/comandos`);
+      expect(resposta.status).toBe(200);
+      const lista = (await resposta.json()) as { motor: string; comandos: { nome: string; disponivel: boolean }[] };
+      expect(lista.motor).toBe("claude-code");
+      expect(lista.comandos.every((comando) => comando.disponivel)).toBe(true);
+      return lista.comandos.map((comando) => comando.nome);
+    };
+
+    expect(await nomes()).toEqual(["clear", "compact", "context", "usage", "cost", "security-review"]);
+
+    await enviar("/chat/autorizacao", "PATCH", { autorizado: true });
+    expect(await nomes()).toEqual(["clear", "compact", "context", "usage", "cost", "init", "security-review", "revisar", "deploy"]);
+
+    await enviar("/chat/autorizacao", "PATCH", { autorizado: false });
+    expect(await nomes()).not.toContain("revisar");
   });
 
   it("PATCH /chat/autorizacao recusa corpo inválido com 400", async () => {
@@ -411,6 +490,57 @@ describe("rotas do chat", () => {
 
     const estado = (await (await fetch(`${base}/chat`)).json()) as { mensagens: { situacao: string }[] };
     expect(estado.mensagens[1]?.situacao).toBe("cancelada");
+  });
+
+  it("POST /chat/pausar e /chat/continuar: 202 na pausa e na volta, 409 fora de hora", async () => {
+    expect((await enviar("/chat/pausar", "POST")).status).toBe(409);
+    expect((await enviar("/chat/continuar", "POST")).status).toBe(409);
+
+    await enviar("/chat/mensagens", "POST", { texto: "oi" });
+    await expect.poll(() => motor.perguntas.length).toBe(1);
+    expect((await enviar("/chat/continuar", "POST")).status).toBe(409);
+
+    const pausa = await enviar("/chat/pausar", "POST");
+    expect(pausa.status).toBe(202);
+    expect(await pausa.json()).toEqual({ pausada: true });
+    const repetida = await enviar("/chat/pausar", "POST");
+    expect(repetida.status).toBe(409);
+    expect(await repetida.json()).toEqual({ erro: "A resposta já está pausada." });
+
+    const pausado = (await (await fetch(`${base}/chat`)).json()) as {
+      situacao: string;
+      podePausar: boolean;
+      mensagens: { situacao: string; pausadaDesde?: string }[];
+    };
+    expect(pausado).toMatchObject({ situacao: "respondendo", podePausar: true });
+    expect(pausado.mensagens[1]).toMatchObject({ situacao: "respondendo", pausadaDesde: "2026-11-04T12:00:00.000Z" });
+    expect((await enviar("/chat/mensagens", "POST", { texto: "outra" })).status).toBe(409);
+
+    expect((await enviar("/chat/continuar", "POST")).status).toBe(202);
+    expect((await enviar("/chat/continuar", "POST")).status).toBe(409);
+    motor.terminar(sucesso("pronto"));
+    await aguardarOcioso();
+
+    const recebido = await lerSse(`${base}/chat/eventos`, (texto) => texto.includes("resposta_concluida"));
+    expect(recebido).toContain('"tipo":"resposta_pausada"');
+    expect(recebido).toContain('"tipo":"resposta_continuada"');
+  });
+
+  it("POST /chat/pausar: 409 quando não há processo para congelar; cancelar vale com a resposta pausada", async () => {
+    podeCongelar = false;
+    await enviar("/chat/mensagens", "POST", { texto: "oi" });
+    await expect.poll(() => motor.perguntas.length).toBe(1);
+    const recusada = await enviar("/chat/pausar", "POST");
+    expect(recusada.status).toBe(409);
+    expect(await recusada.json()).toEqual({ erro: "Não dá para pausar a resposta agora." });
+
+    podeCongelar = true;
+    expect((await enviar("/chat/pausar", "POST")).status).toBe(202);
+    expect((await enviar("/chat/cancelar", "POST")).status).toBe(202);
+    await aguardarOcioso();
+    const estado = (await (await fetch(`${base}/chat`)).json()) as { mensagens: { situacao: string }[] };
+    expect(estado.mensagens[1]).toEqual(expect.objectContaining({ situacao: "cancelada" }));
+    expect(estado.mensagens[1]).not.toHaveProperty("pausadaDesde");
   });
 
   it("POST /chat/limpar: 409 durante a resposta, 200 com zero mensagens depois", async () => {

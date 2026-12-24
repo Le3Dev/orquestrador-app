@@ -1,3 +1,4 @@
+import { fixarIdiomaParaTestes } from "../../i18n";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { api } from "../../shared/api/cliente";
@@ -5,8 +6,16 @@ import type { DadosDasPreferencias, JanelaDaCota, LeituraDeMemoria } from "../..
 import type { AjustesDoAplicativo } from "../../shared/hooks/useAjustesDoAplicativo";
 import { esquecerAutorrecuperacao } from "../../shared/hooks/useAutorrecuperacao";
 import { CHAVE_DAS_PREFERENCIAS_DA_TELA, usePreferenciasDaTela } from "../../shared/hooks/usePreferenciasDaTela";
+import { tocarSomDaPergunta, tocarSomDoErro, tocarSomDoTermino } from "../../shared/canvas/somDaPergunta";
 import type { EstadoDaAtualizacao } from "../../shared/ponteDoDesktop";
-import { type AbaDasConfiguracoes, ConfiguracoesDoApp } from "./ConfiguracoesDoApp";
+import { type AbaDasConfiguracoes, ConfiguracoesDoApp, type IdAntigoDaAba } from "./ConfiguracoesDoApp";
+
+vi.mock("../../shared/canvas/somDaPergunta", async (original) => ({
+  ...(await original<typeof import("../../shared/canvas/somDaPergunta")>()),
+  tocarSomDaPergunta: vi.fn(),
+  tocarSomDoTermino: vi.fn(),
+  tocarSomDoErro: vi.fn(),
+}));
 
 /** Lê as preferências pelo hook, como outro componente da tela faria. */
 function Leitor() {
@@ -25,7 +34,7 @@ function preferencias(sobrescrever: Partial<DadosDasPreferencias> = {}): DadosDa
 interface OpcoesDoRender {
   ajustes?: AjustesDoAplicativo;
   aberto?: boolean;
-  abaInicial?: AbaDasConfiguracoes;
+  abaInicial?: AbaDasConfiguracoes | IdAntigoDaAba;
   pedidosEmAndamento?: number;
   memoria?: LeituraDeMemoria | null;
   cota?: JanelaDaCota[] | null;
@@ -77,6 +86,8 @@ describe("ConfiguracoesDoApp", () => {
   beforeEach(() => {
     esquecerAutorrecuperacao();
     vi.spyOn(api, "lerPreferencias").mockResolvedValue(preferencias());
+    vi.spyOn(api, "listarMotores").mockResolvedValue([]);
+    vi.spyOn(api, "listarAgentes").mockResolvedValue({ agentes: [], modelosProntos: [] });
   });
 
   afterEach(() => {
@@ -92,24 +103,58 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     });
 
-    it("aberto: painel posicionado à direita, abaixo da ilha, e cinco abas", async () => {
+    it("aberto: painel posicionado à direita, abaixo da ilha, e seis abas", async () => {
       renderizar();
       await esperar();
 
       const painel = screen.getByRole("region", { name: "Configurações" });
       expect(painel).toHaveClass("configuracoes-do-app");
-      expect(painel).toHaveStyle({ top: "66px" });
+      expect(painel).toHaveStyle({ top: "74px" });
       const abas = within(screen.getByRole("tablist", { name: "Seções de Configurações" })).getAllByRole("tab");
-      expect(abas.map((item) => item.textContent)).toEqual(["Padrões", "Sistema", "Conta", "Atualização", "Aparência"]);
-      expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
-      expect(aba("Padrões")).toHaveAttribute("tabindex", "0");
-      expect(aba("Sistema")).toHaveAttribute("tabindex", "-1");
-      expect(screen.getByRole("tabpanel", { name: "Padrões" })).toBeInTheDocument();
+      expect(abas.map((item) => item.textContent)).toEqual([
+        "Orquestradores",
+        "Motores",
+        "Uso",
+        "Conexões",
+        "Aparência",
+        "Conta",
+      ]);
+      expect(aba("Orquestradores")).toHaveAttribute("aria-selected", "true");
+      expect(aba("Orquestradores")).toHaveAttribute("tabindex", "0");
+      expect(aba("Uso")).toHaveAttribute("tabindex", "-1");
+      expect(screen.getByRole("tabpanel", { name: "Orquestradores" })).toBeInTheDocument();
+      expect(screen.queryByText("Computador e app")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["padroes", "Orquestradores"],
+      ["agentes", "Motores"],
+      ["sistema", "Uso"],
+      ["integracoes", "Conexões"],
+      ["atualizacao", "Conta"],
+    ] as const)("id antigo '%s' abre a aba %s", async (antigo, rotulo) => {
+      renderizar({ abaInicial: antigo });
+      await esperar();
+      expect(aba(rotulo)).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tabpanel", { name: rotulo })).toBeInTheDocument();
     });
 
     it("aceita um topo diferente (notificações empilhadas)", () => {
       render(<ConfiguracoesDoApp ajustes={ajustesFalsos()} aberto aoFechar={() => undefined} topo={180} />);
       expect(screen.getByRole("region", { name: "Configurações" })).toHaveStyle({ top: "180px" });
+    });
+
+    it("em inglês, mostra o seletor de idioma em Aparência", async () => {
+      fixarIdiomaParaTestes("en");
+      try {
+        renderizar({ abaInicial: "aparencia" });
+        const idiomas = await screen.findByRole("radiogroup", { name: "Language" });
+        expect(within(idiomas).getByRole("radio", { name: "Automatic" })).toBeInTheDocument();
+        expect(within(idiomas).getByRole("radio", { name: "English" })).toBeInTheDocument();
+        expect(within(idiomas).getByRole("radio", { name: "Português" })).toBeInTheDocument();
+      } finally {
+        fixarIdiomaParaTestes("pt-BR");
+      }
     });
 
     it("abaInicial escolhe a aba", async () => {
@@ -128,45 +173,78 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.getByRole("tabpanel", { name: "Conta" })).toBeInTheDocument();
     });
 
-    it("abaInicial desconhecida cai em Padrões", async () => {
+    it("a aba Motores mostra os motores do servidor e o cadastro de agentes ACP", async () => {
+      vi.spyOn(api, "listarMotores").mockResolvedValue([
+        {
+          motor: "codex",
+          rotulo: "Codex",
+          nomeCurto: "Codex",
+          tipo: "embutido",
+          instalado: true,
+          versao: "0.6.0",
+          caminho: null,
+          logado: false,
+          mensagem: null,
+          comandoDeLogin: "codex login",
+          aceitaModelosClaude: false,
+        },
+      ]);
+      renderizar({ abaInicial: "motores" });
+
+      const painel = screen.getByRole("tabpanel", { name: "Motores" });
+      expect(await within(painel).findByRole("article", { name: "Codex" })).toBeInTheDocument();
+      expect(within(painel).getByRole("button", { name: "Adicionar motor (ACP)" })).toBeInTheDocument();
+    });
+
+    it("abaInicial desconhecida cai em Orquestradores", async () => {
       renderizar({ abaInicial: "nada" as AbaDasConfiguracoes });
       await esperar();
-      expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
+      expect(aba("Orquestradores")).toHaveAttribute("aria-selected", "true");
     });
 
     it("as setas trocam de aba (com volta), Home e End vão às pontas, e o foco acompanha", async () => {
       renderizar();
       await esperar();
-      expect(aba("Padrões")).toHaveFocus();
+      expect(aba("Orquestradores")).toHaveFocus();
 
-      fireEvent.keyDown(aba("Padrões"), { key: "ArrowRight" });
-      expect(aba("Sistema")).toHaveAttribute("aria-selected", "true");
-      expect(aba("Sistema")).toHaveFocus();
-      fireEvent.keyDown(aba("Sistema"), { key: "ArrowRight" });
+      const ordem = ["Orquestradores", "Motores", "Uso", "Conexões", "Aparência", "Conta"];
+      for (const [indice, rotulo] of ordem.entries()) {
+        fireEvent.keyDown(aba(rotulo), { key: "ArrowRight" });
+        const proxima = ordem[(indice + 1) % ordem.length] as string;
+        expect(aba(proxima)).toHaveAttribute("aria-selected", "true");
+        expect(aba(proxima)).toHaveFocus();
+      }
+      fireEvent.keyDown(aba("Orquestradores"), { key: "ArrowLeft" });
+      expect(aba("Conta")).toHaveAttribute("aria-selected", "true");
+      fireEvent.keyDown(aba("Conta"), { key: "Home" });
+      expect(aba("Orquestradores")).toHaveFocus();
+      fireEvent.keyDown(aba("Orquestradores"), { key: "End" });
       expect(aba("Conta")).toHaveFocus();
-      fireEvent.keyDown(aba("Conta"), { key: "ArrowRight" });
-      expect(aba("Atualização")).toHaveFocus();
-      fireEvent.keyDown(aba("Atualização"), { key: "ArrowRight" });
-      expect(aba("Aparência")).toHaveFocus();
-      fireEvent.keyDown(aba("Aparência"), { key: "ArrowRight" });
-      expect(aba("Padrões")).toHaveFocus();
-      expect(aba("Padrões")).toHaveAttribute("aria-selected", "true");
-      fireEvent.keyDown(aba("Padrões"), { key: "ArrowLeft" });
-      expect(aba("Aparência")).toHaveAttribute("aria-selected", "true");
-      fireEvent.keyDown(aba("Aparência"), { key: "Home" });
-      expect(aba("Padrões")).toHaveFocus();
-      fireEvent.keyDown(aba("Padrões"), { key: "End" });
-      expect(aba("Aparência")).toHaveFocus();
     });
 
     it("clicar numa aba mostra só o painel dela", async () => {
       renderizar();
       await esperar();
-      fireEvent.click(aba("Sistema"));
+      fireEvent.click(aba("Uso"));
 
-      expect(screen.getByRole("tabpanel", { name: "Sistema" })).toBeInTheDocument();
-      expect(screen.queryByRole("tabpanel", { name: "Padrões" })).not.toBeInTheDocument();
-      expect(screen.getByRole("tabpanel", { name: "Sistema" })).toHaveAttribute("aria-labelledby", aba("Sistema").id);
+      expect(screen.getByRole("tabpanel", { name: "Uso" })).toBeInTheDocument();
+      expect(screen.queryByRole("tabpanel", { name: "Orquestradores" })).not.toBeInTheDocument();
+      expect(screen.getByRole("tabpanel", { name: "Uso" })).toHaveAttribute("aria-labelledby", aba("Uso").id);
+    });
+
+    it("cada aba abre no topo, sem a rolagem da aba anterior", async () => {
+      renderizar();
+      await esperar();
+      const corpo = screen.getByRole("tabpanel", { name: "Orquestradores" }).parentElement as HTMLElement;
+      corpo.scrollTop = 480;
+      expect(corpo.scrollTop).toBe(480);
+
+      fireEvent.click(aba("Uso"));
+      expect(corpo.scrollTop).toBe(0);
+
+      corpo.scrollTop = 200;
+      fireEvent.click(aba("Orquestradores"));
+      expect(corpo.scrollTop).toBe(0);
     });
   });
 
@@ -177,7 +255,7 @@ describe("ConfiguracoesDoApp", () => {
 
       reabrir(true);
       await esperar();
-      expect(aba("Padrões")).toHaveFocus();
+      expect(aba("Orquestradores")).toHaveFocus();
 
       reabrir(false);
       expect(screen.getByRole("button", { name: "Quem abriu" })).toHaveFocus();
@@ -187,7 +265,7 @@ describe("ConfiguracoesDoApp", () => {
       const { aoFechar } = renderizar();
       await esperar();
 
-      fireEvent.keyDown(aba("Padrões"), { key: "Escape" });
+      fireEvent.keyDown(aba("Orquestradores"), { key: "Escape" });
       expect(aoFechar).toHaveBeenCalledTimes(1);
 
       fireEvent.click(screen.getByRole("button", { name: "Fechar Configurações" }));
@@ -209,18 +287,20 @@ describe("ConfiguracoesDoApp", () => {
     });
   });
 
-  describe("aba Padrões", () => {
+  describe("aba Orquestradores", () => {
     const campo = () => screen.getByRole("textbox", { name: "Instruções gerais" });
     const botoesDeAcao = () => screen.getByRole("button", { name: "Salvar", hidden: true }).parentElement;
 
-    it("carrega as instruções com rótulo ⓘ, contador, ditado e a dica das variáveis", async () => {
+    it("carrega as instruções com rótulo ⓘ, contador, ditado, sem a dica das variáveis", async () => {
       renderizar();
       await esperar();
 
       expect(campo()).toHaveValue("Responda curto.");
       expect(screen.getByRole("button", { name: "O que é Instruções gerais" })).toBeInTheDocument();
       expect(screen.getByText("15 / 4.000")).toBeInTheDocument();
-      expect(campo()).toHaveAccessibleDescription(/Use \{\{pasta\}\} e \{\{nome\}\} para a pasta e o nome do orquestrador\./);
+      expect(campo()).not.toHaveAccessibleDescription();
+      expect(screen.queryByText(/Use \{\{pasta\}\} e \{\{nome\}\}/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/sem copiar/)).not.toBeInTheDocument();
     });
 
     it("Descartar e Salvar só aparecem com mudança, e Descartar volta ao texto salvo", async () => {
@@ -277,7 +357,7 @@ describe("ConfiguracoesDoApp", () => {
 
       fireEvent.click(aba("Aparência"));
       expect(screen.queryByRole("textbox", { name: "Instruções gerais" })).not.toBeInTheDocument();
-      fireEvent.click(aba("Padrões"));
+      fireEvent.click(aba("Orquestradores"));
 
       expect(campo()).toHaveValue("Rascunho.");
       expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
@@ -329,31 +409,46 @@ describe("ConfiguracoesDoApp", () => {
     });
   });
 
-  describe("aba Sistema", () => {
-    it("mostra o que a ilha passa, a Autorrecuperação do servidor e o botão dos Ajustes", async () => {
+  describe("aba Orquestradores, Funcionamento", () => {
+    it("mostra a Autorrecuperação do servidor, que grava na hora, e o botão dos Ajustes", async () => {
       const alterar = vi
         .spyOn(api, "alterarPreferencias")
         .mockImplementation(async (alteracao) => preferencias({ autorrecuperacao: alteracao.autorrecuperacao }));
-      const { ajustes } = renderizar({ abaInicial: "sistema" });
+      const { ajustes } = renderizar({ abaInicial: "orquestradores" });
       await esperar();
 
-      expect(screen.getByTestId("status-do-sistema")).toHaveTextContent("Memória tranquila");
       const chave = screen.getByRole("switch", { name: "Autorrecuperação" });
       expect(chave).toHaveAttribute("aria-checked", "true");
-      expect(chave).toHaveAccessibleDescription("Retoma sozinho quando o Claude trava ou a API falha.");
+      expect(chave).toHaveAccessibleDescription(/^Retoma sozinho quando o Claude trava\./);
 
       fireEvent.click(chave);
       await esperar();
       expect(alterar).toHaveBeenCalledWith({ autorrecuperacao: false });
       expect(chave).toHaveAttribute("aria-checked", "false");
 
-      fireEvent.click(screen.getByRole("button", { name: "Pastas e Claude Code…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Alterar a pasta dos projetos e o Claude Code" }));
       expect(ajustes.abrir).toHaveBeenCalledTimes(1);
     });
 
-    it("com a leitura de memória, mostra o cartão no lugar do status antigo, a tabela e o limite de abertos", async () => {
+    it("sem os Ajustes (navegador puro), não há o botão da pasta", async () => {
+      renderizar({ abaInicial: "orquestradores", ajustes: ajustesFalsos(false) });
+      await esperar();
+      expect(screen.queryByRole("button", { name: "Alterar a pasta dos projetos e o Claude Code" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("aba Uso", () => {
+    it("sem leitura de memória, mostra o status que a ilha passa; sem processos nem ajustes", async () => {
+      renderizar({ abaInicial: "uso" });
+      await esperar();
+      const painel = screen.getByRole("tabpanel", { name: "Uso" });
+      expect(within(painel).getByTestId("status-do-sistema")).toHaveTextContent("Memória tranquila");
+      expect(within(painel).queryByRole("switch")).not.toBeInTheDocument();
+    });
+
+    it("com a leitura de memória, mostra o cartão no lugar do status antigo", async () => {
       renderizar({
-        abaInicial: "sistema",
+        abaInicial: "uso",
         memoria: {
           totalBytes: 16 * 1024 ** 3,
           livreBytes: 6 * 1024 ** 3,
@@ -366,48 +461,49 @@ describe("ConfiguracoesDoApp", () => {
       await esperar();
       expect(screen.getByTestId("cartao-de-memoria")).toBeInTheDocument();
       expect(screen.queryByTestId("status-do-sistema")).not.toBeInTheDocument();
-      expect(screen.getByText("Abertos ao mesmo tempo")).toBeInTheDocument();
-      expect(screen.getByText("Até 20")).toBeInTheDocument();
     });
 
-    it("se a gravação falhar, volta ao valor anterior e mostra o erro no lugar da dica", async () => {
-      vi.spyOn(api, "alterarPreferencias").mockRejectedValue(new Error("Sem conexão."));
-      renderizar({ abaInicial: "sistema" });
-      await esperar();
-
-      fireEvent.click(screen.getByRole("switch", { name: "Autorrecuperação" }));
-      await esperar();
-
-      expect(screen.getByRole("switch", { name: "Autorrecuperação" })).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByText("Sem conexão.")).toHaveClass("cfgapp-erro");
-    });
-
-    it("sem os Ajustes (navegador puro), não há o botão de pastas", async () => {
-      renderizar({ abaInicial: "sistema", ajustes: ajustesFalsos(false) });
-      await esperar();
-      expect(screen.queryByRole("button", { name: "Pastas e Claude Code…" })).not.toBeInTheDocument();
-    });
-  });
-
-  describe("aba Conta", () => {
-    it("mostra as janelas da cota e, sem cota, a mensagem de que o uso vem depois do primeiro pedido", async () => {
+    it("a cota do Claude fica no topo da aba Uso; sem cota, a mensagem curta", async () => {
       const cota: JanelaDaCota[] = [{ nome: "5 horas", utilizacao: 0.42, renovaEm: null, situacao: "allowed" }];
-      const { reabrir } = renderizar({ abaInicial: "conta", cota });
+      const { reabrir } = renderizar({ abaInicial: "uso", cota });
       await esperar();
       expect(screen.getByRole("meter", { name: "Cota da sessão" })).toHaveAttribute("aria-valuenow", "42");
       reabrir(false);
     });
 
     it("sem cota: mensagem curta", async () => {
-      renderizar({ abaInicial: "conta" });
+      renderizar({ abaInicial: "uso" });
       await esperar();
-      expect(screen.getByText("O uso aparece depois do primeiro pedido.")).toBeInTheDocument();
+      expect(screen.getByText(/Uso indisponível/)).toBeInTheDocument();
     });
   });
 
-  describe("aba Atualização", () => {
+  describe("aba Conta", () => {
+    it("fica com a licença e a Versão; a cota não está mais aqui", async () => {
+      const cota: JanelaDaCota[] = [{ nome: "5 horas", utilizacao: 0.42, renovaEm: null, situacao: "allowed" }];
+      renderizar({ abaInicial: "conta", cota });
+      await esperar();
+      const painel = screen.getByRole("tabpanel", { name: "Conta" });
+      expect(within(painel).getAllByRole("heading", { level: 3 }).map((titulo) => titulo.textContent)).toEqual([
+        "Licença",
+        "Versão",
+      ]);
+      expect(within(painel).queryByRole("meter")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("aba Conta, seção Versão", () => {
     function estado(alteracoes: Partial<EstadoDaAtualizacao> = {}): EstadoDaAtualizacao {
-      return { situacao: "em-dia", versaoAtual: "0.3.0", versaoNova: null, progresso: null, mensagemDeErro: null, ...alteracoes };
+      return {
+        situacao: "em-dia",
+        versaoAtual: "0.3.0",
+        versaoNova: null,
+        progresso: null,
+        mensagemDeErro: null,
+        etapa: null,
+        orquestradoresTrabalhando: null,
+        ...alteracoes,
+      };
     }
 
     function instalarPonte(inicial: EstadoDaAtualizacao) {
@@ -421,48 +517,124 @@ describe("ConfiguracoesDoApp", () => {
       return atualizacao;
     }
 
-    it("sem a ponte (navegador), explica que só vale no app instalado", async () => {
-      renderizar({ abaInicial: "atualizacao" });
+    it("sem a ponte (navegador), explica que só vale no app instalado, logo abaixo da conta", async () => {
+      renderizar({ abaInicial: "conta" });
       await esperar();
-      expect(screen.getByText(/Funcionam só no app instalado/)).toBeInTheDocument();
+      const painel = screen.getByRole("tabpanel", { name: "Conta" });
+      expect(within(painel).getByRole("heading", { name: "Versão" })).toBeInTheDocument();
+      expect(within(painel).getByText("Atualizações automáticas")).toBeInTheDocument();
+      expect(within(painel).getByText("Só no app instalado.")).toBeInTheDocument();
     });
 
     it("em dia: mostra a versão e deixa procurar agora", async () => {
       const ponte = instalarPonte(estado());
-      renderizar({ abaInicial: "atualizacao" });
+      renderizar({ abaInicial: "conta" });
       await esperar();
 
       expect(screen.getByText("Versão 0.3.0")).toBeInTheDocument();
-      expect(screen.getByText("Você está na versão mais recente.")).toBeInTheDocument();
+      expect(screen.getByText("Você está na mais recente.")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Procurar agora" }));
       expect(ponte.verificar).toHaveBeenCalledTimes(1);
     });
 
     it("baixando: mostra o percentual numa barra de progresso", async () => {
       instalarPonte(estado({ situacao: "baixando", versaoNova: "0.3.1", progresso: 40 }));
-      renderizar({ abaInicial: "atualizacao" });
+      renderizar({ abaInicial: "conta" });
       await esperar();
 
       expect(screen.getByRole("progressbar", { name: "Download da atualização" })).toHaveAttribute("aria-valuenow", "40");
-      expect(screen.getByText(/A versão 0\.3\.1 está sendo baixada \(40%\)/)).toBeInTheDocument();
+      expect(screen.getByText("Baixando a 0.3.1 (40%).")).toBeInTheDocument();
     });
 
     it("pronta: reinicia direto sem pedidos, e com pedidos em andamento pede confirmação", async () => {
       const ponte = instalarPonte(estado({ situacao: "pronta", versaoNova: "v0.3.1" }));
-      const { reabrir } = renderizar({ abaInicial: "atualizacao" });
+      const { reabrir } = renderizar({ abaInicial: "conta" });
       await esperar();
       fireEvent.click(screen.getByRole("button", { name: "Reiniciar agora" }));
       expect(ponte.instalarAgora).toHaveBeenCalledTimes(1);
       reabrir(false);
 
       ponte.instalarAgora.mockClear();
-      renderizar({ abaInicial: "atualizacao", pedidosEmAndamento: 2 });
+      renderizar({ abaInicial: "conta", pedidosEmAndamento: 2 });
       await esperar();
       fireEvent.click(screen.getByRole("button", { name: "Reiniciar agora" }));
       expect(ponte.instalarAgora).not.toHaveBeenCalled();
       expect(screen.getByRole("alert")).toHaveTextContent("Há 2 pedidos em andamento; reiniciar agora vai cancelá-los.");
       fireEvent.click(screen.getByRole("button", { name: "Reiniciar mesmo assim" }));
       expect(ponte.instalarAgora).toHaveBeenCalledTimes(1);
+    });
+
+    /** A ponte do Mac: `instalarAgora` responde e há esperar e cancelar. */
+    function instalarPonteNova(inicial: EstadoDaAtualizacao, resposta = { iniciou: true, orquestradoresTrabalhando: 0 }) {
+      const atualizacao = {
+        obter: vi.fn(async () => inicial),
+        verificar: vi.fn(async () => inicial),
+        instalarAgora: vi.fn<(opcoes?: { forcar?: boolean }) => Promise<typeof resposta>>(async () => resposta),
+        instalarQuandoLivre: vi.fn(async () => undefined),
+        cancelarEspera: vi.fn(async () => undefined),
+        aoMudar: vi.fn(() => () => undefined),
+      };
+      janelaComPonte.electron = { desktop: true, atualizacao };
+      return atualizacao;
+    }
+
+    it("Mac baixando: a etapa na descrição e a barra indeterminada sem percentual", async () => {
+      instalarPonteNova(estado({ situacao: "baixando", versaoNova: "0.3.1", etapa: "Gerando o app" }));
+      renderizar({ abaInicial: "conta" });
+      await esperar();
+
+      expect(screen.getByText("Preparando a 0.3.1. Gerando o app…")).toBeInTheDocument();
+      const barra = screen.getByRole("progressbar", { name: "Preparo da atualização" });
+      expect(barra).toHaveClass("medidor-indeterminado");
+      expect(barra).not.toHaveAttribute("aria-valuenow");
+    });
+
+    it("Mac pronta: o app recusa com orquestradores trabalhando e a aba oferece esperar ou forçar", async () => {
+      const ponte = instalarPonteNova(estado({ situacao: "pronta", versaoNova: "0.3.1" }), {
+        iniciou: false,
+        orquestradoresTrabalhando: 1,
+      });
+      renderizar({ abaInicial: "conta" });
+      await esperar();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Reiniciar agora" }));
+      });
+      expect(ponte.instalarAgora).toHaveBeenLastCalledWith();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "1 orquestrador trabalhando. Reiniciar agora interrompe o trabalho dele.",
+      );
+      expect(screen.queryByRole("button", { name: "Reiniciar agora" })).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Reiniciar mesmo assim" }));
+      });
+      expect(ponte.instalarAgora).toHaveBeenLastCalledWith({ forcar: true });
+      fireEvent.click(screen.getByRole("button", { name: "Reiniciar quando terminarem" }));
+      expect(ponte.instalarQuandoLivre).toHaveBeenCalledTimes(1);
+    });
+
+    it("Mac aguardando: a espera na descrição e \"Cancelar espera\"", async () => {
+      const ponte = instalarPonteNova(estado({ situacao: "aguardando", versaoNova: "0.3.1", orquestradoresTrabalhando: 3 }));
+      renderizar({ abaInicial: "conta" });
+      await esperar();
+
+      expect(screen.getByText("A 0.3.1 está pronta. Reinicia quando 3 orquestradores terminarem.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Procurar agora" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar espera" }));
+      expect(ponte.cancelarEspera).toHaveBeenCalledTimes(1);
+    });
+
+    it("erro longo do Mac: a primeira linha na descrição e o log recolhido em \"Ver detalhes\"", async () => {
+      const log = "Falha ao gerar o app (código 1)\n> electron-builder --mac\n  ⨯ cannot find module\n  at Object.<anonymous>";
+      instalarPonteNova(estado({ situacao: "erro", mensagemDeErro: log }));
+      renderizar({ abaInicial: "conta" });
+      await esperar();
+
+      expect(screen.getByText("Não deu para procurar: Falha ao gerar o app (código 1)")).toBeInTheDocument();
+      const detalhes = screen.getByText("Ver detalhes").closest("details");
+      expect(detalhes).not.toHaveAttribute("open");
+      expect(detalhes?.querySelector("pre")).toHaveTextContent("cannot find module");
     });
   });
 
@@ -521,14 +693,21 @@ describe("ConfiguracoesDoApp", () => {
       expect(lerLeitor()).toMatchObject({ chatFixoNaEsquerda: true, ladoDoChatFixo: "direita" });
     });
 
-    it("visualizador de código e manter bixinhos: desligados por padrão, ligar grava e reflete em outro componente", async () => {
+    it("seções Tela e Avisos, nessa ordem", async () => {
       renderizar({ abaInicial: "aparencia" });
       await esperar();
-      const visualizador = screen.getByRole("switch", { name: "Visualizador de código" });
-      const bixinhos = screen.getByRole("switch", { name: "Manter bixinhos até limpar à mão" });
+      const painel = screen.getByRole("tabpanel", { name: "Aparência" });
+      expect(within(painel).getAllByRole("heading").map((item) => item.textContent)).toEqual(["Tela", "Avisos"]);
+    });
+
+    it("botão Arquivos e manter bixinhos: desligados por padrão, ligar grava e reflete em outro componente", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const visualizador = screen.getByRole("switch", { name: "Botão Arquivos nos terminais" });
+      const bixinhos = screen.getByRole("switch", { name: "Manter bixinhos que terminaram" });
       expect(visualizador).toHaveAttribute("aria-checked", "false");
       expect(bixinhos).toHaveAttribute("aria-checked", "false");
-      expect(bixinhos).toHaveAccessibleDescription("Desligado, os que terminam saem sozinhos do canvas.");
+      expect(bixinhos).toHaveAccessibleDescription("Desligado, eles saem sozinhos do canvas.");
 
       fireEvent.click(visualizador);
       fireEvent.click(bixinhos);
@@ -537,21 +716,92 @@ describe("ConfiguracoesDoApp", () => {
       expect(lerLeitor()).toMatchObject({ visualizadorDeCodigo: true, manterBixinhosAteLimpar: true });
     });
 
+    it("Sons da pergunta, do término e do erro: ligados por padrão; cada um desliga sozinho e grava só no front (localStorage)", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const pergunta = screen.getByRole("switch", { name: "Som de pergunta" });
+      const termino = screen.getByRole("switch", { name: "Som de pedido concluído" });
+      const erro = screen.getByRole("switch", { name: "Som de falha" });
+      for (const som of [pergunta, termino, erro]) {
+        expect(som).toHaveAttribute("aria-checked", "true");
+      }
+
+      fireEvent.click(termino);
+
+      expect(termino).toHaveAttribute("aria-checked", "false");
+      expect(pergunta).toHaveAttribute("aria-checked", "true");
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: true, somDoTermino: false, somDoErro: true });
+
+      fireEvent.click(pergunta);
+      fireEvent.click(erro);
+
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: false, somDoTermino: false, somDoErro: false });
+    });
+
+    it("Ouvir toca cada som, mesmo com ele desligado, sem mudar a preferência", async () => {
+      for (const tocar of [tocarSomDaPergunta, tocarSomDoTermino, tocarSomDoErro]) {
+        vi.mocked(tocar).mockClear();
+      }
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      fireEvent.click(screen.getByRole("switch", { name: "Som de falha" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Ouvir o som de pergunta" }));
+      fireEvent.click(screen.getByRole("button", { name: "Ouvir o som de pedido concluído" }));
+      fireEvent.click(screen.getByRole("button", { name: "Ouvir o som de falha" }));
+
+      expect(tocarSomDaPergunta).toHaveBeenCalledTimes(1);
+      expect(tocarSomDoTermino).toHaveBeenCalledTimes(1);
+      expect(tocarSomDoErro).toHaveBeenCalledTimes(1);
+      expect(lerLeitor()).toMatchObject({ somDaPergunta: true, somDoTermino: true, somDoErro: false });
+    });
+
+    it("Notificação no computador: ligada por padrão, independente dos sons; desligar grava", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const notificacao = screen.getByRole("switch", { name: "Notificação no computador" });
+      expect(notificacao).toHaveAttribute("aria-checked", "true");
+      expect(notificacao).toHaveAccessibleDescription(/^Com o app em segundo plano\./);
+      expect(screen.getByRole("button", { name: "O que é Notificação no computador" })).toBeInTheDocument();
+
+      fireEvent.click(notificacao);
+
+      expect(notificacao).toHaveAttribute("aria-checked", "false");
+      expect(lerLeitor()).toMatchObject({ notificacaoNoComputador: false, somDaPergunta: true, somDoTermino: true });
+    });
+
     it("Controles das janelas: Automático por padrão; escolher grava e reflete", async () => {
       renderizar({ abaInicial: "aparencia" });
       await esperar();
       const grupo = screen.getByRole("radiogroup", { name: "Controles das janelas" });
       expect(within(grupo).getAllByRole("radio").map((item) => item.textContent)).toEqual([
         "Automático",
-        "Estilo Mac",
-        "Estilo Windows",
+        "Mac",
+        "Windows",
       ]);
       expect(within(grupo).getByRole("radio", { name: "Automático" })).toHaveAttribute("aria-checked", "true");
 
-      fireEvent.click(within(grupo).getByRole("radio", { name: "Estilo Windows" }));
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Windows" }));
       expect(lerLeitor()).toMatchObject({ controlesDasJanelas: "windows" });
-      fireEvent.click(within(grupo).getByRole("radio", { name: "Estilo Mac" }));
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Mac" }));
       expect(lerLeitor()).toMatchObject({ controlesDasJanelas: "mac" });
+    });
+
+    it("Tema: Escuro por padrão; escolher grava", async () => {
+      renderizar({ abaInicial: "aparencia" });
+      await esperar();
+      const grupo = screen.getByRole("radiogroup", { name: "Tema" });
+      expect(within(grupo).getAllByRole("radio").map((item) => item.textContent)).toEqual([
+        "Automático",
+        "Escuro",
+        "Claro",
+      ]);
+      expect(within(grupo).getByRole("radio", { name: "Escuro" })).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Claro" }));
+      expect(lerLeitor()).toMatchObject({ tema: "claro" });
+      fireEvent.click(within(grupo).getByRole("radio", { name: "Automático" }));
+      expect(lerLeitor()).toMatchObject({ tema: "automatico" });
     });
   });
 });

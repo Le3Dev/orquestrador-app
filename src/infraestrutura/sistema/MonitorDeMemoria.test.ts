@@ -48,6 +48,33 @@ describe("MonitorDeMemoria", () => {
     expect(monitor.ultimaLeitura?.porOrquestrador).toEqual({ "orq-1": 0 });
     expect(monitor.ultimaLeitura?.agentesBytes).toBe(0);
   });
+
+  it("não começa uma medição nova enquanto a anterior não terminou", async () => {
+    const registro = new RegistroDeProcessos();
+    registro.registrar({ pid: 10, orquestradorId: "orq-1", sessaoId: "s1", iniciadoEm: "" });
+    const pendentes: Array<(memoria: Map<number, number>) => void> = [];
+    const monitor = new MonitorDeMemoria(
+      registro,
+      5_000,
+      null,
+      () => new Promise<Map<number, number>>((resolver) => pendentes.push(resolver)),
+    );
+
+    const primeira = monitor.medir();
+    // O tasklist da primeira ainda está rodando: não abre outro.
+    await monitor.medir();
+    expect(pendentes).toHaveLength(1);
+
+    pendentes[0]?.(new Map([[10, 1024]]));
+    await primeira;
+    expect(monitor.ultimaLeitura?.agentesBytes).toBe(1024);
+
+    // A anterior terminou: volta a medir.
+    const segunda = monitor.medir();
+    expect(pendentes).toHaveLength(2);
+    pendentes[1]?.(new Map());
+    await segunda;
+  });
 });
 
 const SAIDA_DO_VM_STAT = [

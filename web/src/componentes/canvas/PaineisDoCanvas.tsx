@@ -1,4 +1,14 @@
-import { type MouseEvent as EventoDeMouseDoReact, useCallback, useEffect, useId, useState } from "react";
+import { t } from "../../i18n";
+import { nomeDaCota } from "../../shared/hooks/useGruposDaCota";
+import {
+  lazy,
+  type MouseEvent as EventoDeMouseDoReact,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 
 import type { JanelaDaCota, LeituraDeMemoria } from "../../shared/api/tipos";
 import {
@@ -9,10 +19,19 @@ import {
   rotuloCurtoDaCota,
 } from "../../shared/formatacao";
 import { useRelogio } from "../../shared/hooks/useRelogio";
+import { type FonteDeEventosDasRotinas, useRotinas } from "../../shared/hooks/useRotinas";
+import { useRotinasNoDesktop } from "../../shared/hooks/useRotinasNoDesktop";
 import type { EstadoDoServidor } from "../../shared/hooks/useServidor";
 import { nivelDaMemoria } from "../../shared/memoria";
 import { IconeFechar } from "../Icones";
+import type { OrquestradorEscolhivel } from "../rotinas/EditorDeRotina";
 import { ATRIBUTO_DO_GATILHO, COTA_ALTA, PopoverDoUso } from "./PopoverDoUso";
+
+// O painel das rotinas fica fora do bundle principal: o código só é baixado na primeira vez que ele abre
+// (as rotinas em si, `useRotinas`, continuam sempre em dia). Enquanto chega, nada aparece no lugar.
+const PainelDeRotinas = lazy(() =>
+  import("../rotinas/PainelDeRotinas").then((modulo) => ({ default: modulo.PainelDeRotinas })),
+);
 
 /** Por quanto tempo o aviso de "reconectado" fica na tela. */
 const DURACAO_DO_AVISO_DE_VOLTA_MS = 10_000;
@@ -41,13 +60,13 @@ export function AvisoDeConexao({ servidor }: { servidor: EstadoDoServidor }) {
         <span className="ponto-de-status ponto-de-status-erro" />
         <div className="flex flex-col gap-0.5">
           <strong className="font-titulo text-[13px]">
-            Servidor desconectado · há {formatarDuracao(foraHa)}
+            {t("canvasConfiguracoes.paineis.desconectado", { duracao: formatarDuracao(foraHa) })}
           </strong>
           <span>
-            Os orquestradores pararam de responder. A tela reconecta sozinha assim que o servidor voltar.
+            {t("canvasConfiguracoes.paineis.pararam")}
           </span>
           <span className="mono text-muted">
-            o aplicativo religa o servidor sozinho; se não voltar, feche e abra o Orquestrador de novo
+            {t("canvasConfiguracoes.paineis.religa")}
           </span>
         </div>
       </div>
@@ -59,15 +78,14 @@ export function AvisoDeConexao({ servidor }: { servidor: EstadoDoServidor }) {
       <div className="aviso-de-conexao aviso-reconectado" role="status">
         <span className="ponto-de-status ponto-de-status-ok" />
         <div className="flex flex-col gap-0.5">
-          <strong className="font-titulo text-[13px]">Servidor reconectado</strong>
+          <strong className="font-titulo text-[13px]">{t("canvasConfiguracoes.paineis.reconectado")}</strong>
           {servidor.reiniciou && (
             <span>
-              Ele foi reiniciado: pedidos que estavam rodando aparecem como interrompidos. Reenvie se precisar — os
-              orquestradores lembram da conversa.
+              {t("canvasConfiguracoes.paineis.reiniciado")}
             </span>
           )}
         </div>
-        <button type="button" className="botao-icone" title="Fechar aviso" onClick={() => setMostrarVolta(false)}>
+        <button type="button" className="botao-icone" title={t("canvasConfiguracoes.paineis.fecharAviso")} onClick={() => setMostrarVolta(false)}>
           <IconeFechar tamanho={14} />
         </button>
       </div>
@@ -85,19 +103,77 @@ interface PropsDoErroDoCanvas {
   nivel?: "erro" | "aviso";
 }
 
-/** Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. */
+/**
+ * Falha ou recusa numa ação do canvas (ex.: criar uma nota), logo abaixo da barra. Compacto: a largura
+ * acompanha o texto (até um máximo) e o X no canto dispensa.
+ */
 export function ErroDoCanvas({ erro, aoFechar, nivel = "erro" }: PropsDoErroDoCanvas) {
   return (
-    <div
-      className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} mt-2 flex max-w-md items-start gap-2`}
-      role="alert"
-    >
-      <span className="flex-1">{erro}</span>
-      <button type="button" className="botao-icone shrink-0" title="Fechar aviso" onClick={aoFechar}>
-        <IconeFechar tamanho={14} />
+    <div className={`alert ${nivel === "aviso" ? "alert-warning" : "alert-error"} aviso-do-canvas`} role="alert">
+      <span>{erro}</span>
+      <button type="button" className="botao-icone" title={t("canvasConfiguracoes.paineis.fecharAviso")} aria-label={t("canvasConfiguracoes.paineis.fecharAviso")} onClick={aoFechar}>
+        <IconeFechar tamanho={12} />
       </button>
     </div>
   );
+}
+
+interface PropsDasRotinasDoCanvas {
+  /** O servidor respondeu há pouco: a cada vez que ele volta, a lista das rotinas é lida de novo. */
+  servidorConectado: boolean;
+  /** Os orquestradores que existem (a tela já os tem): quem pode receber o pedido de cada etapa. Nulo enquanto não chegaram. */
+  orquestradores: readonly OrquestradorEscolhivel[] | null;
+  /** O painel está aberto. Quem monta decide (um painel da barra por vez): abrir um fecha o outro. */
+  aberto: boolean;
+  /** Quem abre o painel é o item "Rotinas" do menu `+ Novo`; aqui só serve à notificação do Windows (`aoPedirPainel`). */
+  aoAbrir: () => void;
+  /** Esc ou o X do painel. */
+  aoFechar: () => void;
+  /**
+   * Quantas execuções aguardam aprovação: avisado na primeira leitura e a cada mudança. Quem monta mostra
+   * o número como selo no menu `+ Novo`, para a pendência aparecer mesmo com o painel fechado.
+   */
+  aoMudarAguardandoAprovacao: (total: number) => void;
+  /** Só para testes: troca a conexão ao vivo. */
+  criarFonte?: (endereco: string) => FonteDeEventosDasRotinas | null;
+}
+
+/**
+ * Rotinas no canvas: o painel, quando `aberto`, logo abaixo da ilha do nome. Não desenha botão: o acesso é o
+ * item "Rotinas" do menu `+ Novo`. Fica montado mesmo com o painel fechado: é ele que mantém as rotinas e as
+ * aprovações em dia (`aoMudarAguardandoAprovacao`) e avisa o app desktop quantas rotinas estão ativas (a
+ * janela fecha para a bandeja) e quando uma execução espera aprovação (notificação do Windows, cujo clique
+ * pede `aoAbrir`).
+ *
+ * Sem o servidor das rotinas (rota ainda não ligada, servidor fora), o painel
+ * mostra "Rotinas indisponíveis" e o canvas não quebra.
+ */
+export function RotinasDoCanvas({
+  servidorConectado,
+  orquestradores,
+  aberto,
+  aoAbrir,
+  aoFechar,
+  aoMudarAguardandoAprovacao,
+  criarFonte,
+}: PropsDasRotinasDoCanvas) {
+  const rotinas = useRotinas(servidorConectado, criarFonte);
+  const aguardandoAprovacao = rotinas.aprovacoesPendentes.length;
+  useRotinasNoDesktop({
+    carregada: rotinas.carregada,
+    ativas: rotinas.ativas,
+    aprovacoesPendentes: rotinas.aprovacoesPendentes,
+    aoPedirPainel: aoAbrir,
+  });
+  useEffect(() => {
+    aoMudarAguardandoAprovacao(aguardandoAprovacao);
+  }, [aguardandoAprovacao, aoMudarAguardandoAprovacao]);
+
+  return aberto ? (
+    <Suspense fallback={null}>
+      <PainelDeRotinas rotinas={rotinas} orquestradores={orquestradores} aoFechar={aoFechar} />
+    </Suspense>
+  ) : null;
 }
 
 interface PropsDoStatus {
@@ -109,7 +185,7 @@ interface PropsDoStatus {
 
 
 function descreverMemoria(memoria: LeituraDeMemoria): string {
-  return `Livre: ${formatarBytes(memoria.livreBytes)} de ${formatarBytes(memoria.totalBytes)}. Agentes: ${formatarBytes(memoria.agentesBytes)}. Servidor: ${formatarBytes(memoria.servidorBytes)}.`;
+  return t("canvasConfiguracoes.paineis.memoria", { livre: formatarBytes(memoria.livreBytes), total: formatarBytes(memoria.totalBytes), agentes: formatarBytes(memoria.agentesBytes), servidor: formatarBytes(memoria.servidorBytes) });
 }
 
 /** RAM livre do computador e quanto os agentes estão usando, com alerta quando aperta. */
@@ -125,9 +201,9 @@ function MedidorDeMemoria({ memoria }: { memoria: LeituraDeMemoria }) {
       <span className={`medidor ${nivel === "normal" ? "" : "medidor-alto"}`}>
         <span style={{ width: `${Math.round(usada * 100)}%` }} />
       </span>
-      {formatarBytes(memoria.livreBytes)} livres
+      {t("canvasConfiguracoes.paineis.livres", { livre: formatarBytes(memoria.livreBytes) })}
       {memoria.agentesBytes > 0 && (
-        <span className="status-extra text-muted">· agentes {formatarBytes(memoria.agentesBytes)}</span>
+        <span className="status-extra text-muted">· {t("canvasConfiguracoes.paineis.agentes", { agentes: formatarBytes(memoria.agentesBytes) })}</span>
       )}
     </span>
   );
@@ -169,11 +245,11 @@ function ResumoDoStatus({
   memoria,
   gatilho,
 }: Omit<PropsDoStatus, "trabalhando"> & { gatilho: GatilhoDoUso }) {
-  const leituras: LeituraDoResumo[] = (cota ?? []).map((janela) => ({
-    rotulo: rotuloCurtoDaCota(janela.nome),
+  const leituras: LeituraDoResumo[] = (cota ?? []).filter((janela) => janela.vencida !== true).map((janela) => ({
+    rotulo: `${nomeDaCota(janela)} · ${rotuloCurtoDaCota(janela.nome)}`,
     uso: janela.utilizacao,
     alto: janela.utilizacao >= COTA_ALTA,
-    linha: `${janela.nome}: ${formatarPercentual(janela.utilizacao)}${janela.renovaEm ? ` (renova ${formatarMomento(janela.renovaEm)})` : ""}`,
+    linha: `${nomeDaCota(janela)} · ${janela.nome}: ${formatarPercentual(janela.utilizacao)}${janela.renovaEm ? ` (${t("canvasConfiguracoes.paineis.renovaMin", { quando: formatarMomento(janela.renovaEm) })})` : ""}`,
   }));
   if (memoria !== null) {
     leituras.push({
@@ -191,18 +267,18 @@ function ResumoDoStatus({
     null,
   );
   const dica = [
-    ...(bixinhosAtivos > 0 ? [`${bixinhosAtivos} ${bixinhosAtivos === 1 ? "agente ativo" : "agentes ativos"}`] : []),
+    ...(bixinhosAtivos > 0 ? [t(bixinhosAtivos === 1 ? "canvasConfiguracoes.paineis.agenteAtivo" : "canvasConfiguracoes.paineis.agentesAtivos", { n: bixinhosAtivos })] : []),
     ...leituras.map((leitura) => leitura.linha),
   ].join("\n");
   return (
     <button
       {...propsDoGatilho(gatilho)}
       className={`status-resumo items-center gap-1.5 mono whitespace-nowrap ${leituras.some((leitura) => leitura.alto) ? "text-error" : "text-muted"}`}
-      title={`${dica}\nClique para ver o uso`}
+      title={`${dica}\n${t("canvasConfiguracoes.paineis.cliqueUso")}`}
       aria-label={dica}
       data-testid="resumo-do-status"
     >
-      {bixinhosAtivos > 0 && <span className="text-active">{bixinhosAtivos} ativos ·</span>}
+      {bixinhosAtivos > 0 && <span className="text-active">{t("canvasConfiguracoes.paineis.ativos", { n: bixinhosAtivos })} ·</span>}
       {principal !== null && (
         <>
           {principal.rotulo}
@@ -238,38 +314,39 @@ function ConteudoDoStatus({ trabalhando, bixinhosAtivos, cota, memoria }: PropsD
   return (
     <>
       <span className={`etiqueta shrink-0 ${trabalhando > 0 ? "etiqueta-ativa etiqueta-pulso" : ""}`}>
-        {trabalhando > 0 ? `${trabalhando} trabalhando` : "todos ociosos"}
+        {trabalhando > 0 ? t("canvasConfiguracoes.sistema.nTrabalhando", { n: trabalhando }) : t("canvasConfiguracoes.paineis.todosOciosos")}
       </span>
       {bixinhosAtivos > 0 && (
         <span className="status-detalhe mono text-active whitespace-nowrap">
-          {bixinhosAtivos} {bixinhosAtivos === 1 ? "agente ativo" : "agentes ativos"}
+          {t(bixinhosAtivos === 1 ? "canvasConfiguracoes.paineis.agenteAtivo" : "canvasConfiguracoes.paineis.agentesAtivos", { n: bixinhosAtivos })}
         </span>
       )}
       {cota !== null && cota.length > 0 ? (
         cota.map((janela) => (
           <button
-            key={janela.nome}
+            key={JSON.stringify([janela.motor, janela.nome])}
             {...propsDoGatilho(gatilho)}
             className="status-detalhe status-da-cota flex items-center gap-1.5 mono text-muted whitespace-nowrap"
-            aria-label={`Cota de ${janela.nome}: ${formatarPercentual(janela.utilizacao)}`}
-            title={`${janela.renovaEm ? `Renova ${formatarMomento(janela.renovaEm)} · ` : ""}Clique para ver o uso`}
+            aria-label={`${nomeDaCota(janela)} · ${t("canvasConfiguracoes.paineis.cotaDe", { nome: janela.nome })}: ${janela.vencida === true ? t("canvasConfiguracoes.paineis.renovouDesconhecido") : formatarPercentual(janela.utilizacao)}`}
+            title={`${janela.renovaEm && janela.vencida !== true ? `${t("canvasConfiguracoes.paineis.renova", { quando: formatarMomento(janela.renovaEm) })} · ` : ""}${t("canvasConfiguracoes.paineis.cliqueUso")}`}
           >
+            {nomeDaCota(janela)}
             <span className="rotulo-completo">{janela.nome}</span>
             <span className="rotulo-curto">{rotuloCurtoDaCota(janela.nome)}</span>
             <span className={`medidor ${janela.utilizacao >= COTA_ALTA ? "medidor-alto" : ""}`}>
-              <span style={{ width: `${Math.min(100, Math.round(janela.utilizacao * 100))}%` }} />
+              <span style={{ width: `${janela.vencida === true ? 0 : Math.min(100, Math.round(janela.utilizacao * 100))}%` }} />
             </span>
-            {formatarPercentual(janela.utilizacao)}
+            {janela.vencida === true ? "–" : formatarPercentual(janela.utilizacao)}
           </button>
         ))
       ) : (
         <button
           {...propsDoGatilho(gatilho)}
           className="status-detalhe status-da-cota flex items-center gap-1.5 mono text-muted whitespace-nowrap"
-          aria-label="Cota: ainda sem dados"
-          title="A cota aparece depois do primeiro pedido · Clique para ver o uso"
+          aria-label={t("canvasConfiguracoes.paineis.cotaSemDados")}
+          title={t("canvasConfiguracoes.paineis.cotaAparece")}
         >
-          cota —
+          {t("canvasConfiguracoes.paineis.cotaTraco")}
         </button>
       )}
       {memoria !== null && <MedidorDeMemoria memoria={memoria} />}

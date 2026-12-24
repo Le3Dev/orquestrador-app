@@ -6,7 +6,7 @@
  * abaixo da ilha da direita. Tudo mora na área do canvas (ao lado do chat
  * fixo, quando há), dentro do <ReactFlow>, mas fora do viewport: não escala
  * com o zoom. Medidas do protótipo aprovado: topo e lados a 16 px, ilhas de
- * 42 de altura e raio 12 (eram 48 e 14, antes de encolher ~12%), menu de 296, submenu de 340, notificação de 400.
+ * 50 de altura (controles de 36), menu de 296, submenu de 340, notificação de 400.
  * No app desktop não há faixa de título: o fundo das duas ilhas do topo arrasta
  * a janela (`ilha-arrasta`) e os controles dentro delas são `no-drag`. */
 
@@ -22,16 +22,33 @@
 .canvas-modo-invisivel .camada-das-configuracoes { display: none !important; }
 .camada-das-configuracoes { display: contents; }
 
+/* Vidro fosco (visual Aurora): o fundo, o desfoque e a borda âmbar moram num pseudo-elemento atrás do
+ * conteúdo, e não na própria ilha. Com `backdrop-filter` direto nela, a ilha viraria a raiz do fundo dos
+ * filhos (o menu Novo e o submenu perderiam o desfoque do canvas) e o bloco de contenção dos `fixed`
+ * (balões e popovers). A borda da ilha fica transparente só para guardar a medida. */
 .ilha {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 42px;
-  padding: 5px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  height: 50px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--raio-ilha);
+  box-shadow: var(--ilha-sombra);
+}
+.ilha::before, .menu-novo::after, .submenu-novo::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--ilha-borda);
+  border-radius: inherit;
+  background: var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  pointer-events: none;
 }
 
 /* ---------- Canto superior esquerdo: nome, divisor e + Novo ---------- */
@@ -66,7 +83,22 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  -webkit-app-region: drag;
+  /* NÃO arrasta a janela: o vão entre as ilhas deixa o canvas ser arrastado (pan). Só as ilhas arrastam. */
+  -webkit-app-region: no-drag;
+  pointer-events: none;
+}
+/* Maximizada ou em tela cheia, nem as ilhas arrastam a janela. */
+html.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
+/* Mac (`janela-no-mac`, ligada pela FaixaDeArrasto): o topo é de pegar e mover a janela, padrão do macOS.
+ * A faixa arrasta (sobreposta e fixa: nada desce) e fica atrás das ilhas, dos menus e das janelas, que
+ * vêm depois no DOM e a recortam com `no-drag`. Com zoom (maximizada) faixa e ilhas seguem arrastando. */
+html.janela-no-mac .faixa-de-arrasto { -webkit-app-region: drag; pointer-events: auto; }
+html.janela-no-mac.janela-maximizada .ilha-arrasta { -webkit-app-region: drag; }
+@media (display-mode: fullscreen) {
+  .ilha-arrasta { -webkit-app-region: no-drag; }
+  /* Tela cheia, nem no Mac: a faixa e as ilhas deixam de arrastar. */
+  html.janela-no-mac .faixa-de-arrasto { -webkit-app-region: no-drag; pointer-events: none; }
+  html.janela-no-mac.janela-maximizada .ilha-arrasta { -webkit-app-region: no-drag; }
 }
 /* No modo invisível a janela deixa os cliques passarem para o que está atrás: a faixa não captura nada. */
 html.modo-invisivel .faixa-de-arrasto { display: none; }
@@ -97,45 +129,55 @@ html.modo-invisivel .faixa-de-arrasto { display: none; }
   .submenu-do-seletor,
   .menu-do-novo,
   .menu-de-modelo-lista,
-  .cartao-da-atualizacao,
   .no-drag
 ) { -webkit-app-region: no-drag; }
 /* Os que vão para o <body> (portais) não ficam dentro de nenhum desses contêineres. */
 body > :not(#root) * { -webkit-app-region: no-drag; }
 /* Mac desktop: as bolinhas nativas (x 16, 52 de largura, centro em y 40) ficam à esquerda da ilha do nome. */
 .coluna-da-ilha-esquerda-mac { left: 84px; max-width: calc(100% - 100px); }
-.ilha-do-nome { position: relative; padding: 5px 5px 5px 10px; flex-shrink: 0; }
-.nome-do-app { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-.nome-do-app h1 { font-size: 13px; color: var(--caption); }
-.icone-do-app { display: inline-flex; color: var(--active); }
-.divisor-da-ilha { width: 1px; height: 20px; margin: 0 4px; background: var(--border-forte); flex-shrink: 0; }
+.ilha-do-nome { position: relative; padding: 6px 6px 6px 12px; flex-shrink: 0; }
+/* O logotipo oficial na altura mínima de uso (24 px); o nome para leitor de tela vem num sr-only. */
+.nome-do-app { display: inline-flex; align-items: center; margin: 0; white-space: nowrap; }
+.logotipo-do-app, .mascote-do-app { display: block; height: 24px; width: auto; user-select: none; }
+.mascote-do-app { display: none; }
+/* Tema escuro usa o logotipo de texto claro; o tema claro, o de texto escuro. */
+.logotipo-no-claro { display: none; }
+html[data-tema="claro"] .logotipo-no-escuro { display: none; }
+html[data-tema="claro"] .logotipo-no-claro { display: block; }
+.divisor-da-ilha { width: 1px; height: 24px; margin: 0 4px; background: var(--border-forte); flex-shrink: 0; }
 .ancora-do-menu-novo { display: flex; }
 .botao-novo {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 10px 0 8px;
-  border-radius: 9px;
-  background: var(--active);
-  border: 1px solid var(--active);
-  color: var(--claude-escuro);
-  font: 600 12.5px/1 var(--fonte-titulo);
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px 0 11px;
+  border-radius: var(--raio-controle);
+  background: var(--botao-fundo);
+  border: 0;
+  box-shadow: var(--botao-sombra);
+  color: var(--botao-texto);
+  font: 600 13px/1 var(--fonte-titulo);
   white-space: nowrap;
   cursor: pointer;
+  transition: transform var(--tempo-de-surgir) var(--curva-de-mola), filter var(--tempo-de-surgir) ease-out;
 }
-.icone-do-botao-novo { color: inherit; }
-.botao-novo:hover, .botao-novo[aria-expanded="true"] { background: var(--active-forte); border-color: var(--active-forte); }
+/* O "+" dá um quarto de volta no hover e fica virado enquanto o menu está aberto. */
+.icone-do-botao-novo { width: 16px; height: 16px; color: inherit; transition: transform 300ms var(--curva-de-mola); }
+.botao-novo:hover, .botao-novo[aria-expanded="true"] { filter: brightness(1.08); }
+.botao-novo:hover { transform: translateY(-1px); }
+.botao-novo:hover .icone-do-botao-novo, .botao-novo[aria-expanded="true"] .icone-do-botao-novo { transform: rotate(90deg); }
+.botao-novo:active { transform: scale(.96); }
 .botao-novo:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
-/* O menu cai para baixo da ilha; o submenu abre à direita do item. */
+/* O menu cai para baixo da ilha; o submenu abre à direita do item. O vidro é o mesmo da ilha (no `::after`,
+ * para o submenu, que mora dentro do menu, também desfocar o canvas). */
 .menu-novo, .submenu-novo {
   position: absolute;
   z-index: 31;
-  background: var(--surface);
-  border: 1px solid var(--border-forte);
-  border-radius: 12px;
-  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, .9);
+  border: 1px solid transparent;
+  border-radius: var(--raio-ilha);
+  box-shadow: var(--ilha-sombra);
   padding: 6px;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
@@ -147,10 +189,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   transform-origin: top left;
 }
 /* Só a lista rola, por dentro: o cabeçalho ("N skills") e o rodapé (ações) ficam sempre à vista.
- * Cerca de 6 itens de 52 px; o 440 reserva o que vem acima do submenu (ilha, menu e itens antes dele),
+ * Cerca de 6 itens de 52 px; o 448 reserva o que vem acima do submenu (ilha, menu e itens antes dele),
  * o cabeçalho e o rodapé, e o piso de 104 (2 itens) impede a lista de sumir em janela muito baixa. */
 .lista-do-submenu {
-  max-height: clamp(104px, calc(100vh - 440px), 318px);
+  max-height: clamp(104px, calc(100vh - 448px), 318px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -166,7 +208,8 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   width: 100%;
   height: 36px;
   padding: 0 10px;
-  border-radius: 8px;
+  /* Concêntrico ao canto do menu: o raio da ilha menos os 6 px de respiro. */
+  border-radius: calc(var(--raio-ilha) - 6px);
   color: var(--primary);
   font-size: 14px;
   text-align: left;
@@ -174,7 +217,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 }
 .item-do-menu-novo:hover,
 .item-do-menu-novo:focus-visible,
-.item-do-menu-novo[aria-expanded="true"] { background: var(--surface-3); outline: none; }
+.item-do-menu-novo[aria-expanded="true"] { background: color-mix(in srgb, var(--veu) 9%, transparent); outline: none; }
 .item-do-menu-novo:focus-visible { box-shadow: inset 0 0 0 2px var(--active); }
 .icone-do-menu-novo { display: inline-flex; align-items: center; justify-content: center; width: 18px; flex-shrink: 0; color: var(--secondary); }
 .glifo-do-menu { font-size: 15px; line-height: 1; }
@@ -199,11 +242,11 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   width: 100%;
   min-height: 52px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: calc(var(--raio-ilha) - 6px);
   text-align: left;
   cursor: pointer;
 }
-.item-de-lista-do-menu:hover, .item-de-lista-do-menu:focus-visible { background: var(--surface-3); outline: none; }
+.item-de-lista-do-menu:hover, .item-de-lista-do-menu:focus-visible { background: color-mix(in srgb, var(--veu) 9%, transparent); outline: none; }
 .item-de-lista-do-menu:focus-visible { box-shadow: inset 0 0 0 2px var(--active); }
 .selo-do-item {
   display: inline-flex;
@@ -212,13 +255,12 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   width: 32px;
   height: 32px;
   flex-shrink: 0;
-  border-radius: 9px;
+  border-radius: var(--raio-controle);
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--muted);
 }
 .selo-do-item-ativo { color: var(--active); }
-.selo-do-item-ativo svg { animation: giro-do-selo 1.6s linear infinite; }
 @keyframes giro-do-selo { to { transform: rotate(360deg); } }
 .texto-do-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .texto-do-item strong {
@@ -247,61 +289,108 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .situacao-no-canvas-aberto { color: var(--caption); }
 
 /* ---------- Canto superior direito: lupa, contador, uso do Claude, anel de memória e engrenagem ---------- */
-.ilha-da-direita { position: absolute; top: 16px; right: 16px; z-index: 2; }
+.ilha-da-direita {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  max-width: calc(100% - 32px);
+  height: auto;
+  min-height: 50px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.nome-do-motor-da-cota {
+  font-size: 11px;
+  max-width: 10ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (pointer: coarse) {
+  .ilha-da-direita .anel-da-ilha { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .ilha-da-direita { top: 74px; }
+}
 .botao-da-ilha {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: 7px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   cursor: pointer;
 }
-.botao-da-ilha:hover, .botao-da-ilha[aria-pressed="true"] { background: var(--surface-3); color: var(--primary); }
+/* O ícone acompanha o botão de 36 (era 18 num botão de 32). */
+.botao-da-ilha > svg { width: 20px; height: 20px; }
+/* Os controles das ilhas (botão, anel, vertical e os da janela): pílula, véu claro no hover e um leve
+ * aperto ao pressionar. Ligado (`aria-pressed`), o controle fica com um véu claro um pouco mais forte que
+ * o do hover e o ícone na cor do texto: neutro, sem a cor de destaque nem contorno. */
+.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela {
+  transition: background-color var(--tempo-de-surgir) ease-out, color var(--tempo-de-surgir) ease-out,
+    transform var(--tempo-de-surgir) var(--curva-de-mola);
+}
+:is(.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela):active:not(:disabled) { transform: scale(.92); }
+.botao-da-ilha:hover { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
+.botao-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--veu) 12%, transparent); color: var(--primary); }
 .botao-da-ilha:focus-visible, .anel-da-ilha:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .botao-novo, .icone-do-botao-novo,
+  .botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela { transition: none; }
+  .botao-novo:hover, .botao-novo:active,
+  .botao-novo:hover .icone-do-botao-novo, .botao-novo[aria-expanded="true"] .icone-do-botao-novo,
+  :is(.botao-da-ilha, .anel-da-ilha, .botao-da-ilha-vertical, .ilha-da-direita .botao-da-janela):active { transform: none; }
+}
 .contador-da-ilha {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 9px;
-  border-radius: 7px;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--raio-controle);
   color: var(--active);
   font: 600 12.5px/1 var(--fonte-mono);
   white-space: nowrap;
 }
-.giro-do-contador { animation: giro-do-selo 1.6s linear infinite; }
+/* O ícone que gira enquanto alguém trabalha. O giro é do span em volta do svg
+ * (do mesmo tamanho dele): no svg, o Chromium não leva a animação ao
+ * compositor (compositeFailed 1024, transform dependente da caixa) e ela pedia
+ * um quadro inteiro do main thread a cada vsync, com o Layerize da página toda,
+ * durante todo o streaming. No span, gira só no compositor. */
+.giro-do-contador { display: inline-flex; animation: giro-do-selo 1.6s linear infinite; }
 .texto-do-contador { font-weight: 500; font-size: 12px; }
 .anel-da-ilha {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 32px;
-  min-width: 32px;
-  padding: 0 6px;
-  border-radius: 7px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 5px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
-.anel-da-ilha:hover, .anel-da-ilha[aria-pressed="true"] { background: var(--surface-3); color: var(--primary); }
+.anel-da-ilha:hover, .anel-da-ilha[aria-pressed="true"] { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
 .anel-da-ilha-baixa, .anel-da-ilha-alta { color: var(--warning); padding-right: 9px; }
 .anel-da-ilha-critica {
   color: var(--error);
   padding-right: 9px;
   background: color-mix(in srgb, var(--error) 10%, transparent);
 }
-.anel-de-memoria { position: relative; display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; }
+.anel-de-memoria { position: relative; display: inline-flex; width: 26px; height: 26px; flex-shrink: 0; }
+/* O anel é desenhado em 24 (viewBox) e mostrado em 26, proporcional ao controle de 36. */
+:is(.anel-de-memoria, .anel-de-uso) > svg:first-child { width: 100%; height: 100%; }
 .trilha-do-anel { stroke: color-mix(in srgb, var(--primary) 16%, transparent); }
 .arco-do-anel { stroke: currentColor; }
-/* O chip (13 px) no centro do anel de 24: (24 - 13) / 2. */
-.chip-do-anel { position: absolute; top: 5.5px; left: 5.5px; }
-.anel-de-uso { position: relative; display: inline-flex; width: 24px; height: 24px; flex-shrink: 0; }
+/* O chip (13 px) no centro do anel de 26: (26 - 13) / 2. */
+.chip-do-anel { position: absolute; top: 6.5px; left: 6.5px; }
+.anel-de-uso { position: relative; display: inline-flex; width: 26px; height: 26px; flex-shrink: 0; }
 /* O anel de uso da cota: o arco e o número no meio seguem a cor do nível da janela mostrada (a do botão, que
  * segue a pior janela, fica no texto ao lado). O normal é o cinza de sempre e acende no hover e com a aba aberta. */
 .anel-de-uso-normal { color: var(--secondary); }
@@ -323,8 +412,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 
 /* Windows e Linux desktop: ─ ☐ ✕ no fim da ilha da direita, depois de um divisor; fechar fica vermelho no hover. */
 .ilha-da-direita .controles-da-janela { gap: 2px; }
-.ilha-da-direita .botao-da-janela { width: 32px; height: 32px; border-radius: 7px; }
-.ilha-da-direita .botao-da-janela-fechar:hover { background: var(--error); color: var(--primary); }
+.ilha-da-direita .botao-da-janela { width: 36px; height: 36px; border-radius: var(--raio-controle); }
+.ilha-da-direita .botao-da-janela > svg { width: 14px; height: 14px; }
+.ilha-da-direita .botao-da-janela:hover { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
+.ilha-da-direita .botao-da-janela-fechar:hover { background: color-mix(in srgb, var(--claude-vermelho) 65%, transparent); color: var(--claude-claro); }
 
 /* ---------- Canto inferior esquerdo: a ilha vertical de ferramentas ---------- */
 .ilha-de-ferramentas {
@@ -346,7 +437,7 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--raio-controle);
   color: var(--secondary);
   cursor: pointer;
 }
@@ -361,14 +452,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   height: 1px;
   background: var(--border);
 }
-.botao-da-ilha-vertical:hover { background: var(--surface-3); color: var(--primary); }
+.botao-da-ilha-vertical:hover { background: color-mix(in srgb, var(--veu) 9%, transparent); color: var(--primary); }
 .botao-da-ilha-vertical:focus-visible { outline: 2px solid var(--active); outline-offset: -2px; }
 .botao-da-ilha-vertical:disabled { color: var(--muted); background: none; cursor: not-allowed; }
-.botao-da-ilha-vertical[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--active) 18%, transparent);
-  color: var(--active);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--active) 55%, transparent) inset;
-}
+.botao-da-ilha-vertical[aria-pressed="true"] { background: color-mix(in srgb, var(--veu) 12%, transparent); color: var(--primary); }
 .botao-da-ilha-vertical[aria-pressed="true"]::before,
 .botao-da-ilha-vertical[aria-pressed="true"] + .botao-da-ilha-vertical::before { opacity: 0; }
 
@@ -380,90 +467,181 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
   margin: 0;
   z-index: 6;
 }
-/* Os botões da barra (30 px) seguem iguais: 42 - 2 de borda - 2 x 5 de respiro = 30, e a largura não muda. */
+/* Da altura das ilhas do topo (50). Os botões da barra (30 px) seguem iguais, centrados, e a largura não muda. */
 .painel-da-barra-de-desenho .barra-de-desenho {
-  height: 42px;
+  height: 50px;
   padding: 5px 6px;
-  border-radius: 12px;
-  background: var(--surface);
-  border-color: var(--border);
+  border-radius: var(--raio-ilha);
+  background: var(--ilha-fundo);
+  border-color: var(--ilha-borda);
+  box-shadow: var(--ilha-sombra);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
   transform-origin: bottom left;
 }
 
 /* Chat embaixo com o desenho ativo: a barra de chat sai da frente da ilha de desenho, para a direita. */
 .react-flow__panel.painel-do-chat.painel-do-chat-com-desenho.bottom.center {
-  --largura-da-barra-de-desenho: 641px;
+  /* 641 + 32 do "Limpar tudo" (botão de 30 + 2 de vão). */
+  --largura-da-barra-de-desenho: 673px;
   /* A margem de 15px do painel do React Flow completa o vão de 16px. */
   left: calc(66px + var(--largura-da-barra-de-desenho) + 1px);
   transform: none;
   width: min(720px, calc(100% - (66px + var(--largura-da-barra-de-desenho) + 16px) - 231px));
 }
 /* Sem espaço ao lado: o chat sobe, acima da ilha de desenho. */
-@media (width < 1360px) {
+@media (width < 1392px) {
   .react-flow__panel.painel-do-chat.painel-do-chat-com-desenho.bottom.center {
     left: 50%;
     transform: translateX(-50%);
     width: min(720px, calc(100vw - 2 * 64px));
-    margin-bottom: 73px;
+    margin-bottom: 81px;
   }
 }
 
 /* ---------- Notificações: abaixo da ilha da direita, alinhadas à borda ---------- */
 .notificacoes-do-canvas {
   position: absolute;
-  top: 66px;
+  top: 74px;
   right: 16px;
   z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 8px;
-  width: 400px;
+  gap: 6px;
+  width: 360px;
   max-width: calc(100% - 32px);
   pointer-events: none;
 }
 .notificacoes-do-canvas > * { pointer-events: auto; }
-.notificacao {
+.item-da-pilha { display: flex; width: 100%; }
+.item-da-pilha[hidden] { display: none; }
+/* Vidro translúcido como as ilhas: o tom vira um rótulo curto com ponto de cor (sem ícone). */
+.notificacao, .notificacao-da-atualizacao {
   --cor-da-notificacao: var(--error);
+  --texto-do-tom: color-mix(in srgb, var(--cor-da-notificacao) 55%, var(--realce));
+  position: relative;
+  isolation: isolate;
   display: flex;
-  gap: 10px;
+  flex-direction: column;
+  gap: 5px;
   width: 100%;
-  padding: 12px 12px 10px 14px;
-  background: color-mix(in srgb, var(--cor-da-notificacao) 12%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--cor-da-notificacao) 50%, transparent);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+  padding: 9px 12px 10px;
+  border-radius: 14px;
+  box-shadow: var(--ilha-sombra);
   color: var(--primary);
-  font-size: 13px;
+  font-size: 12.5px;
+  transform-origin: top right;
   animation: surgir-mola var(--tempo-de-surgir) var(--curva-de-mola) backwards;
 }
-.notificacao-baixa { --cor-da-notificacao: var(--warning); }
-.notificacao-cota { --cor-da-notificacao: var(--info); }
-.icone-da-notificacao { margin-top: 1px; color: var(--cor-da-notificacao); flex-shrink: 0; }
-.corpo-da-notificacao { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.notificacao::before, .notificacao-da-atualizacao::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border: 1px solid var(--ilha-borda);
+  border-radius: inherit;
+  background: var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  pointer-events: none;
+}
+.notificacao-baixa, .notificacao-aviso, .notificacao-cota { --cor-da-notificacao: var(--warning); }
+.notificacao-da-atualizacao { --cor-da-notificacao: var(--info); }
+.rotulo-da-notificacao {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 11.5px/1.3 var(--fonte-titulo);
+  color: var(--texto-do-tom);
+}
+.rotulo-da-notificacao::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cor-da-notificacao);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cor-da-notificacao) 25%, transparent);
+}
+/* Os cartões com o X discreto no canto: o texto não passa por baixo dele. */
+.notificacao { padding-right: 34px; }
+.notificacao-passageira .corpo-da-notificacao { gap: 2px; }
+.titulo-da-notificacao { font: 600 12.5px/1.35 var(--fonte-titulo); }
+.notificacao-passageira .titulo-da-notificacao + p { color: var(--secondary); }
+.fechar-da-notificacao {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+.fechar-da-notificacao:hover { background: color-mix(in srgb, var(--veu) 10%, transparent); color: var(--primary); }
+.fechar-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 1px; }
+.notificacao-saindo { animation: sumir-notificacao 200ms ease-in forwards; pointer-events: none; }
+@keyframes sumir-notificacao { to { opacity: 0; transform: translateX(12px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .notificacao, .notificacao-da-atualizacao { animation: none; }
+  .notificacao-saindo { animation: none; opacity: 0; }
+  .fechar-da-notificacao, .botao-da-notificacao, .mais-notificacoes { transition: none; }
+}
+.corpo-da-notificacao { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .corpo-da-notificacao p { margin: 0; line-height: 1.4; }
-.acoes-da-notificacao { display: flex; gap: 8px; justify-content: flex-end; }
+.acoes-da-notificacao { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .botao-da-notificacao {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: var(--radius-button);
-  background: var(--surface-2);
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
   border: 1px solid var(--border-forte);
   color: var(--primary);
-  font: 500 12.5px/1 var(--fonte-titulo);
+  font: 500 11.5px/1 var(--fonte-titulo);
   cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, transform .2s var(--curva-de-mola);
 }
-.botao-da-notificacao:hover { background: var(--surface-3); }
+.botao-da-notificacao:hover {
+  background: color-mix(in srgb, var(--veu) 9%, transparent);
+  border-color: color-mix(in srgb, var(--cor-da-notificacao) 60%, transparent);
+}
+.botao-da-notificacao:active { transform: scale(.96); }
+.botao-da-notificacao-principal {
+  border-color: color-mix(in srgb, var(--cor-da-notificacao) 55%, transparent);
+  color: var(--texto-do-tom);
+}
+/* "Reiniciar mesmo assim": o que interrompe trabalho fica no vermelho, sem fundo cheio. */
+.botao-da-notificacao-perigo {
+  border-color: color-mix(in srgb, var(--error) 55%, transparent);
+  color: color-mix(in srgb, var(--error) 55%, var(--realce));
+}
+.botao-da-notificacao-perigo:hover { border-color: color-mix(in srgb, var(--error) 75%, transparent); }
 .botao-da-notificacao:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
-.notificacao-da-atualizacao {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7);
+/* A atualização pronta: o corpo recebe o foco ao trocar de passo, sem contorno próprio. */
+.corpo-da-atualizacao:focus { outline: none; }
+/* "Mais N avisos": a pílula que abre e recolhe os cartões além dos três primeiros. */
+.mais-notificacoes {
+  min-height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-forte);
+  background: var(--ilha-fundo);
+  -webkit-backdrop-filter: var(--ilha-desfoque);
+  backdrop-filter: var(--ilha-desfoque);
+  color: var(--secondary);
+  font: 500 11.5px/1 var(--fonte-titulo);
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
 }
+.mais-notificacoes:hover { color: var(--primary); }
+.mais-notificacoes:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 
 /* O aviso de conexão (servidor caiu ou voltou): no alto, centralizado entre as ilhas. */
 .aviso-de-conexao-das-ilhas {
@@ -483,9 +661,10 @@ body > :not(#root) * { -webkit-app-region: no-drag; }
 .status-do-sistema .rotulo-completo { display: inline; }
 .status-do-sistema .rotulo-curto { display: none; }
 
-/* Janelas estreitas: a ilha esquerda perde o nome e a da direita, o texto do contador. */
+/* Janelas estreitas: a ilha esquerda fica só com o mascote e a da direita perde o texto do contador. */
 @media (width < 1100px) {
-  .nome-do-app h1, .texto-do-contador { display: none; }
+  .logotipo-do-app, html[data-tema="claro"] .logotipo-no-claro, .texto-do-contador { display: none; }
+  .mascote-do-app { display: block; }
 }
 @media (width < 700px) {
   .texto-do-anel { display: none; }

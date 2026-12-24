@@ -1,0 +1,34 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Release do Mac: dmg preso no runner</title><style>
+body{margin:0 auto;max-width:860px;padding:28px;background:#141210;color:#eee;font:15px/1.6 -apple-system,system-ui,sans-serif}
+h1{font-size:22px}h2{font-size:17px;color:#ff7a1a;margin-top:26px}code,pre{background:#221f19;border:1px solid #3a342d;border-radius:6px;padding:1px 6px}pre{padding:10px;white-space:pre-wrap}
+</style></head><body>
+<h1>Release do Mac falhou ao desmontar o dmg</h1>
+
+<h2>O que aconteceu</h2>
+<p>O merge do PR #132 disparou o run 47462690476 do workflow "Build e publicar release (auto-update)". O job <code>publicar</code> (Windows, typecheck e testes) passou e publicou a 0.2.88. O job <code>publicar-mac</code> falhou no passo "Compilar". O electron-builder montou o dmg e o runner do GitHub não soltou o volume:</p>
+<pre>⨯ unable to execute hdiutil  args=["detach","-quiet","/Volumes/Go subagents 0.2.88"]
+  Command failed: hdiutil detach -quiet /Volumes/Go subagents 0.2.88   (6 tentativas)
+##[error]Process completed with exit code 1.</pre>
+<p>Não é erro do código do PR. Os runs anteriores e o seguinte (#135, que publicou a 0.2.89 com o Mac) passaram com o mesmo código. A 0.2.89 já inclui a correção dos artefatos.</p>
+<p>Para conferir: <code>gh run view 47462690476 -R Le3Dev/orquestrador-app --log-failed</code> e <code>gh release list -R Le3Dev/orquestrador-app</code>.</p>
+
+<h2>Correção</h2>
+<p>Em <code>.github/workflows/release.yml</code>, no job <code>publicar-mac</code>, passo "Compilar (dmg e zip, arm64 e x64)": se o <code>npm run dist:mac:release</code> falhar, o passo:</p>
+<ol>
+<li>deixa um aviso no log;</li>
+<li>força a desmontagem dos volumes <code>/Volumes/Go subagents*</code> que sobraram;</li>
+<li>espera 15 segundos;</li>
+<li>gera de novo, uma vez.</li>
+</ol>
+<p>Se a segunda tentativa falhar, o job falha como antes.</p>
+
+<h2>Verificação</h2>
+<pre>YAML carregado (ruby -ryaml) e script do passo com bash -n: ok</pre>
+
+<h2>Ressalvas</h2>
+<ul>
+<li>Não dá para reproduzir a instabilidade localmente. A prova real vem no próximo merge na main.</li>
+<li>Uma falha de verdade (por exemplo, assinatura) agora roda o build duas vezes antes de falhar, o que leva alguns minutos a mais.</li>
+<li>A 0.2.88 ficou sem os arquivos do Mac. Não precisa refazer, porque a 0.2.89 já é a "Latest" com Mac e Windows.</li>
+</ul>
+</body></html>

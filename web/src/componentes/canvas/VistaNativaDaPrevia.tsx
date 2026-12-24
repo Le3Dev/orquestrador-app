@@ -1,14 +1,11 @@
+import { useStoreApi } from "@xyflow/react";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { acompanharCorpo, medirCorpo } from "../../shared/canvas/medirCorpo";
 import type { ApiDaPrevia, RetanguloDaPrevia } from "../../shared/ponteDoDesktop";
-import {
-  calcularRetangulo,
-  type HistoricoDaVista,
-  mesmoRetangulo,
-  pontosDeAmostra,
-  SEM_HISTORICO,
-} from "../../shared/previaNativa";
+import { type HistoricoDaVista, mesmoRetangulo, SEM_HISTORICO } from "../../shared/previaNativa";
+import { t } from "../../i18n";
 
 /** Quanto o ponteiro pode andar entre apertar e soltar para ainda contar como clique (e não arraste). */
 const DISTANCIA_MAXIMA_DO_CLIQUE_PX = 5;
@@ -20,31 +17,6 @@ interface EstadoDaPagina {
 }
 
 /**
- * Onde o corpo da prévia está agora e se algo está por cima dele: o retângulo
- * (cortado pela área do canvas) e se algum dos pontos de amostra cai em outro
- * elemento da tela (painel, menu, cabeçalho). Nulo: o corpo não está na tela.
- */
-function medirCorpo(corpo: HTMLElement): { retangulo: RetanguloDaPrevia; coberta: boolean } | null {
-  const area = corpo.closest(".react-flow")?.getBoundingClientRect() ?? {
-    left: 0,
-    top: 0,
-    width: window.innerWidth,
-    height: window.innerHeight,
-  };
-  const retangulo = calcularRetangulo(corpo.getBoundingClientRect(), area, corpo.offsetWidth);
-  if (retangulo === null) {
-    return null;
-  }
-  const coberta =
-    typeof document.elementFromPoint === "function" &&
-    pontosDeAmostra(retangulo).some(({ x, y }) => {
-      const elemento = document.elementFromPoint(x, y);
-      return elemento === null || !corpo.contains(elemento);
-    });
-  return { retangulo, coberta };
-}
-
-/**
  * O site externo da prévia no app desktop: um WebContentsView nativo, com
  * sessão própria (login salvo), que fica por cima do DOM. Por isso ele só
  * aparece enquanto a prévia está "ativa" (o usuário clicou nela); inativa, o
@@ -52,8 +24,9 @@ function medirCorpo(corpo: HTMLElement): { retangulo: RetanguloDaPrevia; coberta
  * uso não há foto), e a roda e a pinça seguem movendo o
  * canvas, como nos mapas embutidos.
  *
- * Ativa, a vista acompanha o corpo da prévia a cada quadro (arrasto, zoom e
- * pan do canvas, redimensionar). Ela volta a ser foto quando: um clique cai
+ * Ativa, a vista acompanha o corpo da prévia a cada quadro só enquanto algo se
+ * mexe (arrasto, zoom e pan do canvas, redimensionar); parada, é conferida de
+ * tempos em tempos (`acompanharCorpo`). Ela volta a ser foto quando: um clique cai
  * fora do bloco, o corpo sai da tela ou é coberto por um painel ou menu, a
  * prévia é minimizada (`suspensa`), a janela do app minimiza, o modo invisível
  * liga ou o usuário aperta Shift+Esc dentro da página (o Esc sozinho é da
@@ -90,6 +63,7 @@ export function VistaNativaDaPrevia({
   aoMudarHistorico: (historico: HistoricoDaVista) => void;
 }) {
   const raiz = useRef<HTMLDivElement>(null);
+  const loja = useStoreApi();
   const inicioDoClique = useRef<{ x: number; y: number } | null>(null);
   const [ativa, setAtiva] = useState(false);
   const [foto, setFoto] = useState<string | null>(null);
@@ -102,7 +76,7 @@ export function VistaNativaDaPrevia({
 
   // Abre a vista (escondida) com o tamanho aproximado do corpo e a destrói ao sair.
   useEffect(() => {
-    const medida = raiz.current === null ? null : medirCorpo(raiz.current);
+    const medida = raiz.current === null ? null : medirCorpo(raiz.current, { conferirCobertura: false });
     void api.abrir(previaId, url, medida?.retangulo);
     return () => void api.fechar(previaId);
   }, [api, previaId, url]);
@@ -154,13 +128,25 @@ export function VistaNativaDaPrevia({
     if (!ativa || corpo === null) {
       return;
     }
-    let quadro = 0;
     let ultimo: RetanguloDaPrevia | null = null;
-    const passo = () => {
-      const medida = medirCorpo(corpo);
+    let candidato: RetanguloDaPrevia | null = null;
+    let desligada = false;
+    const pararDeAcompanhar = acompanharCorpo(corpo, loja, (medida) => {
+      if (desligada) {
+        return;
+      }
       if (medida === null || medida.coberta) {
+        desligada = true;
         setAtiva(false);
         return;
+      }
+      // Em tela cheia o modal acabou de abrir: espera o mesmo retângulo em dois quadros seguidos.
+      if (ultimo === null && corpoAmpliado !== null) {
+        const estavel = candidato !== null && mesmoRetangulo(candidato, medida.retangulo);
+        candidato = medida.retangulo;
+        if (!estavel) {
+          return;
+        }
       }
       if (ultimo === null) {
         void api.ativar(previaId, true, medida.retangulo).then((aceita) => {
@@ -172,9 +158,7 @@ export function VistaNativaDaPrevia({
         api.retangulo(previaId, medida.retangulo);
       }
       ultimo = medida.retangulo;
-      quadro = requestAnimationFrame(passo);
-    };
-    quadro = requestAnimationFrame(passo);
+    });
 
     // O bloco inteiro (barra incluída): clicar nele não desativa. Um clique fora dele
     // chega à tela mesmo com a vista ativa (a vista só cobre o corpo da prévia).
@@ -186,12 +170,12 @@ export function VistaNativaDaPrevia({
     };
     document.addEventListener("pointerdown", aoPressionar, true);
     return () => {
-      cancelAnimationFrame(quadro);
+      pararDeAcompanhar();
       document.removeEventListener("pointerdown", aoPressionar, true);
       void api.ativar(previaId, false);
     };
   // Trocar de corpo (ampliar, sair da tela cheia) refaz o acompanhamento no corpo novo.
-  }, [api, previaId, ativa, corpoAmpliado]);
+  }, [api, loja, previaId, ativa, corpoAmpliado]);
 
   function aoClicar(evento: MouseEvent<HTMLButtonElement>): void {
     const inicio = inicioDoClique.current;
@@ -209,28 +193,28 @@ export function VistaNativaDaPrevia({
   const vista = (
     <div ref={raiz} className="vista-nativa-da-previa">
       {foto !== null ? (
-        <img className="foto-da-previa" src={foto} alt={`Foto de ${url}`} draggable={false} />
+        <img className="foto-da-previa" src={foto} alt={t("canvasNos.previa.fotoAlt", { url })} draggable={false} />
       ) : (
         <p className="mensagem-da-previa">
           {pagina.erro !== null
-            ? `Não foi possível abrir ${url}: ${pagina.erro}`
+            ? t("canvasNos.previa.abrirFalhou", { url, erro: pagina.erro })
             : pagina.carregando
-              ? "Carregando a página…"
-              : "Clique para usar a página."}
+              ? t("canvasNos.previa.carregandoPagina")
+              : t("canvasNos.previa.cliqueUsar")}
         </p>
       )}
       {!ativa && (
         <button
           type="button"
           className="camada-de-ativar"
-          aria-label="Usar a página"
+          aria-label={t("canvasNos.previa.usarAria")}
           onMouseDown={(evento) => {
             inicioDoClique.current = { x: evento.clientX, y: evento.clientY };
           }}
           onClick={aoClicar}
         >
           <span className="dica-da-camada" aria-hidden="true">
-            clique para usar a página (clique fora ou Shift+Esc para voltar ao canvas)
+            {t("chatETelas.vistaNativaDaPrevia.clickToUseThePage")}
           </span>
         </button>
       )}

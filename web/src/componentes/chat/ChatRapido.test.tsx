@@ -10,6 +10,7 @@ import {
   type MensagemDoChatNaTela,
 } from "../../shared/estado/aplicarEventoDoChat";
 import { pedirFocoDoChat } from "../../shared/focarChat";
+import { esquecerComandosGuardados } from "../../shared/hooks/useComandosDoPrompt";
 import { CHAVE_DAS_PREFERENCIAS_DA_TELA } from "../../shared/hooks/usePreferenciasDaTela";
 import { ChatRapido, TIPO_DA_RESPOSTA_DO_CHAT } from "./ChatRapido";
 
@@ -141,12 +142,6 @@ function opcoesDaEscuta(): OpcoesDaEscuta {
     throw new Error("o chat não chamou o useEscuta");
   }
   return escutaSimulada.opcoes;
-}
-
-/** Uma frase fechada da legenda da escuta, começando no horário ISO dado. */
-function frase(id: string, texto: string, inicio: string, pergunta = false): EscutaNaTela["legenda"]["frases"][number] {
-  const inicioMs = Date.parse(inicio);
-  return { id, texto, inicioMs, fimMs: inicioMs + 2_000, pergunta };
 }
 
 function mensagem(
@@ -294,7 +289,7 @@ describe("ChatRapido · modo invisível", () => {
         JSON.stringify({ chatNoModoInvisivel: { x: 100, y: 100, largura: 500, altura: 300 } }),
       );
 
-    it("clicar no campo deixa a janela focável e envio, Esc e perder o foco a devolvem", async () => {
+    it("clicar no campo deixa a janela focável; Esc e perder o foco a devolvem; enviar mantém o teclado no campo", async () => {
       vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
       const { modoInvisivel, ativar } = ponteAtiva();
       const { campo } = renderizar();
@@ -307,14 +302,35 @@ describe("ChatRapido · modo invisível", () => {
       fireEvent.keyDown(campo, { key: "Escape" });
       expect(modoInvisivel.definirFocavel).toHaveBeenLastCalledWith(false);
 
+      // Enviar a primeira mensagem não pode tirar a janela do foco: dá para continuar digitando.
+      fireEvent.pointerDown(campo);
+      await waitFor(() => expect(campo).toHaveFocus());
       modoInvisivel.definirFocavel.mockClear();
       fireEvent.change(campo, { target: { value: "Oi" } });
       fireEvent.keyDown(campo, { key: "Enter" });
-      await waitFor(() => expect(modoInvisivel.definirFocavel).toHaveBeenCalledWith(false));
+      await waitFor(() => expect(api.perguntarNoChat).toHaveBeenCalled());
+      await waitFor(() => expect(modoInvisivel.definirFocavel).toHaveBeenCalledWith(true));
+      expect(modoInvisivel.definirFocavel).not.toHaveBeenCalledWith(false);
+      await waitFor(() => expect(campo).toHaveFocus());
 
+      // Clicar fora (blur) passada a tolerância devolve o teclado ao app de trás.
+      const agora = Date.now();
+      const relogio = vi.spyOn(Date, "now").mockReturnValue(agora + 5000);
       modoInvisivel.definirFocavel.mockClear();
       fireEvent.blur(campo, { relatedTarget: document.body });
       expect(modoInvisivel.definirFocavel).toHaveBeenCalledWith(false);
+      relogio.mockRestore();
+    });
+
+    it("um blur logo depois de pedir o foco (troca de foco da janela) não torna a janela não focável", async () => {
+      const { modoInvisivel, ativar } = ponteAtiva();
+      const { campo } = renderizar();
+      ativar();
+      fireEvent.pointerDown(campo);
+      await waitFor(() => expect(campo).toHaveFocus());
+      modoInvisivel.definirFocavel.mockClear();
+      fireEvent.blur(campo, { relatedTarget: null });
+      expect(modoInvisivel.definirFocavel).not.toHaveBeenCalledWith(false);
     });
 
     it("fora do modo invisível o foco nunca mexe na janela", () => {
@@ -779,478 +795,6 @@ describe("ChatRapido · modo invisível", () => {
     fireEvent.mouseLeave(screen.getByTestId("chat-rapido"));
     expect(modoInvisivel.capturarMouse).toHaveBeenLastCalledWith(false);
   });
-
-  describe("escuta do áudio", () => {
-    const indicador = () => screen.queryByTestId("indicador-da-escuta");
-
-    it("o indicador aparece ao lado do olho com o modo ativo e some ao desligar; não há caixa à parte", () => {
-      const { ativar, desativar } = ponteAtiva(undefined, true);
-      renderizar();
-      expect(indicador()).not.toBeInTheDocument();
-
-      ativar();
-      // Ao ligar a escuta, o painel da transcrição abre sozinho e leva o indicador no cabeçalho dele.
-      expect(screen.getByRole("region", { name: "Transcrição" })).toContainElement(indicador());
-      // Fechado o painel, o indicador volta para a barra, ao lado do olho.
-      fireEvent.click(screen.getByRole("button", { name: "Fechar a transcrição" }));
-      const olho = screen.getByRole("button", { name: "Modo invisível" });
-      expect(olho.nextElementSibling).toBe(indicador());
-      expect(indicador()).toHaveTextContent("escutando");
-      expect(screen.queryByTestId("painel-da-escuta")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("faixa-da-escuta")).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole("button", { name: "Pausar a escuta" }));
-      expect(escutaSimulada.pausar).toHaveBeenCalledTimes(1);
-
-      desativar();
-      expect(indicador()).not.toBeInTheDocument();
-    });
-
-    it("o botão dos fones (um ícone de traço) liga a escuta fora do modo: avisa a ponte e só depois marca o estado", async () => {
-      let resolver: () => void = () => undefined;
-      const { modoInvisivel } = ponteAtiva(undefined, true);
-      const definirEscutaLigada = vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            resolver = resolve;
-          }),
-      );
-      Object.assign(modoInvisivel, { definirEscutaLigada });
-      renderizar();
-      const botao = screen.getByRole("button", { name: "Escuta do áudio" });
-      expect(botao).toHaveAttribute("aria-pressed", "false");
-      expect(botao).toHaveTextContent("");
-      expect(botao.querySelector("svg")).not.toBeNull();
-      expect(opcoesDaEscuta().escutaManualLigada).toBe(false);
-      expect(indicador()).not.toBeInTheDocument();
-
-      fireEvent.click(botao);
-      expect(definirEscutaLigada).toHaveBeenCalledWith(true);
-      // Ainda não resolveu: a sessão não pode pedir o áudio antes da ponte.
-      expect(opcoesDaEscuta().escutaManualLigada).toBe(false);
-
-      await act(async () => resolver());
-      expect(opcoesDaEscuta().escutaManualLigada).toBe(true);
-      expect(screen.getByRole("button", { name: "Escuta do áudio" })).toHaveAttribute("aria-pressed", "true");
-      expect(indicador()).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole("button", { name: "Escuta do áudio" }));
-      await waitFor(() => expect(opcoesDaEscuta().escutaManualLigada).toBe(false));
-      await waitFor(() => expect(definirEscutaLigada).toHaveBeenLastCalledWith(false));
-      resolver();
-    });
-
-    it("sem a escuta disponível, não há botão dos fones", () => {
-      ponteAtiva();
-      renderizar();
-      expect(screen.queryByRole("button", { name: "Escuta do áudio" })).not.toBeInTheDocument();
-    });
-
-    it("com frases ouvidas e sem mensagens, só o painel aparece (a conversa não); /clear limpa os trechos", async () => {
-      vi.spyOn(api, "limparChat").mockResolvedValue(undefined as never);
-      escutaSimulada.legenda = { frases: [frase("f1", "só áudio", "2026-11-04T12:00:00Z")], emAndamento: null };
-      const { ativar } = ponteAtiva(undefined, true);
-      const { campo } = renderizar();
-      ativar();
-      expect(screen.getByRole("region", { name: "Transcrição" })).toHaveTextContent("só áudio");
-      expect(screen.queryByRole("region", { name: "Conversa com o Claude" })).not.toBeInTheDocument();
-
-      fireEvent.change(campo, { target: { value: "/clear" } });
-      fireEvent.keyDown(campo, { key: "Enter" });
-      await waitFor(() => expect(escutaSimulada.limparTrechos).toHaveBeenCalled());
-    });
-
-    it("sem a escuta disponível, o modo ativo não mostra o indicador", () => {
-      const { ativar } = ponteAtiva();
-      renderizar();
-      ativar();
-      expect(opcoesDaEscuta().escutaDisponivel).toBe(false);
-      expect(indicador()).not.toBeInTheDocument();
-    });
-
-    it("na primeira vez, o aviso aparece dentro do chat e só o botão liga a escuta", () => {
-      escutaSimulada.situacaoNoModo = "aguardando-aviso";
-      const { ativar } = ponteAtiva(undefined, true);
-      renderizar();
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-      ativar();
-      const aviso = screen.getByRole("dialog", { name: "Escutar o áudio do computador?" });
-      expect(screen.getByTestId("chat-rapido")).toContainElement(aviso);
-      expect(indicador()).not.toBeInTheDocument();
-
-      fireEvent.click(within(aviso).getByRole("button", { name: "Começar a escutar" }));
-      expect(escutaSimulada.confirmarAviso).toHaveBeenCalledTimes(1);
-      fireEvent.click(within(aviso).getByRole("button", { name: "Agora não" }));
-      expect(escutaSimulada.recusarAviso).toHaveBeenCalledTimes(1);
-    });
-
-    it("passa ao hook o modo, a escuta disponível, o chat livre e a autorização", () => {
-      const { ativar } = ponteAtiva(undefined, true);
-      const { rerender } = renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
-      expect(opcoesDaEscuta()).toMatchObject({
-        modoInvisivelAtivo: false,
-        escutaDisponivel: true,
-        chatLivre: true,
-        autorizacaoAtiva: true,
-      });
-
-      ativar();
-      expect(opcoesDaEscuta().modoInvisivelAtivo).toBe(true);
-
-      rerender(RESPONDENDO);
-      expect(opcoesDaEscuta()).toMatchObject({ chatLivre: false, autorizacaoAtiva: false });
-    });
-
-    it("desconectado, o chat não está livre para a escuta", () => {
-      ponteAtiva(undefined, true);
-      renderizar(OCIOSO, true);
-      expect(opcoesDaEscuta().chatLivre).toBe(false);
-    });
-
-    it("o enviar da escuta manda a pergunta com o print e a origem \"escuta\"", async () => {
-      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
-      const { ativar } = ponteAtiva(undefined, true);
-      renderizar();
-      ativar();
-
-      await act(() => opcoesDaEscuta().enviar("Qual a complexidade?"));
-
-      expect(perguntar).toHaveBeenCalledWith("Qual a complexidade?", [FOTO], { origem: "escuta" });
-    });
-
-    it("o enviar da escuta rejeita com o erro original (ex.: o 409) e não o mostra no composer", async () => {
-      const recusa = new Error("Já existe uma resposta em andamento.");
-      vi.spyOn(api, "perguntarNoChat").mockRejectedValue(recusa);
-      ponteAtiva(undefined, true);
-      renderizar();
-
-      await act(async () => {
-        await expect(opcoesDaEscuta().enviar("Qual a complexidade?")).rejects.toBe(recusa);
-      });
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    });
-  });
-
-  describe("escuta na conversa", () => {
-    const indicador = () => screen.getByTestId("indicador-da-escuta");
-    const conversa = () => screen.getByRole("region", { name: "Conversa com o Claude" });
-    const DUAS_MENSAGENS: EstadoDoChatNaTela = {
-      ...OCIOSO,
-      mensagens: [
-        mensagem("u1", "usuario", { texto: "primeira", criadaEm: "2026-11-04T12:00:00Z" }),
-        mensagem("c1", "claude", { texto: "resposta", criadaEm: "2026-11-04T12:01:00Z" }),
-      ],
-    };
-
-    describe("painel da transcrição", () => {
-      afterEach(() => localStorage.clear());
-
-      const painel = () => screen.getByRole("region", { name: "Transcrição" });
-      const guardado = () =>
-        JSON.parse(localStorage.getItem(CHAVE_DAS_PREFERENCIAS_DA_TELA) ?? "{}") as { transcricaoAberta?: boolean };
-      /** Uma frase fechada de 5 s atrás: dentro da janela de 2 min do "Responder agora". */
-      const fraseRecente = (id: string, texto: string, pergunta = false) =>
-        frase(id, texto, new Date(Date.now() - 5_000).toISOString(), pergunta);
-
-      it("as frases ouvidas ficam no painel, com a hora e a pergunta destacada, e não entram na conversa", () => {
-        escutaSimulada.legenda = {
-          frases: [
-            frase("f1", "Bom dia a todos.", "2026-11-04T12:00:00Z"),
-            frase("f2", "Qual o prazo do projeto?", "2026-11-04T12:00:05Z", true),
-          ],
-          emAndamento: null,
-        };
-        const { ativar } = ponteAtiva(undefined, true);
-        renderizar(DUAS_MENSAGENS);
-        ativar();
-
-        const falas = within(painel()).getAllByTestId("fala-da-transcricao");
-        expect(falas).toHaveLength(2);
-        expect(falas[0]).toHaveTextContent("Bom dia a todos.");
-        expect(falas[0]?.querySelector("time")).not.toBeNull();
-        expect(falas[1]).toHaveClass("painel-transcricao-pergunta");
-        expect(falas[1]).toHaveTextContent("pergunta");
-        // A conversa fica só com as mensagens: nenhum balão "ouvido".
-        expect(conversa()).not.toHaveTextContent("Bom dia a todos.");
-        expect(screen.queryByTestId("trecho-ouvido")).not.toBeInTheDocument();
-        expect(screen.queryByTestId("trecho-provisorio")).not.toBeInTheDocument();
-      });
-
-      it("a frase em andamento aparece na hora: o confirmado em texto normal e o provisório em itálico", () => {
-        escutaSimulada.legenda = {
-          frases: [],
-          emAndamento: { id: "e2", confirmado: "vamos falar do", parcial: "orçamento de", inicioMs: Date.now() },
-        };
-        const { ativar } = ponteAtiva(undefined, true);
-        renderizar();
-        ativar();
-
-        const andamento = within(painel()).getByTestId("fala-em-andamento");
-        expect(within(andamento).getByText("vamos falar do")).toHaveClass("painel-transcricao-confirmado");
-        expect(within(andamento).getByText("orçamento de")).toHaveClass("painel-transcricao-parcial");
-      });
-
-      it("abre sozinho ao ligar o modo fantasma, mesmo com o painel fechado e gravado; o × fecha", () => {
-        localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, JSON.stringify({ transcricaoAberta: false }));
-        const { ativar } = ponteAtiva(undefined, true);
-        renderizar();
-        expect(screen.queryByRole("region", { name: "Transcrição" })).not.toBeInTheDocument();
-
-        ativar();
-        expect(painel()).toBeInTheDocument();
-        expect(guardado().transcricaoAberta).toBe(true);
-
-        fireEvent.click(screen.getByRole("button", { name: "Fechar a transcrição" }));
-        expect(screen.queryByRole("region", { name: "Transcrição" })).not.toBeInTheDocument();
-        expect(guardado().transcricaoAberta).toBe(false);
-        // O indicador da escuta continua na barra com o painel fechado.
-        expect(indicador()).toBeInTheDocument();
-      });
-
-      it("o botão só com ícone reabre o painel fechado pelo × e o fecha de novo", () => {
-        localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, JSON.stringify({ transcricaoAberta: false }));
-        const { ativar } = ponteAtiva(undefined, true);
-        renderizar();
-        const botao = () => screen.getByRole("button", { name: "Transcrição" });
-        expect(botao().textContent).toBe("");
-        expect(botao()).toHaveAttribute("aria-pressed", "false");
-
-        ativar();
-        expect(botao()).toHaveAttribute("aria-pressed", "true");
-        fireEvent.click(screen.getByRole("button", { name: "Fechar a transcrição" }));
-        expect(screen.queryByRole("region", { name: "Transcrição" })).not.toBeInTheDocument();
-        expect(botao()).toHaveAttribute("aria-pressed", "false");
-
-        fireEvent.click(botao());
-        expect(painel()).toBeInTheDocument();
-        expect(guardado().transcricaoAberta).toBe(true);
-        expect(botao()).toHaveAttribute("aria-pressed", "true");
-
-        fireEvent.click(botao());
-        expect(screen.queryByRole("region", { name: "Transcrição" })).not.toBeInTheDocument();
-        expect(guardado().transcricaoAberta).toBe(false);
-      });
-
-      it("abre sozinho ao ligar a escuta manual (fones)", async () => {
-        localStorage.setItem(CHAVE_DAS_PREFERENCIAS_DA_TELA, JSON.stringify({ transcricaoAberta: false }));
-        const { modoInvisivel } = ponteAtiva(undefined, true);
-        Object.assign(modoInvisivel, { definirEscutaLigada: vi.fn().mockResolvedValue(undefined) });
-        renderizar();
-        expect(screen.queryByRole("region", { name: "Transcrição" })).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole("button", { name: "Escuta do áudio" }));
-        expect(await screen.findByRole("region", { name: "Transcrição" })).toBeInTheDocument();
-      });
-
-      it("sem a escuta disponível, não há botão nem painel", () => {
-        ponteAtiva();
-        renderizar();
-        expect(screen.queryByRole("button", { name: "Transcrição" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("region", { name: "Transcrição" })).not.toBeInTheDocument();
-      });
-
-      it("o painel é uma área clicável do modo invisível", () => {
-        const { ativar } = ponteAtiva(undefined, true);
-        renderizar();
-        ativar();
-        expect(painel()).toHaveAttribute("data-area-clicavel");
-      });
-
-      it("Responder agora envia as falas recentes como mensagem sua, com o print da tela no modo invisível", async () => {
-        const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
-        escutaSimulada.legenda = {
-          frases: [fraseRecente("f1", "Qual é a capital da França?", true)],
-          emAndamento: { id: "e2", confirmado: "e a da", parcial: "Itália", inicioMs: Date.now() },
-        };
-        const { modoInvisivel, ativar } = ponteAtiva(undefined, true);
-        renderizar();
-        ativar();
-
-        fireEvent.click(within(painel()).getByRole("button", { name: "Responder agora" }));
-
-        await waitFor(() => expect(perguntar).toHaveBeenCalledTimes(1));
-        const [pedido, anexos] = perguntar.mock.calls[0] ?? [];
-        expect(pedido).toContain("Transcrição recente:");
-        expect(pedido).toContain("Qual é a capital da França?");
-        expect(pedido).toContain("e a da Itália");
-        expect(anexos).toEqual([FOTO]);
-        expect(modoInvisivel.capturarTela).toHaveBeenCalledTimes(1);
-      });
-
-      it("sem frases, o Responder agora fica desabilitado, e com o Claude respondendo também", () => {
-        const { ativar } = ponteAtiva(undefined, true);
-        const { rerender } = renderizar();
-        ativar();
-        expect(within(painel()).getByRole("button", { name: "Responder agora" })).toBeDisabled();
-
-        escutaSimulada.legenda = { frases: [fraseRecente("f1", "Bom dia a todos.")], emAndamento: null };
-        rerender(OCIOSO);
-        expect(within(painel()).getByRole("button", { name: "Responder agora" })).toBeEnabled();
-
-        rerender(RESPONDENDO);
-        expect(within(painel()).getByRole("button", { name: "Responder agora" })).toBeDisabled();
-      });
-
-      it("o atalho responder-agora (Ctrl+Shift+Enter) envia o pedido das falas recentes", async () => {
-        const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
-        escutaSimulada.legenda = { frases: [fraseRecente("f1", "Como inverter uma lista ligada?", true)], emAndamento: null };
-        const { ativar, atalho } = ponteAtiva(undefined, true);
-        renderizar();
-        ativar();
-
-        atalho("responder-agora");
-
-        await waitFor(() => expect(perguntar).toHaveBeenCalledTimes(1));
-        expect(perguntar.mock.calls[0]?.[0]).toContain("Como inverter uma lista ligada?");
-        expect(screen.queryByTestId("aviso-curto-do-chat")).not.toBeInTheDocument();
-      });
-
-      it("o atalho responder-agora sem nada transcrito avisa e não envia", () => {
-        const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
-        // Uma frase de 10 min atrás já passou da janela de 2 min.
-        escutaSimulada.legenda = {
-          frases: [frase("f0", "muito antiga", new Date(Date.now() - 600_000).toISOString())],
-          emAndamento: null,
-        };
-        const { ativar, atalho } = ponteAtiva(undefined, true);
-        renderizar();
-        ativar();
-
-        atalho("responder-agora");
-
-        expect(screen.getByTestId("aviso-curto-do-chat")).toHaveTextContent("Nada transcrito ainda.");
-        expect(perguntar).not.toHaveBeenCalled();
-      });
-
-      it("Responder agora com o servidor fora mostra o erro e não envia", () => {
-        const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
-        escutaSimulada.legenda = { frases: [fraseRecente("f1", "Bom dia a todos.")], emAndamento: null };
-        const { ativar } = ponteAtiva(undefined, true);
-        renderizar(OCIOSO, true);
-        ativar();
-
-        fireEvent.click(within(painel()).getByRole("button", { name: "Responder agora" }));
-
-        expect(screen.getByRole("alert")).toHaveTextContent("Servidor desconectado");
-        expect(perguntar).not.toHaveBeenCalled();
-      });
-    });
-
-    it("sem caixa nem cartão: a resposta à pergunta da escuta aparece só como mensagem do chat", () => {
-      escutaSimulada.legenda = {
-        frases: [frase("f1", "Qual a complexidade?", "2026-11-04T11:59:58Z", true)],
-        emAndamento: null,
-      };
-      escutaSimulada.ultimaPergunta = "Qual a complexidade?";
-      const { ativar } = ponteAtiva(undefined, true);
-      renderizar({
-        ...OCIOSO,
-        mensagens: [
-          mensagem("u1", "usuario", { texto: "Qual a complexidade?", origem: "escuta", criadaEm: "2026-11-04T12:00:00Z" }),
-          mensagem("c1", "claude", { texto: "O(n log n) no pior caso", criadaEm: "2026-11-04T12:00:05Z" }),
-        ],
-      });
-      ativar();
-
-      expect(screen.queryByTestId("painel-da-escuta")).not.toBeInTheDocument();
-      expect(screen.queryByRole("region", { name: "Escuta ao vivo" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("region", { name: "Resposta da escuta" })).not.toBeInTheDocument();
-      expect(screen.queryByText("última pergunta")).not.toBeInTheDocument();
-      expect(screen.getAllByText("O(n log n) no pior caso")).toHaveLength(1);
-      // A pergunta enviada já é a mensagem do chat; a transcrição tem o painel dela (aberto ao ligar a escuta).
-      expect(screen.getAllByText("Qual a complexidade?")).toHaveLength(2);
-      expect(conversa()).toHaveTextContent("Qual a complexidade?");
-      expect(screen.queryByTestId("trecho-ouvido")).not.toBeInTheDocument();
-    });
-
-    it("a mensagem enviada pela escuta mostra só a pergunta, como se fosse digitada, com o selo", () => {
-      const enviada =
-        "Pergunta detectada na escuta: Qual o prazo do projeto?\n\n" +
-        'Trecho transcrito dos últimos 60 s do áudio do computador.\n"""\nBom dia a todos.\n"""\n\n' +
-        "Responda direto e curto, em até 5 tópicos objetivos.";
-      renderizar({
-        ...OCIOSO,
-        mensagens: [mensagem("u1", "usuario", { texto: enviada, origem: "escuta" })],
-      });
-
-      const balao = screen.getByText("Qual o prazo do projeto?").closest(".mensagem-do-usuario") as HTMLElement;
-      expect(within(balao).getByText("Qual o prazo do projeto?")).toHaveClass("texto-longo");
-      expect(within(balao).getByText("escuta")).toHaveClass("selo-da-escuta");
-      expect(conversa()).not.toHaveTextContent("Pergunta detectada na escuta");
-      expect(conversa()).not.toHaveTextContent("Bom dia a todos.");
-      expect(conversa()).not.toHaveTextContent("Responda direto");
-    });
-
-    it("a digitada com o mesmo começo aparece inteira: só a da escuta é resumida", () => {
-      const digitada = "Pergunta detectada na escuta: teste\n\nresto do texto";
-      renderizar({ ...OCIOSO, mensagens: [mensagem("u1", "usuario", { texto: digitada })] });
-      expect(conversa()).toHaveTextContent("Pergunta detectada na escuta: teste");
-      expect(conversa()).toHaveTextContent("resto do texto");
-    });
-
-    it("o menu do indicador tem o Automático, o idioma e a prioridade, e chama a escuta sem levar o foco ao campo", () => {
-      escutaSimulada.automatico = false;
-      const { ativar } = ponteAtiva(undefined, true);
-      const { campo } = renderizar();
-      ativar();
-
-      fireEvent.click(within(indicador()).getByRole("button", { name: "Controles da escuta" }));
-      const menu = within(screen.getByRole("group", { name: "Controles da escuta" }));
-      const chave = menu.getByRole("switch", { name: "Automático" });
-      expect(chave).toHaveAttribute("aria-checked", "false");
-      fireEvent.click(chave);
-      expect(escutaSimulada.alternarAutomatico).toHaveBeenCalledTimes(1);
-
-      expect(menu.getByRole("radio", { name: "Português" })).toBeChecked();
-      expect(menu.getByRole("radio", { name: "Velocidade" })).toBeChecked();
-      fireEvent.click(menu.getByRole("radio", { name: "Automático" }));
-      expect(escutaSimulada.mudarIdioma).toHaveBeenCalledWith("automatico");
-      fireEvent.click(menu.getByRole("radio", { name: "Precisão" }));
-      expect(escutaSimulada.mudarPrioridadeDoMotor).toHaveBeenCalledWith("precisao");
-      expect(campo).not.toHaveFocus();
-    });
-
-    it("o erro da escuta aparece numa linha acima do campo e o fechar o descarta", () => {
-      escutaSimulada.situacaoNoModo = "erro";
-      escutaSimulada.erro = "a captura do áudio parou";
-      const { ativar } = ponteAtiva(undefined, true);
-      renderizar();
-      // Com a escuta desligada, nada dela aparece.
-      expect(screen.queryByTestId("erro-da-escuta")).not.toBeInTheDocument();
-
-      ativar();
-      const alerta = screen.getByTestId("erro-da-escuta");
-      expect(alerta).toHaveAttribute("role", "alert");
-      expect(alerta).toHaveTextContent("a captura do áudio parou");
-      expect(screen.getByTestId("chat-rapido")).toContainElement(alerta);
-      expect(
-        alerta.compareDocumentPosition(screen.getByTestId("composer-do-chat")) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      fireEvent.click(within(alerta).getByRole("button", { name: "fechar" }));
-      expect(escutaSimulada.descartarErro).toHaveBeenCalledTimes(1);
-    });
-
-    it("sem erro, não há aviso da escuta", () => {
-      const { ativar } = ponteAtiva(undefined, true);
-      renderizar();
-      ativar();
-      expect(screen.queryByTestId("erro-da-escuta")).not.toBeInTheDocument();
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    });
-
-    it("o indicador mostra o selo do motor e o download com o total real", () => {
-      escutaSimulada.situacaoNoModo = "baixando-modelo";
-      escutaSimulada.motor = { dispositivo: "webgpu", modelo: "onnx-community/whisper-base", precisao: "q4", nativo: false };
-      escutaSimulada.download = { progresso: 45, totalMb: 199 };
-      const { ativar } = ponteAtiva(undefined, true);
-      renderizar();
-      ativar();
-
-      expect(within(indicador()).getByText("baixando o modelo 45% de 199 MB")).toBeInTheDocument();
-      expect(within(indicador()).getByTestId("selo-do-motor")).toHaveTextContent("GPU · base · q4");
-    });
-  });
 });
 
 describe("ChatRapido · escuta no composer e selo", () => {
@@ -1273,14 +817,15 @@ describe("ChatRapido · escuta no composer e selo", () => {
     expect(document.querySelectorAll(".selo-da-escuta")).toHaveLength(1);
   });
 
-  it("o preencherComposer põe a pergunta no campo com a nota; o Enter envia com a origem e limpa a marca", async () => {
+  it("o preencherComposer põe a pergunta no campo; o Enter envia com a origem e limpa a marca", async () => {
     const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
     const { campo } = renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
     expect(screen.queryByTestId("nota-da-escuta")).not.toBeInTheDocument();
 
     act(() => opcoesDaEscuta().preencherComposer("Como inverter a lista?"));
     expect(campo).toHaveValue("Como inverter a lista?");
-    expect(screen.getByTestId("nota-da-escuta")).toHaveTextContent("Pergunta da escuta: confira e aperte Enter");
+    // A nota "Pergunta da escuta" não é mais exibida (escuta/transcrição desativada temporariamente).
+    expect(screen.queryByTestId("nota-da-escuta")).not.toBeInTheDocument();
     expect(perguntar).not.toHaveBeenCalled();
 
     fireEvent.keyDown(campo, { key: "Enter" });
@@ -1309,13 +854,12 @@ describe("ChatRapido · escuta no composer e selo", () => {
     await waitFor(() => expect(campo).toHaveValue(""));
   });
 
-  it("retocar a pergunta da escuta mantém a marca e a origem", async () => {
+  it("retocar a pergunta da escuta mantém a origem", async () => {
     const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
     const { campo } = renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
 
     act(() => opcoesDaEscuta().preencherComposer("Como inverter a lista"));
     fireEvent.change(campo, { target: { value: "Como inverter a lista ligada?" } });
-    expect(screen.getByTestId("nota-da-escuta")).toBeInTheDocument();
 
     fireEvent.keyDown(campo, { key: "Enter" });
     expect(perguntar).toHaveBeenCalledWith("Como inverter a lista ligada?", [], { origem: "escuta" });
@@ -1336,7 +880,6 @@ describe("ChatRapido · escuta no composer e selo", () => {
     expect(campo).toHaveValue("Como inverter a lista?");
     act(() => opcoesDaEscuta().preencherComposer("E a lista dupla?"));
     expect(campo).toHaveValue("E a lista dupla?");
-    expect(screen.getByTestId("nota-da-escuta")).toBeInTheDocument();
   });
 });
 
@@ -1400,6 +943,86 @@ describe("ChatRapido", () => {
     await waitFor(() => expect(campo).toHaveValue(""));
   });
 
+  describe("menu de /", () => {
+    const CLEAR = { nome: "clear", descricao: "Começa uma conversa nova", grupo: "app", acao: "app", disponivel: true } as const;
+    const COMPACT = {
+      nome: "compact",
+      descricao: "Resume o histórico",
+      grupo: "motor",
+      acao: "turno",
+      disponivel: true,
+      dicaDeArgumento: "instruções de foco",
+    } as const;
+    const SKILL = { nome: "revisar", descricao: "Skill de revisão", grupo: "skill", acao: "turno", disponivel: true } as const;
+
+    beforeEach(() => esquecerComandosGuardados());
+    afterEach(() => vi.restoreAllMocks());
+
+    /** O servidor devolve as skills só com as alterações autorizadas, como a rota real. */
+    function servidorDeComandos(autorizado: () => boolean) {
+      return vi
+        .spyOn(api, "listarComandosDoChat")
+        .mockImplementation(async () => ({ motor: "claude-code", comandos: autorizado() ? [CLEAR, COMPACT, SKILL] : [CLEAR, COMPACT] }));
+    }
+
+    it("mostra só os comandos que rodam e busca de novo ao autorizar: as skills só aparecem autorizadas", async () => {
+      let autorizado = false;
+      const listar = servidorDeComandos(() => autorizado);
+      const { campo, rerender } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const menu = await screen.findByRole("listbox", { name: "Comandos" });
+      await waitFor(() => expect(within(menu).getByText("/compact")).toBeInTheDocument());
+      expect(within(menu).getByText("/clear")).toBeInTheDocument();
+      expect(within(menu).queryByText("/revisar")).not.toBeInTheDocument();
+      // Nada apagado com motivo: o que não roda não aparece.
+      expect(within(menu).queryAllByRole("option").every((item) => item.getAttribute("aria-disabled") === null)).toBe(true);
+
+      autorizado = true;
+      rerender({ ...OCIOSO, alteracoesAutorizadas: true });
+      await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Comandos" })).getByText("/revisar")).toBeInTheDocument());
+      expect(listar).toHaveBeenCalledTimes(2);
+    });
+
+    it("clicar no item do menu só completa o comando no campo (como o Tab), sem enviar nem limpar", async () => {
+      servidorDeComandos(() => false);
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+      const limpar = vi.spyOn(api, "limparChat").mockResolvedValue({});
+      const { campo } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/" } });
+      const menu = await screen.findByRole("listbox", { name: "Comandos" });
+      const item = await within(menu).findByText("/clear");
+      fireEvent.mouseDown(item);
+      fireEvent.click(item);
+
+      expect(campo).toHaveValue("/clear");
+      expect(campo).toHaveFocus();
+      expect(perguntar).not.toHaveBeenCalled();
+      expect(limpar).not.toHaveBeenCalled();
+    });
+
+    it("Enter num comando do motor o manda como pergunta; fora da lista avisa e Alt+Enter manda como texto", async () => {
+      servidorDeComandos(() => false);
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+      const { campo } = renderizar(OCIOSO);
+
+      fireEvent.change(campo, { target: { value: "/compact" } });
+      await screen.findByRole("listbox", { name: "Comandos" });
+      fireEvent.keyDown(campo, { key: "Enter" });
+      await waitFor(() => expect(perguntar).toHaveBeenCalledWith("/compact", []));
+
+      perguntar.mockClear();
+      fireEvent.change(campo, { target: { value: "/revisar algo" } });
+      fireEvent.keyDown(campo, { key: "Enter" });
+      expect(await screen.findByText(/\/revisar não é um comando do chat rápido/)).toBeInTheDocument();
+      expect(perguntar).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(campo, { key: "Enter", altKey: true });
+      await waitFor(() => expect(perguntar).toHaveBeenCalledWith("/revisar algo", []));
+    });
+  });
+
   it("durante a resposta: o botão vira cancelar, Esc cancela e as animações ficam ligadas", async () => {
     const cancelar = vi.spyOn(api, "cancelarRespostaDoChat").mockResolvedValue({ cancelando: true });
     const { campo } = renderizar(RESPONDENDO);
@@ -1421,10 +1044,129 @@ describe("ChatRapido", () => {
     expect(await screen.findByRole("button", { name: "cancelando…" })).toBeDisabled();
   });
 
+  describe("pausa da resposta", () => {
+    const PAUSAVEL: EstadoDoChatNaTela = { ...RESPONDENDO, podePausar: true };
+    const PAUSADO: EstadoDoChatNaTela = {
+      ...PAUSAVEL,
+      mensagens: PAUSAVEL.mensagens.map((item) =>
+        item.situacao === "respondendo" ? { ...item, pausadaDesde: "2026-11-04T12:01:00Z" } : item,
+      ),
+    };
+
+    it("respondendo: o botão só com o ícone de pausar fica ao lado do cancelar e pede a pausa", async () => {
+      const pausar = vi.spyOn(api, "pausarRespostaDoChat").mockResolvedValue({ pausada: true });
+      renderizar(PAUSAVEL);
+
+      const botao = screen.getByRole("button", { name: "Pausar resposta" });
+      expect(botao.textContent).toBe("");
+      expect(botao.querySelector("svg")).not.toBeNull();
+      expect(botao).toHaveAttribute("title", "Pausar resposta");
+      expect(botao).toHaveClass("botao-de-pausa");
+      expect(botao.nextElementSibling).toBe(screen.getByRole("button", { name: "cancelar" }));
+
+      fireEvent.click(botao);
+      expect(pausar).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Pausar resposta" })).toBeEnabled());
+    });
+
+    it("pausado: o botão de continuar retoma, o rótulo vira pausado, a faixa para e o Esc ainda cancela", async () => {
+      const continuar = vi.spyOn(api, "continuarRespostaDoChat").mockResolvedValue({ continuada: true });
+      const cancelar = vi.spyOn(api, "cancelarRespostaDoChat").mockResolvedValue({ cancelando: true });
+      const { campo } = renderizar(PAUSADO);
+
+      const botao = screen.getByRole("button", { name: "Continuar resposta" });
+      expect(botao.textContent).toBe("");
+      expect(botao.querySelector("svg")).not.toBeNull();
+      expect(screen.getByText("pausado", { selector: ".etiqueta" })).toBeInTheDocument();
+      expect(screen.queryByText("respondendo…")).not.toBeInTheDocument();
+      expect(document.querySelector(".composer-do-chat .faixa-de-progresso-pausada")).not.toBeNull();
+      expect(document.querySelector(".texto-respondendo")).toBeNull();
+      expect(campo).toHaveAttribute("placeholder", "Pausado… esc cancela");
+      // Enviar continua bloqueado: a resposta segue em andamento.
+      expect(screen.queryByRole("button", { name: /enviar/ })).not.toBeInTheDocument();
+
+      fireEvent.click(botao);
+      expect(continuar).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Continuar resposta" })).toBeEnabled());
+
+      fireEvent.keyDown(campo, { key: "Escape" });
+      expect(cancelar).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole("button", { name: "cancelando…" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Continuar resposta" })).toBeDisabled();
+    });
+
+    describe("pausa longa", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+        // A resposta foi pausada às 12:01:00: 1 min 50 s de pausa, ainda curta.
+        vi.setSystemTime(new Date("2026-11-04T12:02:50Z"));
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("antes de 2 min nada muda; passados 2 min, a linha aparece sozinha junto do botão de continuar e some ao continuar", async () => {
+        const { rerender } = renderizar(PAUSADO);
+        expect(screen.queryByTestId("aviso-de-pausa-longa")).not.toBeInTheDocument();
+
+        // Exatamente 2 min ainda não é "mais de 2 min".
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10_000);
+        });
+        expect(screen.queryByTestId("aviso-de-pausa-longa")).not.toBeInTheDocument();
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.getByTestId("aviso-de-pausa-longa")).toHaveTextContent(
+          "Pausada há mais de 2 min: ao continuar, a resposta pode recomeçar do zero.",
+        );
+        expect(screen.getByRole("button", { name: "Continuar resposta" })).toBeInTheDocument();
+
+        rerender(PAUSAVEL);
+        expect(screen.queryByTestId("aviso-de-pausa-longa")).not.toBeInTheDocument();
+      });
+
+      it("respondendo sem pausa, o tempo não conta: sem aviso", async () => {
+        renderizar(PAUSAVEL);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5 * 60_000);
+        });
+        expect(screen.queryByTestId("aviso-de-pausa-longa")).not.toBeInTheDocument();
+      });
+    });
+
+    it("pausar recusado pelo servidor mostra o erro", async () => {
+      vi.spyOn(api, "pausarRespostaDoChat").mockRejectedValue(new Error("Não dá para pausar a resposta agora."));
+      renderizar(PAUSAVEL);
+
+      fireEvent.click(screen.getByRole("button", { name: "Pausar resposta" }));
+
+      expect(
+        await screen.findByText("Não foi possível pausar a resposta: Não dá para pausar a resposta agora."),
+      ).toBeInTheDocument();
+    });
+
+    it("no Windows (sem como congelar) o botão não aparece", () => {
+      renderizar({ ...RESPONDENDO, podePausar: false });
+
+      expect(screen.getByRole("button", { name: "cancelar" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Pausar resposta" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Continuar resposta" })).not.toBeInTheDocument();
+    });
+
+    it("ocioso não mostra o botão de pausa", () => {
+      renderizar({ ...OCIOSO, podePausar: true });
+
+      expect(screen.queryByRole("button", { name: "Pausar resposta" })).not.toBeInTheDocument();
+    });
+  });
+
   it("ocioso: botão enviar e sem as animações da resposta", () => {
     renderizar();
 
-    expect(screen.getByRole("button", { name: "enviar ⏎" })).toHaveClass("btn-cta");
+    expect(screen.getByRole("button", { name: "enviar" })).toHaveClass("btn-cta");
     expect(screen.getByTestId("chat-rapido")).not.toHaveClass("chat-rapido-respondendo");
     expect(document.querySelector(".faixa-de-progresso")).toBeNull();
     expect(document.querySelector(".moldura-do-composer")).not.toBeNull();
@@ -1439,7 +1181,7 @@ describe("ChatRapido", () => {
     fireEvent.keyDown(campo, { key: "Enter" });
 
     expect(perguntar).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "enviar ⏎" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "enviar" })).toBeDisabled();
   });
 
   it("Esc ociosa oculta a conversa; o indicador avisa quando chega resposta nova", () => {
@@ -1477,7 +1219,7 @@ describe("ChatRapido", () => {
       const anexar = screen.getByRole("button", { name: "Anexar arquivos" });
       const microfone = screen.getByRole("button", { name: "Ditar a mensagem por voz" });
       const modelo = screen.getByRole("button", { name: /^Modelo:/ });
-      const enviar = screen.getByRole("button", { name: "enviar ⏎" });
+      const enviar = screen.getByRole("button", { name: "enviar" });
       const maisAcoes = screen.getByRole("button", { name: "Mais ações" });
       for (const elemento of [anexar, campo, microfone, modelo, enviar, maisAcoes]) {
         expect(linha).toContainElement(elemento);
@@ -1505,7 +1247,7 @@ describe("ChatRapido", () => {
     it("o modelo mostra o nome em cinza, o esforço em destaque e a seta como SVG", () => {
       renderizar();
       const modelo = screen.getByRole("button", { name: /^Modelo:/ });
-      expect(modelo.querySelector("b")).toHaveTextContent("Alto");
+      expect(modelo.querySelector("b")).toHaveTextContent("Médio");
       expect(modelo.querySelector("svg")).not.toBeNull();
       expect(modelo).not.toHaveTextContent("⌃");
     });
@@ -1600,7 +1342,7 @@ describe("ChatRapido", () => {
       fireEvent.paste(campo, { clipboardData: { files: [new File(["pdf"], "contrato.pdf", { type: "application/pdf" })] } });
       await screen.findByRole("button", { name: "Remover contrato.pdf" });
 
-      fireEvent.click(screen.getByRole("button", { name: "enviar ⏎" }));
+      fireEvent.click(screen.getByRole("button", { name: "enviar" }));
       // "cGRm" é o base64 de "pdf".
       await waitFor(() =>
         expect(perguntar).toHaveBeenCalledWith("Analise os anexos.", [
@@ -1719,7 +1461,7 @@ describe("ChatRapido", () => {
       expect(screen.getByRole("textbox", { name: "Pergunta para o Claude" })).toHaveValue("abra o painel");
     });
 
-    it("depois do clique, com a permissão do microfone pendente, o botão não perde o foco e o Esc descarta a gravação", () => {
+    it("depois do clique, com a permissão do microfone pendente, o botão não perde o foco e o Esc conclui a gravação", () => {
       ditadoFalso.pedirPermissao = true;
       // Como o Chromium: um botão focado que passa a `disabled` deixa de ter o foco (o Esc iria para o corpo da página).
       const observador = new MutationObserver((registros) => {
@@ -1764,7 +1506,7 @@ describe("ChatRapido", () => {
       }
     });
 
-    it("gravando: o foco fica no microfone (o clique na barra não o tira dali) e o Esc descarta sem ocultar a conversa", () => {
+    it("gravando: o foco fica no microfone (o clique na barra não o tira dali) e o Esc conclui sem ocultar a conversa", () => {
       const { campo } = renderizar({
         ...OCIOSO,
         mensagens: [mensagem("u1", "usuario", { texto: "oi" }), mensagem("c1", "claude", { texto: "Olá!" })],
@@ -1780,6 +1522,53 @@ describe("ChatRapido", () => {
       fireEvent.keyDown(botao, { key: "Escape" });
       expect(botao).toHaveAttribute("aria-pressed", "false");
       expect(screen.getByRole("region", { name: "Conversa com o Claude" })).toBeVisible();
+    });
+  });
+
+  describe("sessão da conta expirada", () => {
+    const MOTIVO = "Failed to authenticate: OAuth session expired and could not be refreshed";
+
+    it("troca a mensagem técnica por um aviso com onde entrar, guarda o rascunho e repete a mesma pergunta", async () => {
+      const perguntar = vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m2" });
+      const { campo } = renderizar({
+        ...OCIOSO,
+        mensagens: [
+          mensagem("u1", "usuario", { texto: "Qual o README?" }),
+          mensagem("c1", "claude", { situacao: "falhou", motivoDaFalha: MOTIVO, causaDaFalha: "login_expirado" }),
+        ],
+      });
+      fireEvent.change(campo, { target: { value: "rascunho em andamento" } });
+
+      const aviso = screen.getByTestId("aviso-de-login-expirado");
+      expect(aviso).toHaveTextContent("A sessão da conta expirou");
+      expect(aviso).toHaveTextContent("claude auth login");
+      expect(screen.queryByText(`A resposta falhou: ${MOTIVO}`)).not.toBeInTheDocument();
+      // A mensagem técnica continua à mão, recolhida.
+      expect(within(aviso).getByText("Mensagem técnica")).toBeInTheDocument();
+      expect(within(aviso).getByText(MOTIVO)).toBeInTheDocument();
+      expect(within(aviso).getByRole("button", { name: "Contas do Claude" })).toBeInTheDocument();
+
+      fireEvent.click(within(aviso).getByRole("button", { name: "Tentar de novo" }));
+      await waitFor(() => expect(perguntar).toHaveBeenCalledWith("Qual o README?", []));
+      expect(await within(aviso).findByText("Pedido enviado de novo.")).toBeInTheDocument();
+      // A pergunta de antes e o rascunho do campo continuam onde estavam.
+      expect(screen.getByText("Qual o README?")).toBeInTheDocument();
+      expect(campo).toHaveValue("rascunho em andamento");
+    });
+
+    it("com a resposta já começada, guarda o parcial e não oferece repetir", () => {
+      renderizar({
+        ...OCIOSO,
+        mensagens: [
+          mensagem("u1", "usuario", { texto: "Arrume o build" }),
+          mensagem("c1", "claude", { situacao: "falhou", texto: "Comecei pelo package.json", motivoDaFalha: MOTIVO, causaDaFalha: "login_expirado" }),
+        ],
+      });
+
+      expect(screen.getByText("Comecei pelo package.json")).toBeInTheDocument();
+      const aviso = screen.getByTestId("aviso-de-login-expirado");
+      expect(within(aviso).queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
+      expect(aviso).toHaveTextContent("A resposta já tinha começado antes de falhar");
     });
   });
 
@@ -1889,7 +1678,7 @@ describe("ChatRapido", () => {
       expect(screen.getByRole("button", { name: AUTORIZAR })).toBeDisabled();
     });
 
-    it("autorizado, um indicador pequeno (só ícone, sem texto) explica no title e o ✕ revoga", async () => {
+    it("autorizado, um indicador pequeno (só ícone, sem texto) explica no title e o X revoga", async () => {
       const revogar = vi.spyOn(api, "autorizarAlteracoesDoChat").mockResolvedValue({ autorizado: false });
       const { rerender } = renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
 
@@ -1900,9 +1689,10 @@ describe("ChatRapido", () => {
         "title",
         "Alterações autorizadas até o /clear: o chat edita arquivos e roda comandos sem perguntar",
       );
-      // Sem o selo de texto em caixa alta: o ícone e o ✕ (que fica acessível pelo foco e pelo mouse).
+      // Sem o selo de texto em caixa alta: o ícone e o X (que fica acessível pelo foco e pelo mouse).
       expect(selo.querySelector("svg")).not.toBeNull();
-      expect(selo).toHaveTextContent(/^✕$/);
+      expect(selo.textContent).toBe("");
+      expect(selo.querySelectorAll("svg")).toHaveLength(2);
       expect(screen.queryByText("alterações autorizadas")).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "Revogar a autorização de alterações" }));
@@ -1913,7 +1703,7 @@ describe("ChatRapido", () => {
       expect(screen.queryByRole("group", { name: "Alterações autorizadas" })).not.toBeInTheDocument();
     });
 
-    it("o ✕ do indicador é alcançável pelo teclado", () => {
+    it("o X do indicador é alcançável pelo teclado", () => {
       renderizar({ ...OCIOSO, alteracoesAutorizadas: true });
 
       const revogar = screen.getByRole("button", { name: "Revogar a autorização de alterações" });
@@ -2475,7 +2265,7 @@ describe("ChatRapido", () => {
       expect(gatilho.closest(".linha-do-composer")).not.toBeNull();
       expect(gatilho.closest("header")).toBeNull();
       expect(
-        Boolean(screen.getByRole("button", { name: "enviar ⏎" }).compareDocumentPosition(gatilho) & Node.DOCUMENT_POSITION_FOLLOWING),
+        Boolean(within(gatilho.closest(".linha-do-composer") as HTMLElement).getByRole("button", { name: "enviar" }).compareDocumentPosition(gatilho) & Node.DOCUMENT_POSITION_FOLLOWING),
       ).toBe(true);
       fireEvent.click(fixar);
       expect(aoAlternarFixo).toHaveBeenCalledWith(true);
@@ -2813,5 +2603,93 @@ describe("ChatRapido · bolhas", () => {
 
     expect(aceito).toBe(false);
     expect(screen.queryByText(/solte para anexar/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ChatRapido · motor do chat", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("os textos dizem o motor que responde (o do Automático, lido do servidor), e o seletor o mostra", async () => {
+    const ler = vi.spyOn(api, "lerMotoresDoChat").mockResolvedValue({ automatico: "codex", chat: "codex", chamadasCurtas: "codex" });
+    const { campo } = renderizar();
+
+    await waitFor(() => expect(campo).toHaveAttribute("placeholder", "Pergunte ao Codex"));
+    expect(campo).toHaveAccessibleName("Pergunta para o Codex");
+    expect(screen.getByRole("button", { name: /^Modelo:/ })).toHaveTextContent("Codex · Padrão do CLI");
+    expect(ler).toHaveBeenCalled();
+  });
+
+  it("sem a resposta do servidor, vale o Claude Code", () => {
+    vi.spyOn(api, "lerMotoresDoChat").mockRejectedValue(new Error("rota ausente"));
+    const { campo } = renderizar();
+    expect(campo).toHaveAttribute("placeholder", "Pergunte ao Claude");
+  });
+});
+
+describe("ChatRapido · histórico de envios", () => {
+  const CLEAR = { nome: "clear", descricao: "Começa uma conversa nova", grupo: "app", acao: "app", disponivel: true } as const;
+
+  beforeEach(() => {
+    esquecerComandosGuardados();
+    vi.spyOn(api, "listarComandosDoChat").mockResolvedValue({ motor: "claude-code", comandos: [CLEAR] });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const CONVERSA: EstadoDoChatNaTela = {
+    ...OCIOSO,
+    mensagens: [
+      mensagem("u1", "usuario", { texto: "Qual o README?" }),
+      mensagem("c1", "claude", { texto: "É este." }),
+      mensagem("u2", "usuario", { texto: "/clear" }),
+      mensagem("u3", "usuario", { texto: "Autorizado. Continue de onde parou." }),
+      mensagem("u4", "usuario", { texto: "E os testes?" }),
+    ],
+  };
+
+  function escrever(campo: HTMLElement, texto: string): void {
+    fireEvent.change(campo, { target: { value: texto } });
+    (campo as HTMLTextAreaElement).setSelectionRange(texto.length, texto.length);
+  }
+
+  it("↑ traz as perguntas já enviadas (sem as que o app manda); ↓ volta até o rascunho", () => {
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "rascunho");
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("E os testes?");
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    // Um comando enviado volta sem abrir o menu, e o ↑ segue para o anterior.
+    expect(campo).toHaveValue("/clear");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("Qual o README?");
+    fireEvent.keyDown(campo, { key: "ArrowDown" });
+    fireEvent.keyDown(campo, { key: "ArrowDown" });
+    fireEvent.keyDown(campo, { key: "ArrowDown" });
+    expect(campo).toHaveValue("rascunho");
+  });
+
+  it("num texto de várias linhas, o ↑ fora da primeira linha é do campo", () => {
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "linha 1\nlinha 2");
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("linha 1\nlinha 2");
+  });
+
+  it("com o menu de / aberto, as setas são do menu", async () => {
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "/");
+    await screen.findByRole("listbox", { name: "Comandos" });
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("/");
+  });
+
+  it("a pergunta enviada vira a primeira do ↑", async () => {
+    vi.spyOn(api, "perguntarNoChat").mockResolvedValue({ mensagemId: "m1" });
+    const { campo } = renderizar(CONVERSA);
+    escrever(campo, "Nova pergunta");
+    fireEvent.keyDown(campo, { key: "Enter" });
+    await waitFor(() => expect(campo).toHaveValue(""));
+    fireEvent.keyDown(campo, { key: "ArrowUp" });
+    expect(campo).toHaveValue("Nova pergunta");
   });
 });

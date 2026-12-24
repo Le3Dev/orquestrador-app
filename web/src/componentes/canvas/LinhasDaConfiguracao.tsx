@@ -6,7 +6,10 @@ import type {
   NivelDePermissao,
   PerfilDeInstrucoes,
 } from "../../shared/api/tipos";
-import { ROTULOS_DOS_ESFORCOS } from "../../shared/formatacao";
+import {
+  ROTULOS_DOS_ESFORCOS,
+} from "../../shared/formatacao";
+import { t } from "../../i18n";
 import { Dica } from "../Dica";
 
 /*
@@ -52,7 +55,7 @@ export function Rotulo({ titulo, dica, explicacao, htmlFor, id, alinharAoTopo = 
 
 /** Pergunta antes de trocar instruções já escritas pelo texto de um perfil. */
 function confirmacaoParaAplicarPerfil(nome: string): string {
-  return `Trocar as instruções deste orquestrador pelas do perfil "${nome}"? O texto atual será substituído.`;
+  return t("canvasConfiguracoes.linhas.trocarInstrucoes", { nome });
 }
 
 /**
@@ -75,8 +78,8 @@ export function SeletorDePerfil({
   return (
     <select
       className="select select-compacto select-do-perfil"
-      aria-label="Aplicar perfil de instruções"
-      title="Copia o texto de um perfil para as instruções. Os perfis ficam no botão Instruções da barra."
+      aria-label={t("canvasConfiguracoes.linhas.aplicarPerfilAria")}
+      title={t("canvasConfiguracoes.linhas.aplicarPerfilDica")}
       // Sempre no item "Aplicar perfil…": é uma ação, não uma escolha guardada.
       value=""
       onChange={(evento) => {
@@ -92,7 +95,7 @@ export function SeletorDePerfil({
       }}
     >
       <option value="" disabled>
-        Aplicar perfil…
+        {t("canvasConfiguracoes.linhas.aplicarPerfil")}
       </option>
       {perfis.map((perfil, indice) => (
         <option key={perfil.nome} value={indice}>
@@ -116,9 +119,9 @@ export function AvisoDoEsforcoHerdado({
   }
   return (
     <span className="hint-warning">
-      No automático, o Claude Code usa <strong>{ROTULOS_DOS_ESFORCOS[herdado.nivel]}</strong> para este modelo
-      (definido em <span className="mono">{herdado.origem}</span>). Isso gasta mais tokens; escolha um esforço no menu
-      para controlar.
+      {t("canvasConfiguracoes.linhas.herdado1")} <strong>{ROTULOS_DOS_ESFORCOS[herdado.nivel]}</strong>{" "}
+      {t("canvasConfiguracoes.linhas.herdado2")} <span className="mono">{herdado.origem}</span>
+      {t("canvasConfiguracoes.linhas.herdado3")}
     </span>
   );
 }

@@ -84,6 +84,7 @@ describe("AdaptadorDeEventosDoClaudeCode — turno com dois subagentes", () => {
   it("traduz o uso da cota da assinatura", () => {
     const [cota] = doTipo(eventos, "uso_da_cota");
 
+    expect(cota?.janelas[0]).toMatchObject({ motor: "claude-code", lidaEm: expect.any(String) });
     expect(cota?.janelas.map((janela) => janela.nome)).toEqual(["5 horas", "7 dias"]);
     expect(cota?.janelas[0]?.utilizacao).toBe(0.09);
     expect(cota?.janelas[0]?.renovaEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -115,6 +116,33 @@ describe("AdaptadorDeEventosDoClaudeCode — turno retomado com permissão negad
 
   it("conta só o consumo deste turno, não o acumulado da sessão", () => {
     expect(adaptador.resultado).toMatchObject({ sucesso: true, uso: { tokensDeSaida: 515 } });
+  });
+});
+
+describe("AdaptadorDeEventosDoClaudeCode — comando local sem chamada ao modelo", () => {
+  // `/context` retomado (2.1.322): `model_usage_since_last_result` vem vazio e o `modelUsage` traz a sessão inteira.
+  const resultadoDoComando = (extra: Record<string, unknown>) => ({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: "## Context Usage\n\n**Tokens:** 21.1k / 200k",
+    duration_ms: 437,
+    total_cost_usd: 0.0012,
+    modelUsage: { "claude-haiku-5-5": { inputTokens: 2, outputTokens: 4, cacheReadInputTokens: 80000, cacheCreationInputTokens: 3600 } },
+    ...extra,
+  });
+
+  it("não herda o modelUsage dos turnos anteriores: o turno sai sem tokens", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir({ type: "system", subtype: "init", session_id: "s" });
+    adaptador.traduzir(resultadoDoComando({ model_usage_since_last_result: {} }));
+    expect(adaptador.resultado).toMatchObject({ sucesso: true, uso: { tokensDeEntrada: 0, tokensDeSaida: 0, duracaoMs: 437 } });
+  });
+
+  it("um CLI antigo, sem o campo, ainda usa o modelUsage", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir(resultadoDoComando({}));
+    expect(adaptador.resultado).toMatchObject({ uso: { tokensDeEntrada: 83602, tokensDeSaida: 4 } });
   });
 });
 
@@ -377,6 +405,43 @@ describe("AdaptadorDeEventosDoClaudeCode — lista de tarefas (TodoWrite)", () =
 
     expect(doTipo(eventos, "tarefas_atualizadas")).toEqual([]);
     expect(doTipo(eventos, "ferramenta_do_orquestrador").map((evento) => evento.ferramenta)).toEqual(["TodoWrite"]);
+  });
+});
+
+describe("AdaptadorDeEventosDoClaudeCode: /compact depois de um /context", () => {
+  // Formato real do `stream-json` do `/compact` (Claude Code 2.1.322), encurtado: depois da
+  // fronteira, o CLI reemite as mensagens preservadas, com o mesmo uuid do turno do `/context`.
+  const FRONTEIRA = {
+    type: "system",
+    subtype: "compact_boundary",
+    compact_metadata: {
+      trigger: "manual",
+      preserved_messages: { anchor_uuid: "ancora", uuids: ["pergunta-antiga", "saida-do-context"], all_uuids: ["pergunta-antiga", "saida-do-context"] },
+    },
+  };
+  const SAIDA_DO_CONTEXT = {
+    type: "assistant",
+    uuid: "saida-do-context",
+    parent_tool_use_id: null,
+    local_command_source: "<local-command-stdout>## Context Usage</local-command-stdout>",
+    message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "## Context Usage\n\n| Category | Tokens |" }] },
+  };
+  const RESUMO = { type: "user", uuid: "ancora", isSynthetic: true, message: { role: "user", content: "This session is being continued..." } };
+  const CONFIRMACAO = { type: "user", uuid: "confirmacao", isReplay: true, message: { role: "user", content: "<local-command-stdout>Compacted </local-command-stdout>" } };
+  const RESULTADO = { type: "result", subtype: "success", is_error: false, result: "", usage: { input_tokens: 0, output_tokens: 0 } };
+
+  it("não reemite a saída do /context preservada na compactação, e a resposta fica vazia", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const eventos = [FRONTEIRA, RESUMO, SAIDA_DO_CONTEXT, CONFIRMACAO, RESULTADO].flatMap((linha) => adaptador.traduzir(linha));
+
+    expect(JSON.stringify(eventos)).not.toContain("Context Usage");
+    expect(adaptador.resultado).toMatchObject({ sucesso: true, resposta: "" });
+  });
+
+  it("sem a fronteira, a mesma mensagem é traduzida (o filtro vale só para as preservadas)", () => {
+    const eventos = new AdaptadorDeEventosDoClaudeCode().traduzir(SAIDA_DO_CONTEXT);
+
+    expect(JSON.stringify(eventos)).toContain("Context Usage");
   });
 });
 
@@ -812,7 +877,90 @@ describe("AdaptadorDeEventosDoClaudeCode — causa da falha", () => {
     expect(classificarFalha(["Prompt is too long", ""])).toEqual({ causa: "outro", liberaEm: null });
   });
 
+  it.each([
+    "Failed to authenticate: OAuth session expired and could not be refreshed",
+    "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
+  ])("login expirado (mensagem real do Claude Code): %s", (texto) => {
+    const falha = falhaCom(texto);
+    // A frase simples vem primeiro; a mensagem técnica original continua no motivo.
+    expect(falha).toMatchObject({
+      causa: "login_expirado",
+      motivo: expect.stringMatching(/^A sessão da conta do Claude expirou/),
+    });
+    expect(falha).toMatchObject({ motivo: expect.stringContaining(texto.slice(0, 40)) });
+    expect(falha).not.toHaveProperty("liberaEm");
+  });
+
+  it("o login expirado vale sobre o 401 e o tipo authentication_failed é pista dele", () => {
+    const comErro = { type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [] } };
+
+    expect(falhaCom("API Error: 401 · Please run /login")).toMatchObject({ causa: "login_expirado" });
+    expect(falhaCom("Algo deu errado", [comErro])).toMatchObject({ causa: "login_expirado" });
+  });
+
+  it("falhas comuns e o OAuth de um servidor MCP não viram login expirado", () => {
+    expect(classificarFalha(["Prompt is too long"]).causa).toBe("outro");
+    expect(classificarFalha(["MCP server github requires OAuth authorization"]).causa).toBe("outro");
+  });
+
   it("um número 500 qualquer no texto não é sobrecarga", () => {
     expect(classificarFalha(["Arquivo com 500 linhas não pôde ser lido"]).causa).toBe("outro");
+  });
+});
+
+describe("AdaptadorDeEventosDoClaudeCode — comandos em segundo plano", () => {
+  it("task_started local_bash vira papel de comando e a falha conclui como concluído", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    const iniciado = adaptador.traduzir({
+      type: "system",
+      subtype: "task_started",
+      task_id: "bpzexapo0",
+      tool_use_id: "chamada-b",
+      task_type: "local_bash",
+      description: "Rodar testes",
+    });
+    expect(iniciado[0]).toMatchObject({ tipo: "subagente_iniciado", subagenteId: "bpzexapo0", papel: "comando" });
+    const concluido = adaptador.traduzir({
+      type: "system",
+      subtype: "task_notification",
+      task_id: "bpzexapo0",
+      status: "failed",
+      summary: "saiu com 1",
+      usage: {},
+    });
+    expect(concluido[0]).toMatchObject({ tipo: "subagente_concluido", situacao: "concluido" });
+  });
+
+  it("sem task_type, o prefixo b do id marca o comando", () => {
+    const eventos = new AdaptadorDeEventosDoClaudeCode().traduzir({
+      type: "system",
+      subtype: "task_started",
+      task_id: "b123",
+      tool_use_id: "c",
+      description: "x",
+    });
+    expect(eventos[0]).toMatchObject({ papel: "comando" });
+  });
+
+  it("um agente que falha continua falhou", () => {
+    const adaptador = new AdaptadorDeEventosDoClaudeCode();
+    adaptador.traduzir({
+      type: "system",
+      subtype: "task_started",
+      task_id: "a1",
+      tool_use_id: "c",
+      task_type: "local_agent",
+      description: "x",
+      prompt: "p",
+    });
+    const eventos = adaptador.traduzir({
+      type: "system",
+      subtype: "task_notification",
+      task_id: "a1",
+      status: "failed",
+      summary: "",
+      usage: {},
+    });
+    expect(eventos[0]).toMatchObject({ tipo: "subagente_concluido", situacao: "falhou" });
   });
 });

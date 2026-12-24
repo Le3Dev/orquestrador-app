@@ -18,11 +18,15 @@
 //      Esta é a única que vale também no Linux, que procura ainda em
 //      ~/.local/bin e /usr/local/bin (o app aberto pelo menu do sistema pode
 //      vir com um PATH sem o ~/.local/bin).
-//   5. Sem atualização automática: sem assinatura da Apple ela não funciona.
+//   5. Sem o electron-updater (sem assinatura da Apple ele não instala): a
+//      atualização é pelo botão, gerando o app de novo a partir da pasta do
+//      código (electron/atualizacaoDoMac.js).
 
 const { execFileSync } = require("node:child_process");
 const os = require("node:os");
 const path = require("node:path");
+
+const { t } = require("./textos");
 
 const ehMac = process.platform === "darwin";
 
@@ -64,50 +68,50 @@ function menuDoApp(Menu, nomeDoApp) {
     {
       label: nomeDoApp,
       submenu: [
-        { role: "about", label: `Sobre o ${nomeDoApp}` },
+        { role: "about", label: t("mac.sobre", { app: nomeDoApp }) },
         { type: "separator" },
-        { role: "hide", label: `Ocultar ${nomeDoApp}` },
-        { role: "hideOthers", label: "Ocultar outros" },
-        { role: "unhide", label: "Mostrar tudo" },
+        { role: "hide", label: t("mac.ocultar", { app: nomeDoApp }) },
+        { role: "hideOthers", label: t("mac.ocultarOutros") },
+        { role: "unhide", label: t("mac.mostrarTudo") },
         { type: "separator" },
-        { role: "quit", label: `Sair do ${nomeDoApp}` },
+        { role: "quit", label: t("mac.sair", { app: nomeDoApp }) },
       ],
     },
     {
-      label: "Editar",
+      label: t("mac.editar"),
       submenu: [
-        { role: "undo", label: "Desfazer" },
-        { role: "redo", label: "Refazer" },
+        { role: "undo", label: t("mac.desfazer") },
+        { role: "redo", label: t("mac.refazer") },
         { type: "separator" },
-        { role: "cut", label: "Recortar" },
-        { role: "copy", label: "Copiar" },
-        { role: "paste", label: "Colar" },
-        { role: "pasteAndMatchStyle", label: "Colar sem formatação" },
-        { role: "selectAll", label: "Selecionar tudo" },
+        { role: "cut", label: t("mac.recortar") },
+        { role: "copy", label: t("mac.copiar") },
+        { role: "paste", label: t("mac.colar") },
+        { role: "pasteAndMatchStyle", label: t("mac.colarSemFormatacao") },
+        { role: "selectAll", label: t("mac.selecionarTudo") },
       ],
     },
     {
-      label: "Visualizar",
+      label: t("mac.visualizar"),
       submenu: [
-        { role: "reload", label: "Recarregar" },
-        { role: "forceReload", label: "Recarregar sem cache" },
-        { role: "toggleDevTools", label: "Ferramentas do desenvolvedor" },
+        { role: "reload", label: t("mac.recarregar") },
+        { role: "forceReload", label: t("mac.recarregarSemCache") },
+        { role: "toggleDevTools", label: t("mac.ferramentasDev") },
         { type: "separator" },
-        { role: "resetZoom", label: "Tamanho original" },
-        { role: "zoomIn", label: "Aumentar" },
-        { role: "zoomOut", label: "Diminuir" },
+        { role: "resetZoom", label: t("mac.tamanhoOriginal") },
+        { role: "zoomIn", label: t("mac.aumentar") },
+        { role: "zoomOut", label: t("mac.diminuir") },
         { type: "separator" },
-        { role: "togglefullscreen", label: "Tela cheia" },
+        { role: "togglefullscreen", label: t("mac.telaCheia") },
       ],
     },
     {
-      label: "Janela",
+      label: t("mac.janela"),
       submenu: [
-        { role: "minimize", label: "Minimizar" },
+        { role: "minimize", label: t("mac.minimizar") },
         { role: "zoom", label: "Zoom" },
-        { role: "close", label: "Fechar janela" },
+        { role: "close", label: t("mac.fecharJanela") },
         { type: "separator" },
-        { role: "front", label: "Trazer tudo para a frente" },
+        { role: "front", label: t("mac.trazerTudo") },
       ],
     },
   ]);
@@ -176,6 +180,11 @@ function carregarPathDoShell() {
  * a primeira abertura segue com a detecção do Windows.
  */
 function claudeCodeDoPath(ehArquivo, ambiente = process.env, plataforma = process.platform) {
+  return executavelDoPath("claude", ehArquivo, ambiente, plataforma);
+}
+
+/** Mesma busca de `claudeCodeDoPath`, para qualquer CLI (codex, copilot, agy). */
+function executavelDoPath(nome, ehArquivo, ambiente = process.env, plataforma = process.platform) {
   if (plataforma !== "darwin" && plataforma !== "linux") return null;
   const pastas = (ambiente.PATH || "").split(":");
   if (plataforma === "linux") {
@@ -185,7 +194,7 @@ function claudeCodeDoPath(ehArquivo, ambiente = process.env, plataforma = proces
   for (const pasta of pastas) {
     if (!pasta) continue;
     // Caminhos do Mac e do Linux: com "/" mesmo nos testes rodados no Windows.
-    const candidato = path.posix.join(pasta, "claude");
+    const candidato = path.posix.join(pasta, nome);
     if (ehArquivo(candidato)) return candidato;
   }
   return null;
@@ -210,6 +219,7 @@ module.exports = {
   menuDoApp,
   carregarPathDoShell,
   claudeCodeDoPath,
+  executavelDoPath,
   historicoDoRepositorio,
   // Expostos para teste.
   juntarPaths,

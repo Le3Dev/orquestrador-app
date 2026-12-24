@@ -141,6 +141,21 @@ describe("ConversaDoChat", () => {
     expect(conversa.situacao).toBe("ocioso");
   });
 
+  it("resolverAcao guarda a resolução do cartão, não repete e sobrevive a reabrir", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    conversa.concluir("final", [abrirOrquestrador("app", "/p/app", null), abrirOrquestrador("api", "/p/api", null)], [], uso);
+
+    expect(conversa.mensagens[1]?.acoesResolvidas).toBeUndefined();
+    expect(conversa.resolverAcao("c1", 1, "feita")).toEqual({ tipo: "acao_resolvida", mensagemId: "c1", indice: 1, resolucao: "feita" });
+    expect(conversa.resolverAcao("c1", 1, "feita")).toBeNull();
+    expect(() => conversa.resolverAcao("c1", 2, "feita")).toThrow();
+    expect(() => conversa.resolverAcao("nao-existe", 0, "descartada")).toThrow();
+
+    const reaberta = ConversaDoChat.reconstituir(conversa.paraDados());
+    expect(reaberta.mensagens[1]?.acoesResolvidas).toEqual({ "1": "feita" });
+  });
+
   it("concluir com perguntas as leva ao evento e à mensagem, e elas sobrevivem a reabrir", () => {
     const conversa = ConversaDoChat.nova("s1");
     conversa.perguntar(pergunta());
@@ -179,6 +194,24 @@ describe("ConversaDoChat", () => {
     comUso.perguntar(pergunta());
     comUso.falhar("erro do modelo", uso);
     expect(comUso.sessaoIniciada).toBe(true);
+  });
+
+  it("a falha por login expirado leva a causa no evento e na mensagem gravada", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    const motivo = "Failed to authenticate: OAuth session expired and could not be refreshed";
+
+    expect(conversa.falhar(motivo, null, "login_expirado")).toEqual({
+      tipo: "resposta_falhou",
+      mensagemId: "c1",
+      motivo,
+      uso: null,
+      causa: "login_expirado",
+    });
+    const reaberta = ConversaDoChat.reconstituir(JSON.parse(JSON.stringify(conversa.paraDados())));
+    // A pergunta continua lá, para repetir, e o motivo técnico fica no aviso.
+    expect(reaberta.mensagens[0]).toMatchObject({ papel: "usuario" });
+    expect(reaberta.paraDados().mensagens[1]).toMatchObject({ situacao: "falhou", avisos: [motivo], causaDaFalha: "login_expirado" });
   });
 
   it("registrarSessaoIniciada vale uma vez e sobrevive ao cancelamento", () => {
@@ -387,11 +420,96 @@ describe("ConversaDoChat — origem da pergunta", () => {
   });
 });
 
+describe("ConversaDoChat — pausa da resposta", () => {
+  const depois = new Date("2026-11-04T12:05:00Z");
+
+  it("pausar marca a resposta, que continua em andamento e bloqueia outra pergunta", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+
+    expect(conversa.pausar(depois)).toEqual({ tipo: "resposta_pausada", mensagemId: "c1", desde: depois.toISOString() });
+    expect(conversa.respostaPausada).toBe(true);
+    expect(conversa.situacao).toBe("respondendo");
+    expect(conversa.mensagens[1]).toMatchObject({ situacao: "respondendo", pausadaDesde: depois.toISOString() });
+    expect(() => conversa.perguntar(pergunta("outra", { mensagemDoUsuarioId: "u2", mensagemDoClaudeId: "c2" }))).toThrow(
+      ErroDoChat,
+    );
+    expect(() => conversa.limpar("s2")).toThrow(ErroDoChat);
+  });
+
+  it("os trechos que chegam pausados ainda entram na resposta", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    conversa.pausar(depois);
+
+    expect(conversa.acrescentarTrecho("já saiu")).toBe(true);
+    expect(conversa.mensagens[1]?.texto).toBe("já saiu");
+  });
+
+  it("continuar tira a pausa; sem pausa é recusado", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    expect(() => conversa.continuar()).toThrow(expect.objectContaining({ motivo: "sem_pausa" }));
+    conversa.perguntar(pergunta());
+    expect(() => conversa.continuar()).toThrow(expect.objectContaining({ motivo: "sem_pausa" }));
+
+    conversa.pausar(depois);
+    expect(conversa.continuar()).toEqual({ tipo: "resposta_continuada", mensagemId: "c1" });
+    expect(conversa.respostaPausada).toBe(false);
+    expect(conversa.mensagens[1]).not.toHaveProperty("pausadaDesde");
+  });
+
+  it("pausar duas vezes ou sem resposta é recusado", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    expect(() => conversa.pausar(depois)).toThrow(expect.objectContaining({ motivo: "sem_resposta_em_andamento" }));
+    conversa.perguntar(pergunta());
+    conversa.pausar(depois);
+    expect(() => conversa.pausar(depois)).toThrow(expect.objectContaining({ motivo: "ja_pausada" }));
+  });
+
+  it("cancelar, concluir e falhar tiram a pausa", () => {
+    for (const encerrar of [
+      (conversa: ConversaDoChat) => conversa.cancelar(),
+      (conversa: ConversaDoChat) => conversa.concluir("pronto", [], [], uso),
+      (conversa: ConversaDoChat) => conversa.falhar("caiu", null),
+    ]) {
+      const conversa = ConversaDoChat.nova("s1");
+      conversa.perguntar(pergunta());
+      conversa.pausar(depois);
+      encerrar(conversa);
+      expect(conversa.respostaPausada).toBe(false);
+      expect(conversa.mensagens[1]).not.toHaveProperty("pausadaDesde");
+    }
+  });
+
+  it("a pausa é gravada; ao subir o servidor, a resposta pausada vira interrompida", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    conversa.pausar(depois);
+
+    const reaberta = ConversaDoChat.reconstituir(conversa.paraDados());
+    expect(reaberta.respostaPausada).toBe(true);
+    expect(reaberta.interromperRespostaEmAndamento()).toMatchObject({ tipo: "resposta_falhou", motivo: MOTIVO_DA_INTERRUPCAO });
+    expect(reaberta.mensagens[1]).toMatchObject({ situacao: "falhou" });
+    expect(reaberta.mensagens[1]).not.toHaveProperty("pausadaDesde");
+  });
+
+  it("pausadaDesde numa mensagem que não está respondendo é ignorado ao reabrir", () => {
+    const conversa = ConversaDoChat.nova("s1");
+    conversa.perguntar(pergunta());
+    conversa.concluir("pronto", [], [], uso);
+    const dados = conversa.paraDados();
+    dados.mensagens[1] = { ...dados.mensagens[1]!, pausadaDesde: depois.toISOString() };
+
+    expect(ConversaDoChat.reconstituir(dados).mensagens[1]).not.toHaveProperty("pausadaDesde");
+  });
+});
+
 describe("PreferenciasDoChat", () => {
-  it("nasce com opus e esforço alto", () => {
+  it("nasce com sonnet e esforço médio", () => {
     expect(PreferenciasDoChat.padrao().paraDados()).toEqual({
-      modelo: "opus",
-      esforco: "alto",
+      motor: null,
+      modelo: "sonnet",
+      esforco: "medio",
       permitirArtefatosOnline: false,
     });
   });
@@ -401,11 +519,12 @@ describe("PreferenciasDoChat", () => {
     const alterada = original.com({ modelo: "fable" });
 
     expect(alterada.paraDados()).toEqual({
+      motor: null,
       modelo: "fable",
-      esforco: "alto",
+      esforco: "medio",
       permitirArtefatosOnline: false,
     });
-    expect(original.modelo).toBe("opus");
+    expect(original.modelo).toBe("sonnet");
     expect(Object.isFrozen(original)).toBe(true);
   });
 
@@ -416,7 +535,8 @@ describe("PreferenciasDoChat", () => {
 
   it("aceita o esforço ultracode", () => {
     expect(PreferenciasDoChat.padrao().com({ esforco: "ultracode" }).paraDados()).toEqual({
-      modelo: "opus",
+      motor: null,
+      modelo: "sonnet",
       esforco: "ultracode",
       permitirArtefatosOnline: false,
     });

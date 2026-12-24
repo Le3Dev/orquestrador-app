@@ -10,6 +10,7 @@ import {
 } from "../../orquestracao/EventoDeOrquestracao";
 import { NOME_DO_SUBAGENTE } from "../../orquestracao/InstrucoesDoOrquestrador";
 import { CausaDaFalha, ResultadoDoTurno } from "../../orquestracao/MotorDeAgentes";
+import { SINAIS_DE_LOGIN_EXPIRADO } from "../motores/ClassificadorDeFalhasDosMotores";
 import { semBlocosDePrevia } from "../../previas/PreviaDoApp";
 
 type Objeto = Record<string, unknown>;
@@ -72,7 +73,7 @@ const SAIDA_DE_COMANDO = /[\\/]tasks[\\/][^\\/]+\.output$/;
 /** Bloco que o Claude Code acrescenta ao resultado de um subagente; não é texto do subagente. */
 const MARCA_DO_CLAUDE_CODE = "<tools-used-before-summary>";
 
-const NOMES_DAS_JANELAS: Readonly<Record<string, string>> = {
+export const NOMES_DAS_JANELAS: Readonly<Record<string, string>> = {
   five_hour: "5 horas",
   seven_day: "7 dias",
   seven_day_opus: "7 dias (Opus)",
@@ -176,6 +177,18 @@ function ehWorkflow(mensagem: Objeto): boolean {
   return texto(mensagem, "task_type") === "local_workflow" || texto(mensagem, "workflow_name") !== "";
 }
 
+/** Papel com que um comando de terminal em segundo plano aparece no mapa. */
+export const PAPEL_DO_COMANDO = "comando";
+
+/** `task_type` local_bash/local_shell; sem ele, o id de comando começa com "b" (agentes, com "a"). */
+function ehComando(mensagem: Objeto): boolean {
+  const tipo = texto(mensagem, "task_type");
+  if (tipo !== "") {
+    return tipo === "local_bash" || tipo === "local_shell";
+  }
+  return texto(mensagem, "task_id").startsWith("b");
+}
+
 function situacaoDoSubagente(situacao: string): SituacaoFinalDoSubagente {
   if (situacao === "completed") {
     return "concluido";
@@ -193,11 +206,14 @@ const MOTIVOS_POR_SUBTIPO: Readonly<Record<string, string>> = {
 
 /** As janelas de cota da assinatura de um `rate_limit_event`; vazio se não vierem. */
 export function janelasDaCota(mensagem: Objeto): JanelaDaCota[] {
+  const lidaEm = new Date().toISOString();
   return Object.entries(objeto(objeto(mensagem, "rate_limit_info"), "unifiedWindows"))
-    .filter((entrada): entrada is [string, Objeto] => ehObjeto(entrada[1]))
+    .filter((entrada): entrada is [string, Objeto] => ehObjeto(entrada[1]) && Number.isFinite(entrada[1]["utilization"]))
     .map(([chave, janela]) => {
       const renovaEm = numero(janela, "resetsAt");
       return {
+        motor: "claude-code",
+        lidaEm,
         nome: NOMES_DAS_JANELAS[chave] ?? chave,
         utilizacao: numero(janela, "utilization"),
         renovaEm: renovaEm > 0 ? new Date(renovaEm * 1000).toISOString() : null,
@@ -268,6 +284,9 @@ export function classificarFalha(textos: readonly string[], pistas: PistasDaFalh
   if (pistas.forte !== null) {
     return pistas.forte;
   }
+  if (SINAIS_DE_LOGIN_EXPIRADO.test(junto)) {
+    return { causa: "login_expirado", liberaEm: null };
+  }
   if (SINAIS_DE_LIMITE_DE_USO.test(junto)) {
     const epoch = LIMITE_COM_EPOCH.exec(junto)?.[1];
     const liberaEm = epoch === undefined ? null : epochEmIso(Number(epoch));
@@ -294,6 +313,7 @@ function resumirDetalhe(original: string): string {
 }
 
 const FRASES_DAS_CAUSAS: Readonly<Record<Exclude<CausaDaFalha, "outro" | "silencio">, string>> = {
+  login_expirado: "A sessão da conta do Claude expirou e não pôde ser renovada; entre de novo para continuar",
   limite_de_uso: "Limite de uso da assinatura do Claude atingido",
   sobrecarga: "Os servidores do Claude estão sobrecarregados ou com erro",
   rede: "Falha de conexão com os servidores do Claude",
@@ -323,6 +343,9 @@ export function falhaComCausa(
 
 /** Pista pelo tipo de erro (`error` de uma mensagem do assistente ou de um `api_retry`). */
 function pistaPeloTipoDeErro(tipo: string, status: number | null): FalhaClassificada | null {
+  if (tipo === "authentication_failed") {
+    return { causa: "login_expirado", liberaEm: null };
+  }
   if (tipo === "rate_limit" || status === 429) {
     return { causa: "limite_de_uso", liberaEm: null };
   }
@@ -346,6 +369,8 @@ function pistaPeloTipoDeErro(tipo: string, status: number | null): FalhaClassifi
  */
 export class AdaptadorDeEventosDoClaudeCode {
   private readonly subagentePorChamada = new Map<string, string>();
+  /** Ids de tarefas que são comandos em segundo plano (não subagentes). */
+  private readonly comandos = new Set<string>();
   private resultadoDoTurno: ResultadoDoTurno | null = null;
   private usoAcumulado: UsoDoTurno | null = null;
   private sessaoAnunciada = false;
@@ -363,6 +388,13 @@ export class AdaptadorDeEventosDoClaudeCode {
   private readonly candidatos = new Set<string>();
   /** O que o processo já contou sobre uma falha antes do `result` (ou sem ele). */
   private pistas: PistasDaFalha = { forte: null, fraca: null };
+  /**
+   * Mensagens antigas que o Claude Code manteve depois de compactar o
+   * histórico (`compact_boundary`): ele as reemite no stdout com o mesmo
+   * `uuid`, e não são deste turno (no 2.1.322, o `/compact` reemitia a saída
+   * do `/context` anterior).
+   */
+  private readonly preservadasNaCompactacao = new Set<string>();
 
   /** Preenchido quando chega a mensagem final (`result`); nulo se o processo parou antes. */
   get resultado(): ResultadoDoTurno | null {
@@ -421,7 +453,11 @@ export class AdaptadorDeEventosDoClaudeCode {
     if (!ehObjeto(mensagem)) {
       return [];
     }
-    switch (texto(mensagem, "type")) {
+    const tipo = texto(mensagem, "type");
+    if ((tipo === "assistant" || tipo === "user") && this.preservadasNaCompactacao.has(texto(mensagem, "uuid"))) {
+      return [];
+    }
+    switch (tipo) {
       case "system":
         return this.traduzirSistema(mensagem);
       case "assistant":
@@ -447,6 +483,19 @@ export class AdaptadorDeEventosDoClaudeCode {
         const pista = pistaPeloTipoDeErro(texto(mensagem, "error"), typeof status === "number" ? status : null);
         if (pista !== null) {
           this.pistas = { ...this.pistas, fraca: pista };
+        }
+        return [];
+      }
+      case "compact_boundary": {
+        const metadados = objeto(mensagem, "compact_metadata");
+        const preservadas = objeto(metadados, "preserved_messages");
+        for (const campo of ["all_uuids", "uuids"]) {
+          const uuids = preservadas[campo];
+          for (const uuid of Array.isArray(uuids) ? uuids : []) {
+            if (typeof uuid === "string" && uuid !== "") {
+              this.preservadasNaCompactacao.add(uuid);
+            }
+          }
         }
         return [];
       }
@@ -476,6 +525,18 @@ export class AdaptadorDeEventosDoClaudeCode {
               descricao: `Workflow: ${texto(mensagem, "workflow_name") || descricao || "sem nome"}`,
               tarefa: descricao,
               papel: PAPEL_DO_WORKFLOW,
+            },
+          ];
+        }
+        if (ehComando(mensagem)) {
+          this.comandos.add(subagenteId);
+          return [
+            {
+              tipo: "subagente_iniciado",
+              subagenteId,
+              descricao: texto(mensagem, "description"),
+              tarefa: texto(mensagem, "command") || texto(mensagem, "description"),
+              papel: PAPEL_DO_COMANDO,
             },
           ];
         }
@@ -509,7 +570,8 @@ export class AdaptadorDeEventosDoClaudeCode {
           {
             tipo: "subagente_concluido",
             subagenteId,
-            situacao: situacaoDoSubagente(texto(mensagem, "status")),
+            // Comando em segundo plano termina "concluído" com qualquer código de saída.
+            situacao: this.comandos.has(subagenteId) ? "concluido" : situacaoDoSubagente(texto(mensagem, "status")),
             resumo: texto(mensagem, "summary"),
             tokens: numero(uso, "total_tokens"),
             duracaoMs: numero(uso, "duration_ms"),
@@ -688,13 +750,14 @@ export class AdaptadorDeEventosDoClaudeCode {
 
   /**
    * Usa o consumo desde o último resultado: `modelUsage` acumula a sessão
-   * inteira, e um turno retomado somaria os anteriores.
+   * inteira, e um turno retomado somaria os anteriores. Presente e vazio, o
+   * turno não chamou o modelo (um comando local como `/context`, testado no
+   * 2.1.322): zero, não o `modelUsage` dos turnos anteriores. Só um CLI antigo,
+   * sem o campo, cai no `modelUsage`.
    */
   private extrairUso(mensagem: Objeto): UsoDoTurno {
-    const doTurno = objeto(mensagem, "model_usage_since_last_result");
-    const porModelo = Object.values(Object.keys(doTurno).length > 0 ? doTurno : objeto(mensagem, "modelUsage")).filter(
-      ehObjeto,
-    );
+    const doTurno = mensagem["model_usage_since_last_result"];
+    const porModelo = Object.values(ehObjeto(doTurno) ? doTurno : objeto(mensagem, "modelUsage")).filter(ehObjeto);
 
     return {
       duracaoMs: numero(mensagem, "duration_ms"),
