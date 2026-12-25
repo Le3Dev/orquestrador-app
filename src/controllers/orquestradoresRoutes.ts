@@ -242,6 +242,10 @@ const objetoDaConfiguracao = z.object({
   modelosAutomaticos: z
     .boolean({ error: 'A opção "Modelos automáticos" deve ser verdadeira ou falsa.' })
     .optional(),
+  // Opcional também na criação: ausente vale `true` (avisa no celular pareado; ver ADR-72).
+  avisarNoCelular: z
+    .boolean({ error: 'A opção "Avisar no celular" deve ser verdadeira ou falsa.' })
+    .optional(),
   // Opcionais também na criação: ausentes valem "padrao".
   esforcoDoOrquestrador: z
     .enum(ESFORCOS_DE_RACIOCINIO, { error: "Esforço do orquestrador inválido." })

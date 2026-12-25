@@ -1,0 +1,124 @@
+{
+  "versaoDoProtocolo": 1,
+  "descricao": "Vetores do protocolo v1 do controle pelo celular. O app do computador (vitest) e o do celular (jest) conferem os mesmos valores.",
+  "base64": {
+    "textos": [
+      {
+        "texto": "",
+        "base64": "",
+        "base64url": ""
+      },
+      {
+        "texto": "f",
+        "base64": "Zg==",
+        "base64url": "Zg"
+      },
+      {
+        "texto": "fo",
+        "base64": "Zm8=",
+        "base64url": "Zm8"
+      },
+      {
+        "texto": "foo",
+        "base64": "Zm9v",
+        "base64url": "Zm9v"
+      },
+      {
+        "texto": "foob",
+        "base64": "Zm9vYg==",
+        "base64url": "Zm9vYg"
+      },
+      {
+        "texto": "fooba",
+        "base64": "Zm9vYmE=",
+        "base64url": "Zm9vYmE"
+      },
+      {
+        "texto": "foobar",
+        "base64": "Zm9vYmFy",
+        "base64url": "Zm9vYmFy"
+      }
+    ],
+    "binario": {
+      "hex": "fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789d",
+      "base64": "+h9EaY6z2P0iR2yRttsAJUpvlLneAyhNcpe84QYrUHWav+QJLlN4nQ==",
+      "base64url": "-h9EaY6z2P0iR2yRttsAJUpvlLneAyhNcpe84QYrUHWav-QJLlN4nQ"
+    }
+  },
+  "chaves": {
+    "computador": {
+      "chaveSecretaEmHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+      "chavePublica": "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+      "chaveSecreta": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+    },
+    "celular": {
+      "chaveSecretaEmHex": "a0a3a6a9acafb2b5b8bbbec1c4c7cacdd0d3d6d9dcdfe2e5e8ebeef1f4f7fafd",
+      "chavePublica": "vLC5zA0CM3xSMp5MSpehD8K8j3YS/2iB6IV2o82ZP3g=",
+      "chaveSecreta": "oKOmqayvsrW4u77BxMfKzdDT1tnc3+Ll6Ovu8fT3+v0="
+    }
+  },
+  "cifra": [
+    {
+      "de": "celular",
+      "para": "computador",
+      "mensagem": "{\"tipo\":\"aprovar-plano\",\"pedidoId\":\"p-1\",\"orquestradorId\":\"o-1\",\"turnoId\":\"t-9\",\"observacoes\":\"Pode seguir, só não mexa no README 🚀\"}",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+      "carga": "ckWqF3/TKCiuVB7JDUDXzHNisPFrg08D9pGvx3JRJRX/deX5B02X0CtBx2GsYmIlNVxEVRMQNJJj1+W8pTL7E7x7VVz6HUgevvnJFbsIzjdUJ9PWVsB54lg8ZqezMBUUkqnGXMT9bU4UU8wn7yUyZnDmyKzFYaMwMBrZh/fbSqXxu3QHikirhqtz2UhKYc6j6jPhXapzPG27Zg=="
+    },
+    {
+      "de": "computador",
+      "para": "celular",
+      "mensagem": "{\"tipo\":\"ola\",\"nomeDoComputador\":\"Notebook da Ana\",\"versaoDoApp\":\"1.5.2\"}",
+      "nonce": "//79/Pv6+fj39vX08/Lx8O/u7ezr6uno",
+      "carga": "OMLdapR58b+mdhNTICBqubT/cG6RSMvBsUYkBMtvV2rCp+q97KHvRupQjvByZ5M2LuJnsaOUwEJVgz7pPqjstPpNQBiZZXOPMvFH4561yayQbj2ZbGpmf8A="
+    }
+  ],
+  "codigoDeConferencia": {
+    "segredo": "segredo-de-teste-123",
+    "esperado": "127 646"
+  },
+  "qr": {
+    "conteudo": {
+      "v": 1,
+      "ponte": "https://ponte.exemplo.com",
+      "pareamentoId": "par_01",
+      "segredo": "segredo-de-teste-123",
+      "chavePublicaDoComputador": "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+      "nomeDoComputador": "Notebook da Ana"
+    },
+    "esperado": "gosubagents://parear?d=eyJ2IjoxLCJwb250ZSI6Imh0dHBzOi8vcG9udGUuZXhlbXBsby5jb20iLCJwYXJlYW1lbnRvSWQiOiJwYXJfMDEiLCJzZWdyZWRvIjoic2VncmVkby1kZS10ZXN0ZS0xMjMiLCJjaGF2ZVB1YmxpY2FEb0NvbXB1dGFkb3IiOiJCNk44dkJRZ2s4aTNWZHdiRU9oc3RDWTNTdEZxcUZQdEM5L0Fzcmh0SEh3PSIsIm5vbWVEb0NvbXB1dGFkb3IiOiJOb3RlYm9vayBkYSBBbmEifQ"
+  },
+  "resumirTexto": [
+    {
+      "markdown": "# Plano\n\nVou dividir o pedido em três frentes, com **um Subagente** para cada uma.\n\n1. Criar o protocolo em `src/celular/protocolo`\n2. Escrever os testes com os [vetores](https://exemplo.com/vetores)\n3. Revisar a documentação\n4. Publicar a versão\n\n```ts\nconst x = 1;\n```",
+      "esperado": {
+        "resumo": "Vou dividir o pedido em três frentes, com um Subagente para cada uma.",
+        "topicos": [
+          "Criar o protocolo em src/celular/protocolo",
+          "Escrever os testes com os vetores",
+          "Revisar a documentação"
+        ],
+        "temMais": true
+      }
+    },
+    {
+      "markdown": "## Pronto\n\nTerminei: os testes passaram\ne o build está ok.\n",
+      "esperado": {
+        "resumo": "Terminei: os testes passaram e o build está ok.",
+        "topicos": [],
+        "temMais": false
+      }
+    },
+    {
+      "markdown": "> Resumo: o protocolo do celular usa uma ponte que só repassa envelopes cifrados entre o computador e o aparelho. Cada lado tem o próprio par de chaves, gerado no pareamento, e o código de conferência garante que ninguém trocou as chaves no caminho. Os avisos levam só o nome do Orquestrador e o tipo, nunca o conteúdo. A ação Aprovar do aviso manda a mensagem pela rota HTTP quando o app está em segundo plano, e o computador confere o turno antes de aprovar.\r\n\r\n- Item com subitens\r\n  - subitem escondido\r\n- Segundo item com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo",
+      "esperado": {
+        "resumo": "Resumo: o protocolo do celular usa uma ponte que só repassa envelopes cifrados entre o computador e o aparelho. Cada lado tem o próprio par de chaves, gerado no pareamento, e o código de conferência garante que ninguém trocou as chaves no caminho. Os avisos levam só o nome do Orquestrador e o tipo, nunca o conteúdo. A ação Aprovar do aviso manda a mensagem pela rota HTTP quando o app está em segu…",
+        "topicos": [
+          "Item com subitens",
+          "Segundo item com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com texto bem longo com te…"
+        ],
+        "temMais": true
+      }
+    }
+  ]
+}

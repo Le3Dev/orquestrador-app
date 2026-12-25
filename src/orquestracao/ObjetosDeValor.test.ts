@@ -129,6 +129,8 @@ describe("ConfiguracaoDoOrquestrador", () => {
     compactarConversasLongas: false,
     // E sem os modelos automáticos (só os orquestradores novos nascem no Automático, pela tela).
     modelosAutomaticos: false,
+    // E avisando no celular pareado (ADR-72).
+    avisarNoCelular: true,
   } as const;
 
   it("nasce com commit e push desligados quando a opção não é informada", () => {
@@ -258,6 +260,21 @@ describe("ConfiguracaoDoOrquestrador", () => {
       expect(ligado.com({ nivelDePermissao: "edicao" }).permiteNavegador("execucao")).toBe(false);
       expect(ligado.com({ nivelDePermissao: "leitura" }).permiteNavegador("execucao")).toBe(false);
       expect(ligado.com({ navegadorDoAgente: false }).permiteNavegador("execucao")).toBe(false);
+    });
+  });
+
+  describe("avisar no celular", () => {
+    it("nasce ligado, dados antigos (sem o campo) valem true e com() liga e desliga; recusa valor inválido", () => {
+      const configuracao = ConfiguracaoDoOrquestrador.de(dados);
+      expect(configuracao.avisarNoCelular).toBe(true);
+      expect(configuracao.paraDados().avisarNoCelular).toBe(true);
+      const desligado = configuracao.com({ avisarNoCelular: false });
+      expect(desligado.avisarNoCelular).toBe(false);
+      expect(desligado.com({ nivelDePermissao: "leitura" }).avisarNoCelular).toBe(false);
+      expect(desligado.paraMotor("codex").avisarNoCelular).toBe(false);
+      expect(() => ConfiguracaoDoOrquestrador.de({ ...dados, avisarNoCelular: "sim" as unknown as boolean })).toThrow(
+        ErroDeOrquestracao,
+      );
     });
   });
 
@@ -633,6 +650,7 @@ describe("ConfiguracaoDoOrquestrador", () => {
           "subagentesProntos",
           "compactarConversasLongas",
           "modelosAutomaticos",
+          "avisarNoCelular",
         ].sort(),
       );
     });

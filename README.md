@@ -525,6 +525,7 @@ Gmail, Google Agenda, Google Drive, Google Docs, Google Planilhas, Outlook, GitH
 - **Codex** (`codex app-server`, protocolo JSON-RPC por stdio, **experimental** na OpenAI) , **GitHub Copilot CLI** (`copilot --acp --stdio`, o Agent Client Protocol, o CLI está em **preview**) e **Antigravity CLI** (`agy acp`, também ACP; substituiu o Gemini CLI, ADR-71), como motores opcionais: o app fala com eles por um cliente JSON-RPC próprio (`ProcessoJsonRpc`), sem SDK (ver ADR-48 e ADR-53).
 - **MCP (Model Context Protocol):** `@modelcontextprotocol/sdk` 1.32.x, num servidor Streamable HTTP do próprio app (só em `127.0.0.1`) que oferece ao Claude Code as ferramentas do app, hoje as do navegador do agente (ver ADR-46). O navegador usa o **`WebContentsView`** do Electron, comandado pelo `webContents.debugger` (Chrome DevTools Protocol).
 - **Tempo real:** Server-Sent Events. **Persistência:** arquivos JSON/JSONL.
+- **Controle pelo celular (ADR-72):** **tweetnacl** (cifra de ponta a ponta, `nacl.box`), **ws** (cliente WebSocket da ponte no serviço de licenças) e **qrcode** (SVG do QR de pareamento, gerado no servidor). O app do celular (Expo) fica no repositório `Le3Dev/orquestrador-celular`.
 
 ## Arquitetura
 
@@ -731,6 +732,15 @@ src/
     MotorDeChat.ts, RepositorioDoChat.ts, ProjetosDoChat.ts, SubagentesDoChat.ts   portas
   prompts/                   melhorar prompt: ServicoDeMelhoriaDePrompt (instrução fixa, validação,
                              limpeza da resposta), ErroDeMelhoriaDePrompt e a porta MotorDeMelhoriaDePrompt
+  celular/                   controle pelo celular — contexto próprio (ver ADR-72)
+    protocolo/                 protocolo v1 (cifra, envelope, mensagens, QR, rotas da ponte); copiado tal como está
+                               para o app do celular (Le3Dev/orquestrador-celular) — não importa nada de fora
+    ServicoDoCelular.ts        serviço de aplicação: pareamento, mensagens cifradas, mudanças agrupadas, avisos e presença
+    FachadaDaPonte.ts          fachada HTTP das rotas /v1/celular da ponte (porta PonteDoCelular)
+    ConexaoComAPonte.ts        cliente WebSocket (ws): ticket, reconexão exponencial até 60 s e ping
+    TradutorDaOrquestracao.ts  adaptador: Orquestrador e Turno → tipos do protocolo (resumirTexto)
+    RepositorioDoCelular.ts    porta + celular.json (par de chaves, secreta cifrada pelo cofre; celulares; preferências)
+    PreferenciasDoCelular, PresencaDoUsuario   objetos de valor (imutáveis)
   escuta/                    escuta no modo invisível — contexto próprio (ver ADR-38)
     ServicoDeEscuta.ts         casos de uso (stateless): validar o trecho, classificar com tempo-limite, ler o JSON
     InstrucoesDaEscuta.ts      instrução fixa da classificação
@@ -2183,6 +2193,23 @@ Detalhes observados no Claude Code 2.1.312 e tratados no adaptador:
   - o limite de 180 s por chamada MCP vale se o servidor MCP do app for entregue por `session/new`: a `delegar_subtarefas` longa pode ser cortada, ao contrário do `timeout` de 1 h que o Gemini aceitava;
   - o índice de custo (ADR-21) segue sem medir turnos desse motor.
 
+**ADR-72 — Controle pelo celular: protocolo v1, ponte no serviço de licenças e cifra de ponta a ponta.**
+- *Contexto:* quem deixa o Orquestrador trabalhando quer saber pelo celular quando ele termina, pergunta ou propõe um plano, e decidir dali (aprovar, responder, mandar um pedido, cancelar). O computador fica atrás de NAT e o servidor local só escuta em 127.0.0.1, então o celular não fala direto com ele; o conteúdo dos pedidos (código, planos) não pode passar legível por um servidor nosso.
+- *Decisão:*
+  - **protocolo v1** em `src/celular/protocolo/` (sem dependências além do `tweetnacl`): envelopes `{ v, id, dispositivoId, sentido, nonce, carga, enviadoEm }`, mensagens JSON cifradas, frames de controle da ponte, QR `gosubagents://parear?d=…`, código de conferência de 6 dígitos e as rotas da ponte (`ROTAS_DA_PONTE`). A pasta é copiada para o app do celular, que confere os mesmos vetores de teste (`vetores-do-protocolo.json`);
+  - **ponte no serviço de licenças** (Cloudflare Worker): `/v1/celular/*` autenticado com o token da licença (computador) ou o token do dispositivo (celular). O computador pede um ticket (`POST /v1/celular/conexoes`, uso único, 60 s) e abre o WebSocket `GET /v1/celular/conexao?ticket=`; reconecta com espera exponencial de até 60 s e ping a cada 30 s. **Só conecta com pelo menos um celular pareado, licença e URL do serviço**;
+  - **cifra de ponta a ponta com `tweetnacl`** (`nacl.box`: X25519 + XSalsa20-Poly1305). O par de chaves do computador é gerado uma única vez e a chave secreta vai ao disco cifrada pelo cofre do app (`celular.json`, AES-256-GCM, a mesma chave das Integrações). A ponte só vê roteamento, nonce e carga; mensagem de celular desconhecido ou que não decifra é descartada sem resposta;
+  - **pareamento** por QR com o endereço da ponte, o segredo do pareamento e a chave pública do computador (o SVG é gerado no servidor com o pacote `qrcode`). A tela consulta a rota local a cada 2 s (sem laço em segundo plano); quando o celular lê, as duas telas mostram o mesmo código de conferência e o pareamento só vale quando a pessoa confirma no computador — se a ponte trocasse uma chave, os códigos seriam diferentes;
+  - **aprovar com o turno certo:** `aprovar-plano` (e `descartar-plano`) leva o `turnoId` do plano; se o plano pendente já for outro (aviso atrasado), o computador responde `plano-mudou` em vez de aprovar. `responder-pergunta` só vale para a pergunta do último turno (`pergunta-mudou`);
+  - **avisos (push)** pela ponte (`POST /v1/celular/avisos`) em plano para aprovar, pergunta, pedido concluído e pedido falhou, só com `avisarNoCelular` ligado no Orquestrador (padrão `true`) e com a pessoa longe: app sem foco, computador parado há `longeAposMinutos` (padrão 5) ou sem notícia do Electron há 2 min; `avisarSempre` ignora a presença. O aviso leva só o tipo, os ids e o nome do Orquestrador, **nunca conteúdo**; o botão "Aprovar" (categoria `plano-para-aprovar`) depende da preferência `acoesRapidas` (padrão `true`);
+  - **presença:** o Electron informa `PUT /api/celular/presenca { emFoco, ociosoHaSegundos }` (`powerMonitor.getSystemIdleTime()` e o foco da janela principal) quando o foco muda e a cada 30 s, com o cookie de acesso do app;
+  - **app do celular num repositório separado** (`Le3Dev/orquestrador-celular`, Expo), que copia `src/celular/protocolo` e roda os mesmos vetores.
+- *Consequências:*
+  - o celular só controla com o computador ligado e conectado (a ponte responde `computador-fora-do-ar`); o aviso, não;
+  - trocar a chave do cofre (reinstalar sem a chave guardada) descarta o par de chaves e os celulares: é preciso parear de novo;
+  - mudanças vão ao celular conectado agrupadas por ~1 s (`orquestrador-mudou` e `turno-atualizado`); a síntese e o plano vão resumidos (`resumirTexto`), o texto inteiro só a pedido;
+  - qualquer mudança no protocolo precisa ir aos dois repositórios, com vetores novos.
+
 #### Nota: limites de desenho para poupar memória do renderer
 
 - A transcrição do terminal desenha só os últimos 20 pedidos, e o chat rápido só as últimas 100 mensagens; o botão "Mostrar N anteriores" revela mais 20 e 100 por clique. O estado (`turnos`, `chat.mensagens`) continua completo, então a paleta de comandos e a pesquisa enxergam tudo.
@@ -2223,6 +2250,13 @@ Todos sob `/api`. Erros vêm como `{ "erro": "mensagem para o usuário" }`, com 
 | POST | `/equipe/assentos/:id/vincular` | `{ email }` | `{ assento }` (repassa `PUT /v1/equipes/assentos/:id/vinculo`). 400 `email-invalido`; 409 `assento-ocupado`, `email-com-assinatura-propria`, `email-em-outra-equipe` ou `assentos-excedentes` |
 | POST | `/equipe/assentos/:id/desvincular` | — | `{ assento }` (repassa `DELETE /v1/equipes/assentos/:id/vinculo`). 403 `assento-do-gestor` |
 | PUT | `/equipe/assentos-contratados` | `{ quantidade }` (inteiro ≥ 1) | `{ equipe }` (repassa `PUT /v1/equipes/assentos-contratados`). 400 `quantidade-invalida` ou `minimo-de-assentos`; 409 `assentos-ocupados-demais` |
+| GET | `/celular` | — | **Controle pelo celular (ADR-72).** `{ disponivel, motivoIndisponivel?: "sem-licenca" \| "sem-servico", conectado /* o computador na ponte */, dispositivos: [{ id, nomeDoAparelho, plataforma: "ios" \| "android", criadoEm, ultimoAcessoEm: string \| null, conectadoAgora }], preferencias: { acoesRapidas, longeAposMinutos, avisarSempre } }`. Com licença, confere na ponte (no máximo a cada 30 s) quem continua pareado e o último acesso; sem rede, usa o que está no computador. Erros das rotas do celular: `{ erro, motivo }` |
+| POST | `/celular/pareamentos` | — | 201 `{ pareamentoId, qrSvg /* SVG do QR */, expiraEm }` (10 min). 401 `sem-licenca`; 503 `sem-servico` ou `servidor-indisponivel` |
+| GET | `/celular/pareamentos/:id` | — | `{ situacao: "aguardando" \| "lido" \| "confirmado" \| "expirado", celular?: { nomeDoAparelho, plataforma }, codigoDeConferencia? /* "482 917", só em "lido" */ }`. A tela consulta a cada 2 s. 404 `pareamento-nao-encontrado` (pareamento de outra abertura do app) |
+| POST | `/celular/pareamentos/:id/confirmacao` | — | `{ dispositivoId }`: a pessoa conferiu o código nas duas telas. 409 `pareamento-nao-lido` |
+| DELETE | `/celular/dispositivos/:id` | — | 204: revoga na ponte e esquece o celular (sem licença ou serviço, só esquece). 404 `dispositivo-nao-encontrado`; 503 `servidor-indisponivel` (o celular continua pareado) |
+| PUT | `/celular/preferencias` | `{ acoesRapidas?, longeAposMinutos? /* inteiro 1–240 */, avisarSempre? }` | As preferências inteiras `{ acoesRapidas, longeAposMinutos, avisarSempre }`. 400 `dados-invalidos` |
+| PUT | `/celular/presenca` | `{ emFoco: boolean, ociosoHaSegundos: number ≥ 0 }` | 204. Só o Electron chama (com o cookie de acesso), quando o foco muda e a cada 30 s. 400 `dados-invalidos` |
 | GET | `/preferencias` | — | `{ instrucoesPadrao, subagentesProntos, perfisDeInstrucoes, autorrecuperacao, motorPadrao }` (`""`, `[]`, `[]`, `true` e `null` sem preferências gravadas; `motorPadrao` `null` é o Automático; ver ADR-30, ADR-31, ADR-36 e ADR-55) |
 | PATCH | `/preferencias` | `{ instrucoesPadrao?: string, subagentesProntos?: [{ nome, descricao, prompt, motor?: string, modelo?: string, ativo?: boolean }], perfisDeInstrucoes?: [{ nome, texto }], autorrecuperacao?: boolean, motorPadrao?: string \| null }` (`""` apaga as instruções; cada lista troca inteira, `[]` apaga; `motorPadrao` é o id de um motor do catálogo, embutido ou agente cadastrado, e `null` volta ao Automático; no subagente pronto, `motor` ausente herda o dos subagentes do orquestrador e `modelo` é `herdar` (padrão), um apelido do Claude com o Claude Code ou herdando, `padrao` ou um id nos outros motores embutidos, e só `herdar` num agente cadastrado, ver ADR-69) | 200 + `{ instrucoesPadrao, subagentesProntos, perfisDeInstrucoes, autorrecuperacao, motorPadrao }`. Vale a partir do próximo pedido de cada Orquestrador (a autorrecuperação vale já, inclusive no turno em andamento; o `motorPadrao`, a partir do próximo Orquestrador criado, ver ADR-55). 400 com a mensagem do campo, ex.: `As instruções gerais devem ter até 4000 caracteres (hoje têm N).`, `O nome "executor" é reservado; escolha outro.`, `Já existe um subagente pronto chamado "revisor".`, `A opção "Autorrecuperação" deve ser verdadeira ou falsa.`, `Motor padrão inválido.` (id mal formado), `Motor desconhecido: X.` (fora do catálogo), `Motor desconhecido no subagente pronto "x": y.` |
 | GET | `/servidores-locais/situacao` | `?url=<endereço>&url=<outro>` (de 1 a 10 endereços; os que ficam iguais depois de normalizados contam uma vez) | 200 `{ situacoes: [{ url, noAr }] }`: cada `url` normalizada (`http://localhost:5173`, na ordem pedida) e `noAr` verdadeiro se a porta local respondeu HTTP (sondas em paralelo, 1,5 s no máximo cada; falha da sonda vale `false`). Só aceita http ou https em `localhost`, `127.0.0.1`, `0.0.0.0` ou `[::1]` com porta: qualquer outro endereço vira 400 `Só endereços locais com porta são aceitos (ex.: http://localhost:5173).` (a rota não vira porta de acesso a outros hosts; um `url` com `$`, `{` ou `}` também é recusado). Sem `url` (ou `url` que não é texto) → 400 `Informe ao menos um endereço local em url.`; mais de 10 → 400 `Informe até 10 endereços por consulta.`. Alimenta a faixa *servidor no ar* (ADR-33). |
@@ -2306,6 +2340,7 @@ Valores aceitos:
 - **`ordemDeReserva`:** lista de motores, na ordem em que assumem o pedido se o motor do Orquestrador bater o limite de uso ou ficar sobrecarregado (padrão `[]`: sem reserva). Sem repetidos e sem o motor do Orquestrador; até 20. 400 `Motor de reserva inválido.` / `Motor desconhecido: X.` / `A ordem de reserva deve ser uma lista de motores.` / `A ordem de reserva não pode repetir motores.` / `O motor do orquestrador não pode estar na ordem de reserva.` Num `PATCH`, trocar o motor do Orquestrador tira o novo motor da reserva.
 - **`navegadorDoAgente`:** `true` ou `false` (padrão `false`; valor não booleano devolve 400). Só liga as ferramentas do navegador em `edicao_e_comandos` e fora do Plan Mode (ver ADR-46).
 - **`compactarConversasLongas`:** `true` ou `false` (padrão `false`; ausente nos orquestradores salvos antes da opção vale `false`; valor não booleano devolve 400 `A opção "Compactar conversas longas" deve ser verdadeira ou falsa.`). Ligada, o turno do Orquestrador roda com `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` (ver ADR-52).
+- **`avisarNoCelular`:** `true` ou `false` (padrão `true`; ausente nos orquestradores salvos antes da opção vale `true`; valor não booleano devolve 400 `A opção "Avisar no celular" deve ser verdadeira ou falsa.`). Desligada, este Orquestrador não manda aviso (push) ao celular pareado; o celular continua vendo e controlando ele (ver ADR-72).
 - **`esforcoDoOrquestrador` e `esforcoDosSubagentes`:** `padrao`, `baixo`, `medio`, `alto`, `extra_alto`, `maximo` ou, só no orquestrador, `ultracode` (padrão `"padrao"`; orquestradores salvos antes da opção valem `"padrao"`). `"padrao"` não envia nada ao Claude Code: vale o `settings.json` do Claude Code da máquina ou, sem ele, o padrão do modelo. Os outros viram `low`, `medium`, `high`, `xhigh`, `max` e `ultracode` (ver ADR-12). `ultracode` nos subagentes → 400 com a mensagem do ADR-12.
 - **`permitirTrabalhoDireto` e `proporPlanoEmPedidosGrandes`:** não existem mais (ver ADR-28). O Orquestrador sempre faz o trivial sozinho (ADR-14) e sempre propõe plano em pedidos grandes nos turnos de execução (ADR-15). Se um `POST` ou `PATCH` ainda mandar esses campos, com qualquer valor, eles são ignorados, sem erro; `orquestrador.json` antigos que os tenham são lidos normalmente e os perdem no próximo salvamento.
 - **`instrucoesPersonalizadas`:** texto livre de até 4.000 caracteres depois de normalizado (padrão `""`; orquestradores salvos antes do campo valem `""`). 400 `As instruções personalizadas devem ter até 4000 caracteres (hoje têm N).` Vazio usa as *Instruções gerais*, se houver (ver ADR-30).
@@ -2824,6 +2859,17 @@ A tela é um **canvas infinito**, como o Excalidraw: cada Orquestrador é uma ja
 - *"O áudio do computador não veio na captura."* ou *"A captura do áudio do computador terminou…"*: a captura subiu sem som ou parou sozinha. Retome no indicador; se repetir, confira se há um dispositivo de saída de áudio ativo no Windows.
 - *"A escuta não conseguiu avaliar a pergunta: …"*: a confirmação pelo motor falhou (limite de uso, CLI fora do ar ou sem login, resposta fora do formato ou mais de 30 s). A escuta continua; a próxima frase candidata tenta de novo.
 - *"Não foi possível baixar o modelo de voz da escuta…"*: sem internet no primeiro uso; a escuta tenta de novo no próximo trecho.
+
+### Celular — guia do usuário
+
+Acompanhe e controle os Orquestradores pelo celular, com o computador ligado e o app aberto. Precisa da licença ativa.
+
+- **Parear:** em Configurações → Celular, clique em parear e leia o QR com o app Go subagents no celular. Os dois aparelhos mostram um código de 6 dígitos: confira se é o mesmo e confirme no computador. O QR vale 10 minutos.
+- **No celular:** a lista mostra cada Orquestrador (livre, trabalhando, precisa de você, falhou ou pausado) e as cotas das assinaturas. Abrindo um, você vê os últimos pedidos com a síntese e o plano resumidos (o texto inteiro a um toque), aprova ou descarta o plano, responde perguntas, manda um pedido novo e cancela o que está rodando.
+- **Avisos:** o celular recebe aviso quando um plano espera aprovação, há uma pergunta, um pedido termina ou falha — só quando você está longe do computador (app sem foco ou computador parado há 5 minutos, ajustável). "Avisar sempre" avisa mesmo com você no computador. "Ações rápidas" põe o botão "Aprovar" no próprio aviso. Cada Orquestrador tem a opção "Avisar no celular" (ligada por padrão).
+- **Privacidade:** o que vai entre o computador e o celular é cifrado de ponta a ponta; o servidor só repassa. Os avisos levam só o nome do Orquestrador e o tipo do aviso, nunca o texto do pedido, do plano ou da pergunta.
+- **Desparear:** remova o celular na mesma tela; ele perde o acesso na hora.
+- Mensagens comuns: *"Ative a licença do app para controlar o computador pelo celular."*, *"O QR expirou. Gere um novo."*, *"O plano mudou desde o aviso…"* (um plano mais novo apareceu; abra a conversa e confira) e *"Não foi possível falar com o serviço de licenças…"* (sem internet; tente de novo).
 
 ### Equipes (assentos) — guia do usuário
 

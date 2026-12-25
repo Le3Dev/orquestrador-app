@@ -135,10 +135,10 @@ describe("CamposDaConfiguracao", () => {
     expect(screen.queryByRole("combobox", { name: "Pasta de trabalho" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Nome" })).not.toBeInTheDocument();
     // As únicas caixas são as da ordem de reserva (os outros dois motores); os interruptores são commit e push,
-    // artefatos online, o navegador do agente, o controle do computador e compactar conversas longas.
+    // artefatos online, o navegador do agente, o controle do computador, compactar conversas longas e avisar no celular.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
     expect(within(screen.getByRole("group", { name: "Ordem de reserva" })).getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getAllByRole("switch")).toHaveLength(5);
+    expect(screen.getAllByRole("switch")).toHaveLength(6);
   });
 
   describe("permissão", () => {
@@ -830,6 +830,26 @@ describe("CamposDaConfiguracao", () => {
     it("carrega já ligada", () => {
       renderizar({ compactarConversasLongas: true });
       expect(screen.getByRole("switch", { name: "Compactar conversas longas" })).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  describe("avisar no celular", () => {
+    it("ausente começa ligado e alterna só o próprio campo", () => {
+      const { aoMudar } = renderizar();
+      const interruptor = screen.getByRole("switch", { name: "Avisar no celular" });
+      expect(interruptor).toHaveAttribute("aria-checked", "true");
+
+      fireEvent.click(interruptor);
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, avisarNoCelular: false });
+      expect(screen.getByRole("switch", { name: "Avisar no celular" })).toHaveAttribute("aria-checked", "false");
+
+      fireEvent.click(screen.getByRole("switch", { name: "Avisar no celular" }));
+      expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, avisarNoCelular: true });
+    });
+
+    it("carrega desligado quando o Orquestrador não avisa", () => {
+      renderizar({ avisarNoCelular: false });
+      expect(screen.getByRole("switch", { name: "Avisar no celular" })).toHaveAttribute("aria-checked", "false");
     });
   });
 

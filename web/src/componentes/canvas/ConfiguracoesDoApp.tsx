@@ -25,6 +25,7 @@ import { AbaDaConta } from "./AbaDaConta";
 import { AbaDePadroesDasConfiguracoes } from "./AbaDePadroesDasConfiguracoes";
 import { AbaDosAgentes } from "./AbaDosAgentes";
 import { AbaDeIntegracoes } from "./AbaDeIntegracoes";
+import { AbaDoCelular } from "./AbaDoCelular";
 import { AbaDoSistema } from "./AbaDoSistema";
 import { DetalhesDoErro, ErroCompacto } from "./AvisoDeAtualizacao";
 import {
@@ -35,7 +36,7 @@ import {
 } from "./ControlesDasConfiguracoes";
 
 /** As abas, pelo assunto que a pessoa procura. */
-export type AbaDasConfiguracoes = "orquestradores" | "motores" | "uso" | "conexoes" | "aparencia" | "conta";
+export type AbaDasConfiguracoes = "orquestradores" | "motores" | "uso" | "conexoes" | "celular" | "aparencia" | "conta";
 
 /** Os ids de antes da reorganização: quem ainda os passa cai na aba nova certa. */
 export type IdAntigoDaAba = "padroes" | "agentes" | "sistema" | "integracoes" | "atualizacao";
@@ -45,6 +46,7 @@ const ABAS: readonly { aba: AbaDasConfiguracoes; rotulo: string }[] = [
   { aba: "motores", rotulo: t("canvasConfiguracoes.abas.motores") },
   { aba: "uso", rotulo: t("canvasConfiguracoes.abas.uso") },
   { aba: "conexoes", rotulo: t("canvasConfiguracoes.abas.conexoes") },
+  { aba: "celular", rotulo: t("canvasConfiguracoes.abas.celular") },
   { aba: "aparencia", rotulo: t("canvasConfiguracoes.abas.aparencia") },
   { aba: "conta", rotulo: t("canvasConfiguracoes.abas.conta") },
 ];
@@ -98,7 +100,7 @@ interface Props {
 
 /**
  * Configurações do app como painel com abas (Orquestradores, Motores, Uso, Conexões,
- * Aparência e Conta), à direita da área do canvas: o contêiner é `relative` e o painel
+ * Celular, Aparência e Conta), à direita da área do canvas: o contêiner é `relative` e o painel
  * se posiciona sozinho, com 540 px, abaixo da ilha da direita. Esc e o botão
  * fechar chamam `aoFechar`; o foco vai para a aba ao abrir e volta para quem
  * abriu ao fechar. Fechado, não renderiza nada.
@@ -260,6 +262,8 @@ function PainelAberto({
               />
             )}
             {aba === "conexoes" && <AbaDeIntegracoes />}
+            {/* Montada só na aba: sair dela para a consulta do pareamento. */}
+            {aba === "celular" && <AbaDoCelular />}
             {aba === "aparencia" && <AbaDeAparencia />}
             {aba === "conta" && (
               <>

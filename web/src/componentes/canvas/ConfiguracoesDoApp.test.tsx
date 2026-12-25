@@ -103,7 +103,7 @@ describe("ConfiguracoesDoApp", () => {
       expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     });
 
-    it("aberto: painel posicionado à direita, abaixo da ilha, e seis abas", async () => {
+    it("aberto: painel posicionado à direita, abaixo da ilha, e sete abas", async () => {
       renderizar();
       await esperar();
 
@@ -116,6 +116,7 @@ describe("ConfiguracoesDoApp", () => {
         "Motores",
         "Uso",
         "Conexões",
+        "Celular",
         "Aparência",
         "Conta",
       ]);
@@ -196,6 +197,42 @@ describe("ConfiguracoesDoApp", () => {
       expect(within(painel).getByRole("button", { name: "Adicionar motor (ACP)" })).toBeInTheDocument();
     });
 
+    it("a aba Celular lê os celulares e, ao trocar de aba, para a consulta do pareamento", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const json = (corpo: unknown) =>
+        Promise.resolve(new Response(JSON.stringify(corpo), { status: 200, headers: { "Content-Type": "application/json" } }));
+      const fetchFalso = vi.fn<(url: string, opcoes?: RequestInit) => Promise<Response>>((url, opcoes) => {
+        if (url === "/api/celular/pareamentos" && opcoes?.method === "POST") {
+          return json({ pareamentoId: "p1", qrSvg: "<svg/>", expiraEm: new Date(Date.now() + 300_000).toISOString() });
+        }
+        if (url === "/api/celular/pareamentos/p1") return json({ situacao: "aguardando" });
+        return json({
+          disponivel: true,
+          conectado: false,
+          dispositivos: [],
+          preferencias: { acoesRapidas: true, longeAposMinutos: 5, avisarSempre: false },
+        });
+      });
+      vi.stubGlobal("fetch", fetchFalso);
+      try {
+        renderizar({ abaInicial: "celular" });
+        const painel = screen.getByRole("tabpanel", { name: "Celular" });
+        fireEvent.click(await within(painel).findByRole("button", { name: "Conectar um celular" }));
+        expect(await within(painel).findByRole("img", { name: "QR code para conectar o celular" })).toBeInTheDocument();
+
+        fireEvent.click(aba("Aparência"));
+        const consultas = () => fetchFalso.mock.calls.filter(([url]) => url === "/api/celular/pareamentos/p1").length;
+        const antes = consultas();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10_000);
+        });
+        expect(consultas()).toBe(antes);
+      } finally {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+      }
+    });
+
     it("abaInicial desconhecida cai em Orquestradores", async () => {
       renderizar({ abaInicial: "nada" as AbaDasConfiguracoes });
       await esperar();
@@ -207,7 +244,7 @@ describe("ConfiguracoesDoApp", () => {
       await esperar();
       expect(aba("Orquestradores")).toHaveFocus();
 
-      const ordem = ["Orquestradores", "Motores", "Uso", "Conexões", "Aparência", "Conta"];
+      const ordem = ["Orquestradores", "Motores", "Uso", "Conexões", "Celular", "Aparência", "Conta"];
       for (const [indice, rotulo] of ordem.entries()) {
         fireEvent.keyDown(aba(rotulo), { key: "ArrowRight" });
         const proxima = ordem[(indice + 1) % ordem.length] as string;

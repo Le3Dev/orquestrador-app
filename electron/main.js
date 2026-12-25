@@ -90,6 +90,7 @@ const {
   net: redeDoElectron,
   nativeImage,
   Notification,
+  powerMonitor,
   safeStorage,
   screen,
   session,
@@ -154,6 +155,7 @@ const { criarNavegadorDoAgente } = require("./navegadorDoAgente");
 const { criarControleDoComputador, criarExecutorDePowerShell } = require("./controleDoComputador");
 const { criarArquivoDeEstado, criarBandeja } = require("./bandeja");
 const { CANAL_FIM_DO_PEDIDO, criarNotificacaoDoPedido } = require("./notificacaoDoPedido");
+const { criarInformanteDePresenca } = require("./presencaNoCelular");
 const { baixarModelo, pastaDosModelos } = require("./modelosDaTranscricao");
 const {
   ARGUMENTO_DA_TRANSCRICAO_NATIVA,
@@ -504,6 +506,8 @@ function ambienteDoServidor(configuracao) {
     PASTA_RAIZ_PROJETOS: configuracao.pastaRaizDosProjetos,
     PASTA_DA_TELA: path.join(app.getAppPath(), "web", "dist"),
     ORQUESTRADOR_CHAVE_DE_ACESSO: CHAVE_DE_ACESSO,
+    // O celular pareado mostra a versão do app do computador (ADR-72).
+    ORQUESTRADOR_VERSAO_DO_APP: app.getVersion(),
   });
   const chaveDoCofre = chaveDoCofreDasIntegracoes();
   if (chaveDoCofre) ambiente.ORQUESTRADOR_CHAVE_DO_COFRE = chaveDoCofre;
@@ -1417,6 +1421,53 @@ ipcMain.handle(CANAL_FIM_DO_PEDIDO, (evento, dados) => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────
+// Presença para o controle pelo celular (electron/presencaNoCelular.js, ADR-72):
+// o servidor só avisa no celular com a pessoa longe. O main informa o foco da
+// janela principal e o tempo ocioso do sistema em PUT /api/celular/presenca,
+// com o cookie de acesso (como /api/saude), quando o foco muda e a cada 30 s.
+// ──────────────────────────────────────────────────────────────────────────
+function enviarPresencaAoServidor(corpo) {
+  return new Promise((resolver, rejeitar) => {
+    const dados = JSON.stringify(corpo);
+    const requisicao = http.request(
+      {
+        host: "127.0.0.1",
+        port: PORTA,
+        path: "/api/celular/presenca",
+        method: "PUT",
+        headers: {
+          Cookie: `${NOME_DO_COOKIE}=${CHAVE_DE_ACESSO}`,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(dados),
+        },
+        agent: false,
+      },
+      (resposta) => {
+        resposta.resume();
+        if (resposta.statusCode === 204) resolver();
+        else rejeitar(new Error(`HTTP ${resposta.statusCode}`));
+      },
+    );
+    requisicao.on("error", rejeitar);
+    requisicao.setTimeout(5_000, () => requisicao.destroy(new Error("tempo esgotado")));
+    requisicao.end(dados);
+  });
+}
+
+const presencaNoCelular = criarInformanteDePresenca({
+  emFoco: () => {
+    const janela = janelaPrincipal;
+    return Boolean(janela) && !janela.isDestroyed() && janela.isVisible() && !janela.isMinimized() && janela.isFocused();
+  },
+  ociosoHaSegundos: () => powerMonitor.getSystemIdleTime(),
+  enviar: enviarPresencaAoServidor,
+  registrar: (texto) => registrarNoLog("celular", texto),
+});
+// O foco já mudou quando o evento chega; o setImmediate só garante a leitura depois dele.
+app.on("browser-window-focus", () => setImmediate(() => void presencaNoCelular.aoMudarFoco()));
+app.on("browser-window-blur", () => setImmediate(() => void presencaNoCelular.aoMudarFoco()));
+
+// ──────────────────────────────────────────────────────────────────────────
 // IPC — controles de janela.
 // ──────────────────────────────────────────────────────────────────────────
 function janelaDoEvento(evento) {
@@ -1935,6 +1986,7 @@ ipcMain.handle("modo-invisivel:capturar-agora", (evento) => {
 app.on("will-quit", () => {
   // Segunda instância (sem o lock) sai antes do ready: globalShortcut e o resto ainda não podem ser usados.
   if (!app.isReady()) return;
+  presencaNoCelular.parar();
   sairDoModoInvisivel();
   navegadorDoAgente.destruirTodas();
   controleDoComputador.encerrar();
@@ -2319,6 +2371,8 @@ if (!conseguiuLock) {
     registrarEscutaDoModoInvisivel();
     // Ctrl+\ (alternar o modo invisível) vale do ready até o will-quit.
     atalhosDoModoInvisivel.registrarPermanentes();
+    // O powerMonitor só existe depois do ready; até o servidor subir, os informes falham em silêncio.
+    void presencaNoCelular.iniciar();
     try {
       prepararTranscricaoNativa();
     } catch (erro) {

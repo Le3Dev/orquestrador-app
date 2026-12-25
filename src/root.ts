@@ -142,6 +142,9 @@ import {
   ServicoDeIntegracoes,
 } from "./integracoes";
 import { ClienteDoServidorDeLicencas, licencaDoArquivo } from "./integracoes/servidorDeLicencas";
+import { montarCelular } from "./infraestrutura/montarCelular";
+import { criarCelularRoutes } from "./controllers/celularRoutes";
+import { JanelaDaCota } from "./orquestracao/EventoDeOrquestracao";
 
 type ConfiguracaoDaMontagem = Pick<
   Configuracao,
@@ -634,9 +637,22 @@ async function iniciar(): Promise<void> {
   // Consultas independentes do motor escolhido no chat. O usage_update do ACP
   // (Copilot e Antigravity) mede contexto, não a cota da assinatura.
   const consultorDeUso = new ConsultorDeUsoDaConta({ lerToken: leitorDoTokenDoClaudeCode() });
+  // As últimas cotas de cada motor também vão ao celular (`listar-orquestradores`).
+  const ultimasCotas = new Map<string, JanelaDaCota[]>();
+  const guardarCotas = (janelas: readonly JanelaDaCota[], motor: string): void => {
+    const porMotor = new Map<string, JanelaDaCota[]>();
+    for (const janela of janelas) {
+      const dono = janela.motor ?? motor;
+      porMotor.set(dono, [...(porMotor.get(dono) ?? []), janela]);
+    }
+    for (const [dono, lista] of porMotor) ultimasCotas.set(dono, lista);
+  };
   const agendadorDoUso = new AgendadorDoUsoDaConta({
     consultar: () => consultorDeUso.consultar(),
-    publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
+    publicar: (janelas) => {
+      servicoDeChat.registrarUsoDaCota(janelas);
+      guardarCotas(janelas, "claude-code");
+    },
   });
   const cancelamentoDaCota = new AbortController();
   const agendadorDoCodex = new AgendadorDoUsoDaConta({
@@ -644,7 +660,10 @@ async function iniciar(): Promise<void> {
       const codex = await motores.catalogo.testar("codex");
       return consultarUsoDoCodexInstalado(codex, doCodex, cancelamentoDaCota.signal);
     },
-    publicar: (janelas) => servicoDeChat.registrarUsoDaCota(janelas),
+    publicar: (janelas) => {
+      servicoDeChat.registrarUsoDaCota(janelas);
+      guardarCotas(janelas, "claude-code");
+    },
   });
   aoTerminarUmTurno = () => {
     agendadorDoUso.aoTerminarTurno();
@@ -678,9 +697,10 @@ async function iniciar(): Promise<void> {
   });
 
   // Integrações (GitHub, Gmail, Agenda, Slack, Notion): conexões OAuth e tokens cifrados, só no backend.
+  const cofre = await CofreDeTokens.abrir(pastaDeDados, process.env);
   const servicoDeIntegracoes = new ServicoDeIntegracoes({
     repositorio: await RepositorioDeIntegracoes.abrir(pastaDeDados),
-    cofre: await CofreDeTokens.abrir(pastaDeDados, process.env),
+    cofre,
     ambiente: process.env,
     // Produção: client IDs e troca de tokens pelo servidor de licenças (o Electron informa a URL e o arquivo da licença).
     servidor: new ClienteDoServidorDeLicencas({
@@ -700,6 +720,30 @@ async function iniciar(): Promise<void> {
       licenca: licencaDoArquivo(process.env.ORQUESTRADOR_ARQUIVO_DA_LICENCA),
     }),
   );
+
+  // Controle pelo celular (ADR-72): ponte no serviço de licenças, cifra de ponta a ponta e conexão só com
+  // celular pareado. Recebe os eventos de todos os Orquestradores (avisos e mudanças para o celular).
+  const servicoDoCelular = await montarCelular({
+    pastaDeDados,
+    cofre,
+    base: process.env.ORQUESTRADOR_URL_DO_SERVICO_DE_LICENCAS ?? null,
+    licenca: licencaDoArquivo(process.env.ORQUESTRADOR_ARQUIVO_DA_LICENCA),
+    orquestracao: {
+      listar: () => repositorio.listar(),
+      buscar: (id) => repositorio.buscarPorId(id),
+      enviarMensagem: (id, texto) => servico.enviarMensagem(id, texto),
+      aprovarPlano: (id, observacoes) => servico.aprovarPlano(id, observacoes),
+      descartarPlano: (id) => servico.descartarPlano(id),
+      cancelar: (id) => servico.cancelar(id),
+    },
+    janelasDaCota: () => [...ultimasCotas.values()].flat(),
+    versaoDoApp: process.env.ORQUESTRADOR_VERSAO_DO_APP ?? process.env.npm_package_version ?? "desconhecida",
+  });
+  canal.assinarTodos((orquestradorId, evento) => {
+    if (evento.tipo === "uso_da_cota") guardarCotas(evento.janelas, "claude-code");
+    void servicoDoCelular.aoEventoDaOrquestracao(orquestradorId, evento);
+  });
+  servicoDoCelular.iniciar();
 
   // Artefatos: coleta o que os agentes gravam na pasta de entrada e serve na tela.
   const artefatos = await montarArtefatos({ pastaDeDados });
@@ -778,6 +822,7 @@ async function iniciar(): Promise<void> {
     rotas.use("/api", criarIdiomaRoutes());
     rotas.use("/api", criarContasDoClaudeRoutes({ servico: contasDoClaude }));
     rotas.use("/api", criarEquipeRoutes({ servico: servicoDaEquipe }));
+    rotas.use("/api", criarCelularRoutes({ servico: servicoDoCelular }));
     rotas.use("/api", criarEscutaRoutes({ servico: servicoDeEscuta }));
     // Faixa de servidores: confere se os endereços locais citados pelos agentes ainda respondem.
     rotas.use("/api", criarServidoresLocaisRoutes({ sondar: sondarEnderecoLocal }));
@@ -882,6 +927,7 @@ async function iniciar(): Promise<void> {
     servidor.close();
     // Cancela os comandos do navegador em andamento, revoga os tokens e para o servidor MCP do app.
     computador.encerrar();
+    servicoDoCelular.encerrar();
     motores
       .encerrar()
       .then(() => navegador.encerrar())
