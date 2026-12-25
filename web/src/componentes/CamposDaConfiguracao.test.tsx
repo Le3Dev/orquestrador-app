@@ -856,13 +856,80 @@ describe("CamposDaConfiguracao", () => {
       expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: false });
     });
 
-    it("fora do Windows fica desabilitado e explica o motivo", () => {
-      comPlataforma("darwin");
+    it("fora do Windows e do Mac fica desabilitado e explica o motivo", () => {
+      comPlataforma("linux");
       renderizar({ controleDoComputador: true });
       const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
       expect(interruptor).toBeDisabled();
       expect(interruptor).toHaveAttribute("aria-checked", "false");
-      expect(screen.getByText("Disponível só no Windows nesta versão")).toBeInTheDocument();
+      expect(screen.getByText("Disponível só no app do Windows e do Mac nesta versão")).toBeInTheDocument();
+    });
+
+    it("no navegador (fora do app) fica desabilitado", () => {
+      renderizar();
+      expect(screen.getByRole("switch", { name: "Controle do computador" })).toBeDisabled();
+    });
+
+    it("no Windows não consulta as permissões do macOS", () => {
+      const permissoesDoComputador = vi.fn();
+      (window as unknown as { electron?: unknown }).electron = {
+        desktop: true,
+        plataforma: "win32",
+        janela: {},
+        permissoesDoComputador,
+        abrirAjustesDaPermissao: vi.fn(),
+      };
+      renderizar();
+      expect(permissoesDoComputador).not.toHaveBeenCalled();
+      expect(screen.queryByText("Abrir Ajustes")).not.toBeInTheDocument();
+    });
+
+    describe("no Mac", () => {
+      function comPermissoes(estados: Array<{ acessibilidade: boolean; gravacaoDeTela: boolean }>) {
+        const permissoesDoComputador = vi.fn();
+        for (const estado of estados) permissoesDoComputador.mockResolvedValueOnce({ plataforma: "mac", ...estado });
+        const abrirAjustesDaPermissao = vi.fn().mockResolvedValue(undefined);
+        (window as unknown as { electron?: unknown }).electron = {
+          desktop: true,
+          plataforma: "darwin",
+          janela: {},
+          permissoesDoComputador,
+          abrirAjustesDaPermissao,
+        };
+        return { permissoesDoComputador, abrirAjustesDaPermissao };
+      }
+
+      it("fica disponível e mostra as permissões que faltam, com Abrir Ajustes em cada uma", async () => {
+        const { abrirAjustesDaPermissao } = comPermissoes([{ acessibilidade: true, gravacaoDeTela: false }]);
+        const { aoMudar } = renderizar();
+        const interruptor = screen.getByRole("switch", { name: "Controle do computador" });
+        expect(interruptor).toBeEnabled();
+        fireEvent.click(interruptor);
+        expect(aoMudar).toHaveBeenLastCalledWith({ ...configuracao, controleDoComputador: true });
+
+        expect(await screen.findByText("Gravação de Tela (ver a tela): falta liberar")).toBeInTheDocument();
+        expect(screen.getByText("Acessibilidade (mouse e teclado): liberada")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Abrir Ajustes: Acessibilidade (mouse e teclado)" })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Abrir Ajustes: Gravação de Tela (ver a tela)" }));
+        expect(abrirAjustesDaPermissao).toHaveBeenCalledWith("gravacaoDeTela");
+      });
+
+      it("reconsulta ao voltar o foco à janela", async () => {
+        const { permissoesDoComputador, abrirAjustesDaPermissao } = comPermissoes([
+          { acessibilidade: false, gravacaoDeTela: false },
+          { acessibilidade: true, gravacaoDeTela: true },
+        ]);
+        renderizar();
+        fireEvent.click(await screen.findByRole("button", { name: "Abrir Ajustes: Acessibilidade (mouse e teclado)" }));
+        expect(abrirAjustesDaPermissao).toHaveBeenCalledWith("acessibilidade");
+        expect(screen.getAllByText("Abrir Ajustes")).toHaveLength(2);
+
+        fireEvent.focus(window);
+        expect(await screen.findByText("Acessibilidade (mouse e teclado): liberada")).toBeInTheDocument();
+        expect(screen.getByText("Gravação de Tela (ver a tela): liberada")).toBeInTheDocument();
+        expect(screen.queryByText("Abrir Ajustes")).not.toBeInTheDocument();
+        expect(permissoesDoComputador).toHaveBeenCalledTimes(2);
+      });
     });
   });
 

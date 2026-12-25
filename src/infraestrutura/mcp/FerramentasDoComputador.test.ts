@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ComandoDoComputador, ControleDoComputador, ResultadoDoComputador } from "../../computador/ComandoDoComputador";
+import { ComandoDoComputador, ControleDoComputador, ErroDoComputador, ResultadoDoComputador } from "../../computador/ComandoDoComputador";
 import { ferramentasDoComputadorNoClaudeCode } from "../claudecode/ArgumentosDoClaudeCode";
 import { FERRAMENTAS_DO_APP_NO_TURNO } from "../motores/ApoioDosMotores";
 import {
@@ -9,6 +9,7 @@ import {
   NOMES_DAS_FERRAMENTAS_DO_COMPUTADOR,
   criarGrupoDeFerramentasDoComputador,
   mensagemDeAppNaoLiberado,
+  mensagemDeSemPermissao,
 } from "./FerramentasDoComputador";
 import { ContextoDaFerramenta } from "./GrupoDeFerramentasMcp";
 
@@ -133,6 +134,20 @@ describe("ferramentas do computador", () => {
     );
   });
 
+  it("focar e abrir o próprio app não pedem liberação (nomes do Windows e do Mac)", async () => {
+    for (const nome of ["go subagents", "Go subagents", "Go subagents.app", "electron.exe", "gosubagents"]) {
+      const { ferramenta, executadas } = montar("chrome", []);
+      const focar = await ferramenta("computador_focar_app").executar({ app: nome }, CONTEXTO);
+      const abrir = await ferramenta("computador_abrir_app").executar({ app: nome }, CONTEXTO);
+      expect(focar.erro).toBeUndefined();
+      expect(abrir.erro).toBeUndefined();
+      expect(executadas.map((c) => c.acao)).toEqual(["focarApp", "abrirApp"]);
+    }
+    const mac = montar("chrome", ["safari"]);
+    await mac.ferramenta("computador_focar_app").executar({ app: "Safari.app" }, CONTEXTO);
+    expect(mac.executadas).toEqual([{ acao: "focarApp", app: "safari" }]);
+  });
+
   it("abrir_app é bloqueado sem liberação e executado com liberação", async () => {
     const bloqueado = montar("chrome", []);
     const negado = await bloqueado.ferramenta("computador_abrir_app").executar({ app: "Notepad.exe" }, CONTEXTO);
@@ -175,6 +190,75 @@ describe("ferramentas do computador", () => {
   });
 });
 
+describe("ferramentas do computador no Mac", () => {
+  const controleQueFalha = (erro: unknown): ControleDoComputador => ({
+    executar: async () => {
+      throw erro;
+    },
+  });
+  const descricoes = (plataforma?: "windows" | "mac") =>
+    Object.fromEntries(
+      criarGrupoDeFerramentasDoComputador({ controle: controleQueFalha(null), aplicativoPermitido: () => true, ...(plataforma === undefined ? {} : { plataforma }) }).ferramentas.map(
+        (f) => [f.nome, f.descricao],
+      ),
+    );
+
+  it("as descrições falam de apps e atalhos do Mac, sem Windows", () => {
+    const mac = descricoes("mac");
+    expect(mac["computador_abrir_app"]).toContain("textedit");
+    expect(mac["computador_abrir_app"]).toContain("Spotlight");
+    expect(mac["computador_focar_app"]).toContain("google chrome");
+    expect(mac["computador_tecla"]).toContain("Cmd+C");
+    expect(mac["computador_capturar_tela"]).toContain("do Mac");
+    for (const descricao of Object.values(mac)) {
+      expect(descricao).not.toMatch(/Windows|notepad|mspaint|menu Iniciar|\.exe/);
+    }
+    // Sem plataforma, valem os textos do Windows.
+    expect(descricoes()["computador_abrir_app"]).toContain("menu Iniciar");
+    expect(descricoes("windows")["computador_tecla"]).toContain("Ctrl+C");
+  });
+
+  it("sem_permissao chega ao resultado da ferramenta com a mensagem e o pedido para não insistir", async () => {
+    const grupo = criarGrupoDeFerramentasDoComputador({
+      controle: controleQueFalha(new ErroDoComputador("sem_permissao", "Ligue a Gravação de Tela para o Go subagents.")),
+      aplicativoPermitido: () => true,
+      plataforma: "mac",
+    });
+    const capturar = grupo.ferramentas.find((f) => f.nome === "computador_capturar_tela");
+    const resultado = await capturar?.executar({}, CONTEXTO);
+    expect(resultado).toEqual({
+      erro: true,
+      conteudo: [{ tipo: "texto", texto: mensagemDeSemPermissao("Ligue a Gravação de Tela para o Go subagents.") }],
+    });
+    const texto = resultado?.conteudo[0];
+    expect(texto?.tipo === "texto" && texto.texto).toContain("Ligue a Gravação de Tela");
+    expect(texto?.tipo === "texto" && texto.texto).toContain("Não tente de novo");
+    expect(texto?.tipo === "texto" && texto.texto).toContain("Abrir Ajustes");
+  });
+
+  it("sem_permissao com a permissão avisa a conversa (o cartão dos Ajustes); sem ela, não avisa", async () => {
+    const aoFaltarPermissao = vi.fn();
+    const comPermissao = criarGrupoDeFerramentasDoComputador({
+      controle: controleQueFalha(new ErroDoComputador("sem_permissao", "Ligue a Acessibilidade.", "acessibilidade")),
+      aplicativoPermitido: () => true,
+      plataforma: "mac",
+      aoFaltarPermissao,
+    });
+    await comPermissao.ferramentas.find((f) => f.nome === "computador_mover")?.executar({ x: 1, y: 1 }, CONTEXTO);
+    expect(aoFaltarPermissao).toHaveBeenCalledWith(CONTEXTO.orquestradorId, "acessibilidade");
+
+    aoFaltarPermissao.mockClear();
+    const antigo = criarGrupoDeFerramentasDoComputador({
+      controle: controleQueFalha(new ErroDoComputador("sem_permissao", "Ligue a Gravação de Tela.")),
+      aplicativoPermitido: () => true,
+      plataforma: "mac",
+      aoFaltarPermissao,
+    });
+    await antigo.ferramentas.find((f) => f.nome === "computador_capturar_tela")?.executar({}, CONTEXTO);
+    expect(aoFaltarPermissao).not.toHaveBeenCalled();
+  });
+});
+
 describe("liberação do grupo computador", () => {
   const pedido = (motor: string, permite: boolean): Parameters<typeof FERRAMENTAS_DO_APP_NO_TURNO>[0] =>
     ({
@@ -190,9 +274,9 @@ describe("liberação do grupo computador", () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     }) as any;
 
-  it.each(["claude-code", "codex", "copilot", "antigravity"])("respeita motor, opção e Windows no %s", (motor) => {
+  it.each(["claude-code", "codex", "copilot", "antigravity"])("respeita motor, opção e sistema (Windows ou Mac) no %s", (motor) => {
     const ligado = FERRAMENTAS_DO_APP_NO_TURNO(pedido(motor, true))["computador"];
-    expect(ligado === true).toBe(process.platform === "win32" && ["claude-code", "codex"].includes(motor));
+    expect(ligado === true).toBe(["win32", "darwin"].includes(process.platform) && ["claude-code", "codex"].includes(motor));
     expect(FERRAMENTAS_DO_APP_NO_TURNO(pedido(motor, false))["computador"]).not.toBe(true);
   });
 

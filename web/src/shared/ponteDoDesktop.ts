@@ -231,9 +231,23 @@ export interface ApiDaTranscricaoNativa {
   conectar(): Promise<void>;
 }
 
+/** As permissões do sistema que o controle do computador usa (no Mac, em Ajustes do Sistema > Privacidade e Segurança). */
+export type PermissaoDoComputador = "acessibilidade" | "gravacaoDeTela";
+
+/** O estado delas: Acessibilidade para mouse e teclado, Gravação de Tela para ver a tela. */
+export interface PermissoesDoComputador {
+  plataforma: "mac" | "windows" | "outra";
+  acessibilidade: boolean;
+  gravacaoDeTela: boolean;
+}
+
 interface PonteDoDesktop {
   desktop?: boolean;
   plataforma?: string;
+  /** Opcional para pontes antigas. */
+  permissoesDoComputador?(): Promise<PermissoesDoComputador>;
+  /** Abre o painel de Ajustes do Sistema da permissão. Opcional para pontes antigas. */
+  abrirAjustesDaPermissao?(tipo: PermissaoDoComputador): Promise<void>;
   janela?: ApiDaJanela;
   configuracao?: ApiDaConfiguracao;
   atualizacao?: ApiDaAtualizacao;
@@ -294,7 +308,26 @@ export function rodandoNoMac(): boolean {
   return rodandoNoDesktop() && ponteDoDesktop()?.plataforma === "darwin";
 }
 
-/** true dentro do app desktop no Windows (o controle do computador só existe lá nesta versão). */
+/** true dentro do app desktop no Windows. */
 export function rodandoNoWindows(): boolean {
   return rodandoNoDesktop() && ponteDoDesktop()?.plataforma === "win32";
+}
+
+/** true onde existe o controle do computador: o app desktop no Windows ou no Mac. */
+export function controleDoComputadorDisponivel(): boolean {
+  return rodandoNoWindows() || rodandoNoMac();
+}
+
+/** As funções das permissões do computador, só no app desktop do Mac e com a ponte que as expõe; null fora disso. */
+export function apiDasPermissoesDoComputador(): {
+  consultar: () => Promise<PermissoesDoComputador>;
+  abrirAjustes: (tipo: PermissaoDoComputador) => Promise<void>;
+} | null {
+  const ponte = ponteDoDesktop();
+  if (!rodandoNoMac() || !ponte?.permissoesDoComputador || !ponte.abrirAjustesDaPermissao) return null;
+  const { permissoesDoComputador, abrirAjustesDaPermissao } = ponte;
+  return {
+    consultar: () => permissoesDoComputador.call(ponte),
+    abrirAjustes: (tipo) => abrirAjustesDaPermissao.call(ponte, tipo),
+  };
 }

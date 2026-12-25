@@ -2,16 +2,20 @@
 
 const { tamanhoReduzido } = require("./capturaDeTela");
 
-// Controle do computador (só Windows nesta versão): o servidor (utilityProcess)
+// Controle do computador (Windows e macOS): o servidor (utilityProcess)
 // manda `computador:comando` e o processo principal executa. Mesmo envelope do
 // navegador do agente:
 //   servidor -> app: { tipo: "computador:comando", id, orquestradorId, comando }
 //                    { tipo: "computador:cancelar", id }
 //   app -> servidor: { tipo: "computador:resposta", id, ok: true, resultado }
-//                    { tipo: "computador:resposta", id, ok: false, erro: { motivo, mensagem } }
-//   app -> servidor (Ctrl+Alt+Esc): { tipo: "computador:parar", orquestradorId }
+//                    { tipo: "computador:resposta", id, ok: false, erro: { motivo, mensagem, permissao? } }
+//                    (`permissao` só no "sem_permissao": "acessibilidade" ou "gravacaoDeTela")
+//   app -> servidor (Ctrl+Alt+Esc; no Mac Ctrl+Option+Esc): { tipo: "computador:parar", orquestradorId }
 // Coordenadas dos comandos: espaço da imagem capturada (tela principal, até
-// 1280 px de largura). Tudo com dependências injetadas, para testar sem Electron.
+// 1280 px de largura). No Windows o nut-js usa pixels físicos; no Mac, pontos
+// lógicos (a imagem e os cliques saem do tamanho em pontos, sem a escala Retina).
+// Janelas: PowerShell (user32) no Windows; JXA (osascript) no Mac.
+// Tudo com dependências injetadas, para testar sem Electron.
 
 const ATALHO_DE_PARADA = "Control+Alt+Escape";
 const TEMPO_DA_FAIXA_MS = 15_000;
@@ -22,24 +26,44 @@ const TEXTOS_DA_FAIXA = {
   pt: { entrada: "Agente controlando o computador · Ctrl+Alt+Esc para parar", gravacao: "Gravando a tela · Ctrl+Alt+Esc para parar" },
   en: { entrada: "Agent controlling your computer · Ctrl+Alt+Esc to stop", gravacao: "Recording the screen · Ctrl+Alt+Esc to stop" },
 };
+// No Mac o mesmo acelerador ("Control+Alt+Escape") é Ctrl+Option+Esc (Cmd+Option+Esc é o Forçar Encerrar).
+const TEXTOS_DA_FAIXA_MAC = {
+  pt: { entrada: "Agente controlando o computador · Ctrl+Option+Esc para parar", gravacao: "Gravando a tela · Ctrl+Option+Esc para parar" },
+  en: { entrada: "Agent controlling your computer · Ctrl+Option+Esc to stop", gravacao: "Recording the screen · Ctrl+Option+Esc to stop" },
+};
 const TEXTO_DA_FAIXA = TEXTOS_DA_FAIXA.pt.entrada;
 const TEXTO_DA_GRAVACAO = TEXTOS_DA_FAIXA.pt.gravacao;
 const NOME_DE_APP_VALIDO = /^[a-z0-9._ -]{1,60}$/;
 const TEMPO_PARA_ABRIR_APP_MS = 10_000;
-const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows nesta versão.";
+// O libnut do Mac rola em pixels (kCGScrollEventUnitPixel), e o do Windows em
+// unidades da roda: no Mac, cada passo vira 40 px (cerca de um dente da roda).
+const PIXELS_POR_PASSO_NO_MAC = 40;
+const MENSAGEM_FORA_DO_WINDOWS = "Disponível só no Windows e no macOS nesta versão.";
+const MENSAGEM_SEM_ACESSIBILIDADE =
+  "Sem permissão de Acessibilidade. Ligue o Go subagents em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade.";
+const MENSAGEM_SEM_GRAVACAO_DE_TELA =
+  "Sem permissão de Gravação de Tela. Ligue o Go subagents em Ajustes do Sistema > Privacidade e Segurança > Gravação de Tela.";
+const AJUSTES_DA_PERMISSAO = {
+  acessibilidade: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  gravacaoDeTela: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+};
 const MENSAGEM_PROPRIO_APP = "Não posso controlar o próprio Go subagents.";
 
 class ErroDoComputador extends Error {
-  constructor(motivo, mensagem) {
+  /** `permissao` ("acessibilidade" | "gravacaoDeTela"): só no "sem_permissao", diz qual permissão do macOS falta. */
+  constructor(motivo, mensagem, permissao) {
     super(mensagem);
     this.name = "ErroDoComputador";
     this.motivo = motivo;
+    if (permissao !== undefined) this.permissao = permissao;
   }
 }
 const invalido = (mensagem) => new ErroDoComputador("comando_invalido", mensagem);
 
 // ── Teclas ────────────────────────────────────────────────────────────────
-const MODIFICADORES = { ctrl: "LeftControl", control: "LeftControl", alt: "LeftAlt", shift: "LeftShift", win: "LeftSuper", windows: "LeftSuper", meta: "LeftSuper", super: "LeftSuper", cmd: "LeftSuper" };
+const MODIFICADORES = { ctrl: "LeftControl", control: "LeftControl", alt: "LeftAlt", option: "LeftAlt", shift: "LeftShift", win: "LeftSuper", windows: "LeftSuper", meta: "LeftSuper", super: "LeftSuper", cmd: "LeftSuper", command: "LeftSuper" };
+// No Mac, cmd/command/meta (e win/super) são a tecla Command (`Key.LeftCmd` do nut-js).
+const MODIFICADORES_MAC = { ...MODIFICADORES, win: "LeftCmd", windows: "LeftCmd", meta: "LeftCmd", super: "LeftCmd", cmd: "LeftCmd", command: "LeftCmd" };
 const NOMES = {
   enter: "Enter", return: "Enter", esc: "Escape", escape: "Escape", tab: "Tab", space: "Space", espaco: "Space",
   backspace: "Backspace", delete: "Delete", del: "Delete", insert: "Insert", home: "Home", end: "End",
@@ -50,14 +74,15 @@ const NOMES = {
 };
 
 /** "ctrl+shift+s" -> ["LeftControl", "LeftShift", "S"] (nomes de `Key` do nut-js). */
-function resolverCombinacao(combinacao) {
+function resolverCombinacao(combinacao, plataforma = "win32") {
+  const modificadores = plataforma === "darwin" ? MODIFICADORES_MAC : MODIFICADORES;
   if (typeof combinacao !== "string" || combinacao.trim() === "") throw invalido("Informe a combinação de teclas.");
   const bruto = combinacao.trim().toLowerCase();
   const partes = bruto === "+" ? ["+"] : bruto.split("+").map((p) => p.trim());
   if (partes.length > 5 || partes.some((p) => p === "")) throw invalido(`Combinação inválida: "${combinacao}".`);
   return partes.map((parte) => {
     if (parte === "+") throw invalido(`Combinação inválida: "${combinacao}".`);
-    if (MODIFICADORES[parte]) return MODIFICADORES[parte];
+    if (modificadores[parte]) return modificadores[parte];
     if (NOMES[parte]) return NOMES[parte];
     if (/^[a-z]$/.test(parte)) return parte.toUpperCase();
     if (/^[0-9]$/.test(parte)) return `Num${parte}`;
@@ -148,6 +173,73 @@ const SCRIPTS_PS = {
   focar: `${CABECALHO_PS}\n$alvo = $env:GO_APP\n$l = @([GoW]::Todas($true, 0, 0, $false) | ForEach-Object { Linha $_ } | Where-Object { $_.app -eq $alvo })\nif ($l.Count -eq 0) { '{"achou":false}' } else { $ok = [GoW]::Focar($l[0].hwnd); ConvertTo-Json -InputObject ([pscustomobject]@{ achou = $true; ok = $ok; pid = $l[0].pid }) -Compress }`,
 };
 
+// ── Mac: janelas por JXA (osascript -l JavaScript) ────────────────────────
+// Mesmo formato do Windows: { hwnd (aqui o kCGWindowNumber), pid, app (nome
+// do app em minúsculas), titulo }. Lista em ordem da frente para trás, só a
+// camada 0 (janelas normais). O nome do app chega por GO_APP no ambiente.
+const CABECALHO_JXA = `
+ObjC.import("AppKit"); ObjC.import("CoreGraphics");
+function env(n) { const v = $.NSProcessInfo.processInfo.environment.objectForKey(n); return v.isNil() ? "" : v.js; }
+function janelas() {
+  // 17 = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements; 0 = kCGNullWindowID
+  const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
+  return l.filter((w) => w.kCGWindowLayer === 0 && (w.kCGWindowAlpha ?? 1) > 0 && w.kCGWindowBounds && w.kCGWindowBounds.Width > 1 && w.kCGWindowBounds.Height > 1)
+    .map((w) => ({ hwnd: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, app: limpar(w.kCGWindowOwnerName), titulo: String(w.kCGWindowName || ""), b: w.kCGWindowBounds }));
+}
+// Tira marcas invisíveis de direção (o WhatsApp vem como "\\u200eWhatsApp").
+function limpar(t) { return String(t || "").replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "").trim().toLowerCase(); }
+function linha(j) { return j ? { hwnd: j.hwnd, pid: j.pid, app: j.app, titulo: j.titulo } : {}; }
+function nomes(a) {
+  const n = [];
+  if (!a.localizedName.isNil()) n.push(a.localizedName.js);
+  if (!a.executableURL.isNil()) n.push(a.executableURL.lastPathComponent.js);
+  if (!a.bundleURL.isNil()) n.push(a.bundleURL.lastPathComponent.js.replace(/\\.app$/i, ""));
+  return n.map(limpar);
+}
+function abrirComOpen(alvo) {
+  const t = $.NSTask.alloc.init;
+  t.setLaunchPath("/usr/bin/open");
+  t.setArguments($(["-a", alvo]));
+  t.launch; t.waitUntilExit;
+  return Number(t.terminationStatus) === 0;
+}
+`;
+
+const SCRIPTS_JXA = {
+  frente: `${CABECALHO_JXA}
+(() => {
+  const a = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (a.isNil()) return "{}";
+  const pid = Number(a.processIdentifier);
+  const j = janelas().find((w) => w.pid === pid);
+  return JSON.stringify({ hwnd: j ? j.hwnd : 0, pid, app: a.localizedName.isNil() ? (j ? j.app : "") : limpar(a.localizedName.js), titulo: j ? j.titulo : "" });
+})()`,
+  ponto: (x, y) => `${CABECALHO_JXA}
+(() => {
+  const x = ${x}, y = ${y};
+  const j = janelas().find((w) => x >= w.b.X && x < w.b.X + w.b.Width && y >= w.b.Y && y < w.b.Y + w.b.Height);
+  return JSON.stringify(linha(j));
+})()`,
+  lista: `${CABECALHO_JXA}
+JSON.stringify(janelas().map(linha))`,
+  abrir: `${CABECALHO_JXA}
+(() => {
+  if (!abrirComOpen(env("GO_APP"))) throw new Error("open -a falhou");
+  return "{}";
+})()`,
+  focar: `${CABECALHO_JXA}
+(() => {
+  const alvo = env("GO_APP");
+  const a = $.NSWorkspace.sharedWorkspace.runningApplications.js.find((r) => Number(r.activationPolicy) === 0 && nomes(r).includes(alvo));
+  if (!a) return JSON.stringify({ achou: false });
+  a.unhide;
+  // 3 = NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps
+  let ok = [true, 1, "1", "true"].includes(a.activateWithOptions(3));
+  if (!ok && !a.bundleURL.isNil()) ok = abrirComOpen(a.bundleURL.path.js);
+  return JSON.stringify({ achou: true, ok: Boolean(ok), pid: Number(a.processIdentifier) });
+})()`,
+};
+
 // ── Faixa de aviso ────────────────────────────────────────────────────────
 function htmlDaFaixa(texto) {
   const seguro = String(texto).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -205,14 +297,19 @@ function criarControleDoComputador(d) {
     BrowserWindow,
     carregarNut,
     executarPowerShell,
+    executarJxa,
+    systemPreferences,
+    abrirUrl = async () => {},
     fs,
     path,
     pastaDeVideos,
     pastaTemporaria = () => require("node:os").tmpdir(),
     janelasDoApp = () => [],
+    janelaPrincipal = () => null,
     deveFicarProtegida = () => false,
     pidDoApp = process.pid,
     nomesDoApp = [],
+    ativarOApp = () => {},
     agora = () => new Date(),
     idioma = () => "pt",
     esperar = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -220,6 +317,10 @@ function criarControleDoComputador(d) {
   } = d;
 
   const noWindows = plataforma === "win32";
+  const noMac = plataforma === "darwin";
+  const SCRIPTS = noMac ? SCRIPTS_JXA : SCRIPTS_PS;
+  const textosDaFaixa = noMac ? TEXTOS_DA_FAIXA_MAC : TEXTOS_DA_FAIXA;
+  const nomeDoAtalho = noMac ? "Ctrl+Option+Esc" : "Ctrl+Alt+Esc";
   let nutCarregado = null;
   const nut = () => {
     if (!nutCarregado) {
@@ -254,7 +355,8 @@ function criarControleDoComputador(d) {
   // ── Geometria ──
   function geometria() {
     const display = screen.getPrimaryDisplay();
-    const escala = display.scaleFactor || 1;
+    // No Mac o nut-js e o CGWindowList trabalham em pontos: escala 1.
+    const escala = noMac ? 1 : display.scaleFactor || 1;
     const fisica = { width: Math.round(display.size.width * escala), height: Math.round(display.size.height * escala) };
     const imagem = tamanhoReduzido(fisica);
     return {
@@ -267,7 +369,7 @@ function criarControleDoComputador(d) {
     };
   }
 
-  /** Ponto da imagem -> pixel físico da tela. */
+  /** Ponto da imagem -> pixel físico da tela (no Mac, ponto lógico). */
   function paraFisico(x, y, g = geometria()) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw invalido("Coordenadas inválidas.");
     if (x < 0 || y < 0 || x > g.imagem.width || y > g.imagem.height) throw invalido("Coordenada fora da imagem da tela.");
@@ -277,14 +379,14 @@ function criarControleDoComputador(d) {
     };
   }
 
-  // ── PowerShell ──
+  // ── PowerShell (Windows) ou JXA (Mac) ──
   async function consultar(script, env) {
     let saida;
     try {
-      saida = await executarPowerShell(script, env);
+      saida = await (noMac ? executarJxa : executarPowerShell)(script, env);
     } catch (erro) {
-      registrar(`PowerShell falhou: ${erro?.message ?? erro}`);
-      throw new ErroDoComputador("falhou", "Não consegui consultar as janelas do Windows.");
+      registrar(`${noMac ? "osascript" : "PowerShell"} falhou: ${erro?.message ?? erro}`);
+      throw new ErroDoComputador("falhou", noMac ? "Não consegui consultar as janelas do macOS." : "Não consegui consultar as janelas do Windows.");
     }
     try {
       return JSON.parse(String(saida).trim() || "{}");
@@ -293,8 +395,8 @@ function criarControleDoComputador(d) {
     }
   }
   const emApp = (j) => ({ app: String(j?.app ?? ""), titulo: String(j?.titulo ?? "") });
-  const emPrimeiroPlano = async () => (await consultar(SCRIPTS_PS.frente)) ?? {};
-  const noPonto = async (fx, fy) => (await consultar(SCRIPTS_PS.ponto(Math.round(fx), Math.round(fy)))) ?? {};
+  const emPrimeiroPlano = async () => (await consultar(SCRIPTS.frente)) ?? {};
+  const noPonto = async (fx, fy) => (await consultar(SCRIPTS.ponto(Math.round(fx), Math.round(fy)))) ?? {};
 
   // ── Janelas do próprio app ──
   const proprias = () => janelasDoApp().filter((j) => j && j !== janelaDaFaixa && !(gravacao && j === gravacao.janela) && !j.isDestroyed?.());
@@ -306,7 +408,7 @@ function criarControleDoComputador(d) {
   function pontoEmJanelaPropria(fx, fy, g) {
     return proprias().some((j) => {
       if (!j.isVisible?.() || j.isMinimized?.()) return false;
-      const b = typeof screen.dipToScreenRect === "function" ? screen.dipToScreenRect(j, j.getBounds()) : scaleRect(j.getBounds(), g.escala);
+      const b = noMac ? j.getBounds() : typeof screen.dipToScreenRect === "function" ? screen.dipToScreenRect(j, j.getBounds()) : scaleRect(j.getBounds(), g.escala);
       return fx >= b.x && fx < b.x + b.width && fy >= b.y && fy < b.y + b.height;
     });
   }
@@ -349,7 +451,7 @@ function criarControleDoComputador(d) {
   }
 
   function atualizarFaixa() {
-    const tf = TEXTOS_DA_FAIXA[idioma()] ?? TEXTOS_DA_FAIXA.pt;
+    const tf = textosDaFaixa[idioma()] ?? textosDaFaixa.pt;
     const texto = gravacao ? tf.gravacao : entradaRecente ? tf.entrada : null;
     if (texto === null) {
       if (janelaDaFaixa && !janelaDaFaixa.isDestroyed()) janelaDaFaixa.hide();
@@ -371,7 +473,7 @@ function criarControleDoComputador(d) {
     const ativo = entradaRecente || gravacao !== null;
     if (ativo && !atalhoRegistrado) {
       const ok = globalShortcut.register(ATALHO_DE_PARADA, aoPararPeloAtalho);
-      if (!ok) throw new ErroDoComputador("falhou", "Não consegui registrar o atalho de parada (Ctrl+Alt+Esc). Outro programa pode estar usando.");
+      if (!ok) throw new ErroDoComputador("falhou", `Não consegui registrar o atalho de parada (${nomeDoAtalho}). Outro programa pode estar usando.`);
       atalhoRegistrado = true;
     } else if (!ativo && atalhoRegistrado) {
       globalShortcut.unregister(ATALHO_DE_PARADA);
@@ -429,7 +531,7 @@ function criarControleDoComputador(d) {
   }
 
   function aoPararPeloAtalho() {
-    registrar("Parada de emergência (Ctrl+Alt+Esc).");
+    registrar(`Parada de emergência (${nomeDoAtalho}).`);
     for (const c of pendentes) c.abort();
     pendentes.clear();
     fila = Promise.resolve();
@@ -597,7 +699,7 @@ function criarControleDoComputador(d) {
         if (typeof c.texto !== "string" || c.texto.length === 0 || c.texto.length > 10_000) throw invalido('"texto" inválido.');
         return;
       case "tecla":
-        resolverCombinacao(c.combinacao);
+        resolverCombinacao(c.combinacao, plataforma);
         return;
       case "focarApp":
         if (typeof c.app !== "string" || c.app.trim() === "") throw invalido("Informe o nome do app.");
@@ -614,6 +716,33 @@ function criarControleDoComputador(d) {
   }
 
   const ENTRADA = new Set(["clicar", "mover", "arrastar", "rolar", "digitar", "tecla", "focarApp", "abrirApp"]);
+  // Mexem no mouse ou no teclado: no Mac exigem a permissão de Acessibilidade.
+  const MOUSE_E_TECLADO = new Set(["clicar", "mover", "arrastar", "rolar", "digitar", "tecla"]);
+
+  // ── Permissões do macOS ──
+  const temAcessibilidade = () => !noMac || Boolean(systemPreferences?.isTrustedAccessibilityClient?.(false));
+  const temGravacaoDeTela = () => !noMac || systemPreferences?.getMediaAccessStatus?.("screen") === "granted";
+  function exigirAcessibilidade() {
+    if (!temAcessibilidade()) throw new ErroDoComputador("sem_permissao", MENSAGEM_SEM_ACESSIBILIDADE, "acessibilidade");
+  }
+  function exigirGravacaoDeTela() {
+    if (!temGravacaoDeTela()) throw new ErroDoComputador("sem_permissao", MENSAGEM_SEM_GRAVACAO_DE_TELA, "gravacaoDeTela");
+  }
+
+  /** Para a tela: { plataforma, acessibilidade, gravacaoDeTela } (no Windows tudo liberado). */
+  function permissoes() {
+    if (noMac) return { plataforma: "mac", acessibilidade: temAcessibilidade(), gravacaoDeTela: temGravacaoDeTela() };
+    return { plataforma: noWindows ? "windows" : "outra", acessibilidade: noWindows, gravacaoDeTela: noWindows };
+  }
+
+  /** Abre o painel do macOS da permissão. Devolve false fora do Mac ou com tipo desconhecido. */
+  async function abrirAjustesDaPermissao(tipo) {
+    if (!noMac || !Object.hasOwn(AJUSTES_DA_PERMISSAO, tipo)) return false;
+    // Com true, o macOS põe o app na lista de Acessibilidade (desligado) para o usuário ligar.
+    if (tipo === "acessibilidade") systemPreferences?.isTrustedAccessibilityClient?.(true);
+    await abrirUrl(AJUSTES_DA_PERMISSAO[tipo]);
+    return true;
+  }
 
   // ── Execução das ações de entrada ──
   async function executarEntrada(c, sinal) {
@@ -669,7 +798,7 @@ function criarControleDoComputador(d) {
         verificar();
         await mouse.setPosition(new Point(f.x, f.y));
         const rolar = { cima: mouse.scrollUp, baixo: mouse.scrollDown, esquerda: mouse.scrollLeft, direita: mouse.scrollRight }[c.direcao];
-        await rolar.call(mouse, c.quantidade);
+        await rolar.call(mouse, noMac ? c.quantidade * PIXELS_POR_PASSO_NO_MAC : c.quantidade);
         return {};
       }
       case "digitar": {
@@ -679,7 +808,7 @@ function criarControleDoComputador(d) {
       }
       case "tecla": {
         recusarSeTecladoForProprio();
-        const teclas = resolverCombinacao(c.combinacao).map((nome) => Key[nome]);
+        const teclas = resolverCombinacao(c.combinacao, plataforma).map((nome) => Key[nome]);
         if (teclas.some((t) => t === undefined)) throw invalido(`Combinação inválida: "${c.combinacao}".`);
         for (const t of teclas) teclasPressionadas.add(t);
         try {
@@ -696,26 +825,60 @@ function criarControleDoComputador(d) {
     }
   }
 
+  const normalizarApp = (app) => app.trim().toLowerCase().replace(noMac ? /\.app$/ : /\.exe$/, "");
+
+  const ehOProprioApp = (alvo) => nomesDoApp.some((n) => normalizarApp(String(n)) === alvo);
+
+  // Focar ou abrir o Go subagents só o traz para a frente (sem liberação); clicar
+  // e digitar nas janelas dele continuam recusados.
+  // A janela certa é a principal (a do canvas), mesmo escondida na bandeja; sem
+  // ela, a maior janela aberta. Pegar a primeira da lista podia focar uma janela
+  // auxiliar e deixar a principal atrás do outro app.
+  function janelaParaFocar() {
+    const candidatas = proprias().filter((j) => !deveFicarProtegida(j));
+    const principal = janelaPrincipal();
+    if (principal && candidatas.includes(principal)) return principal;
+    const area = (j) => {
+      const b = j.getBounds?.() ?? {};
+      return (b.width ?? 0) * (b.height ?? 0);
+    };
+    return candidatas.filter((j) => j.isVisible?.() || j.isMinimized?.()).sort((a, b) => area(b) - area(a))[0] ?? null;
+  }
+
+  function focarOProprioApp() {
+    const janela = janelaParaFocar();
+    if (!janela) throw new ErroDoComputador("nao_encontrado", "Não achei nenhuma janela aberta do Go subagents.");
+    // No Mac o app é ativado antes, e a janela sobe para o topo depois: ativar
+    // sozinho só troca a barra de menus.
+    if (noMac) ativarOApp();
+    if (janela.isMinimized?.()) janela.restore();
+    janela.show();
+    if (noMac) janela.moveTop?.();
+    janela.focus();
+    if (!noMac) ativarOApp();
+    return {};
+  }
+
   async function focarApp(app) {
-    const alvo = app.trim().toLowerCase().replace(/\.exe$/, "");
-    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
-    const r = await consultar(SCRIPTS_PS.focar, { GO_APP: alvo });
+    const alvo = normalizarApp(app);
+    if (ehOProprioApp(alvo)) return focarOProprioApp();
+    const r = await consultar(SCRIPTS.focar, { GO_APP: alvo });
     if (!r.achou) throw new ErroDoComputador("nao_encontrado", `Não achei nenhuma janela aberta do app "${alvo}".`);
-    if (r.pid === pidDoApp) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    if (r.pid === pidDoApp) return focarOProprioApp();
     if (!r.ok) throw new ErroDoComputador("falhou", `Não consegui trazer o app "${alvo}" para a frente.`);
     return {};
   }
 
   async function abrirApp(app) {
-    const alvo = app.trim().toLowerCase().replace(/\.exe$/, "");
-    if (nomesDoApp.some((n) => String(n).toLowerCase() === alvo)) throw new ErroDoComputador("proprio_app", MENSAGEM_PROPRIO_APP);
+    const alvo = normalizarApp(app);
+    if (ehOProprioApp(alvo)) return focarOProprioApp();
     const lista = async () => {
-      const r = await consultar(SCRIPTS_PS.lista);
+      const r = await consultar(SCRIPTS.lista);
       return Array.isArray(r) ? r : [];
     };
     const antes = new Set((await lista()).map((j) => j.hwnd));
     try {
-      await consultar(SCRIPTS_PS.abrir, { GO_APP: alvo });
+      await consultar(SCRIPTS.abrir, { GO_APP: alvo });
     } catch {
       throw new ErroDoComputador("nao_encontrado", `Não consegui abrir o app "${alvo}".`);
     }
@@ -723,7 +886,7 @@ function criarControleDoComputador(d) {
     let janela = null;
     for (;;) {
       const atuais = await lista();
-      janela = atuais.find((j) => !antes.has(j.hwnd) && j.app === alvo) ?? atuais.find((j) => !antes.has(j.hwnd) && !nomesDoApp.some((n) => String(n).toLowerCase() === j.app)) ?? atuais.find((j) => j.app === alvo) ?? null;
+      janela = atuais.find((j) => !antes.has(j.hwnd) && j.app === alvo) ?? atuais.find((j) => !antes.has(j.hwnd) && !ehOProprioApp(j.app)) ?? atuais.find((j) => j.app === alvo) ?? null;
       if (janela || Date.now() >= prazo) break;
       await esperar(400);
     }
@@ -736,12 +899,13 @@ function criarControleDoComputador(d) {
    * @param {{orquestradorId?: string, comando: object, sinal?: AbortSignal}} p
    */
   async function executarComando({ orquestradorId, comando, sinal }) {
-    if (!noWindows) throw new ErroDoComputador("indisponivel", MENSAGEM_FORA_DO_WINDOWS);
+    if (!noWindows && !noMac) throw new ErroDoComputador("indisponivel", MENSAGEM_FORA_DO_WINDOWS);
     validar(comando);
     if (typeof orquestradorId === "string") ultimoOrquestrador = orquestradorId;
 
     switch (comando.acao) {
       case "capturar":
+        exigirGravacaoDeTela();
         return capturar();
       case "appEmPrimeiroPlano":
         return emApp(await emPrimeiroPlano());
@@ -751,11 +915,12 @@ function criarControleDoComputador(d) {
         return emApp(await noPonto(f.x, f.y));
       }
       case "listarJanelas": {
-        const r = await consultar(SCRIPTS_PS.lista);
+        const r = await consultar(SCRIPTS.lista);
         return { janelas: (Array.isArray(r) ? r : []).map(emApp) };
       }
       case "gravar":
         if (comando.operacao === "iniciar") {
+          exigirGravacaoDeTela();
           await iniciarGravacao();
           return {};
         }
@@ -766,6 +931,7 @@ function criarControleDoComputador(d) {
 
     // Comandos de entrada: um de cada vez, com faixa e atalho de parada.
     if (!ENTRADA.has(comando.acao)) throw invalido("Comando do computador desconhecido.");
+    if (MOUSE_E_TECLADO.has(comando.acao)) exigirAcessibilidade();
     marcarEntrada();
     const controlador = new AbortController();
     pendentes.add(controlador);
@@ -812,7 +978,11 @@ function criarControleDoComputador(d) {
           if (!conhecido) registrar(`Falha inesperada no controle do computador: ${erro?.message ?? erro}`);
           responder(id, {
             ok: false,
-            erro: { motivo: conhecido ? erro.motivo : "falhou", mensagem: conhecido ? erro.message : "O controle do computador falhou." },
+            erro: {
+              motivo: conhecido ? erro.motivo : "falhou",
+              mensagem: conhecido ? erro.message : "O controle do computador falhou.",
+              ...(conhecido && erro.permissao !== undefined ? { permissao: erro.permissao } : {}),
+            },
           });
         },
       );
@@ -841,7 +1011,7 @@ function criarControleDoComputador(d) {
     }
   }
 
-  return { executarComando, ligarAoServidor, encerrar, aoPararPeloAtalho, janelaDaFaixa: () => janelaDaFaixa };
+  return { executarComando, ligarAoServidor, encerrar, aoPararPeloAtalho, permissoes, abrirAjustesDaPermissao, janelaDaFaixa: () => janelaDaFaixa };
 }
 
 /** Executor real de PowerShell (Windows), com tempo limite. */
@@ -857,19 +1027,38 @@ function criarExecutorDePowerShell(execFile) {
     });
 }
 
+/** Executor real de JXA (Mac): osascript -l JavaScript, com tempo limite. */
+function criarExecutorDeJxa(execFile) {
+  return (script, env = {}) =>
+    new Promise((resolver, rejeitar) => {
+      execFile(
+        "/usr/bin/osascript",
+        ["-l", "JavaScript", "-e", script],
+        { timeout: TEMPO_DO_POWERSHELL_MS, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env: { ...process.env, ...env } },
+        (erro, saida) => (erro ? rejeitar(erro) : resolver(saida)),
+      );
+    });
+}
+
 module.exports = {
   ATALHO_DE_PARADA,
   TEMPO_DA_FAIXA_MS,
   TEXTOS_DA_FAIXA,
+  TEXTOS_DA_FAIXA_MAC,
   TEXTO_DA_FAIXA,
   TEXTO_DA_GRAVACAO,
   MENSAGEM_FORA_DO_WINDOWS,
   MENSAGEM_PROPRIO_APP,
+  MENSAGEM_SEM_ACESSIBILIDADE,
+  MENSAGEM_SEM_GRAVACAO_DE_TELA,
+  AJUSTES_DA_PERMISSAO,
+  SCRIPTS_JXA,
   ErroDoComputador,
   resolverCombinacao,
   htmlDaFaixa,
   criarControleDoComputador,
   criarExecutorDePowerShell,
+  criarExecutorDeJxa,
 };
 
 

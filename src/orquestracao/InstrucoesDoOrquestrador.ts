@@ -122,11 +122,20 @@ const COMMIT_E_PUSH_POR_FEATURE =
 /**
  * A plataforma do computador onde os agentes rodam: decide a sintaxe dos
  * comandos ensinados a eles. Quem sabe é a infraestrutura; o domínio só a recebe.
+ * "mac" segue a sintaxe Unix em tudo (só "windows" muda os comandos); ele só se
+ * distingue de "unix" (Linux e outros) no controle do computador e nos textos dele.
  */
-export type Plataforma = "windows" | "unix";
+export type Plataforma = "windows" | "mac" | "unix";
 
+/** A `Plataforma` do `process.platform` do servidor. */
+export function plataformaDoSistema(sistema: NodeJS.Platform): Plataforma {
+  if (sistema === "win32") return "windows";
+  return sistema === "darwin" ? "mac" : "unix";
+}
+
+/** O controle do computador existe no Windows e no Mac (não no Linux), só com Claude Code ou Codex. */
 export function suportaControleDoComputador(motor: Motor, plataforma: Plataforma): boolean {
-  return plataforma === "windows" && (motor === "claude-code" || motor === "codex");
+  return (plataforma === "windows" || plataforma === "mac") && (motor === "claude-code" || motor === "codex");
 }
 
 /** O pedido de commit da aprovação com "Commitar ao final" marcado. */

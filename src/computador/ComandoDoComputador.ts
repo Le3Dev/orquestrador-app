@@ -37,10 +37,23 @@ export interface ResultadoDaCaptura extends AppEmFoco {
   altura: number;
 }
 
+/**
+ * Por que o comando falhou. "sem_permissao": o macOS não deu ao app a permissão
+ * do sistema (Acessibilidade ou Gravação de Tela); a mensagem diz qual ligar.
+ */
+export type MotivoDoErroDoComputador = "indisponivel" | "cancelado" | "tempo_esgotado" | "falhou" | "sem_permissao";
+
+/** A permissão do macOS que o controle usa: Acessibilidade (mouse e teclado) ou Gravação de Tela (ver a tela). */
+export type PermissaoDoComputador = "acessibilidade" | "gravacaoDeTela";
+
+export const PERMISSOES_DO_COMPUTADOR: readonly PermissaoDoComputador[] = ["acessibilidade", "gravacaoDeTela"];
+
 export class ErroDoComputador extends Error {
+  /** `permissao`: só no "sem_permissao", qual permissão do macOS falta (ausente com um app antigo). */
   constructor(
-    public readonly motivo: "indisponivel" | "cancelado" | "tempo_esgotado" | "falhou",
+    public readonly motivo: MotivoDoErroDoComputador,
     mensagem: string,
+    public readonly permissao?: PermissaoDoComputador,
   ) {
     super(mensagem);
     this.name = "ErroDoComputador";

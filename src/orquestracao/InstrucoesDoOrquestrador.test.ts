@@ -10,7 +10,11 @@ import {
   instrucoesDoSubagente,
   ItemLigado,
   mensagemParaOOrquestrador,
+  Plataforma,
+  plataformaDoSistema,
   precisaDeDelegacaoPeloApp,
+  regraDosServidores,
+  suportaControleDoComputador,
 } from "./InstrucoesDoOrquestrador";
 import { ModeloClaude } from "./ModeloClaude";
 import { ModoDoTurno } from "./ModoDoTurno";
@@ -281,7 +285,7 @@ describe("navegador do agente no bloco <configuracao-do-pedido>", () => {
 
 describe("controle do computador no bloco <configuracao-do-pedido>", () => {
   function blocoComComputador(controleDoComputador: boolean, modo: ModoDoTurno = "execucao",
-    motorDoOrquestrador: "claude-code" | "codex" | "copilot" = "claude-code", plataforma: "windows" | "unix" = "windows"): string {
+    motorDoOrquestrador: "claude-code" | "codex" | "copilot" = "claude-code", plataforma: Plataforma = "windows"): string {
     const configuracao = ConfiguracaoDoOrquestrador.de({
       motorDoOrquestrador,
       modeloDoOrquestrador: motorDoOrquestrador === "claude-code" ? "opus" : "padrao",
@@ -298,6 +302,22 @@ describe("controle do computador no bloco <configuracao-do-pedido>", () => {
     expect(blocoComComputador(true, "execucao", "codex")).toContain("computador_*");
     expect(blocoComComputador(true, "execucao", "copilot")).not.toContain("computador_*");
     expect(blocoComComputador(true, "execucao", "codex", "unix")).not.toContain("computador_*");
+  });
+
+  it("vale no Mac (Claude Code e Codex) e não no Linux", () => {
+    expect(suportaControleDoComputador("claude-code", "mac")).toBe(true);
+    expect(suportaControleDoComputador("codex", "mac")).toBe(true);
+    expect(suportaControleDoComputador("copilot", "mac")).toBe(false);
+    expect(suportaControleDoComputador("claude-code", "unix")).toBe(false);
+    expect(blocoComComputador(true, "execucao", "claude-code", "mac")).toContain("- Controle do computador:");
+    expect(blocoComComputador(true, "execucao", "claude-code", "unix")).not.toContain("- Controle do computador:");
+  });
+
+  it("a plataforma do process.platform separa Mac de Linux, e o Mac segue a sintaxe Unix dos servidores", () => {
+    expect(plataformaDoSistema("win32")).toBe("windows");
+    expect(plataformaDoSistema("darwin")).toBe("mac");
+    expect(plataformaDoSistema("linux")).toBe("unix");
+    expect(regraDosServidores("mac")).toBe(regraDosServidores("unix"));
   });
 
   it("ligado, traz a regra e a opção computador entre as pedíveis só desligado", () => {

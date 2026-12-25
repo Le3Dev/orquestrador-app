@@ -101,12 +101,15 @@ export interface PedidoDePermissaoDeAplicativo {
   estado: EstadoDoPedidoDePermissao;
 }
 
-/** Minúsculo, sem espaços nas pontas e sem ".exe": a forma com que os aplicativos são comparados. */
+/** Minúsculo, sem espaços nas pontas e sem ".exe" (Windows) ou ".app" (Mac): a forma com que os aplicativos são comparados. */
 export function normalizarAplicativo(nome: string): string {
-  return nome.trim().toLowerCase().replace(/\.exe$/, "").trim();
+  return nome.trim().toLowerCase().replace(/\.(exe|app)$/, "").trim();
 }
 
-/** Nomes que identificam o próprio app: nunca podem ser liberados ao controle do computador. */
+/**
+ * Nomes que identificam o próprio app: nunca são liberados ao controle do
+ * computador nem precisam ser (focar e abrir o Go subagents só o trazem para a frente).
+ */
 const APLICATIVOS_DO_PROPRIO_APP: readonly string[] = ["go subagents", "go-subagents", "gosubagents", "electron", "orquestrador-agentes-app"];
 
 export function ehOProprioApp(aplicativo: string): boolean {

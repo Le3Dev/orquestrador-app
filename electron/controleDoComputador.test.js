@@ -13,6 +13,9 @@ const {
   TEXTO_DA_GRAVACAO,
   MENSAGEM_FORA_DO_WINDOWS,
   MENSAGEM_PROPRIO_APP,
+  MENSAGEM_SEM_ACESSIBILIDADE,
+  MENSAGEM_SEM_GRAVACAO_DE_TELA,
+  TEXTOS_DA_FAIXA_MAC,
 } = require("./controleDoComputador");
 
 const Key = new Proxy({}, { get: (_, nome) => (typeof nome === "string" ? `K:${nome}` : undefined) });
@@ -154,9 +157,9 @@ describe("resolverCombinacao", () => {
   });
 });
 
-describe("fora do Windows", () => {
+describe("fora do Windows e do Mac", () => {
   it("todo comando responde o erro fixo", async () => {
-    const { controle } = montar({ plataforma: "darwin" });
+    const { controle } = montar({ plataforma: "linux" });
     await expect(cmd(controle, { acao: "capturar" })).rejects.toThrow(MENSAGEM_FORA_DO_WINDOWS);
     await expect(cmd(controle, { acao: "mover", x: 1, y: 1 })).rejects.toThrow(MENSAGEM_FORA_DO_WINDOWS);
   });
@@ -200,6 +203,7 @@ describe("despacho das ações", () => {
     const { controle, nut } = montar();
     await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "baixo", quantidade: 3 });
     await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "esquerda", quantidade: 2 });
+    // Windows: a quantidade vai direto, sem o fator do Mac.
     expect(nut.mouse.scrollDown).toHaveBeenCalledWith(3);
     expect(nut.mouse.scrollLeft).toHaveBeenCalledWith(2);
   });
@@ -267,9 +271,48 @@ describe("próprio app", () => {
     ps.mockResolvedValueOnce('{"pid":1,"app":"chrome","titulo":"x"}');
     await expect(cmd(controle, { acao: "clicar", x: 10, y: 10 })).resolves.toEqual({});
   });
-  it("recusa focarApp do próprio app", async () => {
+  it("focarApp e abrirApp do próprio app só trazem a janela visível para a frente, sem consultar o sistema", async () => {
+    const oculta = { ...proprio({ visivel: false }), show: vi.fn(), focus: vi.fn() };
+    const principal = { ...proprio(), show: vi.fn(), focus: vi.fn() };
+    const ativarOApp = vi.fn();
+    const { controle, ps, nut } = montar({ janelasDoApp: () => [oculta, principal], ativarOApp });
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).resolves.toEqual({});
+    await expect(cmd(controle, { acao: "abrirApp", app: "go subagents" })).resolves.toEqual({});
+    expect(principal.show).toHaveBeenCalledTimes(2);
+    expect(principal.focus).toHaveBeenCalledTimes(2);
+    expect(oculta.show).not.toHaveBeenCalled();
+    expect(ativarOApp).toHaveBeenCalledTimes(2);
+    expect(ps).not.toHaveBeenCalled();
+    expect(nut.chamadas).toEqual([]);
+  });
+  it("focarApp do próprio app escolhe a janela principal e ignora auxiliares; no Windows segue sem moveTop", async () => {
+    const espiar = (j) => ({ ...j, show: vi.fn(), focus: vi.fn(), restore: vi.fn(), moveTop: vi.fn() });
+    const auxiliar = espiar(proprio({ bounds: { x: 0, y: 612, width: 500, height: 500 } }));
+    const principal = espiar(proprio({ visivel: false, bounds: { x: 0, y: 0, width: 1440, height: 900 } }));
+    const ativarOApp = vi.fn();
+    const { controle } = montar({ janelasDoApp: () => [auxiliar, principal], janelaPrincipal: () => principal, ativarOApp });
+    await expect(cmd(controle, { acao: "focarApp", app: "go subagents" })).resolves.toEqual({});
+    expect(principal.show).toHaveBeenCalledTimes(1);
+    expect(principal.focus).toHaveBeenCalledTimes(1);
+    expect(principal.moveTop).not.toHaveBeenCalled();
+    expect(auxiliar.show).not.toHaveBeenCalled();
+    expect(auxiliar.focus).not.toHaveBeenCalled();
+    expect(ativarOApp.mock.invocationCallOrder[0]).toBeGreaterThan(principal.focus.mock.invocationCallOrder[0]);
+  });
+  it("focarApp do próprio app sem a principal usa a maior janela visível, não a primeira", async () => {
+    const espiar = (j) => ({ ...j, show: vi.fn(), focus: vi.fn() });
+    const pequena = espiar(proprio({ bounds: { x: 0, y: 0, width: 360, height: 240 } }));
+    const oculta = espiar(proprio({ visivel: false, bounds: { x: 0, y: 0, width: 3000, height: 3000 } }));
+    const grande = espiar(proprio({ bounds: { x: 0, y: 0, width: 1440, height: 900 } }));
+    const { controle } = montar({ janelasDoApp: () => [pequena, oculta, grande], janelaPrincipal: () => null });
+    await cmd(controle, { acao: "focarApp", app: "go subagents" });
+    expect(grande.focus).toHaveBeenCalled();
+    expect(pequena.focus).not.toHaveBeenCalled();
+    expect(oculta.show).not.toHaveBeenCalled();
+  });
+  it("focarApp do próprio app sem janela aberta responde nao_encontrado", async () => {
     const { controle } = montar();
-    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).rejects.toThrow(MENSAGEM_PROPRIO_APP);
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).rejects.toThrow(/Go subagents/);
   });
 });
 
@@ -433,5 +476,195 @@ describe("abrirApp, idioma da faixa e janelas", () => {
     expect(script).toContain("EnumChildWindows");
     expect(script).toContain("DwmGetWindowAttribute(h, 14");
     expect(script).not.toMatch(/\(ex & 0x80\) != 0 \|\| IsIconic/);
+  });
+});
+describe("macOS", () => {
+  function montarMac(extra = {}) {
+    const jxa = vi.fn(async () => "{}");
+    const permissoes = { acessibilidade: true, tela: "granted" };
+    const systemPreferences = {
+      isTrustedAccessibilityClient: vi.fn(() => permissoes.acessibilidade),
+      getMediaAccessStatus: vi.fn(() => permissoes.tela),
+    };
+    const abrirUrl = vi.fn(async () => {});
+    const m = montar({ plataforma: "darwin", executarJxa: jxa, systemPreferences, abrirUrl, ...extra });
+    // Retina: 1512x982 pontos, escala 2 (3024x1964 pixels).
+    Object.assign(m.display, { scaleFactor: 2, size: { width: 1512, height: 982 }, bounds: { x: 0, y: 0, width: 1512, height: 982 } });
+    return { ...m, jxa, permissoes, systemPreferences, abrirUrl };
+  }
+
+  it("coordenadas em pontos, sem a escala Retina (imagem 1280x831 -> 1512x982 pontos)", async () => {
+    const { controle, nut, desktopCapturer, ps } = montarMac();
+    await cmd(controle, { acao: "mover", x: 640, y: 100 });
+    // fator = 1512 / 1280; com a escala 2 daria 1512 e 236
+    expect(nut.mouse.setPosition.mock.calls[0][0]).toEqual({ x: 756, y: 118 });
+    await cmd(controle, { acao: "clicar", x: 1280, y: 831 });
+    expect(nut.mouse.setPosition.mock.calls[1][0]).toEqual({ x: 1511, y: 981 });
+    await cmd(controle, { acao: "capturar" });
+    expect(desktopCapturer.getSources.mock.calls[0][0].thumbnailSize).toEqual({ width: 1280, height: 831 });
+    expect(ps).not.toHaveBeenCalled();
+  });
+  it("janela do próprio app em pontos (sem dipToScreenRect) e confirmação pelo JXA", async () => {
+    const { controle, nut, jxa } = montarMac({ janelasDoApp: () => [proprio({ bounds: { x: 0, y: 0, width: 100, height: 100 } })] });
+    jxa.mockResolvedValueOnce('{"hwnd":3,"pid":4242,"app":"go subagents","titulo":"x"}');
+    // (80, 80) na imagem = (94.5, 94.5) pontos: dentro da janela própria
+    await expect(cmd(controle, { acao: "clicar", x: 80, y: 80 })).rejects.toThrow(MENSAGEM_PROPRIO_APP);
+    expect(jxa.mock.calls[0][0]).toContain("const x = 95, y = 95;");
+    expect(nut.mouse.click).not.toHaveBeenCalled();
+  });
+  it("rolar: cada passo vira 40 px (o libnut do Mac rola em pixels)", async () => {
+    const { controle, nut } = montarMac();
+    await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "baixo", quantidade: 3 });
+    await cmd(controle, { acao: "rolar", x: 5, y: 5, direcao: "direita", quantidade: 50 });
+    expect(nut.mouse.scrollDown).toHaveBeenCalledWith(120);
+    expect(nut.mouse.scrollRight).toHaveBeenCalledWith(2000);
+  });
+  it("focarApp do próprio app com o nome do Mac (Go subagents.app) traz a janela sem JXA", async () => {
+    const principal = { ...proprio(), show: vi.fn(), focus: vi.fn() };
+    const ativarOApp = vi.fn();
+    const { controle, jxa } = montarMac({ janelasDoApp: () => [principal], ativarOApp, nomesDoApp: ["Go subagents", "go subagents", "electron"] });
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents.app" })).resolves.toEqual({});
+    expect(principal.focus).toHaveBeenCalled();
+    expect(ativarOApp).toHaveBeenCalled();
+    expect(jxa).not.toHaveBeenCalled();
+  });
+  it("no Mac, focar o próprio app ativa o app e sobe a principal (restore, show, moveTop, focus), ignorando a auxiliar", async () => {
+    const ordem = [];
+    const espiar = (nome, j, minimizada = false) => ({
+      ...j,
+      isMinimized: () => minimizada,
+      restore: vi.fn(() => ordem.push(`${nome}.restore`)),
+      show: vi.fn(() => ordem.push(`${nome}.show`)),
+      moveTop: vi.fn(() => ordem.push(`${nome}.moveTop`)),
+      focus: vi.fn(() => ordem.push(`${nome}.focus`)),
+    });
+    const auxiliar = espiar("auxiliar", proprio({ bounds: { x: 0, y: 612, width: 500, height: 500 } }));
+    const principal = espiar("principal", proprio({ visivel: false }), true);
+    const ativarOApp = vi.fn(() => ordem.push("ativar"));
+    const { controle, jxa } = montarMac({ janelasDoApp: () => [auxiliar, principal], janelaPrincipal: () => principal, ativarOApp, nomesDoApp: ["Go subagents"] });
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents" })).resolves.toEqual({});
+    expect(ordem).toEqual(["ativar", "principal.restore", "principal.show", "principal.moveTop", "principal.focus"]);
+    expect(jxa).not.toHaveBeenCalled();
+  });
+  it("cmd, command e meta viram Command; option vira alt; Windows segue com LeftSuper", async () => {
+    expect(resolverCombinacao("cmd+c", "darwin")).toEqual(["LeftCmd", "C"]);
+    expect(resolverCombinacao("command+shift+z", "darwin")).toEqual(["LeftCmd", "LeftShift", "Z"]);
+    expect(resolverCombinacao("meta+v", "darwin")).toEqual(["LeftCmd", "V"]);
+    expect(resolverCombinacao("option+left", "darwin")).toEqual(["LeftAlt", "Left"]);
+    expect(resolverCombinacao("cmd+c")).toEqual(["LeftSuper", "C"]);
+    const { controle, nut } = montarMac();
+    await cmd(controle, { acao: "tecla", combinacao: "cmd+s" });
+    expect(nut.keyboard.pressKey).toHaveBeenCalledWith("K:LeftCmd", "K:S");
+  });
+  it("appEmPrimeiroPlano, appNoPonto e listarJanelas pelo JXA", async () => {
+    const { controle, jxa } = montarMac();
+    jxa.mockResolvedValueOnce('{"hwnd":10,"pid":9,"app":"textedit","titulo":"Sem título"}\n');
+    expect(await cmd(controle, { acao: "appEmPrimeiroPlano" })).toEqual({ app: "textedit", titulo: "Sem título" });
+    expect(jxa.mock.calls[0][0]).toContain("frontmostApplication");
+    jxa.mockResolvedValueOnce('{"hwnd":11,"pid":8,"app":"safari","titulo":"Início"}');
+    expect(await cmd(controle, { acao: "appNoPonto", x: 640, y: 100 })).toEqual({ app: "safari", titulo: "Início" });
+    expect(jxa.mock.calls[1][0]).toContain("const x = 756, y = 118;");
+    expect(jxa.mock.calls[1][0]).toContain("CGWindowListCopyWindowInfo");
+    jxa.mockResolvedValueOnce('[{"hwnd":11,"pid":8,"app":"safari","titulo":"Início"},{"hwnd":12,"pid":7,"app":"google chrome","titulo":""}]');
+    expect(await cmd(controle, { acao: "listarJanelas" })).toEqual({
+      janelas: [
+        { app: "safari", titulo: "Início" },
+        { app: "google chrome", titulo: "" },
+      ],
+    });
+    expect(jxa.mock.calls[2][0]).toContain("kCGWindowLayer === 0");
+  });
+  it("focarApp: aceita .app, passa o nome por GO_APP e trata não achou", async () => {
+    const { controle, jxa } = montarMac();
+    jxa.mockResolvedValueOnce('{"achou":true,"ok":true,"pid":9}');
+    await expect(cmd(controle, { acao: "focarApp", app: "TextEdit.app" })).resolves.toEqual({});
+    expect(jxa.mock.calls[0][0]).toContain("activateWithOptions");
+    expect(jxa.mock.calls[0][1]).toEqual({ GO_APP: "textedit" });
+    jxa.mockResolvedValueOnce('{"achou":false}');
+    await expect(cmd(controle, { acao: "focarApp", app: "nada" })).rejects.toMatchObject({ motivo: "nao_encontrado" });
+    jxa.mockResolvedValueOnce('{"achou":true,"ok":false,"pid":9}');
+    await expect(cmd(controle, { acao: "focarApp", app: "safari" })).rejects.toThrow(/para a frente/);
+    // O próprio app não passa pelo JXA; sem janela aberta, não há o que trazer.
+    await expect(cmd(controle, { acao: "focarApp", app: "Go subagents.app" })).rejects.toMatchObject({ motivo: "nao_encontrado" });
+    expect(jxa).toHaveBeenCalledTimes(3);
+  });
+  it("abrirApp: open -a, espera a janela nova e traz para frente", async () => {
+    const { controle, jxa } = montarMac();
+    const finder = { hwnd: 1, pid: 3, app: "finder", titulo: "" };
+    const textedit = { hwnd: 20, pid: 77, app: "textedit", titulo: "Sem título" };
+    const saidas = [JSON.stringify([finder]), "{}", JSON.stringify([finder]), JSON.stringify([textedit, finder]), '{"achou":true,"ok":true,"pid":77}'];
+    jxa.mockImplementation(async () => saidas.shift() ?? "{}");
+    expect(await cmd(controle, { acao: "abrirApp", app: "TextEdit" })).toEqual({ app: "textedit", titulo: "Sem título" });
+    expect(jxa.mock.calls[1][0]).toContain('setLaunchPath("/usr/bin/open")');
+    expect(jxa.mock.calls[1][1]).toEqual({ GO_APP: "textedit" });
+    expect(jxa.mock.calls.at(-1)[1]).toEqual({ GO_APP: "textedit" });
+  });
+  it("abrirApp: falha do open vira nao_encontrado", async () => {
+    const { controle, jxa } = montarMac();
+    jxa.mockImplementation(async (script) => {
+      if (script.includes('throw new Error("open -a falhou")') && !script.includes("JSON.stringify(janelas().map(linha))")) throw new Error("exit 1");
+      return "[]";
+    });
+    await expect(cmd(controle, { acao: "abrirApp", app: "naoexiste" })).rejects.toMatchObject({ motivo: "nao_encontrado" });
+  });
+  it("sem Acessibilidade: recusa mouse e teclado com sem_permissao, sem faixa nem nut-js", async () => {
+    const { controle, nut, permissoes, globalShortcut } = montarMac();
+    permissoes.acessibilidade = false;
+    await expect(cmd(controle, { acao: "clicar", x: 1, y: 1 })).rejects.toMatchObject({ motivo: "sem_permissao", message: MENSAGEM_SEM_ACESSIBILIDADE, permissao: "acessibilidade" });
+    await expect(cmd(controle, { acao: "digitar", texto: "a" })).rejects.toMatchObject({ motivo: "sem_permissao" });
+    expect(MENSAGEM_SEM_ACESSIBILIDADE).toContain("Privacidade e Segurança > Acessibilidade");
+    expect(nut.mouse.click).not.toHaveBeenCalled();
+    expect(nut.keyboard.type).not.toHaveBeenCalled();
+    expect(globalShortcut.register).not.toHaveBeenCalled();
+  });
+  it("sem Gravação de Tela: recusa capturar e gravar com sem_permissao", async () => {
+    const { controle, permissoes, desktopCapturer } = montarMac();
+    permissoes.tela = "denied";
+    await expect(cmd(controle, { acao: "capturar" })).rejects.toMatchObject({ motivo: "sem_permissao", message: MENSAGEM_SEM_GRAVACAO_DE_TELA, permissao: "gravacaoDeTela" });
+    permissoes.tela = "not-determined";
+    await expect(cmd(controle, { acao: "gravar", operacao: "iniciar" })).rejects.toMatchObject({ motivo: "sem_permissao" });
+    expect(MENSAGEM_SEM_GRAVACAO_DE_TELA).toContain("Privacidade e Segurança > Gravação de Tela");
+    expect(desktopCapturer.getSources).not.toHaveBeenCalled();
+  });
+  it("a resposta ao servidor leva a permissão que falta", async () => {
+    const { filho, permissoes } = montarMac();
+    permissoes.tela = "denied";
+    const aoReceber = filho.on.mock.calls.find((c) => c[0] === "message")[1];
+    aoReceber({ tipo: "computador:comando", id: "9", orquestradorId: "o", comando: { acao: "capturar" } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(filho.postMessage).toHaveBeenCalledWith({
+      tipo: "computador:resposta",
+      id: "9",
+      ok: false,
+      erro: { motivo: "sem_permissao", mensagem: MENSAGEM_SEM_GRAVACAO_DE_TELA, permissao: "gravacaoDeTela" },
+    });
+  });
+  it("faixa e mensagens citam Ctrl+Option+Esc; o acelerador é o mesmo", async () => {
+    const { controle, globalShortcut } = montarMac();
+    await cmd(controle, { acao: "mover", x: 1, y: 1 });
+    expect(controle.janelaDaFaixa().urls[0]).toContain(TEXTOS_DA_FAIXA_MAC.pt.entrada);
+    expect(TEXTOS_DA_FAIXA_MAC.pt.entrada).toContain("Ctrl+Option+Esc");
+    expect(globalShortcut.register).toHaveBeenCalledWith(ATALHO_DE_PARADA, expect.any(Function));
+    const m = montarMac();
+    m.globalShortcut.register.mockReturnValue(false);
+    await expect(cmd(m.controle, { acao: "mover", x: 1, y: 1 })).rejects.toThrow(/Ctrl\+Option\+Esc/);
+  });
+  it("permissoes e abrirAjustesDaPermissao", async () => {
+    const { controle, permissoes, systemPreferences, abrirUrl } = montarMac();
+    expect(controle.permissoes()).toEqual({ plataforma: "mac", acessibilidade: true, gravacaoDeTela: true });
+    permissoes.acessibilidade = false;
+    permissoes.tela = "denied";
+    expect(controle.permissoes()).toEqual({ plataforma: "mac", acessibilidade: false, gravacaoDeTela: false });
+    expect(systemPreferences.isTrustedAccessibilityClient).toHaveBeenLastCalledWith(false);
+    await expect(controle.abrirAjustesDaPermissao("acessibilidade")).resolves.toBe(true);
+    expect(systemPreferences.isTrustedAccessibilityClient).toHaveBeenLastCalledWith(true);
+    expect(abrirUrl).toHaveBeenLastCalledWith("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+    await expect(controle.abrirAjustesDaPermissao("gravacaoDeTela")).resolves.toBe(true);
+    expect(abrirUrl).toHaveBeenLastCalledWith("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+    await expect(controle.abrirAjustesDaPermissao("toString")).resolves.toBe(false);
+    expect(abrirUrl).toHaveBeenCalledTimes(2);
+    expect(montar().controle.permissoes()).toEqual({ plataforma: "windows", acessibilidade: true, gravacaoDeTela: true });
+    expect(montar({ plataforma: "linux" }).controle.permissoes()).toEqual({ plataforma: "outra", acessibilidade: false, gravacaoDeTela: false });
+    await expect(montar().controle.abrirAjustesDaPermissao("acessibilidade")).resolves.toBe(false);
   });
 });

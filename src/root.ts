@@ -114,7 +114,7 @@ import { encerrarAgentesOrfaos, RegistroDeProcessos } from "./infraestrutura/sis
 import { RegistroDeProcessosDeixados } from "./infraestrutura/sistema/RegistroDeProcessosDeixados";
 import { CanalDeEventos } from "./infraestrutura/sse/CanalDeEventos";
 import { ServicoDeNotas } from "./notas/ServicoDeNotas";
-import { FERRAMENTA_DE_DELEGACAO, Plataforma } from "./orquestracao/InstrucoesDoOrquestrador";
+import { FERRAMENTA_DE_DELEGACAO, Plataforma, plataformaDoSistema } from "./orquestracao/InstrucoesDoOrquestrador";
 import { Motor, MotorEmbutido } from "./orquestracao/Motor";
 import { ServicoDeAlteracoes } from "./orquestracao/ServicoDeAlteracoes";
 import { ServicoDeArquivos } from "./orquestracao/ServicoDeArquivos";
@@ -345,8 +345,8 @@ async function iniciar(): Promise<void> {
   const terminais = new ServicoDeTerminais({ pty: new PtyDoSistema(), gerarId: randomUUID, agora: () => new Date() });
 
   // A plataforma decide a sintaxe dos comandos ensinados aos agentes (no
-  // Windows, PowerShell): lida uma vez aqui, o domínio só a recebe.
-  const plataforma: Plataforma = process.platform === "win32" ? "windows" : "unix";
+  // Windows, PowerShell; o Mac segue a do Unix): lida uma vez aqui, o domínio só a recebe.
+  const plataforma: Plataforma = plataformaDoSistema(process.platform);
 
   // Navegador do agente (ADR-46): o Chromium é do Electron; o servidor MCP do app (127.0.0.1) leva
   // as ferramentas `navegador_*` ao Claude Code. Fora do app (`npm run dev`), a porta é nula e as
@@ -355,11 +355,13 @@ async function iniciar(): Promise<void> {
   // Integrações: um grupo MCP por integração no mesmo servidor; cada turno liga só as do Orquestrador.
   const integracoes = montarIntegracoes({ servidorMcp: navegador.servidorMcp, avisador: canal });
   // Controle do computador: o Electron vê a tela e usa mouse/teclado; as ferramentas `computador_*` vão só ao
-  // Orquestrador (Claude Code e Codex no Windows). `servico` é criado adiante; os callbacks só rodam depois.
+  // Orquestrador (Claude Code e Codex no Windows e no Mac). `servico` é criado adiante; os callbacks só rodam depois.
   const computador = montarComputador({
     servidorMcp: navegador.servidorMcp,
+    plataforma,
     portaDoProcessoPai: portaDoProcessoPai(),
     aplicativoPermitido: (orquestradorId, aplicativo) => servico.aplicativoPermitido(orquestradorId, aplicativo),
+    aoFaltarPermissao: (orquestradorId, permissao) => servico.avisarPermissaoDoComputadorFaltando(orquestradorId, permissao),
     aoParar: (orquestradorId) => {
       servico.cancelar(orquestradorId).catch((erro: unknown) => {
         console.warn("[computador] Não foi possível cancelar o turno após o pedido de parar:", erro);

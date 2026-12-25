@@ -45,6 +45,7 @@ import { IconeAlerta, IconeCoracao, IconeOrquestrador, IconePausar } from "../Ic
 import { CartaoDePergunta } from "../chat/CartaoDePergunta";
 import { TextoFormatado } from "../TextoFormatado";
 import { type AcoesDoPlano, CartaoDoPlano } from "./CartaoDoPlano";
+import { CartaoDasPermissoesDoMac } from "./CartaoDasPermissoesDoMac";
 import { CartaoDePermissao } from "./CartaoDePermissao";
 import { CustoDoTurno, UsoForaDoClaude } from "./CustoDoTurno";
 import { FichasDaSintese } from "./FichasDaSintese";
@@ -588,6 +589,14 @@ const Turno = memo(function Turno({
             desabilitado={desconectado}
           />
         ))}
+      {/* Faltou uma permissão do macOS a um comando do computador: o cartão leva direto aos Ajustes. */}
+      {(turno.permissoesDoComputadorFaltando ?? []).length > 0 && (
+        <CartaoDasPermissoesDoMac
+          faltando={turno.permissoesDoComputadorFaltando ?? []}
+          {...(ultimo ? { aoContinuar: () => aoResponderPergunta(t("canvasNos.permissoesDoMac.textoDeContinuar")) } : {})}
+          desabilitado={desconectado || trabalhando}
+        />
+      )}
       {turno.situacao === "falhou" &&
         (turno.causaDaFalha === "login_expirado" ? (
           // A sessão da conta expirou: o que fazer em vez da mensagem técnica (que fica recolhida no aviso).
@@ -672,6 +681,15 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
   // Só os últimos turnos são desenhados (poupa memória); os demais continuam no estado.
   const primeiroVisivel = Math.max(0, turnos.length - quantosTurnos);
   const trabalhando = turnos.some((turno) => turno.situacao === "em_andamento");
+  // Ligar o controle do computador (pelo cartão de permissão ou pela configuração) já confere as permissões
+  // do macOS: o cartão aparece antes de o primeiro comando falhar. Fora do Mac ele não mostra nada.
+  const computadorLigado = configuracao.controleDoComputador === true;
+  const [computadorAntes, setComputadorAntes] = useState(computadorLigado);
+  const [conferirPermissoesDoMac, setConferirPermissoesDoMac] = useState(false);
+  if (computadorLigado !== computadorAntes) {
+    setComputadorAntes(computadorLigado);
+    setConferirPermissoesDoMac(computadorLigado);
+  }
   const avisos = [
     avisosDaConversaNova.worktreeComAlteracoes ? t("canvasNos.transcricao.avisoWorktree") : null,
     avisosDaConversaNova.planoDescartado ? t("canvasNos.transcricao.avisoPlano") : null,
@@ -751,6 +769,7 @@ export const TranscricaoDoTerminal = memo(function TranscricaoDoTerminal({
         />
         );
       })}
+      {conferirPermissoesDoMac && <CartaoDasPermissoesDoMac faltando={[]} proativo />}
     </div>
   );
 });
